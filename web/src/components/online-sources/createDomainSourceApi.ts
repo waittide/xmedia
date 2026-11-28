@@ -5,10 +5,13 @@ import {
   type BatchSourcesPayload,
   type BatchSourcesReportDto,
   type ImportSourcesReportDto,
+  type InstallRepoPluginItemPayload,
   type OnlineDomain,
   type OnlineSourceSummaryDto,
   type PluginAuthActionPayload,
   type PluginAuthActionResponseDto,
+  type PluginResolvedUrlDto,
+  type RepoCatalogResponseDto,
   type UpdateSourcePatch,
 } from './types'
 
@@ -55,6 +58,20 @@ export interface DomainSourceCrudApi<S extends OnlineSourceSummaryDto = OnlineSo
     payload: PluginAuthActionPayload,
   ) => Promise<PluginAuthActionResponseDto<S>>
   updatePluginSettings: (id: string, values: Record<string, unknown>) => Promise<S>
+  listRepos: () => Promise<{ repos: string[] }>
+  updateRepos: (repos: string[]) => Promise<{ repos: string[] }>
+  fetchRepoCatalog: (params?: {
+    repo_url?: string | null
+    domain?: OnlineDomain | null
+  }) => Promise<RepoCatalogResponseDto>
+  installRepoPlugins: (
+    items: InstallRepoPluginItemPayload[],
+  ) => Promise<ImportSourcesReportDto<S>>
+  resolvePluginUrl: (
+    url: string,
+    sourceId?: string | null,
+    options?: { signal?: AbortSignal },
+  ) => Promise<PluginResolvedUrlDto | null>
   buildProxyImageUrl: (
     rawUrl: string | null | undefined,
     sourceId?: string | null,
@@ -122,6 +139,49 @@ export function createDomainSourceApi<S extends OnlineSourceSummaryDto = OnlineS
       requestJson(`${base}/${encodeURIComponent(id)}/settings`, {
         method: 'PUT',
         body: JSON.stringify({ values }),
+      }),
+
+    listRepos: (): Promise<{ repos: string[] }> => requestJson(`${base}/repos`),
+
+    updateRepos: (repos: string[]): Promise<{ repos: string[] }> =>
+      requestJson(`${base}/repos`, {
+        method: 'PUT',
+        body: JSON.stringify({ repos }),
+      }),
+
+    fetchRepoCatalog: (params?: {
+      repo_url?: string | null
+      domain?: OnlineDomain | null
+    }): Promise<RepoCatalogResponseDto> =>
+      requestJson(`${base}/repos/catalog`, {
+        method: 'POST',
+        body: JSON.stringify({
+          repo_url: params?.repo_url ?? null,
+          domain: params?.domain === undefined ? domain : params.domain,
+        }),
+      }),
+
+    installRepoPlugins: (
+      items: InstallRepoPluginItemPayload[],
+    ): Promise<ImportSourcesReportDto<S>> =>
+      requestJson(`${base}/repos/install`, {
+        method: 'POST',
+        body: JSON.stringify({ items }),
+      }),
+
+    resolvePluginUrl: (
+      url: string,
+      sourceId?: string | null,
+      options?: { signal?: AbortSignal },
+    ): Promise<PluginResolvedUrlDto | null> =>
+      requestJson(`${base}/resolve-url`, {
+        method: 'POST',
+        body: JSON.stringify({
+          url,
+          domain,
+          source_id: sourceId ?? null,
+        }),
+        signal: options?.signal,
       }),
 
     buildProxyImageUrl: (

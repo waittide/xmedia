@@ -51,8 +51,8 @@ const browse = useOnlineSearchBrowse<OnlineVideoSearchItemDto, VideoSourceSummar
       }
       return list
     },
-    search: async ({ keyword, sourceIds, page, signal }) => {
-      const res = await onlineVideoApi.search(keyword, sourceIds, page, { signal })
+    search: async ({ keyword, sourceIds, page, filters, signal }) => {
+      const res = await onlineVideoApi.search(keyword, sourceIds, page, { signal, filters })
       return {
         results: res.results ?? [],
         page: res.page || page,
@@ -61,6 +61,23 @@ const browse = useOnlineSearchBrowse<OnlineVideoSearchItemDto, VideoSourceSummar
         toasts: res.toasts ?? [],
       }
     },
+    fetchHome: async (sourceId, signal) => {
+      const resolvedSourceName = sourceNameById.get(sourceId) || ''
+      const res = await onlineVideoApi.fetchHome(sourceId, { signal })
+      return {
+        hasHome: res.has_home,
+        sections: (res.sections ?? []).map((sec) => ({
+          ...sec,
+          items: (sec.items ?? []).map((item) => ({
+            ...item,
+            source_id: res.source_id || sourceId,
+            source_name: res.source_name || resolvedSourceName,
+          })),
+        })),
+      }
+    },
+    resolveUrl: (url, sourceId, signal) =>
+      onlineVideoApi.resolvePluginUrl(url, sourceId, { signal }),
     listCategories: async (sourceId, signal) => {
       const res = await onlineVideoApi.categories(sourceId, { signal })
       const categories: OnlineBrowseCategory[] = (res.categories ?? []).map((cat) => ({
@@ -227,6 +244,11 @@ defineExpose({
     :search-errors="browse.searchErrors.value"
     :search-toasts="browse.searchToasts.value"
     :show-browse-view="browse.showBrowseView.value"
+    :show-home-view="browse.showHomeView.value"
+    :home-sections="browse.homeSectionVMs.value"
+    :filters-schema="browse.activeFiltersSchema.value"
+    :filter-values="browse.searchFilters.value"
+    :active-filter-count="browse.activeFilterCount.value"
     :browse-categories="browse.browseCategories.value"
     :active-category-id="browse.activeCategoryId.value"
     :category-collapse-limit="10"
@@ -250,5 +272,8 @@ defineExpose({
     @retry-search="browse.retrySearch()"
     @load-more="browse.loadMore()"
     @select-item="handleSelectItem"
+    @update-filter="browse.setFilterValue"
+    @reset-filters="browse.resetFilters()"
+    @apply-filters="browse.applyFilters()"
   />
 </template>

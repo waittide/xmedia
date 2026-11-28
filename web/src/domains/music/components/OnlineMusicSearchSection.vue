@@ -11,11 +11,13 @@ import { MdButton, MdEmptyState } from '@/components/ui'
 import { useMusicI18n as useI18n } from '../i18n'
 import {
   onlineMusicApi,
+  resolveOnlineMusicCoverUrl,
   type MusicSourceSummaryDto,
   type OnlineMusicTrackDto,
 } from '../onlineApi'
 import { onlineTrackToTrackedRef } from '../onlineTrackRef'
 import { buildOnlineTrackKey, usePlayerStore } from '../player'
+import { itemRoute, type MediaItemVM } from '@/sources'
 import OnlineTrackTable from './OnlineTrackTable.vue'
 
 const props = withDefaults(
@@ -52,13 +54,13 @@ const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummar
         cachedEnabledCount = list.filter((s) => s.enabled).length
         return list
       },
-      search: async ({ keyword, sourceIds, page, signal }) => {
+      search: async ({ keyword, sourceIds, page, filters, signal }) => {
         const res = await onlineMusicApi.search(
           keyword,
           sourceIds.length > 0 ? sourceIds : undefined,
           page,
           pageLimit,
-          { signal },
+          { signal, filters },
         )
         const incoming = res.results ?? []
         const activeSourceCount = sourceIds.length > 0 ? sourceIds.length : cachedEnabledCount
@@ -97,8 +99,39 @@ const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummar
           sourceId: res.source_id,
         }
       },
+      fetchHome: async (sourceId, signal) => {
+        const res = await onlineMusicApi.fetchHome(sourceId, { signal })
+        return {
+          hasHome: res.has_home,
+          sections: res.sections ?? [],
+        }
+      },
+      resolveUrl: (url, sourceId, signal) =>
+        onlineMusicApi.resolvePluginUrl(url, sourceId, { signal }),
       getItemKey: (tr) => buildOnlineTrackKey(tr),
       toTrackedRef: (tr) => onlineTrackToTrackedRef(tr),
+      toMediaItemVM: (tr): MediaItemVM => {
+        const ref = onlineTrackToTrackedRef(tr)
+        const cover =
+          resolveOnlineMusicCoverUrl(
+            tr.proxy_cover_url,
+            tr.cover_url,
+            tr.source_id,
+            tr.cover_id,
+            tr.track_id,
+          ) || undefined
+        return {
+          ref,
+          title: tr.title,
+          subtitle: [tr.artist, tr.album].filter(Boolean).join(' · ') || undefined,
+          cover,
+          badge: {
+            source: tr.source_name || undefined,
+            sourceKind: 'online',
+          },
+          to: itemRoute(ref),
+        }
+      },
     },
     {
       keyword: toRef(props, 'keyword'),
@@ -120,6 +153,17 @@ function handleTriggerExplore(): void {
   const target = exploreTargetSourceId.value
   if (!target) return
   void browse.triggerExplore(target)
+}
+
+function handleSelectHomeTrack(vm: MediaItemVM): void {
+  if (vm.ref.scope !== 'online') return
+  const { sourceId, ref: trackId } = vm.ref
+  const idx = displayTracks.value.findIndex(
+    (tr) => tr.source_id === sourceId && tr.track_id === trackId,
+  )
+  if (idx >= 0) {
+    playerStore.playOnlineTracks(displayTracks.value, idx)
+  }
 }
 
 function submitSearch(kw?: string): Promise<void> {
@@ -154,6 +198,11 @@ defineExpose({
     :search-errors="browse.searchErrors.value"
     :search-toasts="browse.searchToasts.value"
     :show-browse-view="browse.showBrowseView.value"
+    :show-home-view="browse.showHomeView.value"
+    :home-sections="browse.homeSectionVMs.value"
+    :filters-schema="browse.activeFiltersSchema.value"
+    :filter-values="browse.searchFilters.value"
+    :active-filter-count="browse.activeFilterCount.value"
     :browse-categories="browse.browseCategories.value"
     :active-category-id="browse.activeCategoryId.value"
     :browse-error="browse.browseError.value"
@@ -171,6 +220,10 @@ defineExpose({
     @retry-browse="browse.retryBrowse()"
     @retry-search="browse.retrySearch()"
     @load-more="browse.loadMore()"
+    @select-item="handleSelectHomeTrack"
+    @update-filter="browse.setFilterValue"
+    @reset-filters="browse.resetFilters()"
+    @apply-filters="browse.applyFilters()"
   >
     <template #idle>
       <MdEmptyState compact :icon="LuMusic" :title="t('online.promptToSearch')">

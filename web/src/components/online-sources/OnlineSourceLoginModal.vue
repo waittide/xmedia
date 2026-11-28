@@ -5,23 +5,29 @@ import { useI18n } from 'vue-i18n'
 import {
   LuCheckCircle2,
   LuCookie,
+  LuCopy,
+  LuExternalLink,
   LuKeyRound,
   LuLoader2,
   LuLogOut,
   LuQrCode,
   LuRefreshCw,
+  LuShieldCheck,
   LuSlidersHorizontal,
   LuSmartphone,
   LuUserCheck,
 } from 'vue-icons-plus/lu'
 import { MdSelect, MdSwitch, MdTabs, type MdTabItem, type SelectOption } from '@/components/ui'
 import MdDialog from '@/components/ui/MdDialog.vue'
+import { clearOnlineItemStateCache } from '@/sources'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
   extractApiError,
+  flattenPluginSettingLeafFields,
   isContractAuthSupported,
   isSafeDataImageUrl,
   isSafeHttpUrl,
+  notifyOnlineSourceAuthChanged,
   type OnlineSourceSummaryDto,
   type PluginAuthActionPayload,
   type PluginAuthActionResponseDto,
@@ -29,7 +35,7 @@ import {
   type PluginSettingFieldDto,
 } from './types'
 
-type ContractAuthTab = 'qr' | 'otp' | 'password' | 'cookie'
+type ContractAuthTab = 'qr' | 'otp' | 'password' | 'oauth' | 'cookie'
 
 const props = defineProps<{
   open: boolean
@@ -79,7 +85,17 @@ let otpCooldownTimer: ReturnType<typeof setInterval> | null = null
 
 const pwdUsername = ref('')
 const pwdPassword = ref('')
+const pwdCaptchaId = ref('')
+const pwdCaptchaImage = ref('')
+const pwdCaptchaCode = ref('')
+const pwdCaptchaLoading = ref(false)
 const pwdSubmitting = ref(false)
+
+const oauthStarting = ref(false)
+const oauthExchanging = ref(false)
+const oauthUrl = ref('')
+const oauthState = ref('')
+const oauthCallbackInput = ref('')
 
 const cookieInput = ref('')
 const cookieSubmitting = ref(false)
@@ -90,6 +106,7 @@ const savingSettings = ref(false)
 let sessionSeq = 0
 let statusSeq = 0
 let qrSeq = 0
+let captchaSeq = 0
 let actionSeq = 0
 
 const hasContractAuth = computed(
@@ -101,7 +118,11 @@ const settingsSchema = computed<PluginSettingFieldDto[]>(
 )
 
 const hasDeclarativeSettings = computed(
-  () => Boolean(props.updatePluginSettings && settingsSchema.value.length > 0),
+  () =>
+    Boolean(
+      props.updatePluginSettings &&
+        flattenPluginSettingLeafFields(settingsSchema.value).length > 0,
+    ),
 )
 
 const contractAuthTabs = computed<MdTabItem[]>(() => {
@@ -129,6 +150,13 @@ const contractAuthTabs = computed<MdTabItem[]>(() => {
       icon: LuKeyRound,
     })
   }
+  if (auth.oauth) {
+    items.push({
+      value: 'oauth',
+      label: t('onlineSources.login.tabOauth'),
+      icon: LuShieldCheck,
+    })
+  }
   if (auth.cookie) {
     items.push({
       value: 'cookie',
@@ -137,6 +165,19 @@ const contractAuthTabs = computed<MdTabItem[]>(() => {
     })
   }
   return items
+})
+
+const resolvedCaptchaImage = computed<string>(() => {
+  const raw = pwdCaptchaImage.value.trim()
+  if (!raw) return ''
+  if (raw.toLowerCase().startsWith('data:')) {
+    return isSafeDataImageUrl(raw) ? raw : ''
+  }
+  if (!isSafeHttpUrl(raw)) return ''
+  if (props.buildProxyImageUrl) {
+    return props.buildProxyImageUrl(raw, props.source?.id ?? null, pwdCaptchaId.value || Date.now())
+  }
+  return raw
 })
 
 const contractQrDataImage = computed<string>(() => {
@@ -214,12 +255,17 @@ function startOtpCountdown(seconds: number): void {
   }, 1000)
 }
 
+function emitAuthStateInvalidated(sourceId: string, scopes?: readonly string[] | null): void {
+  clearOnlineItemStateCache()
+  notifyOnlineSourceAuthChanged(sourceId, scopes)
+}
+
 function hydrateSettingsFromSource(src: S): void {
   for (const k of Object.keys(settingsDraft)) {
     delete settingsDraft[k]
   }
   const values = src.settings_values ?? {}
-  for (const field of src.settings_schema ?? []) {
+  for (const field of flattenPluginSettingLeafFields(src.settings_schema)) {
     const raw = values[field.key] !== undefined ? values[field.key] : field.default_value
     if (field.type === 'switch') {
       settingsDraft[field.key] = Boolean(raw)
@@ -235,6 +281,7 @@ function resetEditorState(): void {
   sessionSeq += 1
   statusSeq += 1
   qrSeq += 1
+  captchaSeq += 1
   actionSeq += 1
   stopQrPoll()
   stopOtpCountdown()
@@ -259,7 +306,16 @@ function resetEditorState(): void {
   otpVerifying.value = false
   pwdUsername.value = ''
   pwdPassword.value = ''
+  pwdCaptchaId.value = ''
+  pwdCaptchaImage.value = ''
+  pwdCaptchaCode.value = ''
+  pwdCaptchaLoading.value = false
   pwdSubmitting.value = false
+  oauthStarting.value = false
+  oauthExchanging.value = false
+  oauthUrl.value = ''
+  oauthState.value = ''
+  oauthCallbackInput.value = ''
   cookieInput.value = ''
   cookieSubmitting.value = false
   savingSettings.value = false
@@ -303,6 +359,7 @@ function startQrPollingLoop(sourceId: string): void {
           stopQrPoll()
           if (res.profile) authProfile.value = res.profile
           emit('updated', res.source)
+          emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
           snackbar.show({
             message: res.message || t('onlineSources.login.authSuccessToast'),
           })
@@ -395,7 +452,9 @@ async function initContractAuth(src: S): Promise<void> {
       ? 'otp'
       : src.auth.password
         ? 'password'
-        : 'cookie'
+        : src.auth.oauth
+          ? 'oauth'
+          : 'cookie'
   activeAuthTab.value = defaultTab
 
   if (src.auth.has_profile) {
@@ -430,11 +489,55 @@ async function initContractAuth(src: S): Promise<void> {
     seq === statusSeq &&
     props.open &&
     props.source?.id === sourceId &&
-    src.auth.qr_code &&
-    activeAuthTab.value === 'qr' &&
     !authProfile.value?.logged_in
   ) {
-    void startQrLogin()
+    if (src.auth.qr_code && activeAuthTab.value === 'qr') {
+      void startQrLogin()
+    } else if (src.auth.password_captcha && activeAuthTab.value === 'password') {
+      void fetchPasswordCaptcha()
+    }
+  }
+}
+
+async function fetchPasswordCaptcha(): Promise<void> {
+  const src = props.source
+  if (!src || !props.runPluginAuth || !src.auth?.password_captcha || pwdCaptchaLoading.value) {
+    return
+  }
+  const sourceId = src.id
+  const currentSession = sessionSeq
+  const seq = ++captchaSeq
+  pwdCaptchaLoading.value = true
+  try {
+    const res = await props.runPluginAuth(sourceId, { action: 'password_captcha' })
+    if (
+      currentSession !== sessionSeq ||
+      seq !== captchaSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
+    pwdCaptchaId.value = res.captcha_id ?? ''
+    pwdCaptchaImage.value = res.captcha_image ?? ''
+    pwdCaptchaCode.value = ''
+    if (!res.ok && res.message) {
+      snackbar.show({ message: res.message, tone: 'error' })
+    }
+  } catch (err) {
+    if (
+      currentSession !== sessionSeq ||
+      seq !== captchaSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    if (currentSession === sessionSeq && seq === captchaSeq) {
+      pwdCaptchaLoading.value = false
+    }
   }
 }
 
@@ -452,6 +555,15 @@ function handleSwitchAuthTab(nextVal: string): void {
     (qrStatus.value === 'waiting' || qrStatus.value === 'scanned')
   ) {
     startQrPollingLoop(props.source.id)
+  }
+
+  if (
+    next === 'password' &&
+    props.source?.auth?.password_captcha &&
+    !pwdCaptchaImage.value &&
+    !pwdCaptchaLoading.value
+  ) {
+    void fetchPasswordCaptcha()
   }
 }
 
@@ -514,6 +626,7 @@ async function handleVerifyOtp(): Promise<void> {
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
       otpCode.value = ''
+      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
       snackbar.show({
         message: res.message || t('onlineSources.login.authSuccessToast'),
       })
@@ -537,7 +650,18 @@ async function handlePasswordLogin(): Promise<void> {
   const src = props.source
   const username = pwdUsername.value.trim()
   const password = pwdPassword.value
-  if (!src || !props.runPluginAuth || !username || !password || pwdSubmitting.value) return
+  const needsCaptcha = Boolean(src?.auth?.password_captcha)
+  const captchaCode = pwdCaptchaCode.value.trim()
+  if (
+    !src ||
+    !props.runPluginAuth ||
+    !username ||
+    !password ||
+    (needsCaptcha && !captchaCode) ||
+    pwdSubmitting.value
+  ) {
+    return
+  }
   const sourceId = src.id
   const currentSession = sessionSeq
   const seq = ++actionSeq
@@ -547,6 +671,8 @@ async function handlePasswordLogin(): Promise<void> {
       action: 'password_login',
       username,
       password,
+      captcha_id: needsCaptcha ? pwdCaptchaId.value || null : null,
+      captcha_code: needsCaptcha ? captchaCode : null,
     })
     if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     statusSeq += 1
@@ -555,6 +681,127 @@ async function handlePasswordLogin(): Promise<void> {
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
       pwdPassword.value = ''
+      pwdCaptchaCode.value = ''
+      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
+      snackbar.show({
+        message: res.message || t('onlineSources.login.authSuccessToast'),
+      })
+    } else {
+      if (needsCaptcha) {
+        pwdCaptchaCode.value = ''
+        void fetchPasswordCaptcha()
+      }
+      snackbar.show({
+        message: res.message || t('onlineSources.login.authFailedToast'),
+        tone: 'error',
+      })
+    }
+  } catch (err) {
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    if (needsCaptcha) {
+      pwdCaptchaCode.value = ''
+      void fetchPasswordCaptcha()
+    }
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    if (currentSession === sessionSeq && seq === actionSeq) {
+      pwdSubmitting.value = false
+    }
+  }
+}
+
+function defaultOauthRedirectUri(): string {
+  if (typeof window === 'undefined') return 'https://localhost/oauth/callback'
+  return `${window.location.origin}/oauth/callback`
+}
+
+function parseOauthCallbackCodeAndState(raw: string): { code: string; state: string | null } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { code: '', state: null }
+  if (trimmed.includes('code=')) {
+    try {
+      const parsed = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+        ? new URL(trimmed)
+        : new URL(trimmed.startsWith('?') ? trimmed : `?${trimmed}`, 'http://localhost')
+      const code = parsed.searchParams.get('code')?.trim() ?? ''
+      const state = parsed.searchParams.get('state')?.trim() || oauthState.value || null
+      if (code) return { code, state }
+    } catch {
+      // fall back to raw code
+    }
+  }
+  return { code: trimmed, state: oauthState.value || null }
+}
+
+async function handleStartOauth(): Promise<void> {
+  const src = props.source
+  if (!src || !props.runPluginAuth || !src.auth?.oauth || oauthStarting.value) return
+  const sourceId = src.id
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
+  oauthStarting.value = true
+  try {
+    const res = await props.runPluginAuth(sourceId, {
+      action: 'oauth_start',
+      redirect_uri: defaultOauthRedirectUri(),
+    })
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    oauthUrl.value = res.oauth_url ?? ''
+    oauthState.value = res.oauth_state ?? ''
+    if (res.ok && oauthUrl.value && isSafeHttpUrl(oauthUrl.value)) {
+      window.open(oauthUrl.value, '_blank', 'noopener,noreferrer')
+      snackbar.show({ message: res.message || t('onlineSources.login.oauthOpenedToast') })
+    } else if (!isSafeHttpUrl(oauthUrl.value)) {
+      snackbar.show({ message: t('onlineSources.login.blockedExternalUrl'), tone: 'error' })
+    } else {
+      snackbar.show({
+        message: res.message || t('onlineSources.login.authFailedToast'),
+        tone: 'error',
+      })
+    }
+  } catch (err) {
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    if (currentSession === sessionSeq && seq === actionSeq) {
+      oauthStarting.value = false
+    }
+  }
+}
+
+async function handleCopyOauthUrl(): Promise<void> {
+  if (!oauthUrl.value) return
+  try {
+    await navigator.clipboard.writeText(oauthUrl.value)
+    snackbar.show({ message: t('common.copied') })
+  } catch {
+    snackbar.show({ message: t('onlineSources.edit.copyFailed'), tone: 'error' })
+  }
+}
+
+async function handleExchangeOauth(): Promise<void> {
+  const src = props.source
+  const { code, state } = parseOauthCallbackCodeAndState(oauthCallbackInput.value)
+  if (!src || !props.runPluginAuth || !code || oauthExchanging.value) return
+  const sourceId = src.id
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
+  oauthExchanging.value = true
+  try {
+    const res = await props.runPluginAuth(sourceId, {
+      action: 'oauth_exchange',
+      code,
+      state,
+      redirect_uri: defaultOauthRedirectUri(),
+    })
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    statusSeq += 1
+    loadingStatus.value = false
+    emit('updated', res.source)
+    if (res.ok) {
+      if (res.profile) authProfile.value = res.profile
+      oauthCallbackInput.value = ''
+      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
       snackbar.show({
         message: res.message || t('onlineSources.login.authSuccessToast'),
       })
@@ -569,7 +816,7 @@ async function handlePasswordLogin(): Promise<void> {
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
     if (currentSession === sessionSeq && seq === actionSeq) {
-      pwdSubmitting.value = false
+      oauthExchanging.value = false
     }
   }
 }
@@ -594,6 +841,7 @@ async function handleCookieLogin(): Promise<void> {
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
       cookieInput.value = ''
+      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
       snackbar.show({
         message: res.message || t('onlineSources.login.authSuccessToast'),
       })
@@ -627,6 +875,7 @@ async function handleContractLogout(): Promise<void> {
     loadingStatus.value = false
     authProfile.value = res.profile ?? { logged_in: false }
     emit('updated', res.source)
+    emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
     snackbar.show({
       message: res.message || t('onlineSources.login.loggedOutToast'),
     })
@@ -1002,13 +1251,108 @@ watch(
                 :placeholder="t('onlineSources.login.passwordPlaceholder')"
               />
             </div>
+
+            <div v-if="source.auth?.password_captcha">
+              <label class="mb-1 block text-xs text-on-surface-variant">
+                {{ t('onlineSources.login.captchaLabel') }}
+              </label>
+              <div class="flex items-center gap-2.5">
+                <input
+                  v-model="pwdCaptchaCode"
+                  type="text"
+                  autocomplete="off"
+                  class="md-input h-10 min-w-0 flex-1 text-sm"
+                  :placeholder="t('onlineSources.login.captchaPlaceholder')"
+                />
+                <button
+                  type="button"
+                  :disabled="pwdCaptchaLoading"
+                  :title="t('onlineSources.login.captchaRefreshTitle')"
+                  class="flex h-10 w-32 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-corner-md border border-outline-variant bg-white px-1"
+                  @click="fetchPasswordCaptcha"
+                >
+                  <LuLoader2
+                    v-if="pwdCaptchaLoading"
+                    class="h-4 w-4 animate-spin text-primary"
+                  />
+                  <img
+                    v-else-if="resolvedCaptchaImage"
+                    :src="resolvedCaptchaImage"
+                    alt="Captcha"
+                    class="h-full w-full object-contain select-none"
+                  />
+                  <span v-else class="flex items-center gap-1 text-xs text-neutral-600">
+                    <LuRefreshCw class="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <button
               type="submit"
-              :disabled="!pwdUsername.trim() || !pwdPassword || pwdSubmitting"
+              :disabled="
+                !pwdUsername.trim() ||
+                !pwdPassword ||
+                (Boolean(source.auth?.password_captcha) && !pwdCaptchaCode.trim()) ||
+                pwdSubmitting
+              "
               class="md-btn md-btn-filled md-state mt-1 w-full justify-center"
             >
               <LuLoader2 v-if="pwdSubmitting" class="h-4 w-4 animate-spin" />
               <span>{{ t('onlineSources.login.submitLoginBtn') }}</span>
+            </button>
+          </form>
+
+          <!-- OAuth2 / PKCE Tab -->
+          <form
+            v-else-if="activeAuthTab === 'oauth' && source.auth?.oauth"
+            data-contract-auth-oauth
+            class="flex flex-col gap-3"
+            @submit.prevent="handleExchangeOauth"
+          >
+            <p class="text-body-small text-on-surface-variant">
+              {{ t('onlineSources.login.oauthHint') }}
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                :disabled="oauthStarting"
+                class="md-btn md-btn-tonal md-state flex-1 justify-center"
+                @click="handleStartOauth"
+              >
+                <LuLoader2 v-if="oauthStarting" class="h-4 w-4 animate-spin" />
+                <LuExternalLink v-else class="h-4 w-4" />
+                <span>{{ t('onlineSources.login.oauthStartBtn') }}</span>
+              </button>
+              <button
+                v-if="oauthUrl"
+                type="button"
+                class="md-btn md-btn-text md-state shrink-0"
+                @click="handleCopyOauthUrl"
+              >
+                <LuCopy class="h-4 w-4" />
+                <span>{{ t('onlineSources.login.oauthCopyLinkBtn') }}</span>
+              </button>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-on-surface-variant">
+                {{ t('onlineSources.login.oauthCallbackLabel') }}
+              </label>
+              <input
+                v-model="oauthCallbackInput"
+                type="text"
+                autocomplete="off"
+                class="md-input h-10 w-full font-mono text-xs"
+                :placeholder="t('onlineSources.login.oauthCallbackPlaceholder')"
+              />
+            </div>
+            <button
+              type="submit"
+              :disabled="!oauthCallbackInput.trim() || oauthExchanging"
+              class="md-btn md-btn-filled md-state w-full justify-center"
+            >
+              <LuLoader2 v-if="oauthExchanging" class="h-4 w-4 animate-spin" />
+              <span>{{ t('onlineSources.login.oauthSubmitBtn') }}</span>
             </button>
           </form>
 
@@ -1054,59 +1398,135 @@ watch(
         </div>
 
         <div class="flex flex-col gap-3">
-          <div
-            v-for="field in settingsSchema"
-            :key="field.key"
-            class="flex flex-col gap-1"
-          >
+          <template v-for="(field, fIdx) in settingsSchema" :key="field.key || `group-${fIdx}`">
+            <!-- Group Container -->
             <div
-              v-if="field.type === 'switch'"
-              class="flex items-center justify-between gap-3 py-1"
+              v-if="field.type === 'group'"
+              data-plugin-settings-group
+              class="flex flex-col gap-2.5 rounded-corner-md bg-surface-container-high/70 p-3.5"
             >
-              <div class="min-w-0">
-                <p class="text-body-medium text-on-surface">{{ field.label }}</p>
+              <div v-if="field.label || field.description">
+                <p v-if="field.label" class="text-label-large text-on-surface">
+                  {{ field.label }}
+                </p>
                 <p v-if="field.description" class="text-body-small text-on-surface-variant">
                   {{ field.description }}
                 </p>
               </div>
-              <MdSwitch
-                :model-value="Boolean(settingsDraft[field.key])"
-                @update:model-value="settingsDraft[field.key] = $event"
-              />
+
+              <div
+                v-for="subField in field.items ?? []"
+                :key="subField.key"
+                class="flex flex-col gap-1"
+              >
+                <div
+                  v-if="subField.type === 'switch'"
+                  class="flex items-center justify-between gap-3 py-1"
+                >
+                  <div class="min-w-0">
+                    <p class="text-body-medium text-on-surface">{{ subField.label }}</p>
+                    <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                      {{ subField.description }}
+                    </p>
+                  </div>
+                  <MdSwitch
+                    :model-value="Boolean(settingsDraft[subField.key])"
+                    @update:model-value="settingsDraft[subField.key] = $event"
+                  />
+                </div>
+
+                <template v-else-if="subField.type === 'select'">
+                  <label class="text-label-medium text-on-surface-variant">
+                    {{ subField.label }}
+                  </label>
+                  <MdSelect
+                    :model-value="String(settingsDraft[subField.key] ?? '')"
+                    :options="selectOptionsFor(subField)"
+                    size="sm"
+                    @update:model-value="settingsDraft[subField.key] = $event"
+                  />
+                  <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                    {{ subField.description }}
+                  </p>
+                </template>
+
+                <template v-else>
+                  <label class="text-label-medium text-on-surface-variant">
+                    {{ subField.label }}
+                  </label>
+                  <input
+                    :value="String(settingsDraft[subField.key] ?? '')"
+                    :type="subField.type === 'password' ? 'password' : 'text'"
+                    :autocomplete="subField.type === 'password' ? 'off' : undefined"
+                    :placeholder="subField.placeholder || ''"
+                    class="md-input h-9 w-full text-xs"
+                    @input="settingsDraft[subField.key] = ($event.target as HTMLInputElement).value"
+                  />
+                  <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                    {{ subField.description }}
+                  </p>
+                </template>
+              </div>
+
+              <p
+                v-if="field.footer"
+                class="border-t border-outline-variant/40 pt-2 text-xs text-on-surface-variant"
+              >
+                {{ field.footer }}
+              </p>
             </div>
 
-            <template v-else-if="field.type === 'select'">
-              <label class="text-label-medium text-on-surface-variant">
-                {{ field.label }}
-              </label>
-              <MdSelect
-                :model-value="String(settingsDraft[field.key] ?? '')"
-                :options="selectOptionsFor(field)"
-                size="sm"
-                @update:model-value="settingsDraft[field.key] = $event"
-              />
-              <p v-if="field.description" class="text-body-small text-on-surface-variant">
-                {{ field.description }}
-              </p>
-            </template>
+            <!-- Flat Leaf Field -->
+            <div v-else class="flex flex-col gap-1">
+              <div
+                v-if="field.type === 'switch'"
+                class="flex items-center justify-between gap-3 py-1"
+              >
+                <div class="min-w-0">
+                  <p class="text-body-medium text-on-surface">{{ field.label }}</p>
+                  <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                    {{ field.description }}
+                  </p>
+                </div>
+                <MdSwitch
+                  :model-value="Boolean(settingsDraft[field.key])"
+                  @update:model-value="settingsDraft[field.key] = $event"
+                />
+              </div>
 
-            <template v-else>
-              <label class="text-label-medium text-on-surface-variant">
-                {{ field.label }}
-              </label>
-              <input
-                :value="String(settingsDraft[field.key] ?? '')"
-                :type="field.type === 'password' ? 'password' : 'text'"
-                :autocomplete="field.type === 'password' ? 'off' : undefined"
-                :placeholder="field.placeholder || ''"
-                class="md-input h-9 w-full text-xs"
-                @input="settingsDraft[field.key] = ($event.target as HTMLInputElement).value"
-              />
-              <p v-if="field.description" class="text-body-small text-on-surface-variant">
-                {{ field.description }}
-              </p>
-            </template>
-          </div>
+              <template v-else-if="field.type === 'select'">
+                <label class="text-label-medium text-on-surface-variant">
+                  {{ field.label }}
+                </label>
+                <MdSelect
+                  :model-value="String(settingsDraft[field.key] ?? '')"
+                  :options="selectOptionsFor(field)"
+                  size="sm"
+                  @update:model-value="settingsDraft[field.key] = $event"
+                />
+                <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                  {{ field.description }}
+                </p>
+              </template>
+
+              <template v-else>
+                <label class="text-label-medium text-on-surface-variant">
+                  {{ field.label }}
+                </label>
+                <input
+                  :value="String(settingsDraft[field.key] ?? '')"
+                  :type="field.type === 'password' ? 'password' : 'text'"
+                  :autocomplete="field.type === 'password' ? 'off' : undefined"
+                  :placeholder="field.placeholder || ''"
+                  class="md-input h-9 w-full text-xs"
+                  @input="settingsDraft[field.key] = ($event.target as HTMLInputElement).value"
+                />
+                <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                  {{ field.description }}
+                </p>
+              </template>
+            </div>
+          </template>
         </div>
 
         <div class="flex justify-end pt-1">

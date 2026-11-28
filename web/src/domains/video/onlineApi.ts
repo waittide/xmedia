@@ -7,6 +7,7 @@ import {
   type ExecutionDiagnostics,
   type OnlineSourceManagerAdapter,
   type OnlineSourceSummaryDto,
+  type PluginHomeSectionDto,
 } from '@/components/online-sources/types'
 import type { ShowDetailDto, VideoSummaryDto } from './types'
 
@@ -124,6 +125,14 @@ export interface OnlineVideoBrowseResponseDto {
   total: number | null
   page: number
   page_count: number | null
+  diagnostics: ExecutionDiagnostics
+}
+
+export interface OnlineVideoHomeResponseDto {
+  source_id: string
+  source_name: string
+  has_home: boolean
+  sections: PluginHomeSectionDto<OnlineVideoSummary>[]
   diagnostics: ExecutionDiagnostics
 }
 
@@ -352,7 +361,7 @@ export const onlineVideoApi = {
     keyword: string,
     sourceIds?: string[],
     page = 1,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; filters?: Record<string, unknown> | null },
   ): Promise<OnlineVideoSearchResponseDto> =>
     requestJson('/video/online/search', {
       method: 'POST',
@@ -360,7 +369,19 @@ export const onlineVideoApi = {
         keyword,
         source_ids: sourceIds && sourceIds.length > 0 ? sourceIds : null,
         page,
+        filters:
+          options?.filters && Object.keys(options.filters).length > 0 ? options.filters : null,
       }),
+      signal: options?.signal,
+    }),
+
+  fetchHome: (
+    sourceId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<OnlineVideoHomeResponseDto> =>
+    requestJson('/video/online/home', {
+      method: 'POST',
+      body: JSON.stringify({ source_id: sourceId }),
       signal: options?.signal,
     }),
 

@@ -1,9 +1,10 @@
 <script setup lang="ts" generic="S extends OnlineSourceSummaryDto">
-import { computed, toRef } from 'vue'
+import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import OnlineSourceCard from './OnlineSourceCard.vue'
 import OnlineSourceLoginModal from './OnlineSourceLoginModal.vue'
 import OnlineSourceOverflowMenu from './OnlineSourceOverflowMenu.vue'
+import OnlineSourceRepoModal from './OnlineSourceRepoModal.vue'
 import OnlineSourceToolbar from './OnlineSourceToolbar.vue'
 import type { OnlineSourceManagerAdapter, OnlineSourceSummaryDto } from './types'
 import { useOnlineSourceManager } from './useOnlineSourceManager'
@@ -84,6 +85,11 @@ const menuExportUrl = computed(() =>
   openMenuSource.value ? props.adapter.exportSourceUrl(openMenuSource.value.id) : '',
 )
 
+const repoModalOpen = ref(false)
+const hasRepoMarket = computed(() =>
+  Boolean(props.adapter.fetchRepoCatalog && props.adapter.installRepoPlugins),
+)
+
 function closeEditSheet(): void {
   editSheetSource.value = null
 }
@@ -115,12 +121,14 @@ function closeDebugSheet(): void {
       :import-json-text="importJsonText"
       :importing="importing"
       :import-error="importError"
+      :has-repo-market="hasRepoMarket"
       @update:search-query="searchQuery = $event"
       @update:status-filter="statusFilter = $event"
       @update:group-filter="groupFilter = $event"
       @update:show-import-box="showImportBox = $event"
       @update:import-json-text="importJsonText = $event"
       @toggle-selection-mode="toggleSelectionMode"
+      @open-repo-market="repoModalOpen = true"
       @file-selected="handleFileSelected"
       @submit-import="handleImportSubmit"
       @toggle-select-all="toggleSelectAllFiltered"
@@ -209,6 +217,15 @@ function closeDebugSheet(): void {
       :build-proxy-image-url="adapter.buildProxyImageUrl"
       @close="loginModalSource = null"
       @updated="handleSourceUpdated"
+    />
+
+    <OnlineSourceRepoModal
+      v-if="hasRepoMarket"
+      :open="repoModalOpen"
+      :domain-label="domainLabel"
+      :adapter="adapter"
+      @close="repoModalOpen = false"
+      @installed="emit('refresh')"
     />
 
     <slot

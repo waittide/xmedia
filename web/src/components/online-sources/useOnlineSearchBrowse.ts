@@ -8,6 +8,7 @@ import {
   type Ref,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   useOnlineItemStates,
   type MediaItemVM,
@@ -19,23 +20,51 @@ import {
   hydrateMediaItemVMWithState,
   isAbortError,
   type OnlineBrowseCategory,
+  type OnlineHomeSectionVM,
   type OnlineSearchBrowseAdapter,
   type OnlineSearchErrorItem,
   type UseOnlineSearchBrowseOptions,
   type UseOnlineSearchBrowseReturn,
 } from './onlineSearchBrowseTypes'
-import { extractApiError, type OnlineSourceSummaryDto } from './types'
+import { navigateToResolvedPluginUrl } from './resolveUrlNavigation'
+import {
+  extractApiError,
+  isSafeHttpUrl,
+  onlineAuthRefreshTick,
+  type OnlineSourceSummaryDto,
+  type PluginFilterFieldDto,
+  type PluginHomeSectionDto,
+} from './types'
 
 export type {
   OnlineBrowseCategory,
   OnlineBrowseResultPage,
   OnlineExploreCategoriesResult,
+  OnlineHomeSectionVM,
   OnlineSearchBrowseAdapter,
   OnlineSearchErrorItem,
   OnlineSearchResultPage,
   UseOnlineSearchBrowseOptions,
   UseOnlineSearchBrowseReturn,
 } from './onlineSearchBrowseTypes'
+
+function isFilterValueActive(val: unknown): boolean {
+  if (val === null || val === undefined || val === '' || val === false) return false
+  if (Array.isArray(val)) return val.length > 0
+  if (typeof val === 'object') {
+    const rec = val as Record<string, unknown>
+    if ('included' in rec || 'excluded' in rec) {
+      const inc = Array.isArray(rec.included) ? rec.included.length : 0
+      const exc = Array.isArray(rec.excluded) ? rec.excluded.length : 0
+      return inc > 0 || exc > 0
+    }
+    if ('value' in rec) {
+      return Boolean(rec.value !== undefined && rec.value !== null && String(rec.value) !== '')
+    }
+    return Object.keys(rec).length > 0
+  }
+  return true
+}
 
 export function useOnlineSearchBrowse<
   T,
@@ -46,8 +75,15 @@ export function useOnlineSearchBrowse<
 ): UseOnlineSearchBrowseReturn<T, S> {
   const snackbar = useSnackbarStore()
   const { t } = useI18n()
+  let router: ReturnType<typeof useRouter> | null = null
+  try {
+    router = useRouter()
+  } catch {
+    router = null
+  }
 
-  const autoExploreOnEmpty = adapter.autoExploreOnEmpty ?? Boolean(adapter.browse)
+  const autoExploreOnEmpty =
+    adapter.autoExploreOnEmpty ?? Boolean(adapter.browse || adapter.fetchHome)
   const defaultExploreFirstSource = adapter.defaultExploreFirstSource ?? true
   const debounceMs = adapter.debounceMs ?? 250
   const autoInit = adapter.autoInit ?? true
@@ -66,6 +102,8 @@ export function useOnlineSearchBrowse<
   const hasSearched = ref(false)
   const lastSearchKeyword = ref('')
   const lastSearchSourceIds = ref<string[]>([])
+  const lastSearchFilters = ref<Record<string, unknown> | null>(null)
+  const searchFilters = ref<Record<string, unknown>>({})
   const searchResults = ref<T[]>([]) as Ref<T[]>
   const searchErrors = ref<OnlineSearchErrorItem[]>([])
   const searchToasts = ref<string[]>([])
@@ -77,8 +115,9 @@ export function useOnlineSearchBrowse<
   const browseCategories = ref<OnlineBrowseCategory[]>([])
   const activeCategoryId = ref<string | null>(null)
   const browseItems = ref<T[]>([]) as Ref<T[]>
+  const homeSections = ref<PluginHomeSectionDto<T>[]>([]) as Ref<PluginHomeSectionDto<T>[]>
   const browseError = ref<string | null>(null)
-  const exploreSupported = ref(Boolean(adapter.browse))
+  const exploreSupported = ref(Boolean(adapter.browse || adapter.fetchHome))
   const exploreActivated = ref(autoExploreOnEmpty)
 
   let initSeq = 0
@@ -93,8 +132,37 @@ export function useOnlineSearchBrowse<
 
   const enabledSources = computed(() => sources.value.filter((s) => s.enabled))
 
+  const activeSingleSource = computed<S | null>(() => {
+    if (selectedSourceIds.value.length === 1) {
+      return enabledSources.value.find((s) => s.id === selectedSourceIds.value[0]) ?? null
+    }
+    if (selectedSourceIds.value.length === 0 && enabledSources.value.length === 1) {
+      return enabledSources.value[0] ?? null
+    }
+    return null
+  })
+
+  const activeFiltersSchema = computed<PluginFilterFieldDto[]>(
+    () => activeSingleSource.value?.filters_schema ?? [],
+  )
+
+  const normalizedActiveFilters = computed<Record<string, unknown>>(() => {
+    const schema = activeFiltersSchema.value
+    if (schema.length === 0) return {}
+    const validKeys = new Set(schema.map((f) => f.key))
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(searchFilters.value)) {
+      if (validKeys.has(k) && isFilterValueActive(v)) {
+        out[k] = v
+      }
+    }
+    return out
+  })
+
+  const activeFilterCount = computed(() => Object.keys(normalizedActiveFilters.value).length)
+
   const activeBrowseSourceId = computed<string | null>(() => {
-    if (!adapter.browse) return null
+    if (!adapter.browse && !adapter.fetchHome) return null
     if (selectedSourceIds.value.length === 1) {
       return selectedSourceIds.value[0] ?? null
     }
@@ -109,7 +177,7 @@ export function useOnlineSearchBrowse<
 
   const showBrowseView = computed(
     () =>
-      Boolean(adapter.browse) &&
+      Boolean(adapter.browse || adapter.fetchHome) &&
       exploreActivated.value &&
       !hasSearched.value &&
       keyword.value.trim() === '' &&
@@ -117,9 +185,34 @@ export function useOnlineSearchBrowse<
       activeBrowseSourceId.value !== null,
   )
 
-  const displayItems = computed<T[]>(() =>
-    hasSearched.value ? searchResults.value : browseItems.value,
+  const showHomeView = computed(
+    () =>
+      showBrowseView.value &&
+      activeCategoryId.value === null &&
+      homeSections.value.length > 0,
   )
+
+  const flattenedHomeItems = computed<T[]>(() => {
+    if (!showHomeView.value) return []
+    const seen = new Set<string>()
+    const out: T[] = []
+    for (const sec of homeSections.value) {
+      for (const item of sec.items) {
+        const k = adapter.getItemKey(item)
+        if (!seen.has(k)) {
+          seen.add(k)
+          out.push(item)
+        }
+      }
+    }
+    return out
+  })
+
+  const displayItems = computed<T[]>(() => {
+    if (hasSearched.value) return searchResults.value
+    if (showHomeView.value) return flattenedHomeItems.value
+    return browseItems.value
+  })
 
   const trackedRefs = computed<TrackedItemRef[]>(() => {
     if (!adapter.toTrackedRef) return []
@@ -135,13 +228,27 @@ export function useOnlineSearchBrowse<
     autoLoad: false,
   })
 
+  function mapSingleItemVM(item: T): MediaItemVM {
+    const tracked = adapter.toTrackedRef ? adapter.toTrackedRef(item) : null
+    const state = tracked ? itemStates.getState(tracked) : null
+    return hydrateMediaItemVMWithState(adapter.toMediaItemVM!(item, state), state)
+  }
+
   const displayVMs = computed<MediaItemVM[]>(() => {
     if (!adapter.toMediaItemVM) return []
-    return displayItems.value.map((item) => {
-      const tracked = adapter.toTrackedRef ? adapter.toTrackedRef(item) : null
-      const state = tracked ? itemStates.getState(tracked) : null
-      return hydrateMediaItemVMWithState(adapter.toMediaItemVM!(item, state), state)
-    })
+    return displayItems.value.map(mapSingleItemVM)
+  })
+
+  const homeSectionVMs = computed<OnlineHomeSectionVM[]>(() => {
+    if (!adapter.toMediaItemVM || !showHomeView.value) return []
+    return homeSections.value.map((sec, idx) => ({
+      id: sec.id || `sec-${idx}`,
+      title: sec.title,
+      subtitle: sec.subtitle ?? null,
+      style: sec.style || 'scroller',
+      moreCategoryId: sec.more_category_id ?? null,
+      items: sec.items.map(mapSingleItemVM),
+    }))
   })
 
   const isBusy = computed(
@@ -151,7 +258,11 @@ export function useOnlineSearchBrowse<
     () => searching.value || (browsing.value && displayItems.value.length === 0),
   )
   const activeHasMore = computed(() =>
-    hasSearched.value ? hasMoreResults.value : hasMoreBrowse.value,
+    hasSearched.value
+      ? hasMoreResults.value
+      : showHomeView.value
+        ? false
+        : hasMoreBrowse.value,
   )
   const activeLoadingMore = computed(() =>
     hasSearched.value ? loadingMore.value : loadingMoreBrowse.value,
@@ -198,6 +309,7 @@ export function useOnlineSearchBrowse<
     hasSearched.value = false
     lastSearchKeyword.value = ''
     lastSearchSourceIds.value = []
+    lastSearchFilters.value = null
     searchPage.value = 1
     searchResults.value = []
     searchErrors.value = []
@@ -215,6 +327,7 @@ export function useOnlineSearchBrowse<
     activeCategoryId.value = null
     browseCategories.value = []
     browseItems.value = []
+    homeSections.value = []
     browseError.value = null
   }
 
@@ -230,9 +343,10 @@ export function useOnlineSearchBrowse<
     mode: 'replace' | 'append',
     fetchCategories = false,
   ): Promise<void> {
-    if (!adapter.browse) return
+    if (!adapter.browse && !adapter.fetchHome) return
     if (mode === 'append' && (browsing.value || loadingMoreBrowse.value)) return
 
+    const targetSource = enabledSources.value.find((s) => s.id === sourceId) ?? null
     const seq = ++browseSeq
     if (mode === 'replace') abortBrowse()
     const controller = new AbortController()
@@ -246,9 +360,80 @@ export function useOnlineSearchBrowse<
       loadingMoreBrowse.value = false
       browseError.value = null
       activeCategoryId.value = categoryId
+      if (categoryId !== null) {
+        homeSections.value = []
+      }
     }
 
     try {
+      // Seed categories immediately from manifest if available
+      if (
+        fetchCategories &&
+        targetSource?.explore_categories &&
+        targetSource.explore_categories.length > 0
+      ) {
+        browseCategories.value = targetSource.explore_categories.map((cat) => ({
+          id: cat.id,
+          name: cat.title,
+          url: cat.id,
+        }))
+      }
+
+      // 1. Try multi-section Discovery Home (`getHome`) when on default root tab (`categoryId === null`)
+      if (
+        mode === 'replace' &&
+        page === 1 &&
+        categoryId === null &&
+        adapter.fetchHome &&
+        targetSource?.has_home
+      ) {
+        const homeRes = await adapter.fetchHome(sourceId, controller.signal)
+        if (disposed || seq !== browseSeq) return
+        if (homeRes.hasHome && homeRes.sections.length > 0) {
+          homeSections.value = homeRes.sections
+          browseItems.value = []
+          hasMoreBrowse.value = false
+          browsePage.value = 1
+          exploreSupported.value = true
+          if (
+            fetchCategories &&
+            browseCategories.value.length === 0 &&
+            adapter.listCategories
+          ) {
+            try {
+              const catRes = await adapter.listCategories(sourceId, controller.signal)
+              if (!disposed && seq === browseSeq) {
+                browseCategories.value = catRes.categories ?? []
+              }
+            } catch {
+              // keep home sections even if category list call fails
+            }
+          }
+          return
+        }
+        homeSections.value = []
+      }
+
+      if (!adapter.browse) {
+        browseItems.value = []
+        hasMoreBrowse.value = false
+        return
+      }
+
+      // Skip network call if manifest explicitly declares neither explore nor categories
+      if (
+        targetSource &&
+        targetSource.has_explore === false &&
+        (!targetSource.explore_categories || targetSource.explore_categories.length === 0) &&
+        !adapter.listCategories
+      ) {
+        browseCategories.value = []
+        browseItems.value = []
+        hasMoreBrowse.value = false
+        exploreSupported.value = false
+        return
+      }
+
       if (fetchCategories && adapter.listCategories) {
         browseCategories.value = []
         const catRes = await adapter.listCategories(sourceId, controller.signal)
@@ -324,8 +509,16 @@ export function useOnlineSearchBrowse<
         : lastSearchKeyword.value || keyword.value
     ).trim()
 
-    if (!kw || enabledSources.value.length === 0) {
-      if (!kw) {
+    const currentFilters =
+      mode === 'replace' && page === 1
+        ? { ...normalizedActiveFilters.value }
+        : lastSearchFilters.value
+          ? { ...lastSearchFilters.value }
+          : {}
+    const hasFilters = Object.keys(currentFilters).length > 0
+
+    if ((!kw && !hasFilters) || enabledSources.value.length === 0) {
+      if (!kw && !hasFilters) {
         resetSearchState()
         if (autoExploreOnEmpty && activeBrowseSourceId.value) {
           await runBrowse(activeBrowseSourceId.value, activeCategoryId.value, 1, 'replace', true)
@@ -338,7 +531,9 @@ export function useOnlineSearchBrowse<
 
     const srcIds =
       mode === 'replace' && page === 1
-        ? [...selectedSourceIds.value]
+        ? activeSingleSource.value && hasFilters && selectedSourceIds.value.length === 0
+          ? [activeSingleSource.value.id]
+          : [...selectedSourceIds.value]
         : [...lastSearchSourceIds.value]
 
     const seq = ++searchSeq
@@ -346,8 +541,44 @@ export function useOnlineSearchBrowse<
     const controller = new AbortController()
     searchAbort = controller
 
+    // Deep-link URL interception (`resolveUrl`) on page 1 when keyword is an http(s) URL
+    if (
+      mode === 'replace' &&
+      page === 1 &&
+      kw &&
+      isSafeHttpUrl(kw) &&
+      adapter.resolveUrl &&
+      enabledSources.value.some((s) => s.has_url_resolver)
+    ) {
+      searching.value = true
+      try {
+        const preferredSourceId = srcIds.length === 1 ? (srcIds[0] ?? null) : null
+        const resolved = await adapter.resolveUrl(kw, preferredSourceId, controller.signal)
+        if (disposed || seq !== searchSeq) return
+        if (resolved) {
+          searching.value = false
+          snackbar.show({
+            message: t('onlineSearch.openResolvedUrlToast', {
+              name: resolved.title || resolved.source_name,
+            }),
+          })
+          const handled = adapter.onResolvedUrl
+            ? await adapter.onResolvedUrl(resolved)
+            : false
+          if (!handled && router) {
+            await navigateToResolvedPluginUrl(router, resolved)
+          }
+          return
+        }
+      } catch (err) {
+        if (disposed || seq !== searchSeq || isAbortError(err)) return
+        // Fall through to regular search if URL resolution fails
+      }
+    }
+
     lastSearchKeyword.value = kw
     lastSearchSourceIds.value = srcIds
+    lastSearchFilters.value = hasFilters ? currentFilters : null
 
     if (mode === 'append') {
       loadingMore.value = true
@@ -366,6 +597,7 @@ export function useOnlineSearchBrowse<
         keyword: kw,
         sourceIds: srcIds,
         page,
+        filters: hasFilters ? currentFilters : null,
         signal: controller.signal,
       })
       if (disposed || seq !== searchSeq) return
@@ -499,8 +731,36 @@ export function useOnlineSearchBrowse<
     await runSearch(1, 'replace')
   }
 
+  function setFilterValue(key: string, value: unknown): void {
+    const next = { ...searchFilters.value }
+    if (!isFilterValueActive(value)) {
+      delete next[key]
+    } else {
+      next[key] = value
+    }
+    searchFilters.value = next
+  }
+
+  function resetFilters(): void {
+    if (Object.keys(searchFilters.value).length === 0) return
+    searchFilters.value = {}
+    if (keyword.value.trim()) {
+      void runSearch(1, 'replace')
+    } else if (hasSearched.value) {
+      resetSearchState()
+      if (autoExploreOnEmpty && activeBrowseSourceId.value) {
+        void runBrowse(activeBrowseSourceId.value, activeCategoryId.value, 1, 'replace', true)
+      }
+    }
+  }
+
+  async function applyFilters(): Promise<void> {
+    await runSearch(1, 'replace')
+  }
+
   function applySourceSelection(next: string[]): void {
     selectedSourceIds.value = next
+    searchFilters.value = {}
     notifySourceIdChange(next.length === 1 ? (next[0] ?? null) : null)
 
     if (keyword.value.trim()) {
@@ -635,6 +895,28 @@ export function useOnlineSearchBrowse<
     )
   }
 
+  watch(onlineAuthRefreshTick, () => {
+    if (disposed) return
+    void adapter
+      .listSources()
+      .then((list) => {
+        if (disposed) return
+        sources.value = list
+        if (hasSearched.value) {
+          void runSearch(1, 'replace')
+        } else if (showBrowseView.value && activeBrowseSourceId.value) {
+          void runBrowse(
+            activeBrowseSourceId.value,
+            activeCategoryId.value,
+            1,
+            'replace',
+            true,
+          )
+        }
+      })
+      .catch(() => {})
+  })
+
   if (autoInit) {
     onMounted(() => {
       void init()
@@ -678,6 +960,12 @@ export function useOnlineSearchBrowse<
     browseError,
     exploreSupported,
     showBrowseView,
+    showHomeView,
+    homeSections,
+    homeSectionVMs,
+    activeFiltersSchema,
+    searchFilters,
+    activeFilterCount,
     displayItems,
     displayVMs,
     itemStates,
@@ -691,6 +979,9 @@ export function useOnlineSearchBrowse<
     submitSearch,
     clearSearch,
     retrySearch,
+    setFilterValue,
+    resetFilters,
+    applyFilters,
     toggleSource,
     selectSingleSource,
     clearSourceFilter,

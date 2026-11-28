@@ -10,6 +10,7 @@ import {
   type ImportSourcesReportDto,
   type OnlineSourceManagerAdapter,
   type OnlineSourceSummaryDto,
+  type PluginHomeSectionDto,
   type SourceDebugStepDto,
 } from '@/components/online-sources/types'
 import { createDomainOnlineItemsApi, type OnlineItemDomain } from '@/sources'
@@ -106,6 +107,29 @@ export interface AggregatedSearchResponseDto {
   items: AggregatedSearchItemDto[]
   errors: SourceSearchErrorDto[]
   toasts: string[]
+}
+
+export interface BookExploreCategoryDto {
+  id: string
+  title: string
+}
+
+export interface OnlineBookExploreResponseDto {
+  source_id: string
+  source_name: string
+  page: number
+  has_explore: boolean
+  categories: BookExploreCategoryDto[]
+  items: AggregatedSearchItemDto[]
+  diagnostics: ExecutionDiagnostics
+}
+
+export interface OnlineBookHomeResponseDto {
+  source_id: string
+  source_name: string
+  has_home: boolean
+  sections: PluginHomeSectionDto<AggregatedSearchItemDto>[]
+  diagnostics: ExecutionDiagnostics
 }
 
 export interface OnlineBookDetail {
@@ -263,7 +287,7 @@ export const onlineBookApi = {
     keyword: string,
     sourceIds?: string[],
     page = 1,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; filters?: Record<string, unknown> | null },
   ): Promise<AggregatedSearchResponseDto> =>
     requestJson('/book/online/search', {
       method: 'POST',
@@ -271,7 +295,35 @@ export const onlineBookApi = {
         keyword,
         source_ids: sourceIds && sourceIds.length > 0 ? sourceIds : null,
         page,
+        filters:
+          options?.filters && Object.keys(options.filters).length > 0 ? options.filters : null,
       }),
+      signal: options?.signal,
+    }),
+
+  explore: (
+    sourceId: string,
+    categoryId?: string | null,
+    page = 1,
+    options?: { signal?: AbortSignal },
+  ): Promise<OnlineBookExploreResponseDto> =>
+    requestJson('/book/online/explore', {
+      method: 'POST',
+      body: JSON.stringify({
+        source_id: sourceId,
+        category_id: categoryId ?? null,
+        page,
+      }),
+      signal: options?.signal,
+    }),
+
+  fetchHome: (
+    sourceId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<OnlineBookHomeResponseDto> =>
+    requestJson('/book/online/home', {
+      method: 'POST',
+      body: JSON.stringify({ source_id: sourceId }),
       signal: options?.signal,
     }),
 

@@ -12,6 +12,7 @@ import {
   LuLoader2,
   LuPlus,
   LuSearch,
+  LuStore,
   LuTrash2,
   LuUpload,
   LuX,
@@ -37,6 +38,7 @@ defineProps<{
   importJsonText: string
   importing: boolean
   importError: string | null
+  hasRepoMarket?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   'update:showImportBox': [value: boolean]
   'update:importJsonText': [value: string]
   'toggle-selection-mode': []
+  'open-repo-market': []
   'file-selected': [ev: Event]
   'submit-import': []
   'toggle-select-all': []
@@ -67,6 +70,11 @@ function openPasteImportBox(): void {
 function triggerFileImport(): void {
   importMenuOpen.value = false
   fileInputRef.value?.click()
+}
+
+function triggerRepoMarket(): void {
+  importMenuOpen.value = false
+  emit('open-repo-market')
 }
 </script>
 
@@ -169,7 +177,26 @@ function triggerFileImport(): void {
             :title="t('onlineSources.toolbar.uploadFileTitle', { domain: domainLabel })"
             @select="triggerFileImport"
           />
+
+          <MdMenuItem
+            v-if="hasRepoMarket"
+            :icon="LuStore"
+            :label="t('onlineSources.toolbar.repoMarketOption')"
+            :title="t('onlineSources.toolbar.repoMarketTitle')"
+            @select="triggerRepoMarket"
+          />
         </MdMenu>
+
+        <button
+          v-if="hasRepoMarket && !selectionMode"
+          type="button"
+          class="md-btn md-btn-tonal md-state"
+          :title="t('onlineSources.toolbar.repoMarketTitle')"
+          @click="emit('open-repo-market')"
+        >
+          <LuStore class="h-4 w-4" />
+          <span>{{ t('onlineSources.toolbar.repoMarketBtn') }}</span>
+        </button>
       </div>
     </div>
 

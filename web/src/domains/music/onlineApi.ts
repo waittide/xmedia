@@ -7,6 +7,7 @@ import {
   type ExecutionDiagnostics,
   type OnlineSourceManagerAdapter,
   type OnlineSourceSummaryDto,
+  type PluginHomeSectionDto,
 } from '@/components/online-sources/types'
 import type { LyricLineDto, StructuredLyricsDto, TrackDto } from './types'
 
@@ -107,6 +108,14 @@ export interface OnlineMusicExploreResponseDto {
   source_id: string
   results: OnlineMusicTrackDto[]
   categories: MusicExploreCategoryDto[]
+  diagnostics: ExecutionDiagnostics
+}
+
+export interface OnlineMusicHomeResponseDto {
+  source_id: string
+  source_name: string
+  has_home: boolean
+  sections: PluginHomeSectionDto<OnlineMusicTrackDto>[]
   diagnostics: ExecutionDiagnostics
 }
 
@@ -287,7 +296,7 @@ export const onlineMusicApi = {
     sourceIds?: string[],
     page = 1,
     limit = 20,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; filters?: Record<string, unknown> | null },
   ): Promise<OnlineMusicSearchResponseDto> =>
     requestJson('/music/online/search', {
       method: 'POST',
@@ -296,7 +305,19 @@ export const onlineMusicApi = {
         source_ids: sourceIds && sourceIds.length > 0 ? sourceIds : null,
         page,
         limit,
+        filters:
+          options?.filters && Object.keys(options.filters).length > 0 ? options.filters : null,
       }),
+      signal: options?.signal,
+    }),
+
+  fetchHome: (
+    sourceId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<OnlineMusicHomeResponseDto> =>
+    requestJson('/music/online/home', {
+      method: 'POST',
+      body: JSON.stringify({ source_id: sourceId }),
       signal: options?.signal,
     }),
 

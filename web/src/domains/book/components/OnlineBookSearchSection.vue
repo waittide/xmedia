@@ -75,12 +75,18 @@ function resolveTrackedBookId(sourceId: string, bookUrl: string): string | undef
   return cachedInCatalog?.id
 }
 
+let cachedInitialExplore: {
+  sourceId: string
+  res: Awaited<ReturnType<typeof onlineBookApi.explore>>
+  ts: number
+} | null = null
+
 const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSummaryDto>(
   {
     domain: 'book',
     listSources: () => onlineBookApi.listSources(),
-    search: async ({ keyword, sourceIds, page, signal }) => {
-      const res = await onlineBookApi.search(keyword, sourceIds, page, { signal })
+    search: async ({ keyword, sourceIds, page, filters, signal }) => {
+      const res = await onlineBookApi.search(keyword, sourceIds, page, { signal, filters })
       return {
         results: res.items,
         page: res.page || page,
@@ -89,6 +95,55 @@ const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSum
         toasts: res.toasts,
       }
     },
+    listCategories: async (sourceId, signal) => {
+      const res = await onlineBookApi.explore(sourceId, null, 1, { signal })
+      cachedInitialExplore = { sourceId, res, ts: Date.now() }
+      return {
+        categories: (res.categories ?? []).map((cat) => ({
+          id: cat.id,
+          name: cat.title,
+          url: cat.id,
+        })),
+        hasExplore: res.has_explore,
+      }
+    },
+    browse: async ({ sourceId, category, page, signal }) => {
+      if (
+        !category &&
+        page === 1 &&
+        cachedInitialExplore &&
+        cachedInitialExplore.sourceId === sourceId &&
+        Date.now() - cachedInitialExplore.ts < 5000
+      ) {
+        const res = cachedInitialExplore.res
+        cachedInitialExplore = null
+        return {
+          results: res.items ?? [],
+          page: res.page || 1,
+          hasMore: (res.items?.length ?? 0) > 0,
+          sourceId: res.source_id,
+          sourceName: res.source_name,
+        }
+      }
+      cachedInitialExplore = null
+      const res = await onlineBookApi.explore(sourceId, category?.id ?? null, page, { signal })
+      return {
+        results: res.items ?? [],
+        page: res.page || page,
+        hasMore: (res.items?.length ?? 0) > 0,
+        sourceId: res.source_id,
+        sourceName: res.source_name,
+      }
+    },
+    fetchHome: async (sourceId, signal) => {
+      const res = await onlineBookApi.fetchHome(sourceId, { signal })
+      return {
+        hasHome: res.has_home,
+        sections: res.sections ?? [],
+      }
+    },
+    resolveUrl: (url, sourceId, signal) =>
+      onlineBookApi.resolvePluginUrl(url, sourceId, { signal }),
     getItemKey: (item) => itemNaturalKey(item.source_id, item.book.book_url),
     toTrackedRef: (item): TrackedItemRef => ({
       scope: 'online',
@@ -97,12 +152,16 @@ const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSum
       ref: item.book.book_url,
       hints: {
         title: item.book.name,
-        cover: item.book.cover_url ? buildOnlineCoverUrl(item.book.cover_url) || undefined : undefined,
+        cover: item.book.cover_url
+          ? buildOnlineCoverUrl(item.book.cover_url, item.source_id) || undefined
+          : undefined,
         author: item.book.author || undefined,
       },
     }),
     toMediaItemVM: (item, state?: OnlineItemSnapshot | null): MediaItemVM => {
-      const cover = item.book.cover_url ? buildOnlineCoverUrl(item.book.cover_url) || undefined : undefined
+      const cover = item.book.cover_url
+        ? buildOnlineCoverUrl(item.book.cover_url, item.source_id) || undefined
+        : undefined
       const trackedId = resolveTrackedBookId(item.source_id, item.book.book_url)
       const ref: TrackedItemRef = {
         scope: 'online',
@@ -145,7 +204,8 @@ const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSum
           : playRoute(ref),
       }
     },
-    autoExploreOnEmpty: false,
+    autoExploreOnEmpty: true,
+    defaultExploreFirstSource: true,
   },
   {
     keyword: () => props.keyword,
@@ -324,10 +384,20 @@ defineExpose({
       :enabled-sources="searchState.enabledSources.value"
       :selected-source-ids="searchState.selectedSourceIds.value"
       :searching="searchState.searching.value"
+      :browsing="searchState.browsing.value"
       :has-searched="searchState.hasSearched.value"
       :last-search-keyword="searchState.lastSearchKeyword.value"
       :search-errors="searchState.searchErrors.value"
       :search-toasts="searchState.searchToasts.value"
+      :show-browse-view="searchState.showBrowseView.value"
+      :show-home-view="searchState.showHomeView.value"
+      :home-sections="searchState.homeSectionVMs.value"
+      :filters-schema="searchState.activeFiltersSchema.value"
+      :filter-values="searchState.searchFilters.value"
+      :active-filter-count="searchState.activeFilterCount.value"
+      :browse-categories="searchState.browseCategories.value"
+      :active-category-id="searchState.activeCategoryId.value"
+      :browse-error="searchState.browseError.value"
       :items="searchState.displayVMs.value"
       item-aspect="poster"
       item-cover-style="book"
@@ -341,9 +411,15 @@ defineExpose({
       @search-clear="searchState.clearSearch()"
       @toggle-source="searchState.toggleSource($event)"
       @clear-sources="searchState.clearSourceFilter()"
+      @select-category="searchState.selectCategory($event)"
       @retry-init="searchState.retryInit()"
+      @retry-browse="searchState.retryBrowse()"
       @retry-search="searchState.retrySearch()"
       @load-more="searchState.loadMore()"
+      @select-item="handleOpenReader"
+      @update-filter="searchState.setFilterValue"
+      @reset-filters="searchState.resetFilters()"
+      @apply-filters="searchState.applyFilters()"
     >
       <template #card-menu="{ item }">
         <MdMenuItem

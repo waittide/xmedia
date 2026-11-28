@@ -47,8 +47,8 @@ const browse = useOnlineSearchBrowse<ComicSearchResultItem, ComicSourceSummaryDt
   {
     domain: 'comic',
     listSources: () => onlineComicApi.listSources(),
-    search: async ({ keyword, sourceIds, page, signal }) => {
-      const res = await onlineComicApi.search(keyword, sourceIds, page, { signal })
+    search: async ({ keyword, sourceIds, page, filters, signal }) => {
+      const res = await onlineComicApi.search(keyword, sourceIds, page, { signal, filters })
       return {
         results: res.results ?? [],
         page: res.page || page,
@@ -57,6 +57,15 @@ const browse = useOnlineSearchBrowse<ComicSearchResultItem, ComicSourceSummaryDt
         toasts: res.toasts ?? [],
       }
     },
+    fetchHome: async (sourceId, signal) => {
+      const res = await onlineComicApi.fetchHome(sourceId, { signal })
+      return {
+        hasHome: res.has_home,
+        sections: res.sections ?? [],
+      }
+    },
+    resolveUrl: (url, sourceId, signal) =>
+      onlineComicApi.resolvePluginUrl(url, sourceId, { signal }),
     listCategories: async (sourceId, signal) => {
       const res = await onlineComicApi.explore(sourceId, null, 1, { signal })
       cachedInitialExplore = { sourceId, res, ts: Date.now() }
@@ -162,6 +171,11 @@ defineExpose({
     :search-errors="browse.searchErrors.value"
     :search-toasts="browse.searchToasts.value"
     :show-browse-view="browse.showBrowseView.value"
+    :show-home-view="browse.showHomeView.value"
+    :home-sections="browse.homeSectionVMs.value"
+    :filters-schema="browse.activeFiltersSchema.value"
+    :filter-values="browse.searchFilters.value"
+    :active-filter-count="browse.activeFilterCount.value"
     :browse-categories="browse.browseCategories.value"
     :active-category-id="browse.activeCategoryId.value"
     :browse-error="browse.browseError.value"
@@ -185,5 +199,8 @@ defineExpose({
     @retry-search="browse.retrySearch()"
     @load-more="browse.loadMore()"
     @select-item="handleSelectItem"
+    @update-filter="browse.setFilterValue"
+    @reset-filters="browse.resetFilters()"
+    @apply-filters="browse.applyFilters()"
   />
 </template>

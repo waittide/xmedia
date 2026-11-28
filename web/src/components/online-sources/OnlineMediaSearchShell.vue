@@ -4,13 +4,20 @@ import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import {
   LuAlertCircle,
+  LuArrowDownWideNarrow,
+  LuArrowUpNarrowWide,
+  LuCheck,
   LuChevronDown,
+  LuChevronRight,
   LuChevronUp,
   LuCompass,
   LuGlobe,
   LuRefreshCw,
   LuSearch,
   LuSettings2,
+  LuSlidersHorizontal,
+  LuSparkles,
+  LuX,
 } from 'vue-icons-plus/lu'
 import {
   MediaErrorState,
@@ -23,7 +30,15 @@ import {
   type MediaItemCardAspect,
   type MediaItemCoverStyle,
 } from '@/components/domain'
-import { MdButton, MdChip, MdEmptyState, MdSkeleton, MdTextField } from '@/components/ui'
+import {
+  MdButton,
+  MdChip,
+  MdEmptyState,
+  MdSelect,
+  MdSkeleton,
+  MdTextField,
+  type SelectOption,
+} from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import {
   useOnlineItemStates,
@@ -32,8 +47,12 @@ import {
   type UseOnlineItemStatesReturn,
 } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
-import type { OnlineDomain, OnlineSourceSummaryDto } from './types'
-import type { OnlineBrowseCategory, OnlineSearchErrorItem } from './useOnlineSearchBrowse'
+import type { OnlineDomain, OnlineSourceSummaryDto, PluginFilterFieldDto } from './types'
+import type {
+  OnlineBrowseCategory,
+  OnlineHomeSectionVM,
+  OnlineSearchErrorItem,
+} from './useOnlineSearchBrowse'
 
 const props = withDefaults(
   defineProps<{
@@ -55,6 +74,11 @@ const props = withDefaults(
     searchErrors?: readonly OnlineSearchErrorItem[]
     searchToasts?: readonly string[]
     showBrowseView?: boolean
+    showHomeView?: boolean
+    homeSections?: readonly OnlineHomeSectionVM[]
+    filtersSchema?: readonly PluginFilterFieldDto[]
+    filterValues?: Readonly<Record<string, unknown>>
+    activeFilterCount?: number
     browseCategories?: readonly OnlineBrowseCategory[]
     activeCategoryId?: string | null
     /** Max category chips shown before folding behind "+N" toggle. */
@@ -88,6 +112,11 @@ const props = withDefaults(
     searchErrors: () => [],
     searchToasts: () => [],
     showBrowseView: false,
+    showHomeView: false,
+    homeSections: () => [],
+    filtersSchema: () => [],
+    filterValues: () => ({}),
+    activeFilterCount: 0,
     browseCategories: () => [],
     activeCategoryId: null,
     categoryCollapseLimit: 10,
@@ -119,6 +148,9 @@ const emit = defineEmits<{
   'load-more': []
   'select-item': [item: MediaItemVM]
   'toggle-favorite': [item: MediaItemVM]
+  'update-filter': [key: string, value: unknown]
+  'reset-filters': []
+  'apply-filters': []
 }>()
 
 const slots = useSlots()
@@ -127,6 +159,125 @@ const authStore = useAuthStore()
 
 const sourcesExpanded = ref(false)
 const categoriesExpanded = ref(false)
+const filtersPanelOpen = ref(false)
+
+function filterSelectOptions(field: PluginFilterFieldDto): SelectOption[] {
+  return [
+    { label: t('common.viewAll'), value: '' },
+    ...(field.options ?? []).map((opt) => ({ label: opt.label, value: opt.value })),
+  ]
+}
+
+function getSortState(field: PluginFilterFieldDto): { value: string; ascending: boolean } {
+  const raw = props.filterValues[field.key]
+  if (typeof raw === 'string') {
+    return { value: raw, ascending: false }
+  }
+  if (raw && typeof raw === 'object') {
+    const rec = raw as Record<string, unknown>
+    return {
+      value: typeof rec.value === 'string' ? rec.value : '',
+      ascending: Boolean(rec.ascending || rec.order === 'asc'),
+    }
+  }
+  return { value: '', ascending: false }
+}
+
+function handleSortOptionSelect(field: PluginFilterFieldDto, nextVal: string): void {
+  if (!nextVal) {
+    emit('update-filter', field.key, '')
+    return
+  }
+  const cur = getSortState(field)
+  if (field.can_ascend) {
+    emit('update-filter', field.key, {
+      value: nextVal,
+      ascending: cur.ascending,
+      order: cur.ascending ? 'asc' : 'desc',
+    })
+  } else {
+    emit('update-filter', field.key, nextVal)
+  }
+}
+
+function handleToggleSortAscend(field: PluginFilterFieldDto): void {
+  const cur = getSortState(field)
+  const fallbackVal =
+    cur.value ||
+    (typeof field.default_value === 'string' && field.default_value) ||
+    field.options?.[0]?.value ||
+    ''
+  if (!fallbackVal) return
+  const nextAsc = !cur.ascending
+  emit('update-filter', field.key, {
+    value: fallbackVal,
+    ascending: nextAsc,
+    order: nextAsc ? 'asc' : 'desc',
+  })
+}
+
+function getCheckOptionState(
+  field: PluginFilterFieldDto,
+  optValue: string,
+): 'none' | 'include' | 'exclude' {
+  const raw = props.filterValues[field.key]
+  if (!raw || typeof raw !== 'object') return 'none'
+  const rec = raw as { included?: string[]; excluded?: string[] }
+  if (Array.isArray(rec.included) && rec.included.includes(optValue)) return 'include'
+  if (Array.isArray(rec.excluded) && rec.excluded.includes(optValue)) return 'exclude'
+  return 'none'
+}
+
+function cycleCheckOption(field: PluginFilterFieldDto, optValue: string): void {
+  const raw = props.filterValues[field.key]
+  const rec =
+    raw && typeof raw === 'object'
+      ? (raw as { included?: string[]; excluded?: string[] })
+      : {}
+  const included = new Set(Array.isArray(rec.included) ? rec.included : [])
+  const excluded = new Set(Array.isArray(rec.excluded) ? rec.excluded : [])
+  const state = getCheckOptionState(field, optValue)
+
+  if (state === 'none') {
+    included.add(optValue)
+    excluded.delete(optValue)
+  } else if (state === 'include') {
+    included.delete(optValue)
+    if (field.can_exclude) {
+      excluded.add(optValue)
+    }
+  } else {
+    included.delete(optValue)
+    excluded.delete(optValue)
+  }
+
+  if (included.size === 0 && excluded.size === 0) {
+    emit('update-filter', field.key, null)
+  } else {
+    emit('update-filter', field.key, {
+      included: Array.from(included),
+      excluded: Array.from(excluded),
+    })
+  }
+}
+
+function getSingleCheckState(field: PluginFilterFieldDto): 'none' | 'include' | 'exclude' {
+  const raw = props.filterValues[field.key]
+  if (raw === true || raw === 'include') return 'include'
+  if (raw === 'exclude') return 'exclude'
+  return 'none'
+}
+
+function cycleSingleCheck(field: PluginFilterFieldDto): void {
+  const st = getSingleCheckState(field)
+  if (st === 'none') {
+    emit('update-filter', field.key, true)
+  } else if (st === 'include') {
+    emit('update-filter', field.key, field.can_exclude ? 'exclude' : null)
+  } else {
+    emit('update-filter', field.key, null)
+  }
+}
 
 const resolvedIsAdmin = computed(() =>
   props.isAdmin !== undefined ? props.isAdmin : authStore.isAdmin,
@@ -283,7 +434,11 @@ const skeletonCount = computed(() => (resolvedAspect.value === 'video' ? 8 : 12)
 const allSourcesLabel = computed(() =>
   t('onlineSearch.allSources', { count: props.enabledSources.length }),
 )
-const allCategoriesLabel = computed(() => t('onlineSearch.allCategories'))
+const allCategoriesLabel = computed(() =>
+  props.homeSections.length > 0 || props.showHomeView
+    ? t('onlineSearch.homeDiscoveryChip')
+    : t('onlineSearch.allCategories'),
+)
 const categoriesAriaLabel = computed(() => t('onlineSearch.categoriesAriaLabel'))
 const noSourcesTitle = computed(() =>
   t('onlineSearch.noSourcesTitle', { domain: domainLabel.value }),
@@ -358,7 +513,7 @@ function handleKeywordClear(): void {
         variant="filled"
         :icon="LuSearch"
         :loading="searching"
-        :disabled="!keyword.trim() || enabledSources.length === 0"
+        :disabled="(!keyword.trim() && activeFilterCount === 0) || enabledSources.length === 0"
       >
         {{ searchBtnLabel }}
       </MdButton>
@@ -407,6 +562,142 @@ function handleKeywordClear(): void {
       >
         {{ sourcesExpanded ? collapseLabel : `${expandLabel} (+${hiddenSourcesCount})` }}
       </MdButton>
+
+      <MdChip
+        v-if="filtersSchema.length > 0"
+        class="ml-auto shrink-0"
+        variant="filter"
+        :icon="LuSlidersHorizontal"
+        :label="
+          activeFilterCount > 0
+            ? t('onlineSearch.filtersActiveCount', { count: activeFilterCount })
+            : t('onlineSearch.filtersBtn')
+        "
+        :selected="filtersPanelOpen || activeFilterCount > 0"
+        hide-check
+        @click="filtersPanelOpen = !filtersPanelOpen"
+      />
+    </div>
+
+    <!-- Declarative Search Filters Drawer (`select` / `sort` / tri-state `check`) -->
+    <div
+      v-if="filtersSchema.length > 0 && filtersPanelOpen"
+      data-plugin-filters-panel
+      class="flex flex-col gap-3 rounded-corner-lg bg-surface-container px-4 py-3.5"
+    >
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          v-for="field in filtersSchema"
+          :key="field.key"
+          class="flex flex-col gap-1.5"
+        >
+          <span class="text-label-medium text-on-surface-variant">{{ field.label }}</span>
+
+          <!-- Select Filter -->
+          <MdSelect
+            v-if="field.type === 'select'"
+            :model-value="String(filterValues[field.key] ?? '')"
+            :options="filterSelectOptions(field)"
+            size="sm"
+            @update:model-value="emit('update-filter', field.key, $event)"
+          />
+
+          <!-- Sort Filter (+ optional ascending/descending toggle) -->
+          <div v-else-if="field.type === 'sort'" class="flex items-center gap-1.5">
+            <div class="min-w-0 flex-1">
+              <MdSelect
+                :model-value="getSortState(field).value"
+                :options="filterSelectOptions(field)"
+                size="sm"
+                @update:model-value="handleSortOptionSelect(field, String($event))"
+              />
+            </div>
+            <MdButton
+              v-if="field.can_ascend"
+              size="sm"
+              variant="tonal"
+              :icon="getSortState(field).ascending ? LuArrowUpNarrowWide : LuArrowDownWideNarrow"
+              @click="handleToggleSortAscend(field)"
+            >
+              {{
+                getSortState(field).ascending
+                  ? t('onlineSearch.sortAsc')
+                  : t('onlineSearch.sortDesc')
+              }}
+            </MdButton>
+          </div>
+
+          <!-- Tri-state Check Filter (multi-option or single toggle) -->
+          <div
+            v-else-if="field.type === 'check' && field.options && field.options.length > 0"
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              v-for="opt in field.options"
+              :key="opt.value"
+              type="button"
+              class="md-chip md-state text-xs"
+              :class="
+                getCheckOptionState(field, opt.value) === 'include'
+                  ? 'md-chip-selected'
+                  : getCheckOptionState(field, opt.value) === 'exclude'
+                    ? 'bg-error-container text-on-error-container'
+                    : 'border-transparent bg-surface-container-high text-on-surface-variant'
+              "
+              @click="cycleCheckOption(field, opt.value)"
+            >
+              <LuCheck
+                v-if="getCheckOptionState(field, opt.value) === 'include'"
+                class="h-3.5 w-3.5"
+              />
+              <LuX
+                v-else-if="getCheckOptionState(field, opt.value) === 'exclude'"
+                class="h-3.5 w-3.5"
+              />
+              <span>{{ opt.label }}</span>
+            </button>
+          </div>
+
+          <div v-else-if="field.type === 'check'" class="flex items-center">
+            <button
+              type="button"
+              class="md-chip md-state text-xs"
+              :class="
+                getSingleCheckState(field) === 'include'
+                  ? 'md-chip-selected'
+                  : getSingleCheckState(field) === 'exclude'
+                    ? 'bg-error-container text-on-error-container'
+                    : 'border-transparent bg-surface-container-high text-on-surface-variant'
+              "
+              @click="cycleSingleCheck(field)"
+            >
+              <LuCheck v-if="getSingleCheckState(field) === 'include'" class="h-3.5 w-3.5" />
+              <LuX v-else-if="getSingleCheckState(field) === 'exclude'" class="h-3.5 w-3.5" />
+              <span>{{ field.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2">
+        <MdButton
+          v-if="activeFilterCount > 0"
+          size="sm"
+          variant="text"
+          @click="emit('reset-filters')"
+        >
+          {{ t('onlineSearch.resetFiltersBtn') }}
+        </MdButton>
+        <MdButton
+          size="sm"
+          variant="filled"
+          :icon="LuSearch"
+          :loading="searching"
+          @click="emit('apply-filters')"
+        >
+          {{ t('onlineSearch.applyFiltersBtn') }}
+        </MdButton>
+      </div>
     </div>
 
     <!-- Collapsible Explore Categories Bar (T1-F13-03: shown when q is empty) -->
@@ -419,7 +710,7 @@ function handleKeywordClear(): void {
       <MdChip
         class="shrink-0"
         variant="filter"
-        :icon="LuCompass"
+        :icon="homeSections.length > 0 || showHomeView ? LuSparkles : LuCompass"
         :label="allCategoriesLabel"
         :selected="activeCategoryId === null"
         hide-check
@@ -529,6 +820,127 @@ function handleKeywordClear(): void {
         <MdEmptyState compact :icon="domainIcon" :title="resolvedIdleHint" />
       </slot>
     </template>
+
+    <!-- Componentized Multi-Section Discovery Home (`getHome`: banner / scroller / list) -->
+    <div
+      v-else-if="!hasFatalBrowseError && showHomeView && homeSections.length > 0"
+      data-plugin-home-sections
+      class="flex flex-col gap-6"
+    >
+      <section
+        v-for="sec in homeSections"
+        :key="sec.id"
+        class="flex flex-col gap-2.5"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-title-medium truncate text-on-surface">{{ sec.title }}</h3>
+            <p v-if="sec.subtitle" class="text-body-small truncate text-on-surface-variant">
+              {{ sec.subtitle }}
+            </p>
+          </div>
+          <MdButton
+            v-if="sec.moreCategoryId"
+            size="sm"
+            variant="text"
+            @click="emit('select-category', sec.moreCategoryId)"
+          >
+            <span>{{ t('onlineSearch.homeMoreBtn') }}</span>
+            <LuChevronRight class="h-4 w-4" aria-hidden="true" />
+          </MdButton>
+        </div>
+
+        <!-- Style 1: Banner Hero Cards -->
+        <div
+          v-if="sec.style === 'banner'"
+          class="no-scrollbar grid snap-x snap-mandatory auto-cols-[88%] grid-flow-col gap-3 overflow-x-auto pb-1 sm:auto-cols-[48%] lg:auto-cols-[32%]"
+        >
+          <div
+            v-for="(item, idx) in sec.items"
+            :key="`banner-${sec.id}-${itemKey(item, idx)}`"
+            class="snap-start"
+          >
+            <MediaItemCard
+              :item="item"
+              :aspect="resolvedAspect"
+              :cover-style="resolvedCoverStyle"
+              :show-source-badge="true"
+              :show-favorite="showFavoriteOnCards && item.ref.scope !== 'local'"
+              :favorite="showFavoriteOnCards ? isItemFavorite(item) : undefined"
+              @select="emit('select-item', $event)"
+              @toggle-favorite="emit('toggle-favorite', $event)"
+            >
+              <template v-if="$slots['card-menu']" #menu="{ close }">
+                <slot name="card-menu" :item="item" :close="close" />
+              </template>
+            </MediaItemCard>
+          </div>
+        </div>
+
+        <!-- Style 2: Compact Two-Column List -->
+        <div
+          v-else-if="sec.style === 'list'"
+          class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          <component
+            :is="item.to ? 'RouterLink' : 'button'"
+            v-for="(item, idx) in sec.items"
+            :key="`list-${sec.id}-${itemKey(item, idx)}`"
+            :to="item.to || undefined"
+            :type="item.to ? undefined : 'button'"
+            class="md-state flex items-center gap-3 rounded-corner-md bg-surface-container-low p-2.5 text-left transition-colors hover:bg-surface-container"
+            @click="emit('select-item', item)"
+          >
+            <img
+              v-if="item.cover"
+              :src="item.cover"
+              alt=""
+              loading="lazy"
+              class="h-16 w-12 shrink-0 rounded-corner-sm object-cover"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="text-title-small truncate text-on-surface">{{ item.title }}</p>
+              <p v-if="item.subtitle" class="text-body-small truncate text-on-surface-variant">
+                {{ item.subtitle }}
+              </p>
+              <p
+                v-if="item.badge?.status"
+                class="mt-0.5 truncate text-xs text-on-surface-variant/80"
+              >
+                {{ item.badge.status }}
+              </p>
+            </div>
+          </component>
+        </div>
+
+        <!-- Style 3: Horizontal Scroller (default) -->
+        <div
+          v-else
+          class="no-scrollbar flex flex-nowrap gap-3 overflow-x-auto pb-1"
+        >
+          <div
+            v-for="(item, idx) in sec.items"
+            :key="`scroller-${sec.id}-${itemKey(item, idx)}`"
+            class="w-32 shrink-0 sm:w-36 md:w-40"
+          >
+            <MediaItemCard
+              :item="item"
+              :aspect="resolvedAspect"
+              :cover-style="resolvedCoverStyle"
+              :show-source-badge="true"
+              :show-favorite="showFavoriteOnCards && item.ref.scope !== 'local'"
+              :favorite="showFavoriteOnCards ? isItemFavorite(item) : undefined"
+              @select="emit('select-item', $event)"
+              @toggle-favorite="emit('toggle-favorite', $event)"
+            >
+              <template v-if="$slots['card-menu']" #menu="{ close }">
+                <slot name="card-menu" :item="item" :close="close" />
+              </template>
+            </MediaItemCard>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <!-- Results Area (hidden when fatal browse error or fatal search error) -->
     <template v-else-if="!hasFatalBrowseError && !hasFatalSearchError && resolvedItemCount > 0">

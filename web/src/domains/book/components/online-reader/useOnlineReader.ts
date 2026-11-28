@@ -1,5 +1,9 @@
-import { computed, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import {
+  lastOnlineAuthRefresh,
+  onlineAuthRefreshTick,
+} from '@/components/online-sources/types'
 import {
   onlineChaptersToTocItems,
   parseChapterIndexFromLocator,
@@ -310,7 +314,11 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     await openChapter(pos, false)
   }
 
-  async function loadTocAndOpen(targetIdx: number, matchTitle?: string): Promise<void> {
+  async function loadTocAndOpen(
+    targetIdx: number,
+    matchTitle?: string,
+    targetChapterUrl?: string,
+  ): Promise<void> {
     const ctx = readerCtx.value
     if (!ctx) return
     const seq = beginTocLoad()
@@ -327,9 +335,15 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
         return
       }
       const clampedFallback = resolveChapterPos(tocRes.chapters, targetIdx)
-      let idx = matchTitle
-        ? matchChapterIndexByTitle(matchTitle, tocRes.chapters, clampedFallback)
-        : clampedFallback
+      let idx = clampedFallback
+      if (targetChapterUrl) {
+        const byUrl = tocRes.chapters.findIndex(
+          (c) => !c.is_volume && c.url && c.url.trim() === targetChapterUrl.trim(),
+        )
+        if (byUrl >= 0) idx = byUrl
+      } else if (matchTitle) {
+        idx = matchChapterIndexByTitle(matchTitle, tocRes.chapters, clampedFallback)
+      }
 
       if (tocRes.chapters[idx]?.is_volume || !tocRes.chapters[idx]?.url) {
         const firstReadable = tocRes.chapters.findIndex((c) => !c.is_volume && Boolean(c.url))
@@ -358,6 +372,7 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     const authorQuery = parsedOnline?.hints?.author || readQueryStr('author')
     const coverUrlQuery = parsedOnline?.hints?.cover || readQueryStr('cover')
     const chapterQuery = readQueryStr('chapter')
+    const chapterUrlQuery = readQueryStr('chapterUrl')
     const parsedChapter = chapterQuery ? Number.parseInt(chapterQuery, 10) : NaN
 
     const storedCtx = getOnlineBookReaderContext()
@@ -440,8 +455,29 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     }
 
     syncContextToUrlAndMemory(readerCtx.value)
-    await loadTocAndOpen(readerCtx.value.currentChapterIndex || 0)
+    await loadTocAndOpen(
+      readerCtx.value.currentChapterIndex || 0,
+      undefined,
+      chapterUrlQuery || undefined,
+    )
   }
+
+  watch(onlineAuthRefreshTick, () => {
+    const ev = lastOnlineAuthRefresh.value
+    const ctx = readerCtx.value
+    if (!ev || !ctx || isUnmounted() || ev.sourceId !== ctx.sourceId) return
+    const pos = reader.activePos.value
+    void onlineBookApi
+      .fetchToc(ctx.sourceId, ctx.tocUrl, buildBookJsCtxFrom(ctx, pos, ''))
+      .then((tocRes) => {
+        if (isUnmounted() || readerCtx.value?.sourceId !== ctx.sourceId) return
+        if (tocRes.chapters.length > 0) {
+          chapters.value = tocRes.chapters
+        }
+        return openChapter(pos, true)
+      })
+      .catch(() => {})
+  })
 
   async function handleSaveToShelf(): Promise<void> {
     const ctx = readerCtx.value

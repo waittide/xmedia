@@ -5,7 +5,22 @@ import type {
   TrackedItemRef,
   UseOnlineItemStatesReturn,
 } from '@/sources'
-import type { OnlineDomain, OnlineSourceSummaryDto } from './types'
+import type {
+  OnlineDomain,
+  OnlineSourceSummaryDto,
+  PluginFilterFieldDto,
+  PluginHomeSectionDto,
+  PluginResolvedUrlDto,
+} from './types'
+
+export interface OnlineHomeSectionVM {
+  id: string
+  title: string
+  subtitle?: string | null
+  style: 'banner' | 'scroller' | 'list' | string
+  moreCategoryId?: string | null
+  items: MediaItemVM[]
+}
 
 export interface OnlineBrowseCategory {
   id: string
@@ -54,6 +69,7 @@ export interface OnlineSearchBrowseAdapter<
     keyword: string
     sourceIds: string[]
     page: number
+    filters?: Record<string, unknown> | null
     signal: AbortSignal
   }) => Promise<OnlineSearchResultPage<T>>
   /** Optional explore/category metadata for a source when `q` is empty. */
@@ -68,6 +84,22 @@ export interface OnlineSearchBrowseAdapter<
     page: number
     signal: AbortSignal
   }) => Promise<OnlineBrowseResultPage<T>>
+  /** Optional componentized multi-section discovery home (`getHome`). */
+  fetchHome?: (
+    sourceId: string,
+    signal: AbortSignal,
+  ) => Promise<{
+    hasHome: boolean
+    sections: PluginHomeSectionDto<T>[]
+  }>
+  /** Optional deep-link URL resolver (`resolveUrl`). */
+  resolveUrl?: (
+    url: string,
+    sourceId: string | null,
+    signal: AbortSignal,
+  ) => Promise<PluginResolvedUrlDto | null>
+  /** Optional custom handler when `resolveUrl` matches a pasted URL. */
+  onResolvedUrl?: (resolved: PluginResolvedUrlDto) => void | boolean | Promise<void | boolean>
   /** Stable deduplication key used when appending paginated results. */
   getItemKey: (item: T) => string
   /** Optional mapper to `TrackedItemRef` for batch `useOnlineItemStates` hydration. */
@@ -121,6 +153,12 @@ export interface UseOnlineSearchBrowseReturn<
   browseError: Ref<string | null>
   exploreSupported: Ref<boolean>
   showBrowseView: ComputedRef<boolean>
+  showHomeView: ComputedRef<boolean>
+  homeSections: Ref<PluginHomeSectionDto<T>[]>
+  homeSectionVMs: ComputedRef<OnlineHomeSectionVM[]>
+  activeFiltersSchema: ComputedRef<PluginFilterFieldDto[]>
+  searchFilters: Ref<Record<string, unknown>>
+  activeFilterCount: ComputedRef<number>
   displayItems: ComputedRef<T[]>
   displayVMs: ComputedRef<MediaItemVM[]>
   itemStates: UseOnlineItemStatesReturn
@@ -134,6 +172,9 @@ export interface UseOnlineSearchBrowseReturn<
   submitSearch: (overrideKeyword?: string) => Promise<void>
   clearSearch: () => void
   retrySearch: () => Promise<void>
+  setFilterValue: (key: string, value: unknown) => void
+  resetFilters: () => void
+  applyFilters: () => Promise<void>
   toggleSource: (sourceId: string) => void
   selectSingleSource: (sourceId: string | null) => void
   clearSourceFilter: () => void
