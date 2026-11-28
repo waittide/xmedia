@@ -290,6 +290,25 @@ function onFavoriteClick(): void {
           />
         </div>
       </MediaCoverImage>
+
+      <!-- Top-right floating favorite toggle (separated from bottom menu target to prevent mobile mis-taps) -->
+      <button
+        v-if="shouldShowFavorite"
+        type="button"
+        :disabled="disabled || favoriteLoading"
+        :aria-pressed="Boolean(favorite)"
+        :aria-label="favoriteAriaLabel"
+        :title="favoriteAriaLabel"
+        class="md-touch-target absolute top-1.5 right-1.5 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-corner-full backdrop-blur-xs transition-[opacity,background-color,color,transform] duration-150 ease-standard active:scale-95 disabled:pointer-events-none"
+        :class="
+          favorite
+            ? 'bg-surface-container-lowest/90 text-tertiary opacity-100 shadow-elevation-1'
+            : 'bg-scrim/40 text-white/90 opacity-85 hover:bg-scrim/60 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100'
+        "
+        @click.stop.prevent="onFavoriteClick"
+      >
+        <LuHeart class="h-3.5 w-3.5" :class="favorite ? 'fill-current text-tertiary' : ''" />
+      </button>
     </div>
 
     <div class="mt-2 flex items-start gap-1">
@@ -330,20 +349,8 @@ function onFavoriteClick(): void {
         </div>
       </div>
 
-      <div v-if="shouldShowFavorite || $slots.menu || $slots.actions" class="relative z-10 -mr-1.5 flex shrink-0 items-center">
+      <div v-if="$slots.menu || $slots.actions" class="relative z-10 -mr-1 flex shrink-0 items-center">
         <slot name="actions" />
-        <MdIconButton
-          v-if="shouldShowFavorite"
-          size="sm"
-          variant="standard"
-          :selected="Boolean(favorite)"
-          :loading="favoriteLoading"
-          :aria-label="favoriteAriaLabel"
-          :class="favorite ? 'text-tertiary' : ''"
-          @click.stop="onFavoriteClick"
-        >
-          <LuHeart class="h-4 w-4" :class="favorite ? 'fill-current text-tertiary' : ''" />
-        </MdIconButton>
         <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
           <template #trigger="{ toggle, triggerAttrs }">
             <MdIconButton

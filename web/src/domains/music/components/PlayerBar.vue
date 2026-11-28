@@ -52,6 +52,47 @@ const {
 } = usePlayerTransportControls()
 
 const audioHostRef = ref<HTMLDivElement | null>(null)
+let barTouchStartX = 0
+let barTouchStartY = 0
+let barTouchActive = false
+
+function onMobileBarTouchStart(ev: TouchEvent): void {
+  if (typeof window === 'undefined' || window.innerWidth >= 600 || ev.touches.length !== 1) return
+  const target = ev.target as HTMLElement | null
+  if (target?.closest('[role="slider"]')) return
+  const touch = ev.touches[0]
+  if (!touch) return
+  barTouchStartX = touch.clientX
+  barTouchStartY = touch.clientY
+  barTouchActive = true
+}
+
+function onMobileBarTouchEnd(ev: TouchEvent): void {
+  if (!barTouchActive || !playerStore.currentTrack) return
+  barTouchActive = false
+  const touch = ev.changedTouches[0]
+  if (!touch) return
+  const dx = touch.clientX - barTouchStartX
+  const dy = touch.clientY - barTouchStartY
+  if (dy <= -36 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+    playerStore.lyricsOpen = true
+    return
+  }
+  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    if (dx < 0) {
+      playerStore.playNext()
+    } else {
+      playerStore.playPrev()
+    }
+  }
+}
+
+function onMobileTrackInfoTap(ev: MouseEvent): void {
+  if (typeof window === 'undefined' || window.innerWidth >= 600 || !playerStore.currentTrack) return
+  const target = ev.target as HTMLElement | null
+  if (target?.closest('button, a')) return
+  playerStore.lyricsOpen = true
+}
 
 const EXCLUDED_SHORTCUT_ROUTES = new Set([
   'book-reader',
@@ -232,11 +273,16 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Main Player Bar Row (56px compact single-row on < 600px, 80px on >= 600px) -->
-    <div class="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6">
+    <div
+      class="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6"
+      @touchstart.passive="onMobileBarTouchStart"
+      @touchend.passive="onMobileBarTouchEnd"
+    >
       <!-- Left: Artwork, Title/Artist & Favorite -->
       <div
         v-if="playerStore.currentTrack"
-        class="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 md:max-w-[30%]"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:cursor-default sm:gap-3 md:max-w-[30%]"
+        @click="onMobileTrackInfoTap"
       >
         <button
           type="button"
