@@ -89,11 +89,22 @@ function buildOnlinePlayPosition(pageOneBased: number, reachedEnd: boolean): Pla
     unitIndex: activeChapterIndex.value,
     unitKey: activeChapterUrl.value || undefined,
     unitTitle: ch?.title || ctx.value?.chapterTitle || undefined,
-    position: Math.max(0, pageOneBased - 1),
+    position: Math.max(1, Math.floor(pageOneBased)),
     duration: pages.value.length > 0 ? pages.value.length : undefined,
     totalUnits: chapters.value.length > 0 ? chapters.value.length : undefined,
     completed: reachedEnd,
   }
+}
+
+function resolveSavedOnlineResumePage(targetChapterUrl: string, targetChapterIndex: number): number {
+  const saved = onlineItemState.record.value?.progress
+  if (!saved || saved.completed || !Number.isFinite(saved.position) || saved.position < 1) {
+    return 1
+  }
+  const sameUnitKey = Boolean(saved.unitKey && targetChapterUrl && saved.unitKey === targetChapterUrl)
+  const sameUnitIndex =
+    !saved.unitKey && typeof saved.unitIndex === 'number' && saved.unitIndex === targetChapterIndex
+  return sameUnitKey || sameUnitIndex ? Math.max(1, Math.floor(saved.position)) : 1
 }
 
 const session = useComicReaderSession({
@@ -563,7 +574,6 @@ async function initReader(): Promise<void> {
       activeSourceName.value = detailRes.source_name || activeSourceName.value
       activeDirection.value = detailRes.detail.reading_direction || activeDirection.value
 
-      const resumePage = explicitPage ?? 1
       const targetChapter: OnlineComicChapter | null =
         (loadedChapters[hydrated.chapterIndex] &&
         !loadedChapters[hydrated.chapterIndex]!.is_volume &&
@@ -578,6 +588,9 @@ async function initReader(): Promise<void> {
       }
 
       const resolvedIdx = loadedChapters.findIndex((c) => c.url === targetChapter.url)
+      const safeIdx = resolvedIdx >= 0 ? resolvedIdx : 0
+      const resumePage =
+        explicitPage ?? resolveSavedOnlineResumePage(targetChapter.url, safeIdx)
       ctx.value = {
         ...hydrated,
         sourceName: activeSourceName.value,
@@ -587,11 +600,11 @@ async function initReader(): Promise<void> {
         tocUrl: effectiveTocUrl,
         readingDirection: activeDirection.value,
         chapterUrl: targetChapter.url,
-        chapterIndex: resolvedIdx >= 0 ? resolvedIdx : 0,
+        chapterIndex: safeIdx,
         chapterTitle: targetChapter.title,
         chapters: loadedChapters,
       }
-      await openChapter(targetChapter.url, resolvedIdx >= 0 ? resolvedIdx : 0, resumePage, false)
+      await openChapter(targetChapter.url, safeIdx, resumePage, false)
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err) || unmounted || seq !== loadSeq) return
       loading.value = false
@@ -604,7 +617,8 @@ async function initReader(): Promise<void> {
     return
   }
 
-  const resolvedInitialPage = explicitPage ?? 1
+  const resolvedInitialPage =
+    explicitPage ?? resolveSavedOnlineResumePage(hydrated.chapterUrl, hydrated.chapterIndex)
 
   await openChapter(hydrated.chapterUrl, hydrated.chapterIndex, resolvedInitialPage, false)
   if (!unmounted && runInitSeq === initSeq && chapters.value.length === 0 && hydrated.comicUrl) {

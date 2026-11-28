@@ -34,10 +34,18 @@ import type {
 } from '@/domains/comic/components/reader/types'
 import {
   preferredComicScrollBehavior,
+  resolveComicCanvasBgClass,
+  resolveComicTapZoneAction,
   useComicStageController,
 } from '@/domains/comic/composables/useComicStageController'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
-import type { ReaderFitMode, ReaderMode } from '@/domains/comic/types'
+import type {
+  ComicCanvasTheme,
+  ComicTapZonePreset,
+  ReaderFitMode,
+  ReaderMode,
+} from '@/domains/comic/types'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
 
 export type { ComicReaderBookmarkItem, ComicReaderChapterItem }
@@ -94,14 +102,27 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const snackbar = useSnackbarStore()
+const preferencesStore = usePreferencesStore()
 const turnGate = useHeldTurnGate(95)
 
 const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(null)
 const stageRef = ref<InstanceType<typeof ComicReaderStage> | null>(null)
 
+const hudVisible = ref(true)
 const activeSheet = ref<ReaderSheetId | null>(null)
 const chaptersSheetTab = ref<ChaptersSheetTab>('chapters')
 const chapterFilter = ref('')
+
+const tapZonePreset = computed<ComicTapZonePreset>(
+  () => preferencesStore.comic.tap_zone_preset ?? 'standard',
+)
+const canvasTheme = computed<ComicCanvasTheme>(
+  () => preferencesStore.comic.canvas_theme ?? 'theme',
+)
+const showPageBadge = computed<boolean>(
+  () => preferencesStore.comic.show_page_badge !== false,
+)
+const stageBgClass = computed(() => resolveComicCanvasBgClass(canvasTheme.value))
 
 function getWebtoonContainer(): HTMLDivElement | null {
   return stageRef.value?.getWebtoonContainer() ?? null
@@ -131,6 +152,7 @@ const {
   onWebtoonScroll,
   adjustZoom,
   resetZoom,
+  toggleQuickZoom,
   toggleFullscreen,
 } = useComicStageController({
   getChapterKey: () => props.chapterKey,
@@ -246,14 +268,107 @@ function stepBackward(): void {
   }
 }
 
-function handleTapLeft(): void {
-  if (isRtl.value) advanceForward()
-  else stepBackward()
+const STAGE_DOUBLE_TAP_DELAY_MS = 210
+const STAGE_DOUBLE_TAP_DIST_PX = 36
+let pendingSingleTapTimer: ReturnType<typeof setTimeout> | null = null
+let lastTapTime = 0
+let lastTapX = 0
+let lastTapY = 0
+
+function clearPendingSingleTap(): void {
+  if (pendingSingleTapTimer !== null) {
+    clearTimeout(pendingSingleTapTimer)
+    pendingSingleTapTimer = null
+  }
 }
 
-function handleTapRight(): void {
-  if (isRtl.value) stepBackward()
-  else advanceForward()
+function executeSingleTap(clientX: number, clientY: number, width: number, height: number): void {
+  if (props.readerMode === 'webtoon') {
+    if (tapZonePreset.value === 'standard') {
+      immersiveRef.value?.toggleHud()
+      return
+    }
+    const action = resolveComicTapZoneAction(
+      tapZonePreset.value,
+      clientX / width,
+      clientY / height,
+      false,
+    )
+    if (action === 'prev') stepBackward()
+    else if (action === 'next') advanceForward()
+    else immersiveRef.value?.toggleHud()
+    return
+  }
+
+  const action = resolveComicTapZoneAction(
+    tapZonePreset.value,
+    clientX / width,
+    clientY / height,
+    isRtl.value,
+  )
+  if (action === 'prev') stepBackward()
+  else if (action === 'next') advanceForward()
+  else immersiveRef.value?.toggleHud()
+}
+
+function handleStageTap(ev: MouseEvent): void {
+  const target = ev.target instanceof HTMLElement ? ev.target : null
+  if (
+    target?.closest(
+      'button, a, input, select, textarea, label, [role="button"], [data-immersive-ignore]',
+    )
+  ) {
+    return
+  }
+  if (props.loading || props.loadError || !props.hasContent) {
+    immersiveRef.value?.toggleHud()
+    return
+  }
+  const currentTarget = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null
+  const rect = currentTarget?.getBoundingClientRect() ?? {
+    left: 0,
+    top: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }
+  if (rect.width <= 0 || rect.height <= 0) {
+    immersiveRef.value?.toggleHud()
+    return
+  }
+
+  const localX = ev.clientX - rect.left
+  const localY = ev.clientY - rect.top
+  const now = Date.now()
+  const dt = now - lastTapTime
+  const dist = Math.hypot(localX - lastTapX, localY - lastTapY)
+
+  if (dt > 0 && dt <= STAGE_DOUBLE_TAP_DELAY_MS && dist <= STAGE_DOUBLE_TAP_DIST_PX) {
+    clearPendingSingleTap()
+    lastTapTime = 0
+    toggleQuickZoom()
+    return
+  }
+
+  lastTapTime = now
+  lastTapX = localX
+  lastTapY = localY
+  clearPendingSingleTap()
+  pendingSingleTapTimer = setTimeout(() => {
+    pendingSingleTapTimer = null
+    executeSingleTap(localX, localY, rect.width, rect.height)
+  }, STAGE_DOUBLE_TAP_DELAY_MS)
+}
+
+function handleUpdateTapZonePreset(preset: ComicTapZonePreset): void {
+  preferencesStore.updateComicPreferences({ tap_zone_preset: preset })
+}
+
+function handleUpdateCanvasTheme(themeVal: ComicCanvasTheme): void {
+  preferencesStore.updateComicPreferences({ canvas_theme: themeVal })
+}
+
+function handleUpdateShowPageBadge(show: boolean): void {
+  preferencesStore.updateComicPreferences({ show_page_badge: show })
 }
 
 function handleSelectChapter(key: string): void {
@@ -346,6 +461,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearPendingSingleTap()
   window.removeEventListener('keydown', onKeydown)
 })
 
@@ -358,21 +474,22 @@ defineExpose({
 <template>
   <ImmersiveMediaTemplate
     ref="immersiveRef"
+    v-model:hud-visible="hudVisible"
     :title="title"
     :subtitle="subtitle"
     :back-label="backLabel"
+    :stage-bg-class="stageBgClass"
+    :dark-scheme="canvasTheme === 'black' || canvasTheme === 'dark'"
     :auto-hide="true"
     :auto-hide-delay-ms="2800"
     :lock-hud="loading || Boolean(loadError) || !hasContent"
-    :center-tap-mode="readerMode === 'webtoon' ? 'full-stage' : 'center-zone'"
+    center-tap-mode="disabled"
     :active-sheet="activeSheet"
     :sheet-title="sheetTitle"
     :sheet-subtitle="sheetSubtitle"
     sheet-size="sm"
     @update:active-sheet="handleSheetModelUpdate"
     @back="emit('back')"
-    @tap-prev="handleTapLeft"
-    @tap-next="handleTapRight"
   >
     <template #header-meta>
       <slot name="header-meta" />
@@ -414,38 +531,50 @@ defineExpose({
       />
     </template>
 
-    <ComicReaderStage
-      ref="stageRef"
-      :loading="loading"
-      :load-error="loadError"
-      :has-content="hasContent"
-      :back-label="backLabel"
-      :reader-mode="readerMode"
-      :fit-mode="fitMode"
-      :chapter-key="chapterKey"
-      :total-pages="totalPages"
-      :webtoon-width="webtoonWidth"
-      :zoom-percent="zoomPercent"
-      :is-rtl="isRtl"
-      :current-spread="currentSpread"
-      :eye-care-class="eyeCareClass"
-      :broken-pages="brokenPages"
-      :has-next-chapter="hasNextChapter"
-      :next-chapter-toast-label="nextChapterToastLabel"
-      :get-display-page-src="pageSrc"
-      :get-page-image-style="pageImageStyle"
-      @retry="emit('retry')"
-      @back="emit('back')"
-      @webtoon-scroll="onWebtoonScroll"
-      @image-loaded="onImageLoaded"
-      @image-error="onImageError"
-      @retry-page="retryPageImage"
-      @next-chapter="handleNextChapterClick"
-    >
-      <template #error-actions>
-        <slot name="error-actions" />
-      </template>
-    </ComicReaderStage>
+    <div class="h-full w-full" @click="handleStageTap">
+      <ComicReaderStage
+        ref="stageRef"
+        :loading="loading"
+        :load-error="loadError"
+        :has-content="hasContent"
+        :back-label="backLabel"
+        :reader-mode="readerMode"
+        :fit-mode="fitMode"
+        :chapter-key="chapterKey"
+        :total-pages="totalPages"
+        :webtoon-width="webtoonWidth"
+        :zoom-percent="zoomPercent"
+        :is-rtl="isRtl"
+        :current-spread="currentSpread"
+        :eye-care-class="eyeCareClass"
+        :broken-pages="brokenPages"
+        :has-next-chapter="hasNextChapter"
+        :next-chapter-toast-label="nextChapterToastLabel"
+        :get-display-page-src="pageSrc"
+        :get-page-image-style="pageImageStyle"
+        @retry="emit('retry')"
+        @back="emit('back')"
+        @webtoon-scroll="onWebtoonScroll"
+        @image-loaded="onImageLoaded"
+        @image-error="onImageError"
+        @retry-page="retryPageImage"
+        @next-chapter="handleNextChapterClick"
+      >
+        <template #error-actions>
+          <slot name="error-actions" />
+        </template>
+      </ComicReaderStage>
+    </div>
+
+    <template #overlay>
+      <div
+        v-if="hasContent && !loading && !loadError && !hudVisible && showPageBadge"
+        aria-hidden="true"
+        class="pointer-events-none fixed right-3 bottom-3 z-10 rounded-corner-full bg-scrim/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
+      >
+        {{ pageCounterText }}
+      </div>
+    </template>
 
     <template v-if="hasContent && !loading && !loadError" #footer>
       <div
@@ -529,6 +658,9 @@ defineExpose({
         :offset-cover-page="offsetCoverPage"
         :webtoon-width="webtoonWidth"
         :dim-images="dimImages"
+        :tap-zone-preset="tapZonePreset"
+        :canvas-theme="canvasTheme"
+        :show-page-badge="showPageBadge"
         @update:reader-mode="emit('update:readerMode', $event)"
         @update:fit-mode="emit('update:fitMode', $event)"
         @adjust-zoom="adjustZoom"
@@ -537,6 +669,9 @@ defineExpose({
         @update:webtoon-width="emit('update:webtoonWidth', $event)"
         @commit-webtoon-width="emit('commit-webtoon-width', $event)"
         @update:dim-images="emit('update:dimImages', $event)"
+        @update:tap-zone-preset="handleUpdateTapZonePreset"
+        @update:canvas-theme="handleUpdateCanvasTheme"
+        @update:show-page-badge="handleUpdateShowPageBadge"
       />
 
       <ComicReaderChaptersSheet

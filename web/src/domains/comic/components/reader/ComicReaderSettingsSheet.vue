@@ -18,7 +18,12 @@ import {
   type SegmentedOption,
 } from '@/components/ui'
 import { useComicI18n } from '@/domains/comic/i18n'
-import type { ReaderFitMode, ReaderMode } from '@/domains/comic/types'
+import type {
+  ComicCanvasTheme,
+  ComicTapZonePreset,
+  ReaderFitMode,
+  ReaderMode,
+} from '@/domains/comic/types'
 
 defineProps<{
   readerMode: ReaderMode
@@ -27,6 +32,9 @@ defineProps<{
   offsetCoverPage: boolean
   webtoonWidth: number
   dimImages: boolean
+  tapZonePreset: ComicTapZonePreset
+  canvasTheme: ComicCanvasTheme
+  showPageBadge: boolean
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +46,9 @@ const emit = defineEmits<{
   'update:webtoonWidth': [val: number]
   'commit-webtoon-width': [val: number]
   'update:dimImages': [val: boolean]
+  'update:tapZonePreset': [preset: ComicTapZonePreset]
+  'update:canvasTheme': [theme: ComicCanvasTheme]
+  'update:showPageBadge': [show: boolean]
 }>()
 
 const { t } = useComicI18n()
@@ -53,6 +64,20 @@ const fitOptions = computed<SegmentedOption<ReaderFitMode>[]>(() => [
   { value: 'fit_height', label: t('reader.fitHeight') },
   { value: 'fit_width', label: t('reader.fitWidth') },
   { value: 'original', label: t('reader.fitOriginal') },
+])
+
+const tapZoneOptions = computed<SegmentedOption<ComicTapZonePreset>[]>(() => [
+  { value: 'standard', label: t('reader.tapZoneStandard') },
+  { value: 'l_shape', label: t('reader.tapZoneLShape') },
+  { value: 'kindle', label: t('reader.tapZoneKindle') },
+  { value: 'vertical', label: t('reader.tapZoneVertical') },
+])
+
+const canvasThemeOptions = computed<SegmentedOption<ComicCanvasTheme>[]>(() => [
+  { value: 'theme', label: t('reader.canvasThemeDefault') },
+  { value: 'black', label: t('reader.canvasThemeBlack') },
+  { value: 'dark', label: t('reader.canvasThemeDark') },
+  { value: 'paper', label: t('reader.canvasThemePaper') },
 ])
 </script>
 
@@ -158,6 +183,36 @@ const fitOptions = computed<SegmentedOption<ReaderFitMode>[]>(() => [
       />
     </div>
 
+    <div class="space-y-2">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ t('reader.tapZoneLabel') }}
+      </span>
+      <div class="grid grid-cols-2 gap-2">
+        <MdButton
+          v-for="opt in tapZoneOptions"
+          :key="opt.value"
+          :variant="tapZonePreset === opt.value ? 'tonal' : 'outlined'"
+          @click="emit('update:tapZonePreset', opt.value)"
+        >
+          {{ opt.label }}
+        </MdButton>
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ t('reader.canvasThemeLabel') }}
+      </span>
+      <MdSegmentedButton
+        :model-value="canvasTheme"
+        :options="canvasThemeOptions"
+        size="sm"
+        full-width
+        :show-check="false"
+        @update:model-value="emit('update:canvasTheme', $event)"
+      />
+    </div>
+
     <div class="flex items-center justify-between gap-3 rounded-corner-md bg-surface-container-low px-3.5 py-2.5">
       <div class="text-body-medium flex items-center gap-2 text-on-surface">
         <LuEye class="h-4 w-4 text-primary" aria-hidden="true" />
@@ -167,6 +222,17 @@ const fitOptions = computed<SegmentedOption<ReaderFitMode>[]>(() => [
         :model-value="dimImages"
         :aria-label="t('reader.dimToggleAria')"
         @update:model-value="emit('update:dimImages', $event)"
+      />
+    </div>
+
+    <div class="flex items-center justify-between gap-3 rounded-corner-md bg-surface-container-low px-3.5 py-2.5">
+      <span class="text-body-medium text-on-surface">
+        {{ t('reader.showPageBadge') }}
+      </span>
+      <MdSwitch
+        :model-value="showPageBadge"
+        :aria-label="t('reader.showPageBadge')"
+        @update:model-value="emit('update:showPageBadge', $event)"
       />
     </div>
 

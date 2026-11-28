@@ -395,6 +395,26 @@ fn resolve_comic_reader_pref(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ComicTapZonePreset {
+    #[default]
+    Standard,
+    LShape,
+    Kindle,
+    Vertical,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ComicCanvasTheme {
+    #[default]
+    Theme,
+    Black,
+    Dark,
+    Paper,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComicReaderPreferences {
     #[serde(default)]
@@ -409,6 +429,12 @@ pub struct ComicReaderPreferences {
     pub preload_pages: u8,
     #[serde(default = "default_webtoon_width")]
     pub webtoon_width: u16,
+    #[serde(default)]
+    pub tap_zone_preset: ComicTapZonePreset,
+    #[serde(default)]
+    pub canvas_theme: ComicCanvasTheme,
+    #[serde(default = "default_true")]
+    pub show_page_badge: bool,
 }
 
 impl ComicReaderPreferences {
@@ -429,6 +455,9 @@ impl Default for ComicReaderPreferences {
             dim_images_in_dark: false,
             preload_pages: DEFAULT_PRELOAD_PAGES,
             webtoon_width: DEFAULT_WEBTOON_WIDTH,
+            tap_zone_preset: ComicTapZonePreset::default(),
+            canvas_theme: ComicCanvasTheme::default(),
+            show_page_badge: true,
         }
     }
 }

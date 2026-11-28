@@ -3,6 +3,8 @@ import type { UserRole } from '@/types/api'
 export type { UserRole }
 export type ReaderMode = 'rtl_double' | 'ltr_single' | 'ltr_double' | 'webtoon'
 export type ReaderFitMode = 'fit_height' | 'fit_width' | 'original'
+export type ComicTapZonePreset = 'standard' | 'l_shape' | 'kindle' | 'vertical'
+export type ComicCanvasTheme = 'theme' | 'black' | 'dark' | 'paper'
 export type SeriesStatus = 'ongoing' | 'completed' | 'hiatus'
 export type ReadingDirection = 'rtl' | 'ltr' | 'webtoon'
 export type ChapterKind = 'volume' | 'chapter' | 'special'

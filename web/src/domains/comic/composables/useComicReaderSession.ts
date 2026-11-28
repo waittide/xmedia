@@ -71,10 +71,20 @@ export function useComicReaderSession(options: UseComicReaderSessionOptions = {}
   )
 
   function mapDirectionToReaderMode(dir: ComicReadingDirection | null | undefined): ReaderMode {
-    if (dir === 'webtoon' && preferences.comic.default_reader_mode === 'rtl_double') {
+    const base = preferences.comic.default_reader_mode
+    if (dir === 'webtoon') {
       return 'webtoon'
     }
-    return preferences.comic.default_reader_mode
+    if (dir === 'ltr') {
+      if (base === 'rtl_double') return 'ltr_double'
+      if (base === 'webtoon') return 'ltr_single'
+      return base
+    }
+    if (dir === 'rtl') {
+      if (base === 'ltr_double' || base === 'webtoon') return 'rtl_double'
+      return base
+    }
+    return base
   }
 
   function syncFromGlobalPreferences(dir?: ComicReadingDirection | null): void {

@@ -68,6 +68,9 @@ export const DEFAULT_COMIC_PREFS: ComicReaderPreferences = {
   dim_images_in_dark: false,
   preload_pages: 3,
   webtoon_width: 920,
+  tap_zone_preset: 'standard',
+  canvas_theme: 'theme',
+  show_page_badge: true,
 }
 
 export const DEFAULT_MUSIC_PREFS: PlaybackPreferences = {

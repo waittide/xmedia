@@ -6,6 +6,8 @@ export type UserRole = 'admin' | 'member'
 export type ReadingFlow = 'paginated' | 'scrolled'
 export type ComicReaderMode = 'rtl_double' | 'ltr_single' | 'ltr_double' | 'webtoon'
 export type ComicFitMode = 'fit_height' | 'fit_width' | 'original'
+export type ComicTapZonePreset = 'standard' | 'l_shape' | 'kindle' | 'vertical'
+export type ComicCanvasTheme = 'theme' | 'black' | 'dark' | 'paper'
 export type TranscodeProfile = 'raw' | 'opus128' | 'mp3192' | 'mp3320' | 'aac256'
 export type PlayMode = 'sequence' | 'loop_one' | 'shuffle'
 export type VideoQualityProfile = 'auto' | 'direct' | 'p1080' | 'p720' | 'p480'
@@ -47,6 +49,9 @@ export interface ComicReaderPreferences {
   dim_images_in_dark: boolean
   preload_pages: number
   webtoon_width: number
+  tap_zone_preset?: ComicTapZonePreset
+  canvas_theme?: ComicCanvasTheme
+  show_page_badge?: boolean
 }
 
 export interface PlaybackPreferences {

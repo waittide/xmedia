@@ -1,6 +1,58 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import type { ReaderFitMode, ReaderMode } from '@/domains/comic/types'
+import type {
+  ComicCanvasTheme,
+  ComicTapZonePreset,
+  ReaderFitMode,
+  ReaderMode,
+} from '@/domains/comic/types'
 import { useThemeStore } from '@/stores/theme'
+
+export type ComicTapAction = 'prev' | 'next' | 'hud'
+
+export function resolveComicTapZoneAction(
+  preset: ComicTapZonePreset,
+  xRatio: number,
+  yRatio: number,
+  isRtl: boolean,
+): ComicTapAction {
+  if (preset === 'vertical') {
+    if (yRatio < 0.3) return 'prev'
+    if (yRatio > 0.7) return 'next'
+    return 'hud'
+  }
+  if (preset === 'l_shape') {
+    if ((yRatio < 0.3 && xRatio < 0.72) || (xRatio < 0.28 && yRatio < 0.72)) {
+      return 'prev'
+    }
+    if (yRatio > 0.72 || xRatio > 0.72) {
+      return 'next'
+    }
+    return 'hud'
+  }
+  if (preset === 'kindle') {
+    if (xRatio < 0.2) return isRtl ? 'next' : 'prev'
+    if (xRatio <= 0.42 && yRatio >= 0.25 && yRatio <= 0.75) return 'hud'
+    return isRtl ? 'prev' : 'next'
+  }
+  // 'standard' left / center / right
+  if (xRatio < 0.28) return isRtl ? 'next' : 'prev'
+  if (xRatio > 0.72) return isRtl ? 'prev' : 'next'
+  return 'hud'
+}
+
+export function resolveComicCanvasBgClass(canvasTheme: ComicCanvasTheme): string {
+  switch (canvasTheme) {
+    case 'black':
+      return 'bg-black text-white'
+    case 'dark':
+      return 'bg-neutral-900 text-neutral-100'
+    case 'paper':
+      return 'bg-[#f4ecd8] text-[#2c241b]'
+    case 'theme':
+    default:
+      return 'bg-surface-dim text-on-surface'
+  }
+}
 
 export interface UseComicStageControllerOptions {
   getChapterKey: () => string
@@ -308,6 +360,12 @@ export function useComicStageController(options: UseComicStageControllerOptions)
     options.onShowOsd('100%')
   }
 
+  function toggleQuickZoom(): void {
+    const next = zoomPercent.value > 110 ? 100 : 200
+    zoomPercent.value = next
+    options.onShowOsd(`${next}%`)
+  }
+
   async function toggleFullscreen(): Promise<void> {
     try {
       if (!document.fullscreenElement) {
@@ -424,6 +482,7 @@ export function useComicStageController(options: UseComicStageControllerOptions)
     onWebtoonScroll,
     adjustZoom,
     resetZoom,
+    toggleQuickZoom,
     toggleFullscreen,
   }
 }
