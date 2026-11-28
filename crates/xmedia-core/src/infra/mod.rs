@@ -5,6 +5,8 @@ pub mod ffmpeg;
 pub mod fingerprint;
 pub mod fonts;
 #[cfg(feature = "server")]
+pub mod host_discovery;
+#[cfg(feature = "server")]
 pub mod persistence;
 #[cfg(feature = "server")]
 pub mod security;

@@ -2204,4 +2204,165 @@ mod custom_font_and_preferences_tests {
             .expect("re-init after lock drop and staged restore must succeed");
         drop(restarted);
     }
+
+    #[tokio::test]
+    async fn interconnect_ping_host_addresses_and_single_use_qr_pairing_lifecycle() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("xmedia_pair.db");
+        let cfg = XMediaConfig {
+            data_dir: dir.path().to_path_buf(),
+            database_url: format!("sqlite:{}", db_path.display()),
+            secret: "test-interconnect-secret-key".to_string(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "ffmpeg-nonexistent-bin".to_string(),
+            external_web_dir: None,
+        };
+        let app = {
+            let inst = XMediaApp::init(cfg).await.unwrap();
+            inst.router
+        };
+
+        // 1. Unauthenticated /api/v1/ping returns deterministic 32-char hex host_id matching capabilities
+        let ping_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/ping")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ping_res.status(), StatusCode::OK);
+        let ping_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(ping_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(ping_json["ok"], true);
+        let host_id = ping_json["host_id"].as_str().unwrap().to_string();
+        assert_eq!(host_id.len(), 32);
+
+        let cap_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/capabilities")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let cap_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(cap_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(cap_json["host_id"].as_str(), Some(host_id.as_str()));
+
+        // 2. Setup admin & issue QR pairing ticket
+        let setup_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/setup")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","password":"password123"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let setup_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let admin_token = setup_json["token"].as_str().unwrap();
+
+        let addrs_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/host/addresses")
+                    .header(header::HOST, "192.168.1.99:3000")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(addrs_res.status(), StatusCode::OK);
+        let addrs_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(addrs_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(addrs_json["host_id"].as_str(), Some(host_id.as_str()));
+        assert!(
+            addrs_json["addresses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["url"] == "http://192.168.1.99:3000")
+        );
+
+        let ticket_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/pair-ticket")
+                    .header(header::HOST, "localhost:3000")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ticket_res.status(), StatusCode::CREATED);
+        let ticket_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(ticket_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let ticket = ticket_json["ticket"].as_str().unwrap().to_string();
+        assert_eq!(ticket_json["expires_in_secs"], 300);
+
+        // 3. Redeem ticket once -> succeeds with session cookie + JWT; replay -> 401
+        let redeem_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/pair-redeem")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "ticket": ticket }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(redeem_ok.status(), StatusCode::OK);
+        assert!(
+            redeem_ok
+                .headers()
+                .get(header::SET_COOKIE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|c| c.contains("xmedia_token=") && c.contains("HttpOnly"))
+        );
+        let redeemed_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(redeem_ok.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(redeemed_json["user"]["username"], "admin");
+
+        let redeem_replay = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/pair-redeem")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "ticket": ticket }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(redeem_replay.status(), StatusCode::UNAUTHORIZED);
+    }
 }

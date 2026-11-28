@@ -35,9 +35,34 @@ pub struct CustomFontDto {
 #[cfg(feature = "server")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemCapabilitiesDto {
+    #[serde(default)]
+    pub host_id: String,
     pub version: String,
     pub modules: Vec<MediaKind>,
     pub ffmpeg: FfmpegStatusDto,
+}
+
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PingResponseDto {
+    pub ok: bool,
+    pub host_id: String,
+    pub version: String,
+}
+
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairTicketDto {
+    pub ticket: String,
+    pub expires_in_secs: u64,
+    pub host_id: String,
+    pub candidate_urls: Vec<String>,
+}
+
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Deserialize)]
+pub struct RedeemPairTicketInput {
+    pub ticket: String,
 }
 
 #[cfg(feature = "server")]

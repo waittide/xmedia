@@ -392,7 +392,7 @@ router.beforeEach(async (to) => {
       return { name: 'login' }
     }
 
-    if (auth.isAuthenticated && to.name === 'login') {
+    if (auth.isAuthenticated && to.name === 'login' && !to.query.pair) {
       return '/'
     }
   }

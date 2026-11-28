@@ -230,6 +230,7 @@ mod server_tests {
                     current_password: "password123".into(),
                     new_password: "newpassword123".into(),
                 },
+                None,
             )
             .await
             .unwrap();

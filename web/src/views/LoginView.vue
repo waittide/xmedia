@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { LuAlertCircle, LuEye, LuEyeOff } from 'vue-icons-plus/lu'
 import ThemePopover from '@/components/ThemePopover.vue'
 import { MdButton, MdCard, MdIconButton, MdTextField } from '@/components/ui'
+import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
+const appClientStore = useAppClientStore()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
@@ -17,7 +20,44 @@ const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const submitting = ref(false)
+const redeemingPair = ref(false)
 const errorMsg = ref('')
+
+onMounted(async () => {
+  const rawPair = typeof route.query.pair === 'string' ? route.query.pair.trim() : ''
+  if (!rawPair) return
+
+  const rawHostId = typeof route.query.host === 'string' ? route.query.host.trim() : ''
+  const rawAlts = typeof route.query.alts === 'string' ? route.query.alts.trim() : ''
+
+  // Strip one-time ticket and address hints from URL immediately so they never linger in history
+  const cleanedQuery = { ...route.query }
+  delete cleanedQuery.pair
+  delete cleanedQuery.host
+  delete cleanedQuery.alts
+  await router.replace({ path: route.path, query: cleanedQuery })
+
+  if (rawHostId) {
+    const candidates = [
+      typeof window !== 'undefined' ? window.location.origin : '',
+      ...rawAlts.split(',').map((s) => s.trim()),
+    ].filter(Boolean)
+    appClientStore.registerHostCandidates(rawHostId, candidates)
+  }
+
+  redeemingPair.value = true
+  submitting.value = true
+  errorMsg.value = ''
+  try {
+    await authStore.redeemPairTicket(rawPair)
+    await router.replace('/')
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    redeemingPair.value = false
+    submitting.value = false
+  }
+})
 
 async function onSubmit(): Promise<void> {
   errorMsg.value = ''
@@ -65,6 +105,14 @@ async function onSubmit(): Promise<void> {
           <p class="text-body-small mt-1 text-on-surface-variant">
             {{ t('auth.loginSubtitle') }}
           </p>
+        </div>
+
+        <div
+          v-if="redeemingPair"
+          role="status"
+          class="text-body-small mb-4 rounded-corner-md bg-secondary-container px-4 py-3 text-on-secondary-container"
+        >
+          {{ t('auth.redeemingPairHint') }}
         </div>
 
         <div

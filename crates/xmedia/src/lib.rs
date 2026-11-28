@@ -30,7 +30,7 @@ use xmedia_core::infra::persistence::repositories::{
     ToastyLibraryRepository, ToastyOnlineLibraryItemRepository, ToastyUserActivityRepository,
     ToastyUserMediaBindingRepository, ToastyUserPluginRepository, ToastyUserRepository,
 };
-use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
+use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
 use xmedia_core::{
     ensure_core_schema, ensure_sqlite_parent_dir, is_core_schema_initialized, register_core_models,
@@ -202,6 +202,7 @@ impl XMediaApp {
         let events = Arc::new(BroadcastEventHub::default());
         let bindings = Arc::new(MediaBindingService::new(binding_repo, Some(events.clone())));
         let security = Arc::new(SecurityManager::new(&cfg.secret));
+        let host_id = derive_host_id(&cfg.secret);
         let tokens = Arc::new(
             JwtTokenService::try_new(&cfg.secret, cfg.jwt_ttl_secs)
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?,
@@ -422,6 +423,7 @@ impl XMediaApp {
         let _ = opts.allow_private_ips;
 
         let gateway_state = GatewayState {
+            host_id,
             auth: auth.clone(),
             libraries: libraries.clone(),
             libraries_repo,

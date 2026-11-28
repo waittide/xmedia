@@ -26,8 +26,8 @@ use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::dto::{
     ChangePasswordInput, CreateLibraryInput, CreateUserInput, FfmpegStatusDto, LibraryDto,
-    LoginInput, RenameLibraryInput, SetupAdminInput, SetupStatusDto, SystemCapabilitiesDto,
-    UpdateUserInput, UserDto,
+    LoginInput, PairTicketDto, PingResponseDto, RedeemPairTicketInput, RenameLibraryInput,
+    SetupAdminInput, SetupStatusDto, SystemCapabilitiesDto, UpdateUserInput, UserDto,
 };
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::ports::{ByteRangeSpec, SystemEvent};
@@ -42,6 +42,9 @@ use xmedia_core::http::{
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
+use xmedia_core::infra::host_discovery::{
+    HostAddressesResponseDto, build_candidate_urls, discover_local_network_ips,
+};
 use xmedia_core::infra::storage_guard::{
     BackupSnapshotDto, BackupStatusDto, DataDirLock, cancel_staged_sqlite_restore,
     create_sqlite_hot_backup, delete_sqlite_backup, list_sqlite_backups,
@@ -146,6 +149,7 @@ impl FfmpegStatusCache {
 
 #[derive(Clone)]
 pub struct GatewayState {
+    pub host_id: String,
     pub auth: Arc<AuthService>,
     pub libraries: Arc<LibraryService>,
     pub libraries_repo: Arc<dyn LibraryRepository>,
@@ -180,6 +184,8 @@ pub use xmedia_core::http::WebAuth as CoreWebAuth;
 
 pub fn core_api_router() -> Router<GatewayState> {
     Router::new()
+        .route("/ping", get(system_ping))
+        .route("/host/addresses", get(host_addresses))
         .route("/auth/setup-status", get(setup_status))
         .route("/auth/setup", post(setup_admin))
         .route("/auth/login", post(login))
@@ -188,6 +194,8 @@ pub fn core_api_router() -> Router<GatewayState> {
         .route("/auth/preferences", put(update_preferences))
         .route("/auth/password", post(change_password))
         .route("/auth/rotate-api-key", post(rotate_api_key))
+        .route("/auth/pair-ticket", post(create_pair_ticket))
+        .route("/auth/pair-redeem", post(redeem_pair_ticket))
         .route("/users", get(list_users).post(create_user))
         .route("/users/{id}", patch(update_user).delete(delete_user))
         .route("/libraries", get(list_libraries).post(create_library))
@@ -348,11 +356,135 @@ async fn update_preferences(
 async fn change_password(
     State(state): State<GatewayState>,
     CoreWebAuth(user): CoreWebAuth,
+    ClientIp(client_ip): ClientIp,
     PeerIp(peer_ip): PeerIp,
     headers: HeaderMap,
     Json(input): Json<ChangePasswordInput>,
 ) -> ApiResult<Response> {
-    let session = state.auth.change_own_password(&user, input).await?;
+    let session = state
+        .auth
+        .change_own_password(&user, input, client_ip)
+        .await?;
+    let cookie = session_cookie(
+        &session.token,
+        state.auth.token_ttl_seconds(),
+        &headers,
+        peer_ip,
+    );
+    let res = (StatusCode::OK, Json(session)).into_response();
+    Ok(attach_cookie(res, cookie))
+}
+
+fn extract_request_scheme_and_host(
+    headers: &HeaderMap,
+    peer_ip: Option<std::net::IpAddr>,
+) -> (&'static str, Option<(String, Option<u16>)>) {
+    let trust_fwd = peer_ip.is_some_and(|ip| ip.to_canonical().is_loopback())
+        || std::env::var("XMEDIA_TRUST_PROXY")
+            .ok()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1");
+    let is_https = trust_fwd
+        && headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
+    let scheme = if is_https { "https" } else { "http" };
+
+    let raw_host = if trust_fwd {
+        headers
+            .get("x-forwarded-host")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+    .or_else(|| {
+        headers
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    });
+
+    let parsed = raw_host
+        .and_then(|h| h.parse::<axum::http::uri::Authority>().ok())
+        .filter(|a| !a.as_str().contains('@'))
+        .map(|a| {
+            (
+                a.host().trim_end_matches('.').to_ascii_lowercase(),
+                a.port_u16(),
+            )
+        });
+    (scheme, parsed)
+}
+
+async fn system_ping(State(state): State<GatewayState>) -> Json<PingResponseDto> {
+    Json(PingResponseDto {
+        ok: true,
+        host_id: state.host_id.clone(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    })
+}
+
+async fn host_addresses(
+    State(state): State<GatewayState>,
+    CoreWebAuth(_user): CoreWebAuth,
+    PeerIp(peer_ip): PeerIp,
+    headers: HeaderMap,
+) -> ApiResult<Json<HostAddressesResponseDto>> {
+    let (scheme, host_port) = extract_request_scheme_and_host(&headers, peer_ip);
+    let discovered = tokio::task::spawn_blocking(discover_local_network_ips)
+        .await
+        .unwrap_or_default();
+    let req_ref = host_port.as_ref().map(|(h, p)| (h.as_str(), *p));
+    let addresses = build_candidate_urls(scheme, req_ref, &discovered);
+    Ok(Json(HostAddressesResponseDto {
+        host_id: state.host_id.clone(),
+        addresses,
+    }))
+}
+
+async fn create_pair_ticket(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    PeerIp(peer_ip): PeerIp,
+    headers: HeaderMap,
+) -> ApiResult<(StatusCode, Json<PairTicketDto>)> {
+    let (ticket, expires_in_secs) = state.auth.issue_pair_ticket(&user).await?;
+    let (scheme, host_port) = extract_request_scheme_and_host(&headers, peer_ip);
+    let discovered = tokio::task::spawn_blocking(discover_local_network_ips)
+        .await
+        .unwrap_or_default();
+    let req_ref = host_port.as_ref().map(|(h, p)| (h.as_str(), *p));
+    let candidate_urls = build_candidate_urls(scheme, req_ref, &discovered)
+        .into_iter()
+        .map(|c| c.url)
+        .collect();
+    Ok((
+        StatusCode::CREATED,
+        Json(PairTicketDto {
+            ticket,
+            expires_in_secs,
+            host_id: state.host_id.clone(),
+            candidate_urls,
+        }),
+    ))
+}
+
+async fn redeem_pair_ticket(
+    State(state): State<GatewayState>,
+    ClientIp(client_ip): ClientIp,
+    PeerIp(peer_ip): PeerIp,
+    headers: HeaderMap,
+    Json(input): Json<RedeemPairTicketInput>,
+) -> ApiResult<Response> {
+    let session = state
+        .auth
+        .redeem_pair_ticket(&input.ticket, client_ip)
+        .await?;
     let cookie = session_cookie(
         &session.token,
         state.auth.token_ttl_seconds(),
@@ -514,6 +646,7 @@ async fn system_capabilities(
     // Omit raw FFmpeg version banner on the unauthenticated capabilities endpoint.
     ffmpeg.ffmpeg_version = None;
     Ok(Json(SystemCapabilitiesDto {
+        host_id: state.host_id.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         modules: (*state.enabled_modules).clone(),
         ffmpeg,
@@ -552,6 +685,7 @@ async fn system_overview(
 
     Ok(Json(SystemOverviewDto {
         capabilities: SystemCapabilitiesDto {
+            host_id: state.host_id.clone(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             modules: (*state.enabled_modules).clone(),
             ffmpeg,

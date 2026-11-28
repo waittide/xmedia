@@ -10,7 +10,10 @@ import type {
   BackupSnapshotDto,
   BackupStatusDto,
   CoreLibraryDto,
+  HostAddressesResponseDto,
   MediaKind,
+  PairTicketDto,
+  PingResponseDto,
   SystemCapabilitiesDto,
   SystemOverviewDto,
   UserDto,
@@ -155,6 +158,7 @@ async function sendApiRequest(
       res.status === 401 &&
       !suppressAuthRedirect &&
       path !== '/auth/login' &&
+      path !== '/auth/pair-redeem' &&
       path !== '/auth/setup' &&
       path !== '/auth/password'
     ) {
@@ -212,6 +216,8 @@ export async function requestJson<T>(
 }
 
 export const api = {
+  ping: () => requestJson<PingResponseDto>('/ping', {}, true),
+  hostAddresses: () => requestJson<HostAddressesResponseDto>('/host/addresses'),
   capabilities: () => requestJson<SystemCapabilitiesDto>('/system/capabilities', {}, true),
   systemOverview: () => requestJson<SystemOverviewDto>('/system/overview'),
 
@@ -229,6 +235,19 @@ export const api = {
     requestJson<AuthSessionDto>(
       '/auth/login',
       { method: 'POST', body: JSON.stringify(payload) },
+      true,
+    ),
+  createPairTicket: () =>
+    requestJson<PairTicketDto>('/auth/pair-ticket', {
+      method: 'POST',
+    }),
+  redeemPairTicket: (ticket: string) =>
+    requestJson<AuthSessionDto>(
+      '/auth/pair-redeem',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ticket }),
+      },
       true,
     ),
   logout: () => requestJson<{ ok: boolean }>('/auth/logout', { method: 'POST' }, true),

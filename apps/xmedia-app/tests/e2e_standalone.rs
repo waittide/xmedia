@@ -23,8 +23,9 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use xmedia_app_lib::gateway::{
-    APP_HEADER_NAME, APP_HEADER_VALUE, AppHealthResponse, MutatedRemoteSourceResponse,
-    RemoteSourcesListResponse, SubsonicAlbumsResponse, TestRemoteSourceResponse, start_gateway,
+    APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, AppHealthResponse,
+    MutatedRemoteSourceResponse, RemoteSourcesListResponse, SubsonicAlbumsResponse,
+    TestRemoteSourceResponse, start_gateway, start_gateway_with_options,
 };
 use xmedia_app_lib::opds_client::{OpdsFeedDto, RemoteImportResultDto};
 use xmedia_app_lib::remote_sources::RemoteProtocol;
@@ -1550,6 +1551,57 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
     assert_eq!(fallback_import.status(), StatusCode::CREATED);
     let imported_track: RemoteImportResultDto = fallback_import.json().await.unwrap();
     assert_eq!(imported_track.media_kind, "music");
+
+    gateway.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_standalone_launch_token_blocks_unauthorized_local_auto_session() {
+    let local_tmp = TempDir::new().unwrap();
+    let launch_token = "per-launch-random-secret-token-123456";
+    let gateway = start_gateway_with_options(
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        local_tmp.path().to_path_buf(),
+        None,
+        None,
+        Some(launch_token.to_string()),
+    )
+    .await
+    .unwrap();
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+
+    // Missing X-XMedia-Launch-Token must be rejected with 403 even with X-XMedia-App: standalone
+    let no_tok = client
+        .post(format!("{}/_app/auto-session", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_tok.status(), StatusCode::FORBIDDEN);
+
+    // Wrong X-XMedia-Launch-Token must be rejected with 403
+    let bad_tok = client
+        .post(format!("{}/_app/auto-session", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header(APP_LAUNCH_TOKEN_HEADER, "wrong-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_tok.status(), StatusCode::FORBIDDEN);
+
+    // Matching X-XMedia-Launch-Token succeeds with 200
+    let good_tok = client
+        .post(format!("{}/_app/auto-session", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header(APP_LAUNCH_TOKEN_HEADER, launch_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(good_tok.status(), StatusCode::OK);
 
     gateway.shutdown().await;
 }

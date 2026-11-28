@@ -5,6 +5,7 @@ mod tests;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use tokio::sync::{Mutex, OnceCell};
 
@@ -30,6 +31,18 @@ use rate_limit::{
     AUTH_RATE_LIMIT_MAX_FAILURES, AUTH_RATE_LIMIT_WINDOW, AuthRateLimiter, MAX_REVOKED_JTIS,
 };
 
+const PAIR_TICKET_TTL: Duration = Duration::from_secs(300);
+const MAX_ACTIVE_PAIR_TICKETS: usize = 256;
+const MAX_PAIR_TICKETS_PER_USER: usize = 8;
+
+#[derive(Clone)]
+struct PairTicketEntry {
+    user_id: UserId,
+    cred_ver: String,
+    created_at: Instant,
+    expires_at: Instant,
+}
+
 #[derive(Clone)]
 pub struct AuthService {
     users: Arc<dyn UserRepository>,
@@ -44,6 +57,7 @@ pub struct AuthService {
     throttled_verify_lock: Arc<Mutex<()>>,
     dummy_password_hash: Arc<OnceCell<String>>,
     revoked_jtis: Arc<RwLock<HashMap<String, u64>>>,
+    pair_tickets: Arc<std::sync::Mutex<HashMap<String, PairTicketEntry>>>,
     rate_limiter: Arc<AuthRateLimiter>,
 }
 
@@ -67,6 +81,7 @@ impl AuthService {
             throttled_verify_lock: Arc::new(Mutex::new(())),
             dummy_password_hash: Arc::new(OnceCell::new()),
             revoked_jtis: Arc::new(RwLock::new(HashMap::new())),
+            pair_tickets: Arc::new(std::sync::Mutex::new(HashMap::new())),
             rate_limiter: Arc::new(AuthRateLimiter::new(
                 AUTH_RATE_LIMIT_WINDOW,
                 AUTH_RATE_LIMIT_MAX_FAILURES,
@@ -449,21 +464,132 @@ impl AuthService {
         Ok(user.preferences.plugin_repos())
     }
 
+    /// Issues a short-lived (5-minute), single-use QR pairing ticket bound to `actor` and their current `cred_version`.
+    pub async fn issue_pair_ticket(&self, actor: &User) -> DomainResult<(String, u64)> {
+        let user = self.load_user(actor.id, "user not found").await?;
+        user.ensure_active()?;
+
+        let ticket = crate::infra::security::generate_pair_ticket_token();
+        let now = Instant::now();
+        let mut guard = self.pair_tickets.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|_, entry| entry.expires_at > now);
+
+        let user_ticket_count = guard.values().filter(|e| e.user_id == user.id).count();
+        if user_ticket_count >= MAX_PAIR_TICKETS_PER_USER
+            && let Some(oldest_user_key) = guard
+                .iter()
+                .filter(|(_, e)| e.user_id == user.id)
+                .min_by_key(|(_, e)| e.created_at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_user_key);
+        }
+
+        if guard.len() >= MAX_ACTIVE_PAIR_TICKETS
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, e)| e.created_at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+
+        guard.insert(
+            ticket.clone(),
+            PairTicketEntry {
+                user_id: user.id,
+                cred_ver: user.cred_version(),
+                created_at: now,
+                expires_at: now + PAIR_TICKET_TTL,
+            },
+        );
+        Ok((ticket, PAIR_TICKET_TTL.as_secs()))
+    }
+
+    /// Atomically consumes a single-use QR pairing ticket and exchanges it for a fresh user session,
+    /// enforcing per-IP brute-force rate limiting.
+    pub async fn redeem_pair_ticket(
+        &self,
+        raw_ticket: &str,
+        client_ip: Option<IpAddr>,
+    ) -> DomainResult<AuthSessionDto> {
+        const RATE_KEY: &str = "pair_redeem";
+        if self.rate_limiter.is_limited(client_ip, RATE_KEY) {
+            return Err(DomainError::TooManyRequests(
+                "too many failed pairing attempts; please try again later".into(),
+            ));
+        }
+
+        let trimmed = raw_ticket.trim();
+        if trimmed.is_empty() || trimmed.len() > 128 {
+            self.rate_limiter
+                .record_failure_and_check(client_ip, RATE_KEY)?;
+            return Err(DomainError::Unauthorized(
+                "invalid or expired pairing ticket".into(),
+            ));
+        }
+
+        let matched_entry = {
+            let now = Instant::now();
+            let mut guard = self.pair_tickets.lock().unwrap_or_else(|e| e.into_inner());
+            guard.retain(|_, entry| entry.expires_at > now);
+            let mut found_key: Option<String> = None;
+            for key in guard.keys() {
+                if constant_time_eq(key.as_bytes(), trimmed.as_bytes()) {
+                    found_key = Some(key.clone());
+                }
+            }
+            found_key.and_then(|k| guard.remove(&k))
+        };
+
+        let Some(entry) = matched_entry else {
+            self.rate_limiter
+                .record_failure_and_check(client_ip, RATE_KEY)?;
+            return Err(DomainError::Unauthorized(
+                "invalid or expired pairing ticket".into(),
+            ));
+        };
+
+        let Some(user) = self.users.find(UserLookup::Id(entry.user_id)).await? else {
+            return Err(DomainError::Unauthorized(
+                "pairing ticket account no longer exists".into(),
+            ));
+        };
+        user.ensure_active()?;
+        if !constant_time_eq(entry.cred_ver.as_bytes(), user.cred_version().as_bytes()) {
+            return Err(DomainError::Unauthorized(
+                "pairing ticket has been invalidated by a credential change".into(),
+            ));
+        }
+
+        self.rate_limiter.clear_below_limit(client_ip, RATE_KEY);
+        self.issue_session(user)
+    }
+
     pub async fn change_own_password(
         &self,
         actor: &User,
         input: ChangePasswordInput,
+        client_ip: Option<IpAddr>,
     ) -> DomainResult<AuthSessionDto> {
         let mut user = self.load_user(actor.id, "user not found").await?;
-        if !self
-            .hasher
-            .verify_password(&input.current_password, &user.password_hash)
-            .await?
-        {
+        let rate_key = format!("passwd:{}", user.username);
+        let verified = self
+            .verify_password_rate_limited(
+                &input.current_password,
+                &user.password_hash,
+                client_ip,
+                &rate_key,
+            )
+            .await?;
+        if !verified {
+            self.rate_limiter
+                .record_failure_and_check(client_ip, &rate_key)?;
             return Err(DomainError::Unauthorized(
                 "current password is incorrect".into(),
             ));
         }
+        self.rate_limiter.clear_below_limit(client_ip, &rate_key);
         let (hash, enc_secret) = self.hash_new_password(&input.new_password).await?;
         user.rotate_secret(UserSecret::Password {
             password_hash: hash,

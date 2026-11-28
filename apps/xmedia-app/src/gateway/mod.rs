@@ -33,6 +33,7 @@ pub use dto::{
 
 pub const APP_HEADER_NAME: &str = "x-xmedia-app";
 pub const APP_HEADER_VALUE: &str = "standalone";
+pub const APP_LAUNCH_TOKEN_HEADER: &str = "x-xmedia-launch-token";
 
 const MAX_CONCURRENT_IMPORTS: usize = 4;
 
@@ -46,6 +47,7 @@ pub struct StandaloneGatewayState {
     pub opds: OpdsClient,
     pub subsonic: SubsonicClient,
     pub expected_port: u16,
+    pub launch_token: Option<String>,
 }
 
 impl StandaloneGatewayState {
@@ -71,6 +73,24 @@ impl StandaloneGatewayState {
         mobile_ui: MobileUiBridge,
         expected_port: u16,
     ) -> anyhow::Result<Self> {
+        Self::new_with_options(
+            local_engine,
+            sources,
+            app_icon,
+            mobile_ui,
+            expected_port,
+            None,
+        )
+    }
+
+    pub fn new_with_options(
+        local_engine: LocalEngine,
+        sources: SharedRemoteSourceStore,
+        app_icon: AppIconStore,
+        mobile_ui: MobileUiBridge,
+        expected_port: u16,
+        launch_token: Option<String>,
+    ) -> anyhow::Result<Self> {
         let secure = security::build_remote_http_client(false)?;
         let insecure = security::build_remote_http_client(true)?;
         let import_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_IMPORTS));
@@ -95,6 +115,7 @@ impl StandaloneGatewayState {
             opds,
             subsonic,
             expected_port,
+            launch_token: launch_token.filter(|t| !t.trim().is_empty()),
         })
     }
 }
@@ -261,6 +282,16 @@ pub async fn start_gateway_with_icon_applier(
     external_web_dir: Option<PathBuf>,
     icon_applier: Option<IconApplier>,
 ) -> anyhow::Result<RunningGateway> {
+    start_gateway_with_options(bind_addr, data_dir, external_web_dir, icon_applier, None).await
+}
+
+pub async fn start_gateway_with_options(
+    bind_addr: SocketAddr,
+    data_dir: PathBuf,
+    external_web_dir: Option<PathBuf>,
+    icon_applier: Option<IconApplier>,
+    launch_token: Option<String>,
+) -> anyhow::Result<RunningGateway> {
     let app_icon_path = data_dir.join("app_icon.txt");
     let sources_path = data_dir.join("remote_sources.json");
     let (local_engine, xmedia_router) = LocalEngine::start(data_dir, external_web_dir).await?;
@@ -282,12 +313,13 @@ pub async fn start_gateway_with_icon_applier(
     let addr = listener.local_addr()?;
     let url = format_gateway_url(addr);
 
-    let state = StandaloneGatewayState::new_with_mobile_ui(
+    let state = StandaloneGatewayState::new_with_options(
         local_engine.clone(),
         sources,
         app_icon.clone(),
         mobile_ui.clone(),
         addr.port(),
+        launch_token,
     )?;
     let router = build_gateway_router(state, xmedia_router);
 

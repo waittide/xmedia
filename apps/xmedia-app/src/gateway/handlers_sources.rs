@@ -13,7 +13,7 @@ use super::dto::{
     RemoteSourcesListResponse, SetAppAppearanceRequest, SetAppIconRequest, TestRemoteSourceRequest,
     TestRemoteSourceResponse, app_error, mark_source_ok, store_error_response, with_app_headers,
 };
-use super::{APP_HEADER_NAME, APP_HEADER_VALUE, StandaloneGatewayState};
+use super::{APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, StandaloneGatewayState};
 use crate::app_icon::AppIconVariant;
 use crate::mobile_ui::SystemFontSource;
 use crate::remote_sources::{
@@ -27,6 +27,20 @@ fn has_valid_standalone_header(headers: &HeaderMap) -> bool {
         .get(APP_HEADER_NAME)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.trim().eq_ignore_ascii_case(APP_HEADER_VALUE))
+}
+
+fn has_valid_launch_token(state: &StandaloneGatewayState, headers: &HeaderMap) -> bool {
+    let Some(ref expected) = state.launch_token else {
+        return true;
+    };
+    let Some(provided) = headers
+        .get(APP_LAUNCH_TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    else {
+        return false;
+    };
+    xmedia_core::application::auth::constant_time_eq(provided.as_bytes(), expected.as_bytes())
 }
 
 pub(super) async fn app_health(State(state): State<StandaloneGatewayState>) -> Response {
@@ -189,6 +203,13 @@ pub(super) async fn app_auto_session(
             StatusCode::FORBIDDEN,
             "missing_app_header",
             "Auto-session requires the X-XMedia-App: standalone header",
+        );
+    }
+    if !has_valid_launch_token(&state, &headers) {
+        return app_error(
+            StatusCode::FORBIDDEN,
+            "invalid_launch_token",
+            "Auto-session requires a valid standalone launch token",
         );
     }
     match state.local_engine.issue_auto_session().await {

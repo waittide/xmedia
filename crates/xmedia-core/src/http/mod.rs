@@ -350,7 +350,16 @@ pub fn redact_uri_for_log(uri: &axum::http::Uri) -> String {
         if let Some((k, _)) = seg.split_once('=')
             && matches!(
                 k,
-                "token" | "api_key" | "apiKey" | "apikey" | "p" | "t" | "s" | "password"
+                "token"
+                    | "api_key"
+                    | "apiKey"
+                    | "apikey"
+                    | "p"
+                    | "t"
+                    | "s"
+                    | "password"
+                    | "pair"
+                    | "_app_boot"
             )
         {
             parts.push(format!("{k}=[REDACTED]"));

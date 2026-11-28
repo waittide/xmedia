@@ -377,7 +377,9 @@ mod tests {
             .await
             .unwrap();
 
-        // Delete local_identity.json to simulate identity drift/recreation
+        // Delete local_identity.json to simulate identity drift/recreation across a full restart
+        drop(engine);
+        drop(_router);
         let _ = fs::remove_file(tmp.path().join("local_identity.json"));
 
         let (restarted, _router2) = LocalEngine::start(tmp.path().to_path_buf(), None)

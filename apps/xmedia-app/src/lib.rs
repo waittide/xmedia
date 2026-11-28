@@ -108,14 +108,17 @@ pub fn run() {
             #[cfg(not(desktop))]
             let icon_applier: Option<app_icon::IconApplier> = None;
 
+            let launch_token = xmedia_core::infra::security::generate_random_secret_hex();
             let gateway: RunningGateway =
-                tauri::async_runtime::block_on(gateway::start_gateway_with_icon_applier(
+                tauri::async_runtime::block_on(gateway::start_gateway_with_options(
                     bind_addr,
                     data_dir,
                     dist_dir,
                     icon_applier,
+                    Some(launch_token.clone()),
                 ))?;
             let gateway_url = gateway.url.clone();
+            let boot_url = format!("{gateway_url}/#_app_boot={launch_token}");
             let mobile_ui = gateway.mobile_ui().clone();
             #[cfg(desktop)]
             let initial_icon = gateway.current_app_icon();
@@ -123,7 +126,7 @@ pub fn run() {
 
             app.manage(GatewayLifecycleState(Mutex::new(Some(gateway))));
 
-            let external_url: tauri::Url = gateway_url.parse()?;
+            let external_url: tauri::Url = boot_url.parse()?;
             let main_window = if let Some(window) = app.get_webview_window("main") {
                 window.navigate(external_url)?;
                 window

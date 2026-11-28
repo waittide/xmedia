@@ -1,6 +1,6 @@
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import { setHostSystemFonts, type HostSystemFontFaceDto } from '@/theme/customFonts'
-import type { AuthSessionDto, MediaKind } from '@/types/api'
+import type { AuthSessionDto, MediaKind, PingResponseDto } from '@/types/api'
 
 export type RemoteProtocol = 'opds' | 'subsonic'
 export type SubsonicAlbumListType = 'newest' | 'random' | 'alphabeticalByName'
@@ -208,9 +208,258 @@ function isJsonResponse(res: Response): boolean {
 }
 
 const APP_HOST_TIMEOUT_MS = 15_000
+const STANDALONE_BOOT_TOKEN_KEY = 'xmedia.standalone_boot_token'
+const RACE_WINNER_TTL_MS = 30_000
+const LAN_PREFERENCE_WINDOW_MS = 250
+const PING_PROBE_TIMEOUT_MS = 3_000
 
 let activeAppServerBaseUrl = ''
 let activeBearerToken: string | null = null
+let standaloneLaunchToken: string | null = null
+
+function captureStandaloneBootToken(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const rawHash = window.location.hash || ''
+    if (rawHash.startsWith('#')) {
+      const hashBody = rawHash.slice(1)
+      const params = new URLSearchParams(hashBody)
+      const boot = params.get('_app_boot')?.trim()
+      if (boot) {
+        standaloneLaunchToken = boot
+        try {
+          sessionStorage.setItem(STANDALONE_BOOT_TOKEN_KEY, boot)
+        } catch {
+          // ignore storage quota errors
+        }
+        params.delete('_app_boot')
+        const remaining = params.toString()
+        const cleanUrl = `${window.location.pathname}${window.location.search}${remaining ? `#${remaining}` : ''}`
+        window.history.replaceState(window.history.state, '', cleanUrl)
+        return
+      }
+    }
+    const saved = sessionStorage.getItem(STANDALONE_BOOT_TOKEN_KEY)?.trim()
+    if (saved) {
+      standaloneLaunchToken = saved
+    }
+  } catch {
+    // ignore URL/sessionStorage errors
+  }
+}
+
+captureStandaloneBootToken()
+
+export function normalizeServerBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+    if (parsed.username || parsed.password) return ''
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`
+  } catch {
+    return ''
+  }
+}
+
+export function isPrivateOrTailscaleCandidate(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    if (host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.ts.net')) {
+      return true
+    }
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+      return true
+    }
+    const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host)
+    if (m172) {
+      const second = Number(m172[1])
+      if (second >= 16 && second <= 31) return true
+    }
+    const m100 = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host)
+    if (m100) {
+      const second = Number(m100[1])
+      if (second >= 64 && second <= 127) return true
+    }
+    if (host.startsWith('fc') || host.startsWith('fd')) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+export interface ServerRaceResult {
+  winnerUrl: string
+  hostId: string
+  latencyMs: number
+  isLan: boolean
+}
+
+interface CachedRaceWinner extends ServerRaceResult {
+  expiresAt: number
+}
+
+const raceWinnerCache = new Map<string, CachedRaceWinner>()
+
+export function clearServerRaceCache(hostId?: string): void {
+  if (!hostId) {
+    raceWinnerCache.clear()
+    return
+  }
+  for (const key of raceWinnerCache.keys()) {
+    if (key.startsWith(`${hostId}::`)) {
+      raceWinnerCache.delete(key)
+    }
+  }
+}
+
+/**
+ * Probes `<baseUrl>/api/v1/ping` WITHOUT attaching any credentials and verifies `expectedHostId`
+ * before a client ever trusts or sends a Bearer token to that candidate endpoint.
+ */
+export async function probeServerPing(
+  rawBaseUrl: string,
+  expectedHostId?: string,
+  timeoutMs = PING_PROBE_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<ServerRaceResult | null> {
+  const baseUrl = normalizeServerBaseUrl(rawBaseUrl)
+  if (!baseUrl) return null
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  try {
+    const res = await fetchWithTimeout(
+      `${baseUrl}/api/v1/ping`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        cache: 'no-store',
+        signal,
+      },
+      timeoutMs,
+    )
+    if (!res.ok || !isJsonResponse(res)) return null
+    const data = (await res.json()) as Partial<PingResponseDto> | null
+    if (!data || data.ok !== true || typeof data.host_id !== 'string' || !data.host_id.trim()) {
+      return null
+    }
+    const hostId = data.host_id.trim()
+    if (expectedHostId && hostId !== expectedHostId.trim()) {
+      return null
+    }
+    const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    return {
+      winnerUrl: baseUrl,
+      hostId,
+      latencyMs: Math.max(1, Math.round(endedAt - startedAt)),
+      isLan: isPrivateOrTailscaleCandidate(baseUrl),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Concurrently races multiple candidate URLs for the same `hostId`, giving LAN/Tailscale
+ * endpoints a `250ms` preference window over public/WAN endpoints and caching the winner for `30s`.
+ */
+export async function raceServerCandidates(
+  rawCandidates: string[],
+  expectedHostId?: string,
+  options?: { bypassCache?: boolean; applyContext?: boolean },
+): Promise<ServerRaceResult | null> {
+  const seen = new Set<string>()
+  const candidates: string[] = []
+  for (const raw of rawCandidates) {
+    const norm = normalizeServerBaseUrl(raw)
+    if (norm && !seen.has(norm)) {
+      seen.add(norm)
+      candidates.push(norm)
+    }
+  }
+  if (candidates.length === 0) return null
+
+  const cacheKey = `${expectedHostId?.trim() || '*'}::${candidates.join('|')}`
+  const now = Date.now()
+  if (!options?.bypassCache) {
+    const cached = raceWinnerCache.get(cacheKey)
+    if (cached && cached.expiresAt > now) {
+      if (options?.applyContext) {
+        setActiveAppServerContext({ baseUrl: cached.winnerUrl })
+      }
+      return {
+        winnerUrl: cached.winnerUrl,
+        hostId: cached.hostId,
+        latencyMs: cached.latencyMs,
+        isLan: cached.isLan,
+      }
+    }
+  }
+
+  const controller = new AbortController()
+  const winner = await new Promise<ServerRaceResult | null>((resolve) => {
+    let remaining = candidates.length
+    let pendingLan = candidates.filter((u) => isPrivateOrTailscaleCandidate(u)).length
+    let fallbackWanWinner: ServerRaceResult | null = null
+    let graceTimer: ReturnType<typeof setTimeout> | null = null
+    let settled = false
+
+    const finish = (result: ServerRaceResult | null) => {
+      if (settled) return
+      settled = true
+      if (graceTimer !== null) clearTimeout(graceTimer)
+      controller.abort()
+      resolve(result)
+    }
+
+    for (const candidate of candidates) {
+      const candidateIsLan = isPrivateOrTailscaleCandidate(candidate)
+      void probeServerPing(candidate, expectedHostId, PING_PROBE_TIMEOUT_MS, controller.signal).then(
+        (res) => {
+          if (settled) return
+          remaining -= 1
+          if (candidateIsLan) pendingLan -= 1
+
+          if (res) {
+            if (res.isLan || pendingLan <= 0) {
+              finish(res)
+              return
+            }
+            if (!fallbackWanWinner) {
+              fallbackWanWinner = res
+              graceTimer = setTimeout(() => {
+                finish(fallbackWanWinner)
+              }, LAN_PREFERENCE_WINDOW_MS)
+            }
+          } else if (fallbackWanWinner && pendingLan <= 0) {
+            finish(fallbackWanWinner)
+            return
+          }
+
+          if (remaining <= 0) {
+            finish(fallbackWanWinner)
+          }
+        },
+      )
+    }
+  })
+
+  if (winner) {
+    raceWinnerCache.set(cacheKey, {
+      ...winner,
+      expiresAt: Date.now() + RACE_WINNER_TTL_MS,
+    })
+    if (options?.applyContext) {
+      setActiveAppServerContext({ baseUrl: winner.winnerUrl })
+    }
+  }
+
+  return winner
+}
 
 export function setActiveAppServerContext(options: {
   baseUrl?: string | null
@@ -278,6 +527,9 @@ async function requestAppJson<T>(path: string, init: RequestInit = {}): Promise<
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   headers.set('X-XMedia-App', 'standalone')
+  if (standaloneLaunchToken && !headers.has('X-XMedia-Launch-Token')) {
+    headers.set('X-XMedia-Launch-Token', standaloneLaunchToken)
+  }
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
@@ -323,11 +575,18 @@ async function requestAppJson<T>(path: string, init: RequestInit = {}): Promise<
 
 export async function probeAppHost(): Promise<StandaloneHealthResponse | null> {
   try {
+    const probeHeaders: Record<string, string> = {
+      Accept: 'application/json',
+      'X-XMedia-App': 'standalone',
+    }
+    if (standaloneLaunchToken) {
+      probeHeaders['X-XMedia-Launch-Token'] = standaloneLaunchToken
+    }
     const res = await fetchWithTimeout(
       '/_app/health',
       {
         method: 'GET',
-        headers: { Accept: 'application/json', 'X-XMedia-App': 'standalone' },
+        headers: probeHeaders,
         cache: 'no-store',
       },
       5_000,

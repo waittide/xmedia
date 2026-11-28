@@ -2,13 +2,68 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   appHostApi,
+  clearServerRaceCache,
+  normalizeServerBaseUrl,
+  raceServerCandidates,
   type CreateRemoteSourcePayload,
   type RemoteSourceSummaryDto,
+  type ServerRaceResult,
   type TestRemoteSourcePayload,
   type TestRemoteSourceResponse,
   type UpdateRemoteSourcePayload,
 } from '@/api/appHost'
 import type { AuthSessionDto, MediaKind } from '@/types/api'
+
+const SAVED_HOSTS_STORAGE_KEY = 'xmedia.host_groups.v1'
+
+export interface SavedHostGroup {
+  hostId: string
+  label: string
+  candidateUrls: string[]
+  preferredUrl: string
+  updatedAt: number
+}
+
+function loadSavedHosts(): SavedHostGroup[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(SAVED_HOSTS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    const out: SavedHostGroup[] = []
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue
+      const item = entry as Partial<SavedHostGroup>
+      const hostId = typeof item.hostId === 'string' ? item.hostId.trim() : ''
+      if (!hostId || !Array.isArray(item.candidateUrls)) continue
+      const urls = Array.from(
+        new Set(item.candidateUrls.map((u) => normalizeServerBaseUrl(String(u))).filter(Boolean)),
+      )
+      if (urls.length === 0) continue
+      const preferred = normalizeServerBaseUrl(item.preferredUrl ?? '') || urls[0]!
+      out.push({
+        hostId,
+        label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : hostId.slice(0, 8),
+        candidateUrls: urls,
+        preferredUrl: urls.includes(preferred) ? preferred : urls[0]!,
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+function persistSavedHosts(groups: SavedHostGroup[]): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(SAVED_HOSTS_STORAGE_KEY, JSON.stringify(groups))
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const useAppClientStore = defineStore('appClient', () => {
   const initialized = ref(false)
@@ -18,6 +73,7 @@ export const useAppClientStore = defineStore('appClient', () => {
   const remoteSourceCount = ref(0)
   const remoteSources = ref<RemoteSourceSummaryDto[]>([])
   const loadingSources = ref(false)
+  const savedHosts = ref<SavedHostGroup[]>(loadSavedHosts())
 
   const opdsSources = computed(() =>
     remoteSources.value.filter((source) => source.protocol === 'opds'),
@@ -109,6 +165,74 @@ export const useAppClientStore = defineStore('appClient', () => {
     return appHostApi.testRemoteSource(payload)
   }
 
+  function registerHostCandidates(
+    hostId: string,
+    rawUrls: string[],
+    label?: string,
+  ): SavedHostGroup | null {
+    const cleanHostId = hostId.trim()
+    if (!cleanHostId) return null
+    const incoming = rawUrls.map((u) => normalizeServerBaseUrl(u)).filter(Boolean)
+    if (incoming.length === 0) return null
+
+    const existingIdx = savedHosts.value.findIndex((g) => g.hostId === cleanHostId)
+    const nextList = [...savedHosts.value]
+    if (existingIdx >= 0) {
+      const prev = nextList[existingIdx]!
+      const mergedUrls = Array.from(new Set([...incoming, ...prev.candidateUrls])).slice(0, 16)
+      const updated: SavedHostGroup = {
+        hostId: cleanHostId,
+        label: label?.trim() || prev.label,
+        candidateUrls: mergedUrls,
+        preferredUrl: mergedUrls.includes(prev.preferredUrl) ? prev.preferredUrl : mergedUrls[0]!,
+        updatedAt: Date.now(),
+      }
+      nextList[existingIdx] = updated
+      savedHosts.value = nextList
+      persistSavedHosts(nextList)
+      return updated
+    }
+
+    const uniqueUrls = Array.from(new Set(incoming)).slice(0, 16)
+    const created: SavedHostGroup = {
+      hostId: cleanHostId,
+      label: label?.trim() || cleanHostId.slice(0, 8),
+      candidateUrls: uniqueUrls,
+      preferredUrl: uniqueUrls[0]!,
+      updatedAt: Date.now(),
+    }
+    nextList.unshift(created)
+    savedHosts.value = nextList.slice(0, 16)
+    persistSavedHosts(savedHosts.value)
+    return created
+  }
+
+  async function selectFastestHostUrl(
+    hostId: string,
+    options?: { bypassCache?: boolean; applyContext?: boolean },
+  ): Promise<ServerRaceResult | null> {
+    const cleanHostId = hostId.trim()
+    const group = savedHosts.value.find((g) => g.hostId === cleanHostId)
+    if (!group || group.candidateUrls.length === 0) return null
+    const winner = await raceServerCandidates(group.candidateUrls, cleanHostId, options)
+    if (winner && winner.winnerUrl !== group.preferredUrl) {
+      savedHosts.value = savedHosts.value.map((g) =>
+        g.hostId === cleanHostId
+          ? { ...g, preferredUrl: winner.winnerUrl, updatedAt: Date.now() }
+          : g,
+      )
+      persistSavedHosts(savedHosts.value)
+    }
+    return winner
+  }
+
+  function removeHostGroup(hostId: string): void {
+    const cleanHostId = hostId.trim()
+    clearServerRaceCache(cleanHostId)
+    savedHosts.value = savedHosts.value.filter((g) => g.hostId !== cleanHostId)
+    persistSavedHosts(savedHosts.value)
+  }
+
   return {
     initialized,
     isStandaloneApp,
@@ -119,6 +243,7 @@ export const useAppClientStore = defineStore('appClient', () => {
     opdsSources,
     subsonicSources,
     loadingSources,
+    savedHosts,
     bootstrap,
     fetchAutoSession,
     refreshSources,
@@ -126,5 +251,8 @@ export const useAppClientStore = defineStore('appClient', () => {
     updateSource,
     deleteSource,
     testSource,
+    registerHostCandidates,
+    selectFastestHostUrl,
+    removeHostGroup,
   }
 })

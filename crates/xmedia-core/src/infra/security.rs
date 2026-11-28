@@ -8,6 +8,8 @@ use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use async_trait::async_trait;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_NO_PAD;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use md5::{Digest as Md5DigestTrait, Md5};
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,23 @@ pub fn generate_random_secret_hex() -> String {
     let mut bytes = [0u8; 32];
     fill_os_random(&mut bytes);
     hex::encode(bytes)
+}
+
+/// Derives a deterministic, public-safe 128-bit `host_id` (32 lowercase hex chars) from the server secret.
+/// Remains stable across restarts for multi-address deduplication without exposing `server_secret`.
+pub fn derive_host_id(server_secret: &str) -> String {
+    let mut sha = Sha256::new();
+    sha.update(b"xmedia:host-id:v1:");
+    sha.update(server_secret.as_bytes());
+    let digest = sha.finalize();
+    hex::encode(&digest[..16])
+}
+
+/// Generates a 192-bit (32-char base64url) cryptographically secure one-time pairing ticket token.
+pub fn generate_pair_ticket_token() -> String {
+    let mut bytes = [0u8; 24];
+    fill_os_random(&mut bytes);
+    BASE64_URL_NO_PAD.encode(bytes)
 }
 
 fn fill_os_random(dest: &mut [u8]) {

@@ -18,8 +18,14 @@ const RESTORE_PENDING_META_SUFFIX: &str = ".restore-pending.meta";
 /// Released automatically by the kernel when the underlying `File` is dropped or the process exits.
 #[derive(Debug)]
 pub struct DataDirLock {
-    _file: File,
+    file: File,
     path: PathBuf,
+}
+
+impl Drop for DataDirLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 impl DataDirLock {
@@ -82,7 +88,7 @@ impl DataDirLock {
         }
 
         Ok(Self {
-            _file: file,
+            file,
             path: lock_path,
         })
     }

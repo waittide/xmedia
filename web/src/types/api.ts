@@ -108,9 +108,33 @@ export interface FfmpegStatusDto {
 }
 
 export interface SystemCapabilitiesDto {
+  host_id?: string
   version: string
   modules: MediaKind[]
   ffmpeg: FfmpegStatusDto
+}
+
+export interface PingResponseDto {
+  ok: boolean
+  host_id: string
+  version: string
+}
+
+export interface HostAddressCandidateDto {
+  url: string
+  kind: string
+}
+
+export interface HostAddressesResponseDto {
+  host_id: string
+  addresses: HostAddressCandidateDto[]
+}
+
+export interface PairTicketDto {
+  ticket: string
+  expires_in_secs: number
+  host_id: string
+  candidate_urls: string[]
 }
 
 export type CoreLibraryKind =

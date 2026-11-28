@@ -1,7 +1,9 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { getActiveAppServerBaseUrl, setActiveAppServerContext } from '@/api/appHost'
 import { ApiRequestError, api } from '@/api/client'
 import { setHomeCacheUser } from '@/config/homeCache'
+import { useAppClientStore } from '@/stores/appServers'
 import { resetAllSessionState } from '@/stores/sessionReset'
 import { useThemeStore } from '@/stores/theme'
 import { setCanManageCustomFonts } from '@/theme/customFonts'
@@ -35,6 +37,10 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         const [cap, status] = await Promise.all([api.capabilities(), api.setupStatus()])
         capabilities.value = cap
+        if (cap.host_id && typeof window !== 'undefined') {
+          const origin = getActiveAppServerBaseUrl() || window.location.origin
+          useAppClientStore().registerHostCandidates(cap.host_id, [origin], window.location.host)
+        }
         needsSetup.value = status.needs_setup
         if (!status.needs_setup) {
           try {
@@ -82,8 +88,22 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function login(username: string, password: string): Promise<void> {
     const session = await api.login({ username, password })
+    if (getActiveAppServerBaseUrl() && session.token) {
+      setActiveAppServerContext({ token: session.token })
+    }
     resetAllSessionState()
     applyAuthenticatedUser(session.user)
+  }
+
+  async function redeemPairTicket(ticket: string): Promise<AuthSessionDto> {
+    const session = await api.redeemPairTicket(ticket)
+    if (getActiveAppServerBaseUrl() && session.token) {
+      setActiveAppServerContext({ token: session.token })
+    }
+    resetAllSessionState()
+    needsSetup.value = false
+    applyAuthenticatedUser(session.user)
+    return session
   }
 
   function clearLocalSession(): void {
@@ -123,6 +143,7 @@ export const useAuthStore = defineStore('auth', () => {
     bootstrap,
     setupAdmin,
     login,
+    redeemPairTicket,
     applySession,
     clearLocalSession,
     logout,

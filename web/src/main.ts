@@ -1,3 +1,4 @@
+import './api/appHost'
 import './sources/registerBuiltinDomains'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'

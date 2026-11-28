@@ -290,3 +290,109 @@ async fn ip_scoped_rate_limiter_locks_out_attacker_ip_without_blocking_legitimat
     ));
     assert!(auth.verify_api_key(&setup.user.api_key, None).await.is_ok());
 }
+
+#[tokio::test]
+async fn pair_ticket_single_use_invalidation_and_password_change_rate_limit() {
+    let repo = Arc::new(MemUserRepo::default());
+    let auth = AuthService::new(
+        repo.clone(),
+        Arc::new(FastTestHasher),
+        Arc::new(DummyTokenSvc),
+        Arc::new(RwLock::new(HashMap::new())),
+    );
+    let setup = auth
+        .setup_initial_admin(SetupAdminInput {
+            username: "admin".into(),
+            display_name: Some("Admin".into()),
+            password: "initial-pass".into(),
+        })
+        .await
+        .unwrap();
+    let admin = repo
+        .find(UserLookup::Id(setup.user.id))
+        .await
+        .unwrap()
+        .unwrap();
+
+    // 1. Single-use QR pairing ticket
+    let (ticket_a, ttl) = auth.issue_pair_ticket(&admin).await.unwrap();
+    assert_eq!(ttl, 300);
+    let ip_phone: IpAddr = "192.168.1.88".parse().unwrap();
+    let paired = auth
+        .redeem_pair_ticket(&ticket_a, Some(ip_phone))
+        .await
+        .expect("first redeem must succeed");
+    assert_eq!(paired.user.username, "admin");
+
+    // Second redeem of the exact same ticket must fail (atomic single-use)
+    assert!(matches!(
+        auth.redeem_pair_ticket(&ticket_a, Some(ip_phone)).await,
+        Err(DomainError::Unauthorized(_))
+    ));
+
+    // 2. Ticket issued before password change is invalidated once password changes
+    let (ticket_before_pw, _) = auth.issue_pair_ticket(&admin).await.unwrap();
+    let ip_desktop: IpAddr = "192.168.1.10".parse().unwrap();
+
+    // Verify change_own_password rate-limits wrong current_password attempts per IP
+    let ip_brute: IpAddr = "203.0.113.55".parse().unwrap();
+    for i in 0..AUTH_RATE_LIMIT_MAX_FAILURES {
+        assert!(matches!(
+            auth.change_own_password(
+                &admin,
+                ChangePasswordInput {
+                    current_password: format!("wrong-{i}"),
+                    new_password: "rotated-pass".into(),
+                },
+                Some(ip_brute),
+            )
+            .await,
+            Err(DomainError::Unauthorized(_))
+        ));
+    }
+    assert!(matches!(
+        auth.change_own_password(
+            &admin,
+            ChangePasswordInput {
+                current_password: "initial-pass".into(),
+                new_password: "rotated-pass".into(),
+            },
+            Some(ip_brute),
+        )
+        .await,
+        Err(DomainError::TooManyRequests(_))
+    ));
+
+    // Legitimate IP can still change password, which invalidates `ticket_before_pw`
+    auth.change_own_password(
+        &admin,
+        ChangePasswordInput {
+            current_password: "initial-pass".into(),
+            new_password: "rotated-pass".into(),
+        },
+        Some(ip_desktop),
+    )
+    .await
+    .expect("legitimate password change must succeed");
+
+    assert!(matches!(
+        auth.redeem_pair_ticket(&ticket_before_pw, Some(ip_phone))
+            .await,
+        Err(DomainError::Unauthorized(_))
+    ));
+
+    // 3. Brute-force guessing QR tickets from an attacker IP gets rate-limited
+    let ip_guess: IpAddr = "203.0.113.77".parse().unwrap();
+    for i in 0..AUTH_RATE_LIMIT_MAX_FAILURES {
+        assert!(matches!(
+            auth.redeem_pair_ticket(&format!("fake-ticket-{i}"), Some(ip_guess))
+                .await,
+            Err(DomainError::Unauthorized(_))
+        ));
+    }
+    assert!(matches!(
+        auth.redeem_pair_ticket("another-guess", Some(ip_guess))
+            .await,
+        Err(DomainError::TooManyRequests(_))
+    ));
+}
