@@ -114,7 +114,7 @@ const DEFAULT_PLAYBACK_RATE: f32 = 1.0;
 const MIN_PLAYBACK_RATE: f32 = 0.25;
 pub(crate) const MAX_PLAYBACK_RATE: f32 = 4.0;
 pub const DEFAULT_PLUGIN_REPO_URL: &str =
-    "https://raw.githubusercontent.com/waittide/xmedia-sources/main/index.min.json";
+    "https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json";
 const MAX_PLUGIN_REPOS: usize = 32;
 const MAX_PLUGIN_REPO_URL_CHARS: usize = 512;
 

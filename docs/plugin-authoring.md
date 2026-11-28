@@ -186,11 +186,11 @@ function weapi(ctx, payload) {
 
 ## 7. 插件仓库订阅索引 (`index.min.json`)
 
-外部插件仓库（如 `xmedia-sources`）可在根目录提供静态 `index.min.json`，用户在插件管理「插件市场」中订阅 URL 后即可浏览目录、校验 SHA-256 摘要并一键安装或批量升级新版本。
+外部插件仓库（如 `xmedia-source`）可在根目录提供静态 `index.min.json`，用户在插件管理「插件市场」中订阅 URL 后即可浏览目录、校验 SHA-256 摘要并一键安装或批量升级新版本。
 
 ## 8. 使用 `xmedia-tool plugin` 本地调试
 
-无需启动数据库或 Web 服务，即可直接通过 `xmedia-tool` 验证与调试外部插件仓库（例如 `xmedia-sources`）中的插件：
+无需启动数据库或 Web 服务，即可直接通过 `xmedia-tool` 验证与调试外部插件仓库（例如 `xmedia-source`）中的插件：
 
 ```bash
 # 1. 零网络校验插件元数据与声明结构
