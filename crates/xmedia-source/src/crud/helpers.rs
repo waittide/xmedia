@@ -153,6 +153,8 @@ pub fn merge_runtime_state(
     merged.cookies.extend(new_state.cookies);
     merged.cache.extend(new_state.cache);
     merged.settings.extend(new_state.settings);
+    merged.auth_epoch = merged.auth_epoch.max(new_state.auth_epoch);
+    merged.logout_epoch = merged.logout_epoch.max(new_state.logout_epoch);
     merged
 }
 
@@ -191,12 +193,16 @@ fn merge_cookie_string_with_base(
     base_str: Option<&str>,
     cur_str: Option<&str>,
     upd_str: Option<&str>,
+    prefer_current_on_conflict: bool,
 ) -> Option<String> {
     let has_pairs = [base_str, cur_str, upd_str]
         .into_iter()
         .flatten()
         .any(|s| !parse_cookie_pairs(s).is_empty());
     if !has_pairs {
+        if prefer_current_on_conflict && cur_str != base_str {
+            return cur_str.map(ToString::to_string);
+        }
         return match upd_str {
             None => {
                 if cur_str == base_str {
@@ -239,7 +245,10 @@ fn merge_cookie_string_with_base(
     for (name, upd_val) in upd_pairs {
         if base_map.get(name.as_str()) != Some(&upd_val.as_str()) {
             if let Some(slot) = cur_pairs.iter_mut().find(|(cn, _)| cn == &name) {
-                slot.1 = upd_val;
+                let cur_changed = base_map.get(name.as_str()) != Some(&slot.1.as_str());
+                if !(prefer_current_on_conflict && cur_changed) {
+                    slot.1 = upd_val;
+                }
             } else {
                 cur_pairs.push((name, upd_val));
             }
@@ -263,6 +272,7 @@ fn merge_cookies_with_base(
     base: &HashMap<String, String>,
     merged: &mut HashMap<String, String>,
     updated: HashMap<String, String>,
+    prefer_current_on_conflict: bool,
 ) {
     let mut hosts: HashSet<String> = base.keys().cloned().collect();
     hosts.extend(merged.keys().cloned());
@@ -272,7 +282,7 @@ fn merge_cookies_with_base(
         let b = base.get(&host).map(String::as_str);
         let c = merged.get(&host).map(String::as_str);
         let u = updated.get(&host).map(String::as_str);
-        match merge_cookie_string_with_base(b, c, u) {
+        match merge_cookie_string_with_base(b, c, u, prefer_current_on_conflict) {
             Some(val) => {
                 merged.insert(host, val);
             }
@@ -300,17 +310,87 @@ fn merge_map_with_base(
     }
 }
 
+fn is_oauth_session_cache_key(key: &str) -> bool {
+    matches!(
+        key,
+        "oauth_access_token" | "oauth_refresh_token" | "__x_oauth_pending"
+    )
+}
+
 pub fn merge_runtime_state_with_base(
     base: &SourceRuntimeState,
     current: Option<SourceRuntimeState>,
-    updated: SourceRuntimeState,
+    mut updated: SourceRuntimeState,
 ) -> SourceRuntimeState {
     let Some(mut merged) = current else {
         return updated;
     };
 
-    merge_cookies_with_base(&base.cookies, &mut merged.cookies, updated.cookies);
-    merge_map_with_base(&base.cache, &mut merged.cache, updated.cache);
+    if merged.logout_epoch > base.logout_epoch {
+        // An explicit Logout occurred while this request was in flight: drop all stale
+        // cookies and OAuth session tokens so logged-out state cannot be resurrected.
+        updated.cache.retain(|k, _| !is_oauth_session_cache_key(k));
+        let mut non_oauth_base = base.cache.clone();
+        non_oauth_base.retain(|k, _| !is_oauth_session_cache_key(k));
+        merge_map_with_base(&non_oauth_base, &mut merged.cache, updated.cache);
+    } else if merged.auth_epoch > base.auth_epoch {
+        // A login committed while this request was in flight: preserve non-conflicting
+        // cookies set by the in-flight request while protecting freshly committed login
+        // cookies and OAuth tokens on any conflicting keys.
+        merge_cookies_with_base(&base.cookies, &mut merged.cookies, updated.cookies, true);
+        updated.cache.retain(|k, _| !is_oauth_session_cache_key(k));
+        let mut non_oauth_base = base.cache.clone();
+        non_oauth_base.retain(|k, _| !is_oauth_session_cache_key(k));
+        merge_map_with_base(&non_oauth_base, &mut merged.cache, updated.cache);
+    } else {
+        merged.auth_epoch = merged.auth_epoch.max(updated.auth_epoch);
+        merged.logout_epoch = merged.logout_epoch.max(updated.logout_epoch);
+        merge_cookies_with_base(&base.cookies, &mut merged.cookies, updated.cookies, false);
+        merge_map_with_base(&base.cache, &mut merged.cache, updated.cache);
+    }
+
+    for key in base.settings.keys() {
+        if !updated.settings.contains_key(key) && merged.settings.get(key) == base.settings.get(key)
+        {
+            merged.settings.remove(key);
+        }
+    }
+    for (key, value) in updated.settings {
+        if base.settings.get(&key) != Some(&value) {
+            merged.settings.insert(key, value);
+        }
+    }
+    merged
+}
+
+/// Merges an explicit authentication commit (`CookieLogin`, `PasswordLogin`, `QrPoll`, `OtpVerify`,
+/// `OAuthExchange`) onto `current`, allowing concurrent login commits to merge additively while
+/// still respecting an intervening `Logout` (`current.logout_epoch > base.logout_epoch`).
+pub fn merge_auth_commit_state_with_base(
+    base: &SourceRuntimeState,
+    current: Option<SourceRuntimeState>,
+    mut updated: SourceRuntimeState,
+) -> SourceRuntimeState {
+    let next_auth_epoch = current
+        .as_ref()
+        .map(|c| c.auth_epoch)
+        .unwrap_or(base.auth_epoch)
+        .saturating_add(1);
+    let Some(mut merged) = current else {
+        updated.auth_epoch = next_auth_epoch;
+        return updated;
+    };
+
+    if merged.logout_epoch > base.logout_epoch {
+        updated.cache.retain(|k, _| !is_oauth_session_cache_key(k));
+        let mut non_oauth_base = base.cache.clone();
+        non_oauth_base.retain(|k, _| !is_oauth_session_cache_key(k));
+        merge_map_with_base(&non_oauth_base, &mut merged.cache, updated.cache);
+    } else {
+        merge_cookies_with_base(&base.cookies, &mut merged.cookies, updated.cookies, false);
+        merge_map_with_base(&base.cache, &mut merged.cache, updated.cache);
+        merged.auth_epoch = next_auth_epoch;
+    }
 
     for key in base.settings.keys() {
         if !updated.settings.contains_key(key) && merged.settings.get(key) == base.settings.get(key)

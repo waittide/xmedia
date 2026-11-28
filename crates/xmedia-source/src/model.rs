@@ -44,7 +44,7 @@ pub fn parse_concurrent_rate(concurrent_rate: Option<&str>) -> Option<Concurrent
     })
 }
 
-/// Persisted per-plugin runtime state (cookies, KV storage cache, and user settings).
+/// Persisted per-plugin runtime state (cookies, KV storage cache, user settings, and auth generation epoch).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRuntimeState {
     #[serde(default)]
@@ -53,6 +53,10 @@ pub struct SourceRuntimeState {
     pub cache: HashMap<String, String>,
     #[serde(default)]
     pub settings: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub auth_epoch: u64,
+    #[serde(default)]
+    pub logout_epoch: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

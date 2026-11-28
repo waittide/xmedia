@@ -324,6 +324,7 @@ impl JsExecutionContext {
                             ok: status >= 200 && status < 300,
                             url: resp.url || rawUrl,
                             headers: resp.headers || {{}},
+                            setCookies: Array.isArray(resp.setCookies) ? resp.setCookies : [],
                             text: resp.body || '',
                             bodyBase64: resp.bodyBase64 || '',
                             dataUrl: resp.dataUrl || '',

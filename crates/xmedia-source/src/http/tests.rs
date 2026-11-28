@@ -130,20 +130,25 @@ fn cookie_matching_only_allows_parent_to_child_with_longest_suffix() {
     assert!(client.set_cookie("https://example.com", "base=root"));
     assert!(client.set_cookie("https://sub.example.com", "sub=mid"));
 
-    // Exact matches
+    // Exact and subdomain matches merge parent + child cookies (with child overriding same-name keys)
     assert_eq!(client.get_cookie_header("https://example.com"), "base=root");
     assert_eq!(
         client.get_cookie_header("https://api.example.com"),
-        "secret=child"
+        "base=root; secret=child"
     );
-    // Subdomain inherits longest parent suffix
     assert_eq!(
         client.get_cookie_header("https://deep.sub.example.com"),
-        "sub=mid"
+        "base=root; sub=mid"
     );
     assert_eq!(
         client.get_cookie_header("https://other.example.com"),
         "base=root"
+    );
+    // Child overrides same-name parent cookie
+    assert!(client.set_cookie("https://api.example.com", "base=api_override"));
+    assert_eq!(
+        client.get_cookie_header("https://api.example.com"),
+        "base=api_override; secret=child"
     );
 
     // Child cookie must NEVER leak upward to parent domain
@@ -906,4 +911,96 @@ async fn proxied_requests_enforce_dns_ssrf_validation_before_contacting_proxy() 
     );
 
     proxy_server.abort();
+}
+
+#[tokio::test]
+async fn per_hop_redirect_collects_302_set_cookies_and_enforces_domain_affinity_and_expiry() {
+    let app = Router::new()
+        .route(
+            "/step1",
+            get(|| async {
+                (
+                    axum::http::StatusCode::FOUND,
+                    [
+                        (reqwest::header::LOCATION.as_str(), "/step2"),
+                        (
+                            reqwest::header::SET_COOKIE.as_str(),
+                            "auth_sid=from_302; Path=/; HttpOnly",
+                        ),
+                    ],
+                    "",
+                )
+            }),
+        )
+        .route(
+            "/step2",
+            get(|headers: HeaderMap| async move {
+                let ck = headers
+                    .get(reqwest::header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                (
+                    [(
+                        reqwest::header::SET_COOKIE.as_str(),
+                        "step2_tok=final_ok; Path=/",
+                    )],
+                    format!("seen:{ck}"),
+                )
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let (fetch_res, jar_after) = tokio::task::spawn_blocking(move || {
+        let cookies = Arc::new(Mutex::new(HashMap::new()));
+        let client = LegadoHttpClient::new(
+            HttpClientConfig {
+                allow_private_ips: true,
+                ..Default::default()
+            },
+            cookies,
+            None,
+            true,
+        )
+        .unwrap();
+
+        let res = client.fetch(&format!("http://{addr}/step1"), "").unwrap();
+
+        // Test Domain= spoofing rejection & Max-Age=0 deletion
+        assert!(
+            !client.apply_set_cookie_header(
+                "https://login.example.com/auth",
+                "evil=1; Domain=attacker.org; Path=/"
+            ),
+            "cross-domain Set-Cookie must be rejected"
+        );
+        assert!(client.apply_set_cookie_header(
+            "https://login.example.com/auth",
+            "root_sid=abc; Domain=.example.com; Path=/"
+        ));
+        assert_eq!(
+            client.get_cookie_header("https://api.example.com/v1"),
+            "root_sid=abc"
+        );
+        assert!(client.apply_set_cookie_header(
+            "https://login.example.com/auth",
+            "root_sid=deleted; Domain=example.com; Max-Age=0"
+        ));
+        assert_eq!(client.get_cookie_header("https://api.example.com/v1"), "");
+
+        let jar = client.get_cookie_header(&format!("http://{addr}"));
+        (res, jar)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(fetch_res.body, "seen:auth_sid=from_302");
+    assert_eq!(fetch_res.set_cookies.len(), 2);
+    assert_eq!(jar_after, "auth_sid=from_302; step2_tok=final_ok");
+    server.abort();
 }

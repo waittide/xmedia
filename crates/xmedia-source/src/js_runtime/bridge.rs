@@ -115,6 +115,7 @@ pub(super) fn install_native_bridges(
                             "code": res.status,
                             "url": res.final_url,
                             "headers": res.headers,
+                            "setCookies": res.set_cookies,
                         })
                         .to_string())
                     }

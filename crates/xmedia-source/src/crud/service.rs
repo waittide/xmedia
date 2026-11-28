@@ -16,7 +16,7 @@ use super::dto::{
 };
 use super::helpers::{
     ParsedSourceSummaryMeta, SourceRecordSnapshot, build_source_summary, compute_reorder_targets,
-    dedup_preserve_order_uuids, merge_runtime_state_with_base,
+    dedup_preserve_order_uuids, merge_auth_commit_state_with_base, merge_runtime_state_with_base,
 };
 use super::repository::{SourceMetadataUpdate, SourceRecord, SourceRepository};
 use crate::concurrency::{AsyncLockMap, weak_lock};
@@ -709,6 +709,14 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let prev_state = rec.runtime_state.clone();
         let base_state = prev_state.clone();
         let is_logout = matches!(req, PluginAuthActionRequest::Logout);
+        let is_login_commit = matches!(
+            req,
+            PluginAuthActionRequest::QrPoll { .. }
+                | PluginAuthActionRequest::OtpVerify { .. }
+                | PluginAuthActionRequest::PasswordLogin { .. }
+                | PluginAuthActionRequest::OAuthExchange { .. }
+                | PluginAuthActionRequest::CookieLogin { .. }
+        );
 
         let out = tokio::task::spawn_blocking(move || {
             PluginV2Runner::run_auth_action_sync(
@@ -728,9 +736,37 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             let lock = self.state_lock_for(id);
             let _guard = lock.lock().await;
             let current = self.repo.find_by_id(id).await?.map(|r| r.runtime_state);
-            if current.as_ref() != Some(&out.state) {
+            let next_auth_epoch = current
+                .as_ref()
+                .map(|c| c.auth_epoch)
+                .unwrap_or(out.state.auth_epoch)
+                .saturating_add(1);
+            let next_logout_epoch = current
+                .as_ref()
+                .map(|c| c.logout_epoch)
+                .unwrap_or(out.state.logout_epoch)
+                .saturating_add(1);
+            let mut next_state =
+                merge_auth_commit_state_with_base(&base_state, current.clone(), out.state);
+            next_state.cookies.clear();
+            next_state.cache.remove("oauth_access_token");
+            next_state.cache.remove("oauth_refresh_token");
+            next_state.cache.remove("__x_oauth_pending");
+            next_state.auth_epoch = next_auth_epoch;
+            next_state.logout_epoch = next_logout_epoch;
+            if current.as_ref() != Some(&next_state) {
                 self.repo
-                    .update_runtime_state(id, out.state, Timestamp::now())
+                    .update_runtime_state(id, next_state, Timestamp::now())
+                    .await?;
+            }
+        } else if is_login_commit && out.data.ok {
+            let lock = self.state_lock_for(id);
+            let _guard = lock.lock().await;
+            let current = self.repo.find_by_id(id).await?.map(|r| r.runtime_state);
+            let merged = merge_auth_commit_state_with_base(&base_state, current.clone(), out.state);
+            if current.as_ref() != Some(&merged) {
+                self.repo
+                    .update_runtime_state(id, merged, Timestamp::now())
                     .await?;
             }
         } else {
@@ -909,10 +945,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             let Some(field) = schema_by_key.get(k.as_str()) else {
                 continue;
             };
-            if field.field_type == "password"
-                && v.as_str() == Some(MASKED_SECRET_PLACEHOLDER)
-                && next_state.settings.contains_key(&k)
-            {
+            if field.field_type == "password" && v.as_str() == Some(MASKED_SECRET_PLACEHOLDER) {
                 continue;
             }
             next_state.settings.insert(k, v);

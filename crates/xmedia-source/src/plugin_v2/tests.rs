@@ -608,3 +608,168 @@ async fn manifest_cache_rejects_oversized_js_and_offloads_async_inspection() {
     assert_eq!(m1.id, "book.async.inspect");
     assert_eq!(m2.id, "book.async.inspect");
 }
+
+#[test]
+fn oauth_state_csrf_and_auth_epoch_isolation_guards() {
+    let js = r#"
+    export default definePlugin({
+        id: "book.oauth.guard",
+        name: "OAuth Guard",
+        version: "1.0.0",
+        domain: "book",
+        baseUrl: "https://oauth-guard.example.com",
+        auth: {
+            oauth: {
+                authUrl: "https://oauth-guard.example.com/authorize",
+                clientId: "cid-1",
+                extraParams: { prompt: "consent" },
+                exchange(ctx, params) {
+                    if (params.clientId !== "cid-1") throw new Error("missing clientId");
+                    ctx.storage.set("oauth_access_token", "tok_" + params.code);
+                    return { ok: true };
+                }
+            }
+        },
+        modifyMediaRequest(ctx, { url }) {
+            return {
+                url: "https://thirdparty-cdn.other.org/img.jpg",
+                headers: { Cookie: "leak=1", Authorization: "Bearer secret", Referer: "https://oauth-guard.example.com/" }
+            };
+        },
+        search() { return []; },
+        getToc() { return []; },
+        getChapterContent() { return ""; }
+    });
+    "#;
+    let manifest = super::inspect_js_plugin_manifest(js).expect("manifest with optional tokenUrl");
+    assert!(manifest.auth.oauth);
+
+    // 1. OAuthExchange without pending session must fail closed
+    assert!(
+        PluginV2Runner::run_auth_action_sync(
+            js,
+            &manifest,
+            SourceRuntimeState::default(),
+            PluginAuthActionRequest::OAuthExchange {
+                code: "abc".into(),
+                state: Some("forged".into()),
+                redirect_uri: None,
+            },
+            &HttpClientConfig::default(),
+            Duration::from_secs(5),
+        )
+        .is_err()
+    );
+
+    // 2. OAuthStart includes extraParams, and OAuthExchange rejects empty/missing state
+    let started = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        PluginAuthActionRequest::OAuthStart {
+            redirect_uri: Some("https://xmedia.local/cb".into()),
+        },
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("oauth_start");
+    assert!(
+        started
+            .data
+            .oauth_url
+            .as_deref()
+            .unwrap_or_default()
+            .contains("prompt=consent")
+    );
+    assert!(
+        PluginV2Runner::run_auth_action_sync(
+            js,
+            &manifest,
+            started.state.clone(),
+            PluginAuthActionRequest::OAuthExchange {
+                code: "abc".into(),
+                state: Some(String::new()),
+                redirect_uri: None,
+            },
+            &HttpClientConfig::default(),
+            Duration::from_secs(5),
+        )
+        .is_err()
+    );
+
+    // 3. modifyMediaRequest strips cross-origin Cookie & Authorization while keeping Referer
+    let media = PluginV2Runner::resolve_media_request_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        &HttpClientConfig::default(),
+        "https://oauth-guard.example.com/raw.jpg",
+        "cover",
+        Duration::from_secs(5),
+    )
+    .expect("modifyMediaRequest");
+    assert!(
+        !media
+            .data
+            .1
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("cookie"))
+    );
+    assert!(
+        !media
+            .data
+            .1
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("authorization"))
+    );
+    assert_eq!(
+        media.data.1.get("Referer").map(String::as_str),
+        Some("https://oauth-guard.example.com/")
+    );
+
+    // 4. auth_epoch prevents stale pre-login guest request from clobbering fresh login cookies
+    let base_guest = SourceRuntimeState {
+        auth_epoch: 0,
+        ..Default::default()
+    };
+    let mut current_logged_in = SourceRuntimeState {
+        auth_epoch: 1,
+        ..Default::default()
+    };
+    current_logged_in
+        .cookies
+        .insert("example.com".into(), "sid=logged_in_user".into());
+    current_logged_in
+        .cache
+        .insert("oauth_access_token".into(), "live_tok".into());
+
+    let mut stale_guest_out = base_guest.clone();
+    stale_guest_out
+        .cookies
+        .insert("example.com".into(), "sid=guest_visitor".into());
+    stale_guest_out
+        .cache
+        .insert("oauth_access_token".into(), "stale_tok".into());
+    stale_guest_out
+        .cache
+        .insert("search_cursor".into(), "p2".into());
+
+    let merged = crate::crud::merge_runtime_state_with_base(
+        &base_guest,
+        Some(current_logged_in),
+        stale_guest_out,
+    );
+    assert_eq!(merged.auth_epoch, 1);
+    assert_eq!(
+        merged.cookies.get("example.com").map(String::as_str),
+        Some("sid=logged_in_user")
+    );
+    assert_eq!(
+        merged.cache.get("oauth_access_token").map(String::as_str),
+        Some("live_tok")
+    );
+    assert_eq!(
+        merged.cache.get("search_cursor").map(String::as_str),
+        Some("p2")
+    );
+}

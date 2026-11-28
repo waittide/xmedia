@@ -266,6 +266,8 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
             var hasPwdCaptcha = Boolean(a && a.password && typeof a.password === 'object' && typeof a.password.getCaptcha === 'function');
             var hasOauth = Boolean(a && a.oauth && typeof a.oauth === 'object' && (
                 (typeof a.oauth.authUrl === 'string' && a.oauth.authUrl.trim() && typeof a.oauth.tokenUrl === 'string' && a.oauth.tokenUrl.trim()) ||
+                (typeof a.oauth.authUrl === 'string' && a.oauth.authUrl.trim() && typeof a.oauth.clientId === 'string' && a.oauth.clientId.trim() && typeof a.oauth.exchange === 'function') ||
+                (typeof a.oauth.buildAuthUrl === 'function' && typeof a.oauth.exchange === 'function') ||
                 (typeof a.oauth.authorize === 'function' && typeof a.oauth.exchange === 'function')
             ));
             var authRefreshes = (a && Array.isArray(a.refreshes))
@@ -785,6 +787,7 @@ impl PluginV2Runner {
                 }
             }
         }
+        crate::http::strip_cross_origin_headers(&mut headers, &manifest.base_url, &resolved_url);
 
         Ok(SourceCallOutput {
             data: (resolved_url, headers),
@@ -1316,20 +1319,20 @@ impl PluginV2Runner {
                         .filter(|s| !s.is_empty())
                         .map(ToString::to_string);
 
-                    let has_authorize_fn = js
+                    let custom_auth_fn_name = js
                         .eval_v2_json(
-                            "Boolean(globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth && typeof globalThis.__x_v2_plugin.auth.oauth.authorize === 'function')",
+                            "(function() { var o = globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth; if (!o) return ''; if (typeof o.buildAuthUrl === 'function') return 'buildAuthUrl'; if (typeof o.authorize === 'function') return 'authorize'; return ''; })()",
                         )?
-                        .as_bool()
-                        .unwrap_or(false);
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string();
 
-                    let oauth_url = if has_authorize_fn {
+                    let oauth_url = if !custom_auth_fn_name.is_empty() {
                         let raw = js.call_v2_method(
-                            &["auth", "oauth", "authorize"],
+                            &["auth", "oauth", custom_auth_fn_name.as_str()],
                             &[serde_json::json!({
-                                "redirectUri": redirect_clean,
+                                "redirectUri": redirect_clean.clone().unwrap_or_default(),
                                 "state": state_val,
-                                "codeVerifier": verifier,
                                 "codeChallenge": challenge,
                                 "codeChallengeMethod": "S256",
                             })],
@@ -1341,14 +1344,14 @@ impl PluginV2Runner {
                                 state_val = st;
                             }
                             val_opt_str(obj, &["url", "authUrl", "oauthUrl"]).ok_or_else(|| {
-                                "auth.oauth.authorize 未返回有效授权 URL".to_string()
+                                format!("auth.oauth.{custom_auth_fn_name} 未返回有效授权 URL")
                             })?
                         } else {
-                            return Err("auth.oauth.authorize 返回格式无效".into());
+                            return Err(format!("auth.oauth.{custom_auth_fn_name} 返回格式无效"));
                         }
                     } else {
                         let spec = js.eval_v2_json(
-                            "(function() { var o = (globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth) || {}; return { authUrl: String(o.authUrl || '').trim(), clientId: String(o.clientId || '').trim(), scope: typeof o.scope === 'string' ? o.scope.trim() : '', pkce: o.pkce !== false }; })()",
+                            "(function() { var o = (globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth) || {}; var ep = (o.extraParams && typeof o.extraParams === 'object') ? o.extraParams : {}; return { authUrl: String(o.authUrl || '').trim(), clientId: String(o.clientId || '').trim(), scope: typeof o.scope === 'string' ? o.scope.trim() : '', pkce: o.pkce !== false, extraParams: ep }; })()",
                         )?;
                         let sobj = spec
                             .as_object()
@@ -1376,6 +1379,21 @@ impl PluginV2Runner {
                             if use_pkce {
                                 qp.append_pair("code_challenge", &challenge);
                                 qp.append_pair("code_challenge_method", "S256");
+                            }
+                            if let Some(extra_obj) =
+                                sobj.get("extraParams").and_then(|v| v.as_object())
+                            {
+                                for (ek, ev) in extra_obj {
+                                    let key_trimmed = ek.trim();
+                                    if key_trimmed.is_empty() {
+                                        continue;
+                                    }
+                                    let val_s = ev
+                                        .as_str()
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| ev.to_string());
+                                    qp.append_pair(key_trimmed, &val_s);
+                                }
                             }
                         }
                         parsed.to_string()
@@ -1413,17 +1431,23 @@ impl PluginV2Runner {
                         return Err("缺少有效的 OAuth 授权码 (code)".into());
                     }
 
-                    let pending: Option<PendingOAuthSession> = {
+                    let pending: PendingOAuthSession = {
                         let mut st = state_arc.lock().unwrap_or_else(|e| e.into_inner());
                         st.cache
                             .remove(OAUTH_PENDING_CACHE_KEY)
                             .and_then(|raw| serde_json::from_str(&raw).ok())
+                            .ok_or_else(|| {
+                                "未找到进行中的 OAuth 授权会话，请重新发起授权".to_string()
+                            })?
                     };
-                    if let Some(ref p) = pending
-                        && let Some(ref incoming_state) = state
-                        && !incoming_state.trim().is_empty()
-                        && incoming_state.trim() != p.state
-                    {
+                    let incoming_state = state
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            "缺少 OAuth state 参数，已拦截潜在跨站绑定请求".to_string()
+                        })?;
+                    if incoming_state != pending.state {
                         return Err("OAuth state 校验不匹配，请重新发起授权".into());
                     }
 
@@ -1432,18 +1456,23 @@ impl PluginV2Runner {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map(ToString::to_string)
-                        .or_else(|| pending.as_ref().and_then(|p| p.redirect_uri.clone()));
-                    let code_verifier = pending
-                        .as_ref()
-                        .map(|p| p.code_verifier.clone())
-                        .unwrap_or_default();
+                        .or_else(|| pending.redirect_uri.clone());
+                    let code_verifier = pending.code_verifier.clone();
 
-                    let has_exchange_fn = js
-                        .eval_v2_json(
-                            "Boolean(globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth && typeof globalThis.__x_v2_plugin.auth.oauth.exchange === 'function')",
-                        )?
-                        .as_bool()
+                    let oauth_meta = js.eval_v2_json(
+                        "(function() { var o = (globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth) || {}; return { hasExchange: typeof o.exchange === 'function', tokenUrl: typeof o.tokenUrl === 'string' ? o.tokenUrl.trim() : '', clientId: typeof o.clientId === 'string' ? o.clientId.trim() : '', clientSecret: typeof o.clientSecret === 'string' ? o.clientSecret.trim() : '' }; })()",
+                    )?;
+                    let meta_obj = oauth_meta.as_object();
+                    let has_exchange_fn = meta_obj
+                        .and_then(|o| o.get("hasExchange"))
+                        .and_then(|v| v.as_bool())
                         .unwrap_or(false);
+                    let meta_token_url = meta_obj.and_then(|o| val_opt_str(o, &["tokenUrl"]));
+                    let meta_client_id = meta_obj
+                        .and_then(|o| val_opt_str(o, &["clientId"]))
+                        .unwrap_or_default();
+                    let meta_client_secret =
+                        meta_obj.and_then(|o| val_opt_str(o, &["clientSecret"]));
 
                     let mut ok = true;
                     let mut message = None;
@@ -1454,9 +1483,12 @@ impl PluginV2Runner {
                             &["auth", "oauth", "exchange"],
                             &[serde_json::json!({
                                 "code": trimmed_code,
-                                "state": state,
+                                "state": incoming_state,
                                 "codeVerifier": code_verifier,
-                                "redirectUri": effective_redirect,
+                                "redirectUri": effective_redirect.clone().unwrap_or_default(),
+                                "tokenUrl": meta_token_url,
+                                "clientId": meta_client_id,
+                                "clientSecret": meta_client_secret,
                             })],
                         )?;
                         if let Some(obj) = raw.as_object() {
@@ -1623,6 +1655,9 @@ impl PluginV2Runner {
                     {
                         let mut st = state_arc.lock().unwrap_or_else(|e| e.into_inner());
                         st.cookies.clear();
+                        st.cache.remove("oauth_access_token");
+                        st.cache.remove("oauth_refresh_token");
+                        st.cache.remove(OAUTH_PENDING_CACHE_KEY);
                     }
                     Ok(PluginV2AuthExecResult {
                         ok: true,

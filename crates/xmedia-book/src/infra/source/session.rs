@@ -106,9 +106,21 @@ impl ReusableWorkerSession {
         cur
     }
 
-    fn commit_state(&self, state: SourceRuntimeState) {
-        *self.cookies_arc.lock().unwrap_or_else(|e| e.into_inner()) = state.cookies.clone();
-        *self.state_arc.lock().unwrap_or_else(|e| e.into_inner()) = state;
+    fn commit_state(&self, base_state: &SourceRuntimeState, next_state: SourceRuntimeState) {
+        if &next_state == base_state {
+            return;
+        }
+        let mut st_guard = self.state_arc.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ck_guard = self.cookies_arc.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = st_guard.clone();
+        current.cookies = ck_guard.clone();
+        let merged = xmedia_source::crud::merge_runtime_state_with_base(
+            base_state,
+            Some(current),
+            next_state,
+        );
+        *ck_guard = merged.cookies.clone();
+        *st_guard = merged;
     }
 
     pub fn fetch_toc(
@@ -116,10 +128,11 @@ impl ReusableWorkerSession {
         toc_url: &str,
         book_ctx: &BookJsContext,
     ) -> Result<Vec<OnlineChapterItem>, String> {
+        let base_state = self.snapshot_state();
         let out = super::engine::v2::fetch_toc_v2_sync(
             &self.source.manifest,
             &self.source.js_code,
-            self.snapshot_state(),
+            base_state.clone(),
             &self.http_config,
             self.js_timeout,
             toc_url,
@@ -128,7 +141,7 @@ impl ReusableWorkerSession {
             self.cancel_flag.clone(),
         )
         .map_err(|e| e.message)?;
-        self.commit_state(out.state);
+        self.commit_state(&base_state, out.state);
         Ok(out.data)
     }
 
@@ -138,10 +151,11 @@ impl ReusableWorkerSession {
         book_ctx: &BookJsContext,
         chapter_ctx: &ChapterJsContext,
     ) -> Result<OnlineChapterContent, String> {
+        let base_state = self.snapshot_state();
         let out = super::engine::v2::fetch_chapter_content_v2_sync(
             &self.source.manifest,
             &self.source.js_code,
-            self.snapshot_state(),
+            base_state.clone(),
             &self.http_config,
             self.js_timeout,
             chapter_url,
@@ -151,7 +165,7 @@ impl ReusableWorkerSession {
             self.cancel_flag.clone(),
         )
         .map_err(|e| e.message)?;
-        self.commit_state(out.state);
+        self.commit_state(&base_state, out.state);
         Ok(out.data)
     }
 }

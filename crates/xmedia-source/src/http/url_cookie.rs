@@ -34,6 +34,7 @@ pub struct HttpFetchResult {
     pub body: String,
     pub raw_bytes: Vec<u8>,
     pub headers: HashMap<String, String>,
+    pub set_cookies: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +159,7 @@ pub fn try_resolve_data_url(parsed: &ParsedLegadoUrl) -> Option<Result<HttpFetch
         body,
         raw_bytes,
         headers: HashMap::new(),
+        set_cookies: Vec::new(),
     }))
 }
 

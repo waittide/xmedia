@@ -8,9 +8,10 @@ use encoding_rs::Encoding;
 use regex::Regex;
 use reqwest::header::{COOKIE, HeaderMap, HeaderName, HeaderValue, SET_COOKIE, USER_AGENT};
 
+use super::proxy::{filter_headers_for_target_origin, registrable_domain};
 use super::ssrf::{
     SsrfSafeResolver, has_ssrf_io_error_in_chain, ssrf_blocking_redirect_policy,
-    validate_target_url, validate_target_url_static,
+    ssrf_redirect_policy, validate_target_url, validate_target_url_static,
 };
 use super::url_cookie::{
     HttpClientConfig, HttpFetchResult, merge_cookie_string, normalize_cookie_key, parse_legado_url,
@@ -209,6 +210,10 @@ impl ClientCacheKey {
 static BLOCKING_CLIENT_CACHE: LazyLock<Mutex<HashMap<ClientCacheKey, reqwest::blocking::Client>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+static NO_REDIRECT_BLOCKING_CLIENT_CACHE: LazyLock<
+    Mutex<HashMap<ClientCacheKey, reqwest::blocking::Client>>,
+> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
 static ASYNC_CLIENT_CACHE: LazyLock<Mutex<HashMap<ClientCacheKey, reqwest::Client>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -259,6 +264,47 @@ pub fn get_or_build_blocking_client(
     Ok(guard.entry(key).or_insert(client).clone())
 }
 
+fn get_or_build_no_redirect_blocking_client(
+    config: &HttpClientConfig,
+) -> Result<reqwest::blocking::Client, String> {
+    let key = ClientCacheKey::from_config(config);
+    {
+        let guard = NO_REDIRECT_BLOCKING_CLIENT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(client) = guard.get(&key) {
+            return Ok(client.clone());
+        }
+    }
+
+    let mut builder = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(key.timeout_secs))
+        .connect_timeout(Duration::from_secs(key.timeout_secs.min(10)))
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .redirect(reqwest::redirect::Policy::none());
+    if let Some(ref proxy) = key.proxy_url {
+        let p = reqwest::Proxy::all(proxy.as_str()).map_err(|e| format!("代理配置无效: {e}"))?;
+        builder = builder.proxy(p);
+    } else {
+        builder = builder.no_proxy();
+        if !key.allow_private_ips {
+            builder = builder.dns_resolver(Arc::new(SsrfSafeResolver));
+        }
+    }
+    let client = builder
+        .build()
+        .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
+
+    let mut guard = NO_REDIRECT_BLOCKING_CLIENT_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= MAX_CACHED_CLIENTS && !guard.contains_key(&key) {
+        guard.clear();
+    }
+    Ok(guard.entry(key).or_insert(client).clone())
+}
+
 /// Returns a pooled, cached async `reqwest::Client` for cover proxy & async fetches.
 pub fn get_or_build_async_client(
     timeout_secs: u64,
@@ -280,16 +326,14 @@ pub fn get_or_build_async_client(
         }
     }
 
-    let has_proxy = key.proxy_url.is_some();
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(key.timeout_secs))
         .connect_timeout(Duration::from_secs(key.timeout_secs.min(10)))
         .user_agent(DEFAULT_WEBVIEW_UA)
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(90))
-        .redirect(ssrf_blocking_redirect_policy(
+        .redirect(ssrf_redirect_policy(
             key.allow_private_ips,
-            has_proxy,
             MAX_REDIRECT_HOPS,
         ));
     if let Some(ref proxy) = key.proxy_url {
@@ -398,34 +442,29 @@ impl LegadoHttpClient {
     }
 
     pub fn set_cookie(&self, url_or_domain: &str, cookie_val: &str) -> bool {
-        let key = normalize_cookie_key(url_or_domain);
-        if key.is_empty() {
+        let req_host = normalize_cookie_key(url_or_domain);
+        if req_host.is_empty() {
             return false;
         }
-        let mut guard = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
-        let existing = guard.get(&key).cloned().unwrap_or_default();
-        let merged = merge_cookie_string(&existing, cookie_val);
-
-        let is_new = !guard.contains_key(&key);
-        if is_new && guard.len() >= MAX_COOKIE_ENTRIES {
-            return false;
-        }
-        let current_bytes: usize = guard.iter().map(|(k, v)| k.len() + v.len()).sum();
-        let old_entry_bytes = if is_new {
-            0
-        } else {
-            key.len() + existing.len()
+        let Some((target_domain, updates)) = parse_cookie_mutations(&req_host, cookie_val) else {
+            return true;
         };
-        let new_total = current_bytes
-            .saturating_sub(old_entry_bytes)
-            .saturating_add(key.len())
-            .saturating_add(merged.len());
-        if new_total > MAX_COOKIE_TOTAL_BYTES {
+        let mut guard = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
+        apply_cookie_mutations_to_jar(&mut guard, &target_domain, &updates)
+    }
+
+    pub fn apply_set_cookie_header(&self, request_url: &str, raw_set_cookie: &str) -> bool {
+        let req_host = normalize_cookie_key(request_url);
+        if req_host.is_empty() {
             return false;
         }
-
-        guard.insert(key, merged);
-        true
+        let Some((target_domain, mutation)) =
+            parse_single_set_cookie_header(&req_host, raw_set_cookie)
+        else {
+            return false;
+        };
+        let mut guard = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
+        apply_cookie_mutations_to_jar(&mut guard, &target_domain, std::slice::from_ref(&mutation))
     }
 
     pub fn remove_cookie(&self, url_or_domain: &str) {
@@ -562,9 +601,9 @@ impl LegadoHttpClient {
         let method =
             reqwest::Method::from_bytes(method_str.as_bytes()).unwrap_or(reqwest::Method::GET);
 
-        let mut header_map = build_sanitized_headers(&self.default_headers);
-        let mut has_ua = header_map.contains_key(USER_AGENT);
-        let mut has_cookie = header_map.contains_key(COOKIE);
+        let mut base_headers = build_sanitized_headers(&self.default_headers);
+        let mut has_ua = base_headers.contains_key(USER_AGENT);
+        let mut has_explicit_cookie = base_headers.contains_key(COOKIE);
 
         if let Some(serde_json::Value::Object(map)) = &parsed.options.headers {
             for (k, v) in map {
@@ -583,70 +622,158 @@ impl LegadoHttpClient {
                         has_ua = true;
                     }
                     if hn == COOKIE {
-                        has_cookie = true;
+                        has_explicit_cookie = true;
                     }
-                    header_map.insert(hn, hv);
+                    base_headers.insert(hn, hv);
                 }
             }
         }
 
         if !has_ua {
-            header_map.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_WEBVIEW_UA));
+            base_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_WEBVIEW_UA));
         }
 
-        if self.enabled_cookie_jar && !has_cookie {
-            let ck = self.get_cookie_header(validated.as_str());
-            if !ck.is_empty()
-                && let Ok(hv) = HeaderValue::from_str(&ck)
-            {
-                header_map.insert(COOKIE, hv);
-            }
-        }
+        let initial_body: Option<String> =
+            if method != reqwest::Method::GET && method != reqwest::Method::HEAD {
+                match parsed.options.body.as_ref() {
+                    Some(serde_json::Value::String(s)) => Some(s.clone()),
+                    Some(serde_json::Value::Null) | None => None,
+                    Some(other) => Some(other.to_string()),
+                }
+            } else {
+                None
+            };
 
-        let client = match &self.mode {
-            BlockingClientMode::LazyPool => {
-                get_or_build_blocking_client(&self.config).map_err(|m| (m, false))?
-            }
+        let (client, manual_redirects) = match &self.mode {
+            BlockingClientMode::LazyPool => (
+                get_or_build_no_redirect_blocking_client(&self.config).map_err(|m| (m, false))?,
+                true,
+            ),
             BlockingClientMode::Offline => {
                 return Err(("当前处于零网络校验模式，禁止发起 HTTP 请求".into(), false));
             }
             #[cfg(test)]
-            BlockingClientMode::Fixed(c) => c.clone(),
+            BlockingClientMode::Fixed(c) => (c.clone(), false),
         };
-        let mut req = client
-            .request(method.clone(), validated.clone())
-            .headers(header_map);
-        if let Some(override_timeout) = timeout_override {
-            let clamped = override_timeout
-                .min(Duration::from_secs(self.config.timeout_secs.max(1)))
-                .max(Duration::from_millis(100));
-            req = req.timeout(clamped);
-        }
 
-        if method != reqwest::Method::GET
-            && method != reqwest::Method::HEAD
-            && let Some(ref body_val) = parsed.options.body
-        {
-            match body_val {
-                serde_json::Value::String(s) => {
-                    req = req.body(s.clone());
+        let start = Instant::now();
+        let initial_url = validated.clone();
+        let mut cur_url = validated;
+        let mut cur_method = method;
+        let mut cur_body = initial_body;
+        let mut collected_set_cookies: Vec<String> = Vec::new();
+        let mut hop = 0usize;
+
+        let mut resp = loop {
+            if hop > 0 {
+                cur_url = if has_proxy {
+                    validate_target_url(cur_url.as_str(), self.config.allow_private_ips)
+                } else {
+                    validate_target_url_static(cur_url.as_str(), self.config.allow_private_ips)
                 }
-                serde_json::Value::Null => {}
-                other => {
-                    req = req.body(other.to_string());
+                .map_err(|m| (m, false))?;
+            }
+
+            let mut hop_headers = if hop == 0 {
+                base_headers.clone()
+            } else {
+                let mut filtered = filter_headers_for_target_origin(
+                    initial_url.as_str(),
+                    cur_url.as_str(),
+                    &base_headers,
+                );
+                if cur_body.is_none() {
+                    filtered.remove(reqwest::header::CONTENT_TYPE);
+                }
+                filtered
+            };
+
+            let hop_has_cookie = if hop == 0 {
+                has_explicit_cookie
+            } else {
+                hop_headers.contains_key(COOKIE)
+            };
+            if self.enabled_cookie_jar && !hop_has_cookie {
+                let ck = self.get_cookie_header(cur_url.as_str());
+                if !ck.is_empty()
+                    && let Ok(hv) = HeaderValue::from_str(&ck)
+                {
+                    hop_headers.insert(COOKIE, hv);
                 }
             }
-        }
 
-        let mut resp = req.send().map_err(|e| {
-            let retriable = is_transient_blocking_send_error(&e);
-            let msg = if e.is_timeout() {
-                format!("请求 '{resolved_url}' 超时: {e}")
-            } else {
-                format!("请求 '{resolved_url}' 失败: {e}")
-            };
-            (msg, retriable)
-        })?;
+            let mut req = client
+                .request(cur_method.clone(), cur_url.clone())
+                .headers(hop_headers);
+            if let Some(override_timeout) = timeout_override {
+                let rem = override_timeout.saturating_sub(start.elapsed());
+                if rem.is_zero() {
+                    return Err((format!("请求 '{resolved_url}' 超时"), true));
+                }
+                let clamped = rem
+                    .min(Duration::from_secs(self.config.timeout_secs.max(1)))
+                    .max(Duration::from_millis(100));
+                req = req.timeout(clamped);
+            }
+            if let Some(ref body_str) = cur_body {
+                req = req.body(body_str.clone());
+            }
+
+            let hop_resp = req.send().map_err(|e| {
+                let retriable = is_transient_blocking_send_error(&e);
+                let msg = if e.is_timeout() {
+                    format!("请求 '{resolved_url}' 超时: {e}")
+                } else {
+                    format!("请求 '{resolved_url}' 失败: {e}")
+                };
+                (msg, retriable)
+            })?;
+
+            for val in hop_resp.headers().get_all(SET_COOKIE) {
+                if let Ok(raw_sc) = val.to_str() {
+                    collected_set_cookies.push(raw_sc.to_string());
+                    if self.enabled_cookie_jar {
+                        self.apply_set_cookie_header(cur_url.as_str(), raw_sc);
+                    }
+                }
+            }
+
+            let status_u16 = hop_resp.status().as_u16();
+            if manual_redirects
+                && matches!(status_u16, 301 | 302 | 303 | 307 | 308)
+                && let Some(loc_val) = hop_resp.headers().get(reqwest::header::LOCATION)
+                && let Ok(loc_str) = loc_val.to_str()
+                && !loc_str.trim().is_empty()
+            {
+                if hop >= MAX_REDIRECT_HOPS {
+                    return Err((
+                        format!("重定向次数超过上限 ({MAX_REDIRECT_HOPS}): '{resolved_url}'"),
+                        false,
+                    ));
+                }
+                let next_url = cur_url
+                    .join(loc_str.trim())
+                    .map_err(|e| (format!("无效的重定向地址 '{loc_str}': {e}"), false))?;
+                if cur_url.scheme().eq_ignore_ascii_case("https")
+                    && next_url.scheme().eq_ignore_ascii_case("http")
+                {
+                    return Err(("禁止从 HTTPS 降级重定向至 HTTP".into(), false));
+                }
+                if status_u16 == 303
+                    || (matches!(status_u16, 301 | 302)
+                        && cur_method != reqwest::Method::GET
+                        && cur_method != reqwest::Method::HEAD)
+                {
+                    cur_method = reqwest::Method::GET;
+                    cur_body = None;
+                }
+                cur_url = next_url;
+                hop += 1;
+                continue;
+            }
+
+            break hop_resp;
+        };
 
         let final_url = resp.url().to_string();
         let status = resp.status().as_u16();
@@ -659,14 +786,18 @@ impl LegadoHttpClient {
         let mut resp_headers = HashMap::new();
         for (k, v) in resp.headers() {
             if let Ok(s) = v.to_str() {
-                if self.enabled_cookie_jar && k == SET_COOKIE {
-                    if let Some((nv, _)) = s.split_once(';') {
-                        self.set_cookie(&final_url, nv);
-                    } else {
-                        self.set_cookie(&final_url, s);
-                    }
+                if k == SET_COOKIE {
+                    resp_headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
+                } else {
+                    let key_lower = k.as_str().to_ascii_lowercase();
+                    resp_headers
+                        .entry(key_lower)
+                        .and_modify(|existing| {
+                            existing.push_str(", ");
+                            existing.push_str(s);
+                        })
+                        .or_insert_with(|| s.to_string());
                 }
-                resp_headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
             }
         }
 
@@ -717,8 +848,235 @@ impl LegadoHttpClient {
             body,
             raw_bytes,
             headers: resp_headers,
+            set_cookies: collected_set_cookies,
         })
     }
+}
+
+#[derive(Debug, Clone)]
+enum CookieMutation {
+    Upsert(String, String),
+    Delete(String),
+}
+
+fn is_cookie_attribute_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "domain"
+            | "path"
+            | "expires"
+            | "max-age"
+            | "samesite"
+            | "priority"
+            | "partitioned"
+            | "httponly"
+            | "secure"
+    )
+}
+
+fn validate_cookie_domain_override(req_host: &str, raw_domain_attr: &str) -> Option<String> {
+    let clean = raw_domain_attr
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if clean.is_empty() {
+        return None;
+    }
+    if clean == req_host {
+        return Some(clean);
+    }
+    // Reject bare public suffixes (e.g. `co.uk`, `github.io`, `com`) and IP literals.
+    registrable_domain(&clean)?;
+    if req_host.len() > clean.len()
+        && req_host.ends_with(&clean)
+        && req_host.as_bytes()[req_host.len() - clean.len() - 1] == b'.'
+    {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+fn is_expired_cookie_date(raw_expires: &str) -> bool {
+    let trimmed = raw_expires.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Ok(ts) = jiff::fmt::rfc2822::parse(trimmed) {
+        return ts.timestamp() <= jiff::Timestamp::now();
+    }
+    // Common HTTP-date epoch tombstones (`Thu, 01-Jan-1970 00:00:00 GMT` with hyphenated date)
+    let lower = trimmed.to_ascii_lowercase();
+    lower.contains("1970") || lower.contains("1969") || lower.contains("-70 ")
+}
+
+fn parse_single_set_cookie_header(
+    req_host: &str,
+    raw_set_cookie: &str,
+) -> Option<(String, CookieMutation)> {
+    let mut parts = raw_set_cookie.split(';');
+    let first = parts.next()?.trim();
+    let (raw_name, raw_val) = first.split_once('=')?;
+    let name = raw_name.trim();
+    if name.is_empty() || is_cookie_attribute_name(name) {
+        return None;
+    }
+    let val = raw_val.trim();
+
+    let mut target_domain = req_host.to_string();
+    let mut expired = false;
+
+    for attr in parts {
+        let trimmed = attr.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((ak, av)) = trimmed.split_once('=') {
+            let attr_key = ak.trim().to_ascii_lowercase();
+            let attr_val = av.trim();
+            match attr_key.as_str() {
+                "domain" => {
+                    target_domain = validate_cookie_domain_override(req_host, attr_val)?;
+                }
+                "max-age" if attr_val.parse::<i64>().is_ok_and(|secs| secs <= 0) => {
+                    expired = true;
+                }
+                "expires" if is_expired_cookie_date(attr_val) => {
+                    expired = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mutation = if expired {
+        CookieMutation::Delete(name.to_string())
+    } else {
+        CookieMutation::Upsert(name.to_string(), val.to_string())
+    };
+    Some((target_domain, mutation))
+}
+
+fn parse_cookie_mutations(
+    req_host: &str,
+    cookie_val: &str,
+) -> Option<(String, Vec<CookieMutation>)> {
+    let mut target_domain = req_host.to_string();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut expired = false;
+
+    for seg in cookie_val.split(';') {
+        let trimmed = seg.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let lower = key.to_ascii_lowercase();
+            match lower.as_str() {
+                "domain" => {
+                    target_domain = validate_cookie_domain_override(req_host, val)?;
+                }
+                "max-age" if val.parse::<i64>().is_ok_and(|secs| secs <= 0) => {
+                    expired = true;
+                }
+                "expires" if is_expired_cookie_date(val) => {
+                    expired = true;
+                }
+                _ if is_cookie_attribute_name(&lower) => {}
+                _ => {
+                    if let Some(slot) = pairs.iter_mut().find(|(ek, _)| ek == key) {
+                        slot.1 = val.to_string();
+                    } else {
+                        pairs.push((key.to_string(), val.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
+    if pairs.is_empty() {
+        return None;
+    }
+
+    let mutations = if expired && pairs.len() == 1 {
+        vec![CookieMutation::Delete(pairs.remove(0).0)]
+    } else {
+        pairs
+            .into_iter()
+            .map(|(k, v)| CookieMutation::Upsert(k, v))
+            .collect()
+    };
+    Some((target_domain, mutations))
+}
+
+fn apply_cookie_mutations_to_jar(
+    jar: &mut HashMap<String, String>,
+    domain: &str,
+    mutations: &[CookieMutation],
+) -> bool {
+    let existing = jar.get(domain).cloned().unwrap_or_default();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for part in existing.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            let kt = k.trim();
+            if !kt.is_empty() {
+                pairs.push((kt.to_string(), v.trim().to_string()));
+            }
+        }
+    }
+
+    for m in mutations {
+        match m {
+            CookieMutation::Upsert(k, v) => {
+                if let Some(slot) = pairs.iter_mut().find(|(ek, _)| ek == k) {
+                    slot.1 = v.clone();
+                } else {
+                    pairs.push((k.clone(), v.clone()));
+                }
+            }
+            CookieMutation::Delete(k) => {
+                pairs.retain(|(ek, _)| ek != k);
+            }
+        }
+    }
+
+    if pairs.is_empty() {
+        jar.remove(domain);
+        return true;
+    }
+
+    let merged = pairs
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    let is_new = !jar.contains_key(domain);
+    if is_new && jar.len() >= MAX_COOKIE_ENTRIES {
+        return false;
+    }
+    let current_bytes: usize = jar.iter().map(|(k, v)| k.len() + v.len()).sum();
+    let old_entry_bytes = if is_new {
+        0
+    } else {
+        domain.len() + existing.len()
+    };
+    let new_total = current_bytes
+        .saturating_sub(old_entry_bytes)
+        .saturating_add(domain.len())
+        .saturating_add(merged.len());
+    if new_total > MAX_COOKIE_TOTAL_BYTES {
+        return false;
+    }
+
+    jar.insert(domain.to_string(), merged);
+    true
 }
 
 pub fn lookup_cookie_in_jar(cookies: &HashMap<String, String>, url_or_domain: &str) -> String {
@@ -726,34 +1084,41 @@ pub fn lookup_cookie_in_jar(cookies: &HashMap<String, String>, url_or_domain: &s
     if key.is_empty() {
         return String::new();
     }
-    if let Some(v) = cookies.get(&key) {
-        return v.clone();
-    }
-    // Only allow parent-domain cookies to match subdomains (never child -> parent),
-    // picking the most specific (longest) matching suffix deterministically.
-    let mut best: Option<(&str, &str)> = None;
+
+    // Collect parent-domain and exact-host matches (never child -> parent), ordered from
+    // least-specific parent to most-specific host so subdomain cookies override same-name
+    // parent cookies while preserving non-overlapping parent session cookies.
+    let mut matched_entries: Vec<(&str, &str)> = Vec::new();
     for (stored_host, val) in cookies.iter() {
         let clean_stored = stored_host.trim_start_matches('.');
-        if clean_stored.is_empty() {
+        if clean_stored.is_empty() || val.trim().is_empty() {
             continue;
         }
-        if key.len() > clean_stored.len()
-            && key.ends_with(clean_stored)
-            && key.as_bytes()[key.len() - clean_stored.len() - 1] == b'.'
-        {
-            let replace = match best {
-                None => true,
-                Some((prev_host, _)) => {
-                    clean_stored.len() > prev_host.len()
-                        || (clean_stored.len() == prev_host.len() && clean_stored < prev_host)
-                }
-            };
-            if replace {
-                best = Some((clean_stored, val.as_str()));
-            }
+        let is_match = clean_stored == key
+            || (key.len() > clean_stored.len()
+                && key.ends_with(clean_stored)
+                && key.as_bytes()[key.len() - clean_stored.len() - 1] == b'.');
+        if is_match {
+            matched_entries.push((clean_stored, val.as_str()));
         }
     }
-    best.map(|(_, v)| v.to_string()).unwrap_or_default()
+
+    if matched_entries.is_empty() {
+        return String::new();
+    }
+
+    matched_entries.sort_by(|(a_host, _), (b_host, _)| {
+        a_host
+            .len()
+            .cmp(&b_host.len())
+            .then_with(|| a_host.cmp(b_host))
+    });
+
+    let mut merged = String::new();
+    for (_, val) in matched_entries {
+        merged = merge_cookie_string(&merged, val);
+    }
+    merged
 }
 
 fn is_transient_blocking_send_error(err: &reqwest::Error) -> bool {
