@@ -16,7 +16,6 @@ pub type UpdateBookSourceInput = xmedia_source::crud::UpdateSourceInput;
 pub type BatchBookSourceAction = xmedia_source::crud::BatchSourceAction;
 pub type BatchBookSourcesInput = xmedia_source::crud::BatchSourcesInput;
 pub type BatchBookSourcesReportDto = xmedia_source::crud::BatchSourcesReportDto;
-pub type LoginActionResponseDto = xmedia_source::crud::LoginActionResponseDto<BookSourceSummaryDto>;
 pub type SourceDebugStepDto = xmedia_source::crud::SourceTestStepDto;
 
 #[derive(Debug, Clone, Default, Deserialize)]

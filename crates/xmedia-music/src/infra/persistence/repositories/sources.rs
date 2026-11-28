@@ -6,17 +6,11 @@ use toasty::Db;
 use uuid::Uuid;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::MediaKind;
-use xmedia_core::domain::repository::{UserPluginRepository, UserPluginRow};
 use xmedia_core::infra::persistence::repositories::ToastyUserPluginRepository;
 use xmedia_source::crud::{
     CoreUserPluginSourceRepository, SourceMetadataUpdate, SourceRecord, SourceRepository,
-    SourceSpecAdapter,
 };
-use xmedia_source::model::{PluginFormat, SourceRuntimeState};
-
-use super::db_err;
-use crate::domain::online::MusicSourceSpec;
-use crate::infra::persistence::models::MusicSourceRecordModel;
+use xmedia_source::model::SourceRuntimeState;
 
 #[derive(Clone)]
 pub struct ToastyMusicSourceRepository {
@@ -27,58 +21,9 @@ impl ToastyMusicSourceRepository {
     pub fn new(db: Db) -> Self {
         let plugins = Arc::new(ToastyUserPluginRepository::new(db));
         Self {
-            inner: CoreUserPluginSourceRepository::new(
-                plugins,
-                MediaKind::Music,
-                MusicSourceSpec::JSON_GROUP_KEY,
-            ),
+            inner: CoreUserPluginSourceRepository::new(plugins, MediaKind::Music),
         }
     }
-}
-
-/// Migrates legacy unowned `music_sources` rows into `user_plugins` under `owner_user_id`.
-pub async fn migrate_legacy_music_sources(
-    db: &mut Db,
-    owner_user_id: Uuid,
-    plugins_repo: &dyn UserPluginRepository,
-) -> DomainResult<usize> {
-    let Ok(rows) = MusicSourceRecordModel::all().exec(db).await else {
-        return Ok(0);
-    };
-    let mut migrated = 0usize;
-    for m in rows {
-        let id = m.id;
-        if plugins_repo.find_by_id(id).await?.is_none() {
-            plugins_repo
-                .save(&UserPluginRow {
-                    id,
-                    user_id: owner_user_id,
-                    media_kind: MediaKind::Music,
-                    format: PluginFormat::JsonRule.as_str().to_string(),
-                    name: m.name,
-                    source_url: m.source_url,
-                    group_name: m.group_name,
-                    enabled: m.enabled,
-                    weight: m.weight,
-                    source_type: m.source_type,
-                    raw_source: m.raw_json,
-                    runtime_state: serde_json::to_value(m.runtime_state.0)
-                        .unwrap_or_else(|_| serde_json::json!({})),
-                    last_test_ok: m.last_test_ok,
-                    last_test_msg: m.last_test_msg,
-                    created_at: m.created_at,
-                    updated_at: m.updated_at,
-                })
-                .await?;
-            migrated += 1;
-        }
-        MusicSourceRecordModel::filter_by_id(id)
-            .delete()
-            .exec(db)
-            .await
-            .map_err(db_err)?;
-    }
-    Ok(migrated)
 }
 
 #[async_trait]
@@ -95,8 +40,8 @@ impl SourceRepository for ToastyMusicSourceRepository {
         self.inner.find_by_id(id).await
     }
 
-    async fn save(&self, source: &SourceRecord) -> DomainResult<()> {
-        self.inner.save(source).await
+    async fn save(&self, record: &SourceRecord) -> DomainResult<()> {
+        self.inner.save(record).await
     }
 
     async fn update_metadata_if_exists(

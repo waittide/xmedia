@@ -10,7 +10,7 @@ use std::sync::Arc;
 use xmedia_core::application::online_items::OnlineLibraryService;
 use xmedia_source::crud::SourceCrudService;
 
-use crate::domain::online::LegadoBookSource;
+use crate::domain::online::BookPluginSpec;
 use catalog::BookCatalogService;
 use online::BookOnlineService;
 use reading::BookReadingService;
@@ -19,7 +19,7 @@ use reading::BookReadingService;
 pub struct BookServices {
     pub catalog: Arc<BookCatalogService>,
     pub reading: Arc<BookReadingService>,
-    pub sources: Arc<SourceCrudService<LegadoBookSource>>,
+    pub sources: Arc<SourceCrudService<BookPluginSpec>>,
     pub online: Arc<BookOnlineService>,
     pub online_items: Arc<OnlineLibraryService>,
 }
@@ -28,7 +28,7 @@ impl BookServices {
     pub fn new(
         catalog: Arc<BookCatalogService>,
         reading: Arc<BookReadingService>,
-        sources: Arc<SourceCrudService<LegadoBookSource>>,
+        sources: Arc<SourceCrudService<BookPluginSpec>>,
         online: Arc<BookOnlineService>,
         online_items: Arc<OnlineLibraryService>,
     ) -> Self {

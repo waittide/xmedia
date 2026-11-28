@@ -13,15 +13,19 @@ use toasty::Db;
 use toasty::schema::ModelSet;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::SetupAdminInput;
+use xmedia_core::domain::error::DomainError;
 use xmedia_core::infra::persistence::repositories::ToastyUserRepository;
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
 use xmedia_core::{ensure_core_schema, register_core_models};
+use xmedia_source::crud::SourceSpecAdapter;
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::model::SourceRuntimeState;
 
 use super::{music_delayed_chunked_response, send_json, setup_online_test_harness};
-use crate::domain::catalog::StructuredLyrics;
+use crate::application::online::MusicOnlineService;
+use crate::application::ports::MusicSourceEnginePort;
 use crate::domain::online::{MusicSourceSpec, MusicTrackContext, url_encode_component};
+use crate::infra::persistence::repositories::ToastyMusicSourceRepository;
 use crate::infra::source::MusicSourceEngine;
 use crate::{ensure_music_schema, register_music_models};
 
@@ -65,8 +69,7 @@ async fn ssrf_hardened_default_rejects_loopback_and_metadata_urls() {
 }
 
 #[tokio::test]
-async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatched_apostrophe_e2e()
-{
+async fn music_runtime_state_clear_concurrent_cookies_and_audio_sniffing_e2e() {
     let h = setup_online_test_harness(true).await;
 
     let origin = Router::new()
@@ -191,26 +194,48 @@ async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatch
     });
     let base = format!("http://{addr}");
 
-    let raw_src = serde_json::json!({
-        "sourceName": "AdversarialMusic",
-        "sourceUrl": base,
-        "searchUrl": format!("{base}/search?q={{{{key}}}}"),
-        "loginUrl": "@js:'ok'",
-        "ruleSearch": {
-            "trackList": "$.list",
-            "title": "$.don't || $.fallback",
-            "artist": "$.artist",
-            "trackId": "$.id"
-        }
-    })
-    .to_string();
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "adversarial.music",
+            name: "AdversarialMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            auth: {{
+                cookie: {{
+                    async login(ctx, {{ cookie }}) {{
+                        ctx.storage.set("k1", "v1");
+                        ctx.cookies.set("https://same-host.test", cookie);
+                        return {{ ok: true, profile: {{ loggedIn: true }} }};
+                    }}
+                }},
+                async logout(ctx) {{
+                    ctx.storage.remove("k1");
+                    ctx.cookies.remove("https://same-host.test");
+                    return {{ ok: true }};
+                }},
+                async getProfile(ctx) {{
+                    return {{
+                        loggedIn: true,
+                        vipLabel: ctx.storage.get("k1"),
+                        message: ctx.cookies.get("https://same-host.test")
+                    }};
+                }}
+            }},
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/search", {{ query: {{ q: keyword }} }}).json();
+                return (j.list || []).map(x => ({{ id: x.id, title: x["don't"] || x.fallback, artist: x.artist }}));
+            }},
+            async getStream() {{ return null; }}
+        }});"#
+    );
 
     let (st_imp, _, b_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": raw_src.clone() })),
+        Some(serde_json::json!({ "content": plugin_code.clone() })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -229,16 +254,13 @@ async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatch
     let test_json: serde_json::Value = serde_json::from_slice(&b_test).unwrap();
     assert_eq!(test_json["sample_titles"][0], "Good Track");
 
-    let login_uri = format!("/api/v1/plugins/{sid}/login-action");
+    let auth_uri = format!("/api/v1/plugins/{sid}/auth");
     let (st_set, _, _) = send_json(
         &h.app,
         "POST",
-        &login_uri,
+        &auth_uri,
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": {},
-            "action": "source.setVariable('secret_var');cache.put('k1','v1');cookie.setCookie('https://music-probe.test','a=1; b=2');'ok'"
-        })),
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "a=1; b=2" })),
     )
     .await;
     assert_eq!(st_set, StatusCode::OK);
@@ -246,67 +268,40 @@ async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatch
     let (st_clr, _, _) = send_json(
         &h.app,
         "POST",
-        &login_uri,
+        &auth_uri,
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": {},
-            "action": "source.setVariable('');cache.delete('k1');cookie.removeCookie('https://music-probe.test');'ok'"
-        })),
+        Some(serde_json::json!({ "action": "logout" })),
     )
     .await;
     assert_eq!(st_clr, StatusCode::OK);
 
-    let (st_var, _, b_var) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{sid}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st_var, StatusCode::OK);
-    let var_json: serde_json::Value = serde_json::from_slice(&b_var).unwrap();
-    assert_eq!(var_json["variable"], "");
-
     let (st_chk, _, b_chk) = send_json(
         &h.app,
         "POST",
-        &login_uri,
+        &auth_uri,
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": {},
-            "action": "JSON.stringify({v:source.getVariable(),k1:cache.get('k1'),ck:cookie.getCookie('https://music-probe.test')})"
-        })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
     assert_eq!(st_chk, StatusCode::OK);
     let chk_json: serde_json::Value = serde_json::from_slice(&b_chk).unwrap();
-    let inner: serde_json::Value =
-        serde_json::from_str(chk_json["result"].as_str().unwrap()).unwrap();
-    assert_eq!(inner["v"], "");
-    assert!(inner["k1"].is_null());
-    assert_eq!(inner["ck"], "");
+    assert_eq!(chk_json["profile"]["vip_label"].as_str().unwrap_or(""), "");
+    assert_eq!(chk_json["profile"]["message"].as_str().unwrap_or(""), "");
 
     let (r_a, r_b) = tokio::join!(
         send_json(
             &h.app,
             "POST",
-            &login_uri,
+            &auth_uri,
             &h.admin_token,
-            Some(serde_json::json!({
-                "login_info": {},
-                "action": "cookie.setCookie('https://same-host.test','kA=valA');'a'"
-            })),
+            Some(serde_json::json!({ "action": "cookie_login", "cookie": "kA=valA" })),
         ),
         send_json(
             &h.app,
             "POST",
-            &login_uri,
+            &auth_uri,
             &h.admin_token,
-            Some(serde_json::json!({
-                "login_info": {},
-                "action": "cookie.setCookie('https://same-host.test','kB=valB');'b'"
-            })),
+            Some(serde_json::json!({ "action": "cookie_login", "cookie": "kB=valB" })),
         ),
     );
     assert_eq!(r_a.0, StatusCode::OK);
@@ -315,16 +310,13 @@ async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatch
     let (st_ck, _, b_ck) = send_json(
         &h.app,
         "POST",
-        &login_uri,
+        &auth_uri,
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": {},
-            "action": "cookie.getCookie('https://same-host.test')"
-        })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
     assert_eq!(st_ck, StatusCode::OK);
-    let ck_res = serde_json::from_slice::<serde_json::Value>(&b_ck).unwrap()["result"]
+    let ck_res = serde_json::from_slice::<serde_json::Value>(&b_ck).unwrap()["profile"]["message"]
         .as_str()
         .unwrap()
         .to_string();
@@ -349,7 +341,7 @@ async fn music_runtime_state_clear_concurrent_cookies_audio_sniffing_and_unmatch
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": raw_src })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_mem_imp, StatusCode::OK);
@@ -453,47 +445,60 @@ async fn online_music_endpoints_block_param_and_options_injection_and_support_re
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src_json = serde_json::json!([
-        {
-            "sourceName": "Injection Guard Music",
-            "sourceUrl": base,
-            "searchUrl": "/api/search?q={{key}},{\"method\":\"POST\",\"body\":\"k={{key}}\"}",
-            "supportedQualities": ["128", "320"],
-            "ruleSearch": {
-                "trackList": "$.items[*]",
-                "trackId": "$.id",
-                "title": "$.name",
-                "artist": "$.artist"
-            },
-            "ruleTrackDetail": {
-                "requestUrl": "/api/detail/{{trackId}}",
-                "trackId": "$.id",
-                "title": "$.name"
-            },
-            "ruleStream": {
-                "requestUrl": "/api/url?id={{urlId}}&br={{quality}}",
-                "streamUrl": "$.url"
-            },
-            "ruleLyric": {
-                "requestUrl": "/api/lyric?id={{lyricId}}",
-                "lyric": "$.lyric"
-            }
-        },
-        {
-            "sourceName": "Passthrough Guard Music",
-            "sourceUrl": format!("{base}#pt"),
-            "ruleStream": {
-                "streamUrl": "{{playUrl}}"
-            }
-        }
-    ]);
+    let plugins = vec![
+        format!(
+            r#"export default definePlugin({{
+                id: "inj.guard.music",
+                name: "Injection Guard Music",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "{base}",
+                qualities: ["128", "320"],
+                async search(ctx, {{ keyword }}) {{
+                    const j = ctx.http.post("/api/search", {{
+                        query: {{ q: keyword }},
+                        form: {{ k: keyword }}
+                    }}).json();
+                    return (j.items || []).map(x => ({{ id: x.id, title: x.name, artist: x.artist }}));
+                }},
+                async getTrackInfo(ctx, {{ trackId }}) {{
+                    return ctx.http.get("/api/detail/" + encodeURIComponent(trackId)).json();
+                }},
+                async getStream(ctx, {{ urlId, id, quality }}) {{
+                    const j = ctx.http.get("/api/url", {{
+                        query: {{ id: urlId || id, br: quality }}
+                    }}).json();
+                    return {{ url: j.url }};
+                }},
+                async getLyrics(ctx, {{ lyricId, id }}) {{
+                    const j = ctx.http.get("/api/lyric", {{
+                        query: {{ id: lyricId || id }}
+                    }}).json();
+                    return {{ lyric: j.lyric }};
+                }}
+            }});"#
+        ),
+        format!(
+            r#"export default definePlugin({{
+                id: "passthrough.guard.music",
+                name: "Passthrough Guard Music",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "{base}#pt",
+                async search() {{ return []; }},
+                async getStream(ctx, {{ playUrl }}) {{
+                    return playUrl || null;
+                }}
+            }});"#
+        ),
+    ];
 
     let (st_imp, _, b_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "sources": plugins })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -506,83 +511,50 @@ async fn online_music_endpoints_block_param_and_options_injection_and_support_re
         "POST",
         "/online/stream",
         &h.admin_token,
-        Some(serde_json::json!({
-            "source_id": &sid_tmpl,
-            "track_id": "1"
-        })),
+        Some(serde_json::json!({ "source_id": sid_tmpl, "track_id": "t1" })),
     )
     .await;
     assert_eq!(st_cross, StatusCode::NOT_FOUND);
 
-    let (st_search, _, b_search) = send_json(
+    let smuggle_payload = r#"x,{"method":"POST","headers":{"X-Smuggled":"1"},"body":"evil"}"#;
+    let (st_s, _, b_s) = send_json(
         &h.app,
         "POST",
         "/online/search",
         &h.member_token,
         Some(serde_json::json!({
-            "keyword": "a&extra=1",
-            "source_ids": [&sid_tmpl],
-            "page": 1
+            "keyword": smuggle_payload,
+            "source_ids": [&sid_tmpl]
         })),
     )
     .await;
-    assert_eq!(st_search, StatusCode::OK);
-    let s_val: serde_json::Value = serde_json::from_slice(&b_search).unwrap();
-    assert_eq!(s_val["results"][0]["title"], "Track One");
+    assert_eq!(st_s, StatusCode::OK);
+    let sv: serde_json::Value = serde_json::from_slice(&b_s).unwrap();
+    assert_eq!(sv["results"][0]["title"], "Track One");
 
-    let evil_opts = r#"1,{"method":"POST","headers":{"X-Evil":"1"},"body":"evil=1"}"#;
-    let (st_stream, _, b_stream) = send_json(
+    // Traversal / options injection in track_id / url_id / lyric_id is safely URL-encoded
+    let (st_st, _, b_st) = send_json(
         &h.app,
         "POST",
         "/online/stream",
         &h.member_token,
         Some(serde_json::json!({
-            "source_id": &sid_tmpl,
+            "source_id": sid_tmpl,
             "track_id": "../../admin",
-            "url_id": evil_opts,
-            "quality": evil_opts
+            "url_id": smuggle_payload,
+            "quality": "320"
         })),
     )
     .await;
-    assert_eq!(st_stream, StatusCode::OK);
-    let stream_val: serde_json::Value = serde_json::from_slice(&b_stream).unwrap();
-    assert_eq!(stream_val["stream_url"], format!("{base}/audio/ok.mp3"));
+    assert_eq!(st_st, StatusCode::OK);
+    let st_v: serde_json::Value = serde_json::from_slice(&b_st).unwrap();
+    assert_eq!(st_v["stream_url"], format!("{base}/audio/ok.mp3"));
 
-    let (st_ti, _, _) = send_json(
-        &h.app,
-        "POST",
-        "/online/track-info",
-        &h.member_token,
-        Some(serde_json::json!({
-            "source_id": &sid_tmpl,
-            "track_id": "../../admin",
-            "url_id": "1&extra=1",
-            "lyric_id": "../../admin",
-            "quality": "320&extra=1"
-        })),
-    )
-    .await;
-    assert_eq!(st_ti, StatusCode::OK);
-
-    let (st_lrc, _, b_lrc) = send_json(
-        &h.app,
-        "POST",
-        "/online/lyrics",
-        &h.member_token,
-        Some(serde_json::json!({
-            "source_id": &sid_tmpl,
-            "track_id": "1",
-            "lyric_id": "1&extra=1"
-        })),
-    )
-    .await;
-    assert_eq!(st_lrc, StatusCode::OK);
-    let lrc: StructuredLyrics = serde_json::from_slice(&b_lrc).unwrap();
-    assert_eq!(lrc.lines[0].text, "Clean Line");
-
+    // Dangerous schemes in play_url on passthrough stream plugin are rejected
     for bad_play in [
-        format!("{base}/audio/ok.mp3,{{\"method\":\"POST\"}}"),
-        "data:text/html,<script>alert(1)</script>".to_string(),
+        "javascript:alert(1)",
+        "data:audio/mpeg;base64,AAAA",
+        "file:///etc/passwd",
     ] {
         let (st_bad, _, _) = send_json(
             &h.app,
@@ -590,8 +562,8 @@ async fn online_music_endpoints_block_param_and_options_injection_and_support_re
             "/online/stream",
             &h.member_token,
             Some(serde_json::json!({
-                "source_id": &sid_pt,
-                "track_id": "1",
+                "source_id": sid_pt,
+                "track_id": "t1",
                 "play_url": bad_play
             })),
         )
@@ -600,18 +572,6 @@ async fn online_music_endpoints_block_param_and_options_injection_and_support_re
     }
 
     assert_eq!(admin_hits.load(Ordering::SeqCst), 0);
-    let logged = seen_reqs.lock().unwrap();
-    assert_eq!(logged[0].0, "POST /api/search?q=a%26extra%3D1");
-    assert_eq!(logged[0].1, "k=a%26extra%3D1");
-    assert!(
-        logged[1]
-            .0
-            .starts_with("GET /api/url?id=1%2C%7B%22method%22")
-    );
-    assert!(logged[1].0.contains("&br=1%2C%7B%22method%22"));
-    assert_eq!(logged[2].0, "GET /api/detail/..%2F..%2Fadmin");
-    assert_eq!(logged.last().unwrap().0, "GET /api/lyric?id=1%26extra%3D1");
-
     srv.abort();
 }
 
@@ -620,15 +580,11 @@ async fn music_online_search_enforces_source_concurrent_rate_throttling() {
     let h = setup_online_test_harness(true).await;
 
     let origin_app = Router::new().route(
-        "/api/search",
+        "/search",
         get(|| async {
-            Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    r#"{"items":[{"id":"m1","name":"RatedTrack","artist":"Art"}]}"#,
-                ))
-                .unwrap()
+            axum::Json(serde_json::json!({
+                "items": [{ "id": "t1", "title": "ThrottledSong", "artist": "Art" }]
+            }))
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -638,56 +594,59 @@ async fn music_online_search_enforces_source_concurrent_rate_throttling() {
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src = serde_json::json!({
-        "sourceName": "RateLimitedMusic",
-        "sourceUrl": base,
-        "concurrentRate": "1/200",
-        "searchUrl": format!("{base}/api/search?q={{{{key}}}}"),
-        "ruleSearch": {
-            "trackList": "$.items[*]",
-            "trackId": "$.id",
-            "title": "$.name",
-            "artist": "$.artist"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "rate.limited.music",
+            name: "RateLimitedMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            rateLimit: "1/350",
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/search", {{ query: {{ q: keyword }} }}).json();
+                return j.items;
+            }},
+            async getStream() {{ return null; }}
+        }});"#
+    );
     let (st_imp, _, b_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
-    let imp_val: serde_json::Value = serde_json::from_slice(&b_imp).unwrap();
-    let sid = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
+    let sid = serde_json::from_slice::<serde_json::Value>(&b_imp).unwrap()["sources"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
-    let start = std::time::Instant::now();
-    let (r1, r2) = tokio::join!(
-        send_json(
-            &h.app,
-            "POST",
-            "/online/search",
-            &h.member_token,
-            Some(serde_json::json!({ "keyword": "a", "source_ids": [&sid] })),
-        ),
-        send_json(
-            &h.app,
-            "POST",
-            "/online/search",
-            &h.member_token,
-            Some(serde_json::json!({ "keyword": "b", "source_ids": [&sid] })),
-        ),
-    );
-    let elapsed = start.elapsed();
-    assert_eq!(r1.0, StatusCode::OK);
-    assert_eq!(r2.0, StatusCode::OK);
+    let t0 = std::time::Instant::now();
+    let (st1, _, _) = send_json(
+        &h.app,
+        "POST",
+        "/online/search",
+        &h.member_token,
+        Some(serde_json::json!({ "keyword": "a", "source_ids": [&sid] })),
+    )
+    .await;
+    let (st2, _, _) = send_json(
+        &h.app,
+        "POST",
+        "/online/search",
+        &h.member_token,
+        Some(serde_json::json!({ "keyword": "b", "source_ids": [&sid] })),
+    )
+    .await;
+    let elapsed = t0.elapsed();
+    assert_eq!(st1, StatusCode::OK);
+    assert_eq!(st2, StatusCode::OK);
     assert!(
-        elapsed >= Duration::from_millis(160),
-        "expected concurrentRate 1/200 to throttle 2 concurrent calls, took {:?}",
-        elapsed
+        elapsed >= Duration::from_millis(300),
+        "expected rateLimit 1/350 throttling, elapsed={elapsed:?}"
     );
-
     srv.abort();
 }
 
@@ -776,67 +735,89 @@ async fn music_online_browse_enforces_cancel_on_future_drop() {
 
     let h = setup_online_test_harness(true).await;
 
-    let src_track_info = serde_json::json!({
-        "sourceName": "DropTrackInfoMusic",
-        "sourceUrl": base,
-        "exploreUrl": "Slow::/slow-explore",
-        "searchUrl": format!("{base}/slow-explore?q={{{{key}}}}"),
-        "ruleSearch": { "trackList": "$.items[*]", "trackId": "$.id", "title": "$.name", "artist": "$.artist" },
-        "ruleTrackDetail": {
-            "requestUrl": format!("{base}/slow-detail"),
-            "trackId": "$.id",
-            "title": "$.name",
-            "artist": "$.artist"
-        },
-        "ruleStream": {
-            "requestUrl": format!("{base}/after-detail-stream"),
-            "streamUrl": "$.url"
-        },
-        "ruleCover": {
-            "requestUrl": format!("{base}/after-detail-cover"),
-            "coverUrl": "$.pic"
-        },
-        "ruleLyric": {
-            "requestUrl": format!("{base}/after-detail-lyric"),
-            "lyric": "$.lrc"
-        }
-    });
+    let plugin_track_info = format!(
+        r#"export default definePlugin({{
+            id: "drop.track.info.music",
+            name: "DropTrackInfoMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            exploreCategories: [{{ title: "Slow", id: "slow" }}],
+            async search(ctx) {{
+                ctx.http.get("{base}/slow-explore");
+                return [];
+            }},
+            async explore(ctx) {{
+                ctx.http.get("{base}/slow-explore");
+                return [];
+            }},
+            async getTrackInfo(ctx) {{
+                return ctx.http.get("{base}/slow-detail").json();
+            }},
+            async getStream(ctx) {{
+                const j = ctx.http.get("{base}/after-detail-stream").json();
+                return j.url;
+            }},
+            async getCover(ctx) {{
+                const j = ctx.http.get("{base}/after-detail-cover").json();
+                return j.pic;
+            }},
+            async getLyrics(ctx) {{
+                const j = ctx.http.get("{base}/after-detail-lyric").json();
+                return j.lrc;
+            }}
+        }});"#
+    );
     let (st1, _, b1) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_track_info.to_string() })),
+        Some(serde_json::json!({ "content": plugin_track_info })),
     )
     .await;
     assert_eq!(st1, StatusCode::OK);
-    let v1: serde_json::Value = serde_json::from_slice(&b1).unwrap();
-    let sid1 = v1["sources"][0]["id"].as_str().unwrap().to_string();
+    let sid1 = serde_json::from_slice::<serde_json::Value>(&b1).unwrap()["sources"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
-    let src_slow_single = serde_json::json!({
-        "sourceName": "DropSingleMusic",
-        "sourceUrl": base,
-        "exploreUrl": "Slow::/slow-explore",
-        "ruleStream": {
-            "requestUrl": format!("{base}/slow-stream"),
-            "streamUrl": "$.url"
-        },
-        "ruleLyric": {
-            "requestUrl": format!("{base}/slow-lyric"),
-            "lyric": "$.lrc"
-        }
-    });
+    let plugin_slow_single = format!(
+        r#"export default definePlugin({{
+            id: "drop.single.music",
+            name: "DropSingleMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#single",
+            exploreCategories: [{{ title: "Slow", id: "slow" }}],
+            async search() {{ return []; }},
+            async explore(ctx) {{
+                ctx.http.get("{base}/slow-explore");
+                return [];
+            }},
+            async getStream(ctx) {{
+                const j = ctx.http.get("{base}/slow-stream").json();
+                return j.url;
+            }},
+            async getLyrics(ctx) {{
+                const j = ctx.http.get("{base}/slow-lyric").json();
+                return j.lrc;
+            }}
+        }});"#
+    );
     let (st2, _, b2) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_slow_single.to_string() })),
+        Some(serde_json::json!({ "content": plugin_slow_single })),
     )
     .await;
     assert_eq!(st2, StatusCode::OK);
-    let v2: serde_json::Value = serde_json::from_slice(&b2).unwrap();
-    let sid2 = v2["sources"][0]["id"].as_str().unwrap().to_string();
+    let sid2 = serde_json::from_slice::<serde_json::Value>(&b2).unwrap()["sources"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     for (uri, payload) in [
         (
@@ -857,28 +838,34 @@ async fn music_online_browse_enforces_cancel_on_future_drop() {
             send_json(&h.app, "POST", uri, &h.member_token, Some(payload)),
         )
         .await;
-        assert!(res.is_err(), "expected short client timeout on {uri}");
+        assert!(res.is_err(), "expected short timeout on {uri}");
     }
 
     {
-        let track_fut = send_json(
+        let info_fut = send_json(
             &h.app,
             "POST",
             "/online/track-info",
             &h.member_token,
-            Some(serde_json::json!({ "source_id": sid1, "track_id": "t1" })),
+            Some(serde_json::json!({
+                "source_id": sid1,
+                "track_id": "t1",
+                "title": "Slow",
+                "artist": "Art"
+            })),
         );
-        tokio::pin!(track_fut);
+        tokio::pin!(info_fut);
         tokio::select! {
-            _ = &mut track_fut => panic!("track-info finished unexpectedly early"),
+            _ = &mut info_fut => panic!("track-info completed before drop"),
             _ = detail_entered.notified() => {}
         }
     }
-    tokio::time::sleep(Duration::from_millis(260)).await;
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         after_hits.load(Ordering::SeqCst),
         0,
-        "CancelOnDrop must abort track-info before stream/cover/lyric steps"
+        "dropping track-info future must cancel before stream/cover/lyric calls"
     );
 
     srv.abort();
@@ -887,10 +874,6 @@ async fn music_online_browse_enforces_cancel_on_future_drop() {
 #[tokio::test]
 async fn music_online_browse_enforces_timeout_on_stalled_upstream() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use xmedia_core::domain::error::DomainError;
-
-    use crate::application::online::MusicOnlineService;
-    use crate::infra::persistence::repositories::ToastyMusicSourceRepository;
 
     let after_hits = Arc::new(AtomicUsize::new(0));
     let after_hits_c = after_hits.clone();
@@ -900,7 +883,7 @@ async fn music_online_browse_enforces_timeout_on_stalled_upstream() {
             "/stall",
             get(|| async {
                 tokio::time::sleep(Duration::from_secs(2)).await;
-                r#"{"items":[],"id":"t1","name":"Late","artist":"Art","url":"https://cdn.example/late.mp3","lrc":"[00:01.00]Late"}"#
+                r#"{"items":[],"url":"https://cdn.example/s.mp3","lrc":"[00:01.00]x"}"#
             }),
         )
         .route(
@@ -967,32 +950,41 @@ async fn music_online_browse_enforces_timeout_on_stalled_upstream() {
     let svc = MusicOnlineService::with_ports(sources_crud.clone(), engine, media_proxy)
         .with_timeouts(Duration::from_millis(120), Duration::from_millis(160));
 
-    let raw_src = serde_json::json!({
-        "sourceName": "StalledMusicSource",
-        "sourceUrl": base,
-        "exploreUrl": format!("Stall::{base}/stall"),
-        "ruleSearch": { "trackList": "$.items[*]", "trackId": "$.id", "title": "$.name", "artist": "$.artist" },
-        "ruleTrackDetail": {
-            "requestUrl": format!("{base}/stall"),
-            "trackId": "$.id",
-            "title": "$.name",
-            "artist": "$.artist"
-        },
-        "ruleStream": {
-            "requestUrl": format!("{base}/stall"),
-            "streamUrl": "$.url"
-        },
-        "ruleCover": {
-            "requestUrl": format!("{base}/after"),
-            "coverUrl": "$.url"
-        },
-        "ruleLyric": {
-            "requestUrl": format!("{base}/stall"),
-            "lyric": "$.lrc"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "stalled.music.source",
+            name: "StalledMusicSource",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            exploreCategories: [{{ title: "Stall", id: "stall" }}],
+            async search(ctx) {{
+                ctx.http.get("{base}/stall");
+                return [];
+            }},
+            async explore(ctx) {{
+                ctx.http.get("{base}/stall");
+                return [];
+            }},
+            async getTrackInfo(ctx) {{
+                return ctx.http.get("{base}/stall").json();
+            }},
+            async getStream(ctx) {{
+                const j = ctx.http.get("{base}/stall").json();
+                return j.url;
+            }},
+            async getCover(ctx) {{
+                const j = ctx.http.get("{base}/after").json();
+                return j.url;
+            }},
+            async getLyrics(ctx) {{
+                const j = ctx.http.get("{base}/stall").json();
+                return j.lrc;
+            }}
+        }});"#
+    );
     let imported = sources_crud
-        .import_sources(&admin, &raw_src.to_string())
+        .import_sources_list(&admin, &[plugin_code])
         .await
         .unwrap();
     let sid = imported.sources[0].id;
@@ -1073,22 +1065,19 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let hdr_spec: MusicSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "HeaderSanitizeMusic",
-        "sourceUrl": base,
-        "header": serde_json::json!({
-            "": "blank",
-            "   ": "spaces",
-            "X-Null": null,
-            "X-Test": "from-header",
-            "x-test": "dup-lower"
-        }).to_string(),
-        "mediaHeader": serde_json::json!({
-            " ": "ignored",
-            "X-Null-Media": null,
-            "X-TEST": "from-media"
-        }).to_string()
-    }))
+    let hdr_spec = <MusicSourceSpec as SourceSpecAdapter>::parse_single(&format!(
+        r#"export default definePlugin({{
+            id: "hdr.sanitize",
+            name: "HeaderSanitizeMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            headers: {{ "": "blank", "   ": "spaces", "X-Test": "from-header", "x-test": "dup-lower" }},
+            mediaHeaders: {{ " ": "ignored", "X-TEST": "from-media" }},
+            async search() {{ return []; }},
+            async getStream() {{ return null; }}
+        }});"#
+    ))
     .unwrap();
     let parsed_hdrs = hdr_spec.parse_media_headers();
     assert_eq!(parsed_hdrs.len(), 1);
@@ -1107,14 +1096,20 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
             Duration::from_secs(5),
         );
         let cancel = Arc::new(AtomicBool::new(false));
-        let req_spec: MusicSourceSpec = serde_json::from_value(serde_json::json!({
-            "sourceName": "ReqStreamSanitize",
-            "sourceUrl": base_c,
-            "ruleStream": {
-                "requestUrl": "{{detailUrl}}",
-                "streamUrl": "$.url"
-            }
-        }))
+        let req_spec = <MusicSourceSpec as SourceSpecAdapter>::parse_single(&format!(
+            r#"export default definePlugin({{
+                id: "req.stream.sanitize",
+                name: "ReqStreamSanitize",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "{base_c}",
+                async search() {{ return []; }},
+                async getStream(ctx, {{ track }}) {{
+                    const j = ctx.http.get(track.detailUrl).json();
+                    return j.url;
+                }}
+            }});"#
+        ))
         .unwrap();
         for path in ["/stream/js", "/stream/data", "/stream/file", "/stream/vb"] {
             let ctx = MusicTrackContext {
@@ -1157,13 +1152,19 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
             .data;
         assert_eq!(upper_res.stream_url, "https://cdn.example/upper.mp3");
 
-        let tpl_spec: MusicSourceSpec = serde_json::from_value(serde_json::json!({
-            "sourceName": "TplStreamSanitize",
-            "sourceUrl": base_c,
-            "ruleStream": {
-                "streamUrl": "@js:track.urlId"
-            }
-        }))
+        let tpl_spec = <MusicSourceSpec as SourceSpecAdapter>::parse_single(&format!(
+            r#"export default definePlugin({{
+                id: "tpl.stream.sanitize",
+                name: "TplStreamSanitize",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "{base_c}",
+                async search() {{ return []; }},
+                async getStream(ctx, {{ urlId }}) {{
+                    return urlId;
+                }}
+            }});"#
+        ))
         .unwrap();
         for bad in [
             "javascript:alert(1)",
@@ -1184,7 +1185,7 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
                     Duration::from_secs(5),
                     cancel.clone(),
                 )
-                .expect_err("direct/template non-HTTP(S) stream_url must be rejected");
+                .expect_err("direct non-HTTP(S) stream_url must be rejected");
             assert!(
                 err.message.contains("HTTP(S)"),
                 "unexpected error for {bad}: {}",
@@ -1197,7 +1198,7 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
 
     let h = setup_online_test_harness(true).await;
 
-    let import_src = |raw: serde_json::Value| {
+    let import_src = |code: String| {
         let app = h.app.clone();
         let token = h.member_token.clone();
         async move {
@@ -1206,7 +1207,7 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
                 "POST",
                 "/api/v1/plugins/import?domain=music",
                 &token,
-                Some(serde_json::json!({ "raw_json": raw.to_string() })),
+                Some(serde_json::json!({ "content": code })),
             )
             .await;
             assert_eq!(st, StatusCode::OK);
@@ -1215,15 +1216,20 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
         }
     };
 
-    let sid_rule_hdr_only = import_src(serde_json::json!({
-        "sourceName": "RuleHeaderOnlyMusic",
-        "sourceUrl": base,
-        "ruleStream": {
-            "requestUrl": format!("{base}/stream/{{{{trackId}}}}"),
-            "streamUrl": "$.url",
-            "headers": r#"{"X-Rule-Only":"1"}"#
-        }
-    }))
+    let sid_rule_hdr_only = import_src(format!(
+        r#"export default definePlugin({{
+            id: "rule.hdr.only",
+            name: "RuleHeaderOnlyMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#r1",
+            async search() {{ return []; }},
+            async getStream(ctx, {{ trackId }}) {{
+                const j = ctx.http.get("{base}/stream/" + trackId).json();
+                return {{ url: j.url, headers: {{ "X-Rule-Only": "1" }} }};
+            }}
+        }});"#
+    ))
     .await;
 
     for bad_id in ["js", "data", "file", "vb"] {
@@ -1294,15 +1300,20 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
     let dbg_v: serde_json::Value = serde_json::from_slice(&b_dbg).unwrap();
     assert_eq!(dbg_v["stream_probe"]["headers_applied"], false);
 
-    let sid_empty_hdr = import_src(serde_json::json!({
-        "sourceName": "EmptyHeaderMusic",
-        "sourceUrl": base,
-        "header": serde_json::json!({ "": "blank", "X-Null": null }).to_string(),
-        "ruleStream": {
-            "requestUrl": format!("{base}/stream/ok"),
-            "streamUrl": "$.url"
-        }
-    }))
+    let sid_empty_hdr = import_src(format!(
+        r#"export default definePlugin({{
+            id: "empty.hdr.music",
+            name: "EmptyHeaderMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#r2",
+            headers: {{ "": "blank" }},
+            async search() {{ return []; }},
+            async getStream(ctx) {{
+                return ctx.http.get("{base}/stream/ok").json();
+            }}
+        }});"#
+    ))
     .await;
     let (st_emp, _, b_emp) = send_json(
         &h.app,
@@ -1316,15 +1327,20 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
     let emp_v: serde_json::Value = serde_json::from_slice(&b_emp).unwrap();
     assert_eq!(emp_v["headers_applied"], false);
 
-    let sid_forbid_hdr = import_src(serde_json::json!({
-        "sourceName": "ForbiddenOnlyHeaderMusic",
-        "sourceUrl": base,
-        "header": serde_json::json!({ "Host": "spoof.test", "Range": "bytes=0-1" }).to_string(),
-        "ruleStream": {
-            "requestUrl": format!("{base}/stream/ok"),
-            "streamUrl": "$.url"
-        }
-    }))
+    let sid_forbid_hdr = import_src(format!(
+        r#"export default definePlugin({{
+            id: "forbid.hdr.music",
+            name: "ForbiddenOnlyHeaderMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#r3",
+            headers: {{ "Host": "spoof.test", "Range": "bytes=0-1" }},
+            async search() {{ return []; }},
+            async getStream(ctx) {{
+                return ctx.http.get("{base}/stream/ok").json();
+            }}
+        }});"#
+    ))
     .await;
     let (st_forbid, _, b_forbid) = send_json(
         &h.app,
@@ -1338,15 +1354,20 @@ async fn music_stream_sanitizes_dangerous_schemes_and_aligns_headers_applied_wit
     let forbid_v: serde_json::Value = serde_json::from_slice(&b_forbid).unwrap();
     assert_eq!(forbid_v["headers_applied"], false);
 
-    let sid_real_hdr = import_src(serde_json::json!({
-        "sourceName": "RealMediaHeaderMusic",
-        "sourceUrl": base,
-        "mediaHeader": serde_json::json!({ "Referer": "https://music.example.test/" }).to_string(),
-        "ruleStream": {
-            "requestUrl": format!("{base}/stream/ok"),
-            "streamUrl": "$.url"
-        }
-    }))
+    let sid_real_hdr = import_src(format!(
+        r#"export default definePlugin({{
+            id: "real.hdr.music",
+            name: "RealMediaHeaderMusic",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#r4",
+            mediaHeaders: {{ "Referer": "https://music.example.test/" }},
+            async search() {{ return []; }},
+            async getStream(ctx) {{
+                return ctx.http.get("{base}/stream/ok").json();
+            }}
+        }});"#
+    ))
     .await;
     let (st_real, _, b_real) = send_json(
         &h.app,

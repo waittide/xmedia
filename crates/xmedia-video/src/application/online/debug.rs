@@ -377,7 +377,7 @@ impl VideoOnlineService {
     ) -> DomainResult<VideoSourceTestReportDto> {
         let rec = self.source_crud.load_owned_source(actor, id).await?;
         let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -662,7 +662,7 @@ impl VideoOnlineService {
         };
 
         if let Some(final_state) = maybe_final_state {
-            self.persist_runtime_state_with_base(id, &base_state, final_state, false)
+            self.persist_runtime_state_with_base(id, &base_state, final_state)
                 .await?;
         }
         self.source_crud

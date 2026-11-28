@@ -35,16 +35,16 @@ impl BookOnlineService {
         {
             return Err(DomainError::NotFound(format!("未找到书籍 {}", book_id.0)));
         }
-        input.book_url = Self::validate_caller_source_url(&input.book_url, &new_src.raw_json)?;
+        input.book_url = Self::validate_caller_http_url(&input.book_url, &new_src.raw_source)?;
         if !input.toc_url.trim().is_empty() {
-            input.toc_url = Self::validate_caller_source_url(&input.toc_url, &new_src.raw_json)?;
+            input.toc_url = Self::validate_caller_http_url(&input.toc_url, &new_src.raw_source)?;
         }
         if let Some(ref cover_url) = input.cover_url
             && !cover_url.trim().is_empty()
         {
             input.cover_url = Some(Self::validate_caller_http_url(
                 cover_url,
-                &new_src.raw_json,
+                &new_src.raw_source,
             )?);
         }
         let book_snapshot = self.catalog.find_book_raw(book_id).await?;

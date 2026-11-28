@@ -8,7 +8,7 @@ use xmedia_core::application::online_items::OnlineLibraryService;
 use xmedia_source::crud::SourceCrudService;
 
 use crate::application::BookServices;
-use crate::domain::online::LegadoBookSource;
+use crate::domain::online::BookPluginSpec;
 
 #[derive(Clone)]
 pub struct BookHttpState {
@@ -30,7 +30,7 @@ impl FromRef<BookHttpState> for Arc<OnlineLibraryService> {
     }
 }
 
-impl FromRef<BookHttpState> for Arc<SourceCrudService<LegadoBookSource>> {
+impl FromRef<BookHttpState> for Arc<SourceCrudService<BookPluginSpec>> {
     fn from_ref(input: &BookHttpState) -> Self {
         input.services.sources.clone()
     }

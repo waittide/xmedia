@@ -8,7 +8,7 @@ use xmedia_core::domain::user::User;
 use xmedia_source::rate_limit::get_or_insert_rate_limiter;
 
 use crate::application::ports::VideoProxyUrlBuilder;
-use crate::domain::online::{VideoSourceBackend, VideoSourceSpec};
+use crate::domain::online::VideoSourceSpec;
 
 use super::dto::{
     OnlineVideoBrowseResponseDto, OnlineVideoCategoriesResponseDto, OnlineVideoDetailResponseDto,
@@ -24,25 +24,14 @@ impl VideoOnlineService {
     ) -> DomainResult<OnlineVideoCategoriesResponseDto> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let op_timeout = self.op_timeout;
         self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
             .await
             .map_err(DomainError::Validation)?;
-        let has_explore = if let Some((ref m, _)) = parsed.v2_plugin {
-            m.has_explore
-        } else {
-            match parsed.backend() {
-                VideoSourceBackend::Applecms { .. } => true,
-                VideoSourceBackend::Rule {
-                    enabled_explore,
-                    explore_url,
-                    ..
-                } => enabled_explore && explore_url.is_some(),
-            }
-        };
+        let has_explore = parsed.manifest.has_explore;
 
         let engine = self.engine.clone();
         let prev_state = rec.runtime_state.clone();
@@ -90,7 +79,7 @@ impl VideoOnlineService {
 
         if out.state != prev_state_cmp
             && let Err(err) = self
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after categories");
@@ -137,7 +126,7 @@ impl VideoOnlineService {
         for rec in sources {
             let parsed_res =
                 <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                    &rec.raw_source,
                 );
             if multi_source_mode
                 && let Ok(ref parsed) = parsed_res
@@ -234,7 +223,7 @@ impl VideoOnlineService {
                     Ok(out) => {
                         if out.state != prev_state
                             && let Err(err) = self
-                                .persist_runtime_state_with_base(sid, &prev_state, out.state, false)
+                                .persist_runtime_state_with_base(sid, &prev_state, out.state)
                                 .await
                         {
                             tracing::warn!(source_id = %sid, error = %err, "failed to persist video source runtime state after search");
@@ -285,7 +274,7 @@ impl VideoOnlineService {
     ) -> DomainResult<OnlineVideoBrowseResponseDto> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let op_timeout = self.op_timeout;
@@ -347,7 +336,7 @@ impl VideoOnlineService {
 
         if out.state != prev_state_cmp
             && let Err(err) = self
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after browse");
@@ -386,7 +375,7 @@ impl VideoOnlineService {
     ) -> DomainResult<OnlineVideoDetailResponseDto> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let op_timeout = self.op_timeout;
@@ -454,7 +443,7 @@ impl VideoOnlineService {
 
         if out.state != prev_state_cmp
             && let Err(err) = self
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after detail");

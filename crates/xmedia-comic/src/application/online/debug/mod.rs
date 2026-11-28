@@ -26,7 +26,7 @@ impl ComicOnlineService {
     ) -> DomainResult<ComicSourceTestReportDto> {
         let rec = self.source_crud.load_owned_source(actor, id).await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -237,7 +237,7 @@ impl ComicOnlineService {
 
         if let Some(final_state) = maybe_final_state {
             self.source_crud
-                .persist_runtime_state_with_base(id, &base_state, final_state, false)
+                .persist_runtime_state_with_base(id, &base_state, final_state)
                 .await?;
         }
         self.source_crud

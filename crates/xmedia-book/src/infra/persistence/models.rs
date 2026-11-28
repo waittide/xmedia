@@ -4,7 +4,6 @@ use uuid::Uuid;
 use xmedia_core::domain::library::LibraryId;
 
 use crate::domain::book::{Book, BookFormat, BookId, BookMetadata, BookSource};
-use crate::domain::online::SourceRuntimeState;
 use crate::domain::reading::ReadingLocation;
 
 #[derive(Debug, toasty::Model)]
@@ -143,32 +142,6 @@ pub(crate) struct BookShelfModel {
 
     #[column(type = text)]
     pub book_ids: toasty::Json<Vec<Uuid>>,
-
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
-
-#[derive(Debug, toasty::Model)]
-#[table = "book_sources"]
-pub(crate) struct BookSourceRecordModel {
-    #[key]
-    pub id: Uuid,
-
-    pub name: String,
-    pub source_url: String,
-    pub group_name: String,
-    pub enabled: bool,
-    pub weight: i64,
-    pub source_type: i64,
-
-    #[column(type = text)]
-    pub raw_json: String,
-
-    #[column(type = text)]
-    pub runtime_state: toasty::Json<SourceRuntimeState>,
-
-    pub last_test_ok: Option<bool>,
-    pub last_test_msg: Option<String>,
 
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

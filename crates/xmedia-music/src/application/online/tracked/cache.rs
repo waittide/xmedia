@@ -56,7 +56,7 @@ impl MusicOnlineService {
         if let Ok(rec) = self.sources.load_source(source_id).await
             && let Ok(spec) =
                 <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                    &rec.raw_source,
                 )
         {
             merged = spec.build_media_headers_with_cookies(&rec.runtime_state.cookies, target_url);
@@ -106,7 +106,7 @@ impl MusicOnlineService {
     ) -> Option<String> {
         let rec = self.sources.load_source(source_id).await.ok()?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .ok()?;
         if !parsed.has_rule(MusicRuleKind::Cover) {
@@ -140,12 +140,7 @@ impl MusicOnlineService {
                 if out.state != prev_state_cmp {
                     let _ = self
                         .sources
-                        .persist_runtime_state_with_base(
-                            source_id,
-                            &prev_state_cmp,
-                            out.state,
-                            false,
-                        )
+                        .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                         .await;
                 }
                 out.data
@@ -164,7 +159,7 @@ impl MusicOnlineService {
     ) -> Option<String> {
         let rec = self.sources.load_source(source_id).await.ok()?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .ok()?;
         if !parsed.has_rule(MusicRuleKind::Lyric) {
@@ -198,12 +193,7 @@ impl MusicOnlineService {
                 if out.state != prev_state_cmp {
                     let _ = self
                         .sources
-                        .persist_runtime_state_with_base(
-                            source_id,
-                            &prev_state_cmp,
-                            out.state,
-                            false,
-                        )
+                        .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                         .await;
                 }
                 out.data.and_then(|r| r.lyrics.to_lrc(&r.raw_lyric))
@@ -373,7 +363,7 @@ impl MusicOnlineService {
 
         let rec = self.sources.load_source(source_id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -452,12 +442,7 @@ impl MusicOnlineService {
         if stream_out.state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(
-                    source_id,
-                    &prev_state_cmp,
-                    stream_out.state,
-                    false,
-                )
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, stream_out.state)
                 .await;
         }
 

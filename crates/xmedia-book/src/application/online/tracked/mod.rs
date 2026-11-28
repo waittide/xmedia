@@ -71,14 +71,14 @@ impl BookOnlineService {
             .sources
             .load_source_for_actor(actor, input.source_id)
             .await?;
-        input.book_url = Self::validate_caller_source_url(&input.book_url, &src.raw_json)?;
+        input.book_url = Self::validate_caller_http_url(&input.book_url, &src.raw_source)?;
         if !input.toc_url.trim().is_empty() {
-            input.toc_url = Self::validate_caller_source_url(&input.toc_url, &src.raw_json)?;
+            input.toc_url = Self::validate_caller_http_url(&input.toc_url, &src.raw_source)?;
         }
         if let Some(ref cover_url) = input.cover_url
             && !cover_url.trim().is_empty()
         {
-            input.cover_url = Some(Self::validate_caller_http_url(cover_url, &src.raw_json)?);
+            input.cover_url = Some(Self::validate_caller_http_url(cover_url, &src.raw_source)?);
         }
 
         let tlock = self.track_lock_for(input.source_id, &input.book_url);

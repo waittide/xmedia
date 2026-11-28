@@ -723,19 +723,21 @@ mod gateway_integration_tests {
         });
 
         let base_url = format!("http://{addr}");
-        let comic_source_json = serde_json::json!({
-            "sourceName": "Loopback Mock Comic",
-            "sourceUrl": base_url,
-            "sourceType": 2,
-            "searchUrl": format!("{base_url}/search?q={{{{key}}}}"),
-            "ruleSearch": {
-                "bookList": "$.items[*]",
-                "name": "$.title",
-                "bookUrl": "$.url",
-                "coverUrl": "$.cover"
-            }
-        })
-        .to_string();
+        let comic_source_json = format!(
+            r#"export default definePlugin({{
+                id: "loopback.mock.comic",
+                name: "Loopback Mock Comic",
+                version: "1.0.0",
+                domain: "comic",
+                baseUrl: "{base_url}",
+                async search(ctx, {{ keyword }}) {{
+                    const j = ctx.http.get("{base_url}/search", {{ query: {{ q: keyword }} }}).json();
+                    return (j.items || []).map(x => ({{ title: x.title, comicUrl: x.url, coverUrl: x.cover }}));
+                }},
+                async getChapters() {{ return []; }},
+                async getPages() {{ return []; }}
+            }});"#
+        );
 
         // 1. Default allow_private_ips == false blocks loopback requests
         {
@@ -914,23 +916,48 @@ mod gateway_integration_tests {
         let (admin_token, _) = setup_admin_and_member(&app_instance).await;
         let router = app_instance.router;
 
-        let domains: [(&str, &str, usize); 3] = [
-            (
-                "comic",
-                include_str!("../../xmedia-comic/testdata/online_sources.json"),
-                5,
-            ),
-            (
-                "music",
-                include_str!("../../xmedia-music/testdata/online_sources.json"),
-                4,
-            ),
-            (
-                "video",
-                include_str!("../../xmedia-video/testdata/online_sources.json"),
-                6,
-            ),
-        ];
+        let build_domain_plugins = |domain: &str, count: usize| -> Vec<String> {
+            (1..=count)
+                .map(|idx| match domain {
+                    "comic" => format!(
+                        r#"export default definePlugin({{
+                            id: "conc.comic.{idx}",
+                            name: "Conc Comic {idx}",
+                            version: "1.0.0",
+                            domain: "comic",
+                            baseUrl: "https://comic-{idx}.conc.test",
+                            async search() {{ return []; }},
+                            async getChapters() {{ return []; }},
+                            async getPages() {{ return []; }}
+                        }});"#
+                    ),
+                    "music" => format!(
+                        r#"export default definePlugin({{
+                            id: "conc.music.{idx}",
+                            name: "Conc Music {idx}",
+                            version: "1.0.0",
+                            domain: "music",
+                            baseUrl: "https://music-{idx}.conc.test",
+                            async search() {{ return []; }},
+                            async getStream() {{ return null; }}
+                        }});"#
+                    ),
+                    _ => format!(
+                        r#"export default definePlugin({{
+                            id: "conc.video.{idx}",
+                            name: "Conc Video {idx}",
+                            version: "1.0.0",
+                            domain: "video",
+                            baseUrl: "https://video-{idx}.conc.test",
+                            async search() {{ return []; }},
+                            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+                        }});"#
+                    ),
+                })
+                .collect()
+        };
+
+        let domains: [(&str, usize); 3] = [("comic", 3), ("music", 3), ("video", 3)];
 
         // 8 concurrent manual imports per domain = 24 concurrent tasks across a barrier
         let tasks_per_domain = 8usize;
@@ -938,9 +965,10 @@ mod gateway_integration_tests {
         let barrier = Arc::new(Barrier::new(total_tasks));
         let mut handles = Vec::with_capacity(total_tasks);
 
-        for (domain, sources_json, _) in domains {
+        for (domain, count) in domains {
+            let sources_vec = build_domain_plugins(domain, count);
             let import_payload =
-                Arc::new(serde_json::json!({ "raw_json": sources_json }).to_string());
+                Arc::new(serde_json::json!({ "sources": sources_vec }).to_string());
             for _ in 0..tasks_per_domain {
                 let r = router.clone();
                 let tok = admin_token.clone();
@@ -971,7 +999,7 @@ mod gateway_integration_tests {
             *imported_sums.entry(domain).or_insert(0) += imp;
         }
 
-        for (domain, _, expected_count) in domains {
+        for (domain, expected_count) in domains {
             assert_eq!(
                 imported_sums.get(domain).copied().unwrap_or(0),
                 expected_count as u64,
@@ -1324,47 +1352,12 @@ mod gateway_integration_tests {
     }
 
     #[tokio::test]
-    async fn legacy_sources_auto_migrate_to_first_admin_and_user_deletion_purges_isolated_plugins()
-    {
+    async fn unified_plugins_reject_json_rules_auto_infer_domain_and_purge_on_user_deletion() {
         use xmedia_core::domain::repository::UserPluginRepository;
 
         let tmp = TempDir::new().unwrap();
         let cfg = make_cfg(&tmp);
 
-        // 1. Initialize schema, then insert legacy rows directly into `{book,comic,music,video}_sources`
-        let (mut boot_db, _) = crate::connect_and_migrate_db(&cfg.database_url)
-            .await
-            .unwrap();
-        let legacy_music_id = uuid::Uuid::now_v7();
-        let legacy_comic_id = uuid::Uuid::now_v7();
-        let legacy_music_hex = legacy_music_id.simple().to_string();
-        let legacy_comic_hex = legacy_comic_id.simple().to_string();
-        let now_str = "2026-01-01T00:00:00Z";
-
-        toasty::sql::statement(format!(
-            "INSERT INTO music_sources (id, name, source_url, group_name, enabled, weight, source_type, raw_json, runtime_state, created_at, updated_at) \
-             VALUES (X'{legacy_music_hex}', 'LegacyMusic', 'https://legacy-music.example', 'LegacyG', 1, 50, 0, \
-             '{{\"sourceName\":\"LegacyMusic\",\"sourceUrl\":\"https://legacy-music.example\",\"sourceGroup\":\"LegacyG\"}}', \
-             '{{\"variable\":\"legacy-var\",\"login_info\":{{}},\"cookies\":{{\"legacy-music.example\":\"sid=abc\"}},\"cache\":{{}},\"android_id\":\"0123456789abcdef\"}}', \
-             '{now_str}', '{now_str}')"
-        ))
-        .exec(&mut boot_db)
-        .await
-        .unwrap();
-
-        toasty::sql::statement(format!(
-            "INSERT INTO comic_sources (id, name, source_url, group_name, enabled, weight, source_type, raw_json, runtime_state, created_at, updated_at) \
-             VALUES (X'{legacy_comic_hex}', 'LegacyComic', 'https://legacy-comic.example', 'LegacyC', 1, 30, 0, \
-             '{{\"sourceName\":\"LegacyComic\",\"sourceUrl\":\"https://legacy-comic.example\",\"sourceGroup\":\"LegacyC\"}}', \
-             '{{\"variable\":\"\",\"login_info\":{{}},\"cookies\":{{}},\"cache\":{{}},\"android_id\":\"fedcba9876543210\"}}', \
-             '{now_str}', '{now_str}')"
-        ))
-        .exec(&mut boot_db)
-        .await
-        .unwrap();
-        drop(boot_db);
-
-        // 2. Boot app before any admin exists, then run POST /api/v1/auth/setup -> legacy sources migrate to first admin
         let app = XMediaApp::init(cfg.clone()).await.unwrap();
         let (st_setup, setup_json) = send_req(
             &app.router,
@@ -1397,7 +1390,58 @@ mod gateway_integration_tests {
         .await;
         assert_eq!(st_old_route, StatusCode::NOT_FOUND);
 
-        // Unified `/api/v1/plugins` returns both migrated plugins with preserved UUIDs and runtime variable/cookies!
+        // Legacy JSON rule imports are rejected with 400 BAD_REQUEST
+        let (st_json_reject, _) = send_req(
+            &app.router,
+            "POST",
+            "/api/v1/plugins/import",
+            Some(&admin_tok),
+            Body::from(
+                serde_json::json!({
+                    "raw_json": r#"{"sourceName":"LegacyMusic","sourceUrl":"https://legacy-music.example"}"#
+                })
+                .to_string(),
+            ),
+            Some("application/json"),
+        )
+        .await;
+        assert_eq!(st_json_reject, StatusCode::BAD_REQUEST);
+
+        // Multi-domain Plugin v2 import without ?domain= auto-infers music + comic!
+        let admin_plugins = vec![
+            r#"export default definePlugin({
+                id: "admin.music.v2",
+                name: "AdminMusic",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "https://admin-music.example",
+                async search() { return []; },
+                async getStream() { return null; }
+            });"#,
+            r#"export default definePlugin({
+                id: "admin.comic.v2",
+                name: "AdminComic",
+                version: "1.0.0",
+                domain: "comic",
+                baseUrl: "https://admin-comic.example",
+                async search() { return []; },
+                async getChapters() { return []; },
+                async getPages() { return []; }
+            });"#,
+        ];
+        let (st_adm_imp, adm_imp) = send_req(
+            &app.router,
+            "POST",
+            "/api/v1/plugins/import",
+            Some(&admin_tok),
+            Body::from(serde_json::json!({ "sources": admin_plugins }).to_string()),
+            Some("application/json"),
+        )
+        .await;
+        assert_eq!(st_adm_imp, StatusCode::OK);
+        let legacy_music_id =
+            uuid::Uuid::parse_str(adm_imp["sources"][0]["id"].as_str().unwrap()).unwrap();
+
         let (st_all, all_plugins) = send_req(
             &app.router,
             "GET",
@@ -1410,17 +1454,6 @@ mod gateway_integration_tests {
         assert_eq!(st_all, StatusCode::OK);
         let all_arr = all_plugins.as_array().unwrap();
         assert_eq!(all_arr.len(), 2);
-        let (st_var, var_json) = send_req(
-            &app.router,
-            "GET",
-            &format!("/api/v1/plugins/{legacy_music_id}/variable"),
-            Some(&admin_tok),
-            Body::empty(),
-            None,
-        )
-        .await;
-        assert_eq!(st_var, StatusCode::OK);
-        assert_eq!(var_json["variable"], "legacy-var");
 
         // 3. Create member user -> strict isolation (member sees 0 of admin's plugins and gets 404 on admin's IDs)
         let (st_cu, cu_json) = send_req(
@@ -1492,7 +1525,15 @@ mod gateway_integration_tests {
             Some(&alice_tok),
             Body::from(
                 serde_json::json!({
-                    "content": r#"{"sourceName":"AlicePrivate","sourceUrl":"https://alice-music.example","ruleSearch":{"songList":"$.songs"}}"#
+                    "content": r#"export default definePlugin({
+                        id: "alice.private.music",
+                        name: "AlicePrivate",
+                        version: "1.0.0",
+                        domain: "music",
+                        baseUrl: "https://alice-music.example",
+                        async search() { return []; },
+                        async getStream() { return null; }
+                    });"#
                 })
                 .to_string(),
             ),

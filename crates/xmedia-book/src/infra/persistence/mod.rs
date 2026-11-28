@@ -9,7 +9,6 @@ use xmedia_core::infra::persistence::push_model_set;
 
 use models::{
     BookBookmarkModel, BookFavoriteModel, BookModel, BookReadingProgressModel, BookShelfModel,
-    BookSourceRecordModel,
 };
 
 pub fn register_book_models(set: &mut ModelSet) {
@@ -18,7 +17,6 @@ pub fn register_book_models(set: &mut ModelSet) {
     <BookBookmarkModel as Model>::register(set);
     <BookFavoriteModel as Model>::register(set);
     <BookShelfModel as Model>::register(set);
-    <BookSourceRecordModel as Model>::register(set);
 }
 
 pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
@@ -51,15 +49,6 @@ pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult
     if BookShelfModel::all().limit(1).exec(db).await.is_err() {
         <BookShelfModel as Model>::register(&mut missing);
         labels.push("book_shelves");
-    }
-    if BookSourceRecordModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
-        <BookSourceRecordModel as Model>::register(&mut missing);
-        labels.push("book_sources");
     }
     if !labels.is_empty() {
         let joined = labels.join(", ");

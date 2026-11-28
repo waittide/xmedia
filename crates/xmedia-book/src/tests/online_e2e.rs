@@ -24,7 +24,7 @@ use xmedia_core::{ensure_core_schema, register_core_models};
 
 use crate::application::online::{
     BookOnlineService, DownloadJobStatus, OnlineDownloadFormat, StartDownloadInput,
-    TrackOnlineBookInput, UpdateBookSourceInput,
+    TrackOnlineBookInput,
 };
 use crate::domain::book::BookId;
 use crate::domain::online::{BookJsContext, ChapterJsContext};
@@ -145,31 +145,45 @@ async fn online_book_source_shelf_cache_download_epub_and_import_roundtrip() {
         .unwrap(),
     );
 
-    let raw_source = serde_json::json!({
-        "bookSourceName": "本地Mock书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": {
-            "bookList": "class.item",
-            "name": "class.t@text",
-            "author": "class.a@text",
-            "bookUrl": "class.t@href"
-        },
-        "ruleBookInfo": {
-            "name": "id.title@text",
-            "intro": "id.intro@text"
-        },
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": {
-            "content": "id.body@html"
-        }
-    })
-    .to_string();
-
+    let base = format!("http://{addr}");
+    let raw_source = format!(
+        r##"
+export default definePlugin({{
+  id: "e2e.mock",
+  name: "本地Mock书源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  async search(ctx, {{ keyword }}) {{
+    const html = ctx.http.get("{base}/search?q=" + encodeURIComponent(keyword)).text;
+    return ctx.html.selectList(html, ".item").map(el => ({{
+      name: ctx.html.selectText(el, ".t@text"),
+      author: ctx.html.selectText(el, ".a@text"),
+      bookUrl: ctx.html.selectText(el, ".t@href")
+    }}));
+  }},
+  async getBookInfo(ctx, {{ bookUrl }}) {{
+    const html = ctx.http.get(bookUrl).text;
+    return {{
+      name: ctx.html.selectText(html, "#title@text"),
+      intro: ctx.html.selectText(html, "#intro@text"),
+      tocUrl: bookUrl
+    }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#toc li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
     let imported = online_svc
         .sources()
         .import_sources(&admin, &raw_source)
@@ -395,10 +409,16 @@ async fn deleting_user_cleans_up_online_items_entries() {
         .await
         .unwrap();
 
-    let raw_source = serde_json::json!({
-        "bookSourceName": "级联测试书源",
-        "bookSourceUrl": "https://example.com"
-    })
+    let raw_source = r#"
+export default definePlugin({
+  id: "cascade.book",
+  name: "级联测试书源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://example.com",
+  async search() { return []; }
+});
+"#
     .to_string();
     let imported = book_services
         .sources
@@ -553,11 +573,41 @@ async fn http_variable_endpoint_sync_epub_authz_svg_cover_reject_and_library_del
         .nest("/api/v1/plugins", plugins_router(&state))
         .nest("/api/v1/book", rest_router(state));
 
-    // 1. Import source & set long variable (> 240 chars)
-    let raw_source = serde_json::json!({
-        "bookSourceName": "契约测试源",
-        "bookSourceUrl": "https://contract.example"
-    })
+    // 0. JSON rules must be rejected with 400 Bad Request
+    let reject_json_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/plugins/import?domain=book")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", admin_session.token))
+                .body(Body::from(
+                    serde_json::json!({
+                        "content": r#"[{"bookSourceName":"Legacy","bookSourceUrl":"https://legacy.example"}]"#
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reject_json_res.status(), StatusCode::BAD_REQUEST);
+
+    // 1. Import Plugin v2 source & update settings
+    let raw_source = r#"
+export default definePlugin({
+  id: "contract.book",
+  name: "契约测试源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://contract.example",
+  settings: [
+    { key: "mirror", label: "镜像", type: "text", default: "" }
+  ],
+  async search() { return []; }
+});
+"#
     .to_string();
     let imported = book_services
         .sources
@@ -565,40 +615,23 @@ async fn http_variable_endpoint_sync_epub_authz_svg_cover_reject_and_library_del
         .await
         .unwrap();
     let source_id = imported.sources[0].id;
-    let long_var = "k=".to_string() + &"z".repeat(400);
-    let _ = book_services
-        .sources
-        .update_source(
-            &admin,
-            source_id,
-            UpdateBookSourceInput {
-                variable: Some(long_var.clone()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-
-    // Admin gets full untruncated variable via GET /api/v1/plugins/{id}/variable
-    let var_admin_res = app
+    let long_val = "k=".to_string() + &"z".repeat(400);
+    let set_res = app
         .clone()
         .oneshot(
             Request::builder()
-                .uri(format!("/api/v1/plugins/{source_id}/variable"))
+                .method("PUT")
+                .uri(format!("/api/v1/plugins/{source_id}/settings"))
+                .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin_session.token))
-                .body(Body::empty())
+                .body(Body::from(
+                    serde_json::json!({ "values": { "mirror": long_val } }).to_string(),
+                ))
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(var_admin_res.status(), StatusCode::OK);
-    let var_json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(var_admin_res.into_body(), usize::MAX)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(var_json["variable"], long_var);
+    assert_eq!(set_res.status(), StatusCode::OK);
 
     // Other user does not see admin's plugins and gets 404 Not Found on admin's source_id
     let list_member_res = app
@@ -621,19 +654,18 @@ async fn http_variable_endpoint_sync_epub_authz_svg_cover_reject_and_library_del
     .unwrap();
     assert_eq!(list_member_json, serde_json::json!([]));
 
-    let var_member_res = app
+    let get_member_res = app
         .clone()
         .oneshot(
             Request::builder()
-                .uri(format!("/api/v1/plugins/{source_id}/variable"))
+                .uri(format!("/api/v1/plugins/{source_id}"))
                 .header("authorization", format!("Bearer {}", member_session.token))
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(var_member_res.status(), StatusCode::NOT_FOUND);
-
+    assert_eq!(get_member_res.status(), StatusCode::NOT_FOUND);
     // Export endpoint includes X-Content-Type-Options: nosniff
     let export_res = app
         .clone()
@@ -864,7 +896,7 @@ async fn http_variable_endpoint_sync_epub_authz_svg_cover_reject_and_library_del
 }
 
 #[tokio::test]
-async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtime_state_e2e() {
+async fn book_import_patch_and_test_concurrent_with_plugin_auth_preserve_runtime_state_e2e() {
     let mock_app = Router::new().route(
         "/search",
         get(|| async {
@@ -918,8 +950,11 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
         events.clone(),
         lifecycles,
     ));
+    let sources_repo: Arc<dyn xmedia_source::crud::SourceRepository> = Arc::new(
+        crate::infra::persistence::repositories::ToastyBookSourceRepository::new(db.clone()),
+    );
     let book_services = crate::init_book_module_with_allow_private_ips(
-        db.clone(),
+        db,
         tmp.path(),
         libs_repo,
         &lib_svc,
@@ -927,35 +962,58 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
         true,
     )
     .unwrap();
-    let sources_repo =
-        Arc::new(crate::infra::persistence::repositories::ToastyBookSourceRepository::new(db));
-
     let state = BookHttpState::new(auth_svc, lib_svc, book_services);
     let app = Router::new()
         .nest("/api/v1/plugins", plugins_router(&state))
         .nest("/api/v1/book", rest_router(state));
 
-    // Import target source + 80 filler sources so import_sources upsert spans multiple DB calls
     let target_url = format!("http://{addr}");
-    let target_src = serde_json::json!({
-        "bookSourceName": "TargetBook",
-        "bookSourceUrl": target_url,
-        "bookSourceGroup": "G1",
-        "weight": 10,
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "bookList": "$.list", "name": "$.name", "bookUrl": "$.url" }
-    });
-    let mut batch: Vec<serde_json::Value> = (0..80)
+    let build_target = |weight: i64| {
+        format!(
+            r#"
+export default definePlugin({{
+  id: "target.book",
+  name: "TargetBook",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{target_url}",
+  group: "G1",
+  weight: {weight},
+  auth: {{
+    cookie: {{
+      async login(ctx, {{ cookie }}) {{
+        const [tag, kv] = cookie.split("|");
+        ctx.storage.set(tag, "ok-" + tag);
+        ctx.cookies.set("https://book-conc.test", kv);
+        return {{ ok: true }};
+      }}
+    }}
+  }},
+  async search(ctx, {{ keyword }}) {{
+    const data = ctx.http.get("{target_url}/search?q=" + encodeURIComponent(keyword)).json();
+    return data.list.map(x => ({{ name: x.name, bookUrl: x.url }}));
+  }}
+}});
+"#
+        )
+    };
+    let mut batch: Vec<String> = (0..80)
         .map(|i| {
-            serde_json::json!({
-                "bookSourceName": format!("Filler-{i}"),
-                "bookSourceUrl": format!("https://filler-{i}.test"),
-                "searchUrl": "/search?q={{key}}",
-                "ruleSearch": { "bookList": "$.list", "name": "$.name", "bookUrl": "$.url" }
-            })
+            format!(
+                r#"
+export default definePlugin({{
+  id: "filler.{i}",
+  name: "Filler-{i}",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://filler-{i}.test",
+  async search() {{ return []; }}
+}});
+"#
+            )
         })
         .collect();
-    batch.push(target_src.clone());
+    batch.push(build_target(10));
 
     let imp_res = app
         .clone()
@@ -966,8 +1024,7 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin_session.token))
                 .body(Body::from(
-                    serde_json::json!({ "raw_json": serde_json::to_string(&batch).unwrap() })
-                        .to_string(),
+                    serde_json::json!({ "sources": batch }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -986,9 +1043,9 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
         .unwrap()
         .to_string();
 
-    // 1. Concurrent POST /plugins/import (81-item upsert) + login-action setting variable/login_info/cookie/cache
+    // 1. Concurrent POST /plugins/import (81-item upsert) + /auth setting storage & cookie
     let mut upsert_batch = batch.clone();
-    upsert_batch[80]["weight"] = serde_json::json!(25);
+    upsert_batch[80] = build_target(25);
     let import_req = app.clone().oneshot(
         Request::builder()
             .method("POST")
@@ -996,27 +1053,23 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
             .header("content-type", "application/json")
             .header("authorization", format!("Bearer {}", admin_session.token))
             .body(Body::from(
-                serde_json::json!({ "raw_json": serde_json::to_string(&upsert_batch).unwrap() })
-                    .to_string(),
+                serde_json::json!({ "sources": upsert_batch }).to_string(),
             ))
             .unwrap(),
     );
-    let login_req = async {
+    let auth_req1 = async {
         tokio::time::sleep(Duration::from_millis(5)).await;
         app.clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/api/v1/plugins/{sid}/login-action"))
+                    .uri(format!("/api/v1/plugins/{sid}/auth"))
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {}", admin_session.token))
                     .body(Body::from(
                         serde_json::json!({
-                            "login_info": { "username": "alice" },
-                            "action": "source.setVariable('MUST_NOT_LOSE_VAR');\
-                                       cache.put('c1', 'v1');\
-                                       cookie.setCookie('https://book-conc.test', 'sid=s1');\
-                                       'ok'"
+                            "action": "cookie_login",
+                            "cookie": "c1|sid=s1"
                         })
                         .to_string(),
                     ))
@@ -1025,11 +1078,11 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
             .await
             .unwrap()
     };
-    let (r_imp, r_login) = tokio::join!(import_req, login_req);
+    let (r_imp, r_auth1) = tokio::join!(import_req, auth_req1);
     assert_eq!(r_imp.unwrap().status(), StatusCode::OK);
-    assert_eq!(r_login.status(), StatusCode::OK);
+    assert_eq!(r_auth1.status(), StatusCode::OK);
 
-    // 2. Concurrent PATCH /plugins/{id} (updating weight & group_name) + login-action updating variable & cookie
+    // 2. Concurrent PATCH /plugins/{id} + /auth updating storage & cookie
     let patch_req = app.clone().oneshot(
         Request::builder()
             .method("PATCH")
@@ -1041,28 +1094,26 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
             ))
             .unwrap(),
     );
-    let login_req2 = app.clone().oneshot(
+    let auth_req2 = app.clone().oneshot(
         Request::builder()
             .method("POST")
-            .uri(format!("/api/v1/plugins/{sid}/login-action"))
+            .uri(format!("/api/v1/plugins/{sid}/auth"))
             .header("content-type", "application/json")
             .header("authorization", format!("Bearer {}", admin_session.token))
             .body(Body::from(
                 serde_json::json!({
-                    "login_info": { "username": "alice" },
-                    "action": "source.setVariable('AFTER_PATCH_VAR');\
-                               cookie.setCookie('https://book-conc.test', 'k2=v2');\
-                               'ok'"
+                    "action": "cookie_login",
+                    "cookie": "c2|uid=u2"
                 })
                 .to_string(),
             ))
             .unwrap(),
     );
-    let (r_patch, r_login2) = tokio::join!(patch_req, login_req2);
+    let (r_patch, r_auth2) = tokio::join!(patch_req, auth_req2);
     assert_eq!(r_patch.unwrap().status(), StatusCode::OK);
-    assert_eq!(r_login2.unwrap().status(), StatusCode::OK);
+    assert_eq!(r_auth2.unwrap().status(), StatusCode::OK);
 
-    // 3. Concurrent slow POST /plugins/{id}/test + login-action updating variable/cache/cookie
+    // 3. Concurrent slow POST /plugins/{id}/test + /auth updating storage & cookie
     let test_req = app.clone().oneshot(
         Request::builder()
             .method("POST")
@@ -1070,26 +1121,23 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
             .header("content-type", "application/json")
             .header("authorization", format!("Bearer {}", admin_session.token))
             .body(Body::from(
-                serde_json::json!({ "mode": "search", "keyword": "test" }).to_string(),
+                serde_json::json!({ "mode": "search", "keyword": "测试" }).to_string(),
             ))
             .unwrap(),
     );
-    let login_req3 = async {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    let auth_req3 = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
         app.clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/api/v1/plugins/{sid}/login-action"))
+                    .uri(format!("/api/v1/plugins/{sid}/auth"))
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {}", admin_session.token))
                     .body(Body::from(
                         serde_json::json!({
-                            "login_info": { "username": "bob" },
-                            "action": "source.setVariable('FINAL_VAR');\
-                                       cache.put('c2', 'v2');\
-                                       cookie.setCookie('https://book-conc.test', 'k3=v3');\
-                                       'ok'"
+                            "action": "cookie_login",
+                            "cookie": "c3|tok=t3"
                         })
                         .to_string(),
                     ))
@@ -1098,11 +1146,10 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
             .await
             .unwrap()
     };
-    let (r_test, r_login3) = tokio::join!(test_req, login_req3);
+    let (r_test, r_auth3) = tokio::join!(test_req, auth_req3);
     assert_eq!(r_test.unwrap().status(), StatusCode::OK);
-    assert_eq!(r_login3.status(), StatusCode::OK);
+    assert_eq!(r_auth3.status(), StatusCode::OK);
 
-    // Assert zero lost variable, login_info, cookies, cache, weight, or group_name via HTTP & repository
     let sid_uuid = uuid::Uuid::parse_str(&sid).unwrap();
     let rec = xmedia_source::crud::SourceRepository::find_by_id(sources_repo.as_ref(), sid_uuid)
         .await
@@ -1110,31 +1157,27 @@ async fn book_import_patch_and_test_concurrent_with_login_action_preserve_runtim
         .unwrap();
     assert_eq!(rec.weight, 77);
     assert_eq!(rec.group_name, "精选");
-    assert_eq!(rec.runtime_state.variable, "FINAL_VAR");
-    assert_eq!(
-        rec.runtime_state
-            .login_info
-            .get("username")
-            .map(String::as_str),
-        Some("bob")
-    );
     assert_eq!(
         rec.runtime_state.cache.get("c1").map(String::as_str),
-        Some("v1")
+        Some("ok-c1")
     );
     assert_eq!(
         rec.runtime_state.cache.get("c2").map(String::as_str),
-        Some("v2")
+        Some("ok-c2")
+    );
+    assert_eq!(
+        rec.runtime_state.cache.get("c3").map(String::as_str),
+        Some("ok-c3")
     );
     let ck = rec
         .runtime_state
         .cookies
         .get("book-conc.test")
-        .map(String::as_str)
-        .unwrap_or("");
-    assert!(ck.contains("sid=s1"), "missing sid=s1 in {ck}");
-    assert!(ck.contains("k2=v2"), "missing k2=v2 in {ck}");
-    assert!(ck.contains("k3=v3"), "missing k3=v3 in {ck}");
+        .cloned()
+        .unwrap_or_default();
+    assert!(ck.contains("sid=s1"), "got: {ck}");
+    assert!(ck.contains("uid=u2"), "got: {ck}");
+    assert!(ck.contains("tok=t3"), "got: {ck}");
 
     server_handle.abort();
 }
@@ -1191,12 +1234,19 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
         .nest("/api/v1/plugins", plugins_router(&state))
         .nest("/api/v1/book", rest_router(state));
 
-    let src_json = serde_json::json!([{
-        "bookSourceName": "GuardSource",
-        "bookSourceUrl": "https://book-guard.example",
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "bookList": "$.items", "name": "$.name", "bookUrl": "$.url" }
-    }]);
+    let src_code = r#"
+export default definePlugin({
+  id: "guard.book",
+  name: "GuardSource",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://book-guard.example",
+  async search() { return []; },
+  async getBookInfo() { return { name: "B", tocUrl: "https://book-guard.example/toc/1" }; },
+  async getToc() { return []; },
+  async getChapterContent() { return "txt"; }
+});
+"#;
     let imp_res = app
         .clone()
         .oneshot(
@@ -1206,7 +1256,7 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin.token))
                 .body(Body::from(
-                    serde_json::json!({ "raw_json": src_json.to_string() }).to_string(),
+                    serde_json::json!({ "content": src_code }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -1216,7 +1266,6 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
     let imp_body: serde_json::Value =
         serde_json::from_slice(&to_bytes(imp_res.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     let sid = imp_body["sources"][0]["id"].as_str().unwrap().to_string();
-
     for bad_url in [
         "https://book-guard.example/b/1,{\"method\":\"POST\",\"headers\":{\"X-Evil\":\"1\"}}",
         "data:text/html,<h1>evil</h1>",
@@ -1266,34 +1315,8 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
         }
     }
 
-    // Legado JS aggregator sources using data: pseudo-URLs must work end-to-end, while still
-    // rejecting HTTP request options injected onto data: URLs.
-    let js_src_json = serde_json::json!([{
-        "bookSourceName": "DataPseudoSource",
-        "bookSourceUrl": "聚合源",
-        "searchUrl": "<js>`data:;base64,${java.base64Encode(JSON.stringify({k:key}))},{\"type\":\"gysearch\"}`</js>",
-        "ruleSearch": {
-            "bookList": "<js>JSON.stringify([{id:'b1',name:'测试书'}])</js>$[*]",
-            "name": "$.name",
-            "bookUrl": "<js>`data:;base64,${java.base64Encode(JSON.stringify({id:result.id}))},{\"type\":\"gydetail\"}`</js>"
-        },
-        "ruleBookInfo": {
-            "init": "<js>const r = JSON.parse(java.hexDecodeToString(result)); JSON.stringify({id:r.id,name:'测试书',author:'作者'})</js>",
-            "name": "$.name",
-            "author": "$.author",
-            "tocUrl": "<js>`data:;base64,${java.base64Encode(JSON.stringify({id:result.id}))},{\"type\":\"gycatalog\"}`</js>"
-        },
-        "ruleToc": {
-            "chapterList": "<js>const r = JSON.parse(java.hexDecodeToString(result)); JSON.stringify([{title:'第一章',cid:r.id+'_1'}])</js>$[*]",
-            "chapterName": "$.title",
-            "chapterUrl": "<js>`data:;base64,${java.base64Encode(JSON.stringify({cid:result.cid,title:result.title}))},{\"type\":\"gycontent\",\"js\":\"book ? result : ''\"}`</js>"
-        },
-        "ruleContent": {
-            "title": "<js>JSON.parse(java.hexDecodeToString(result)).title</js>",
-            "content": "<js>const r = JSON.parse(java.hexDecodeToString(result)); '正文:' + r.cid</js>"
-        }
-    }]);
-    let js_imp = app
+    // Legacy JSON rule imports (including data: pseudo-URL rules) must be rejected with 400.
+    let legacy_imp = app
         .clone()
         .oneshot(
             Request::builder()
@@ -1302,36 +1325,8 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin.token))
                 .body(Body::from(
-                    serde_json::json!({ "raw_json": js_src_json.to_string() }).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(js_imp.status(), StatusCode::OK);
-    let js_imp_body: serde_json::Value =
-        serde_json::from_slice(&to_bytes(js_imp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
-    let js_sid = js_imp_body["sources"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-
-    let b64_book =
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, r#"{"id":"b1"}"#);
-    let book_data_url = format!(r#"data:;base64,{b64_book},{{"type":"gydetail"}}"#);
-
-    let info_res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/book/online/book-info")
-                .header("content-type", "application/json")
-                .header("authorization", format!("Bearer {}", admin.token))
-                .body(Body::from(
                     serde_json::json!({
-                        "source_id": js_sid,
-                        "book_url": book_data_url
+                        "raw_json": r#"[{"bookSourceName":"DataPseudoSource","bookSourceUrl":"聚合源"}]"#
                     })
                     .to_string(),
                 ))
@@ -1339,94 +1334,7 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
         )
         .await
         .unwrap();
-    assert_eq!(info_res.status(), StatusCode::OK);
-    let info_body: serde_json::Value =
-        serde_json::from_slice(&to_bytes(info_res.into_body(), 1024 * 1024).await.unwrap())
-            .unwrap();
-    let toc_data_url = info_body["detail"]["toc_url"].as_str().unwrap().to_string();
-    assert!(toc_data_url.starts_with("data:;base64,"));
-
-    let toc_res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/book/online/toc")
-                .header("content-type", "application/json")
-                .header("authorization", format!("Bearer {}", admin.token))
-                .body(Body::from(
-                    serde_json::json!({
-                        "source_id": js_sid,
-                        "toc_url": toc_data_url,
-                        "book_url": book_data_url
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(toc_res.status(), StatusCode::OK);
-    let toc_body: serde_json::Value =
-        serde_json::from_slice(&to_bytes(toc_res.into_body(), 1024 * 1024).await.unwrap()).unwrap();
-    let ch_data_url = toc_body["chapters"][0]["url"].as_str().unwrap().to_string();
-    assert!(ch_data_url.starts_with("data:;base64,"));
-
-    let content_res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/book/online/content")
-                .header("content-type", "application/json")
-                .header("authorization", format!("Bearer {}", admin.token))
-                .body(Body::from(
-                    serde_json::json!({
-                        "source_id": js_sid,
-                        "chapter_url": ch_data_url,
-                        "book_url": book_data_url,
-                        "toc_url": toc_data_url
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(content_res.status(), StatusCode::OK);
-    let content_body: serde_json::Value = serde_json::from_slice(
-        &to_bytes(content_res.into_body(), 1024 * 1024)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        content_body["content"]["content"].as_str().unwrap(),
-        "正文:b1_1"
-    );
-
-    // Even on data:-capable sources, HTTP request options on data: URLs are rejected.
-    let bad_data_opts = format!(r#"data:;base64,{b64_book},{{"method":"POST"}}"#);
-    let bad_res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/book/online/book-info")
-                .header("content-type", "application/json")
-                .header("authorization", format!("Bearer {}", admin.token))
-                .body(Body::from(
-                    serde_json::json!({
-                        "source_id": js_sid,
-                        "book_url": bad_data_opts
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(legacy_imp.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -1518,16 +1426,22 @@ async fn book_online_search_enforces_cancel_on_future_drop() {
         .nest("/api/v1/plugins", plugins_router(&state))
         .nest("/api/v1/book", rest_router(state));
 
-    let src_json = serde_json::json!([{
-        "bookSourceName": "DropBookSearchSource",
-        "bookSourceUrl": base,
-        "searchUrl": format!("{base}/step1?q={{{{key}}}}"),
-        "ruleSearch": {
-            "bookList": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Book'",
-            "bookUrl": "$.url"
-        }
-    }]);
+    let src_code = format!(
+        r#"
+export default definePlugin({{
+  id: "drop.search",
+  name: "DropBookSearchSource",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  async search(ctx, {{ keyword }}) {{
+    ctx.http.get("{base}/step1?q=" + encodeURIComponent(keyword));
+    ctx.http.get("{base}/step2");
+    return [{{ name: "Book", bookUrl: "{base}/b1" }}];
+  }}
+}});
+"#
+    );
     let imp_res = app
         .clone()
         .oneshot(
@@ -1537,7 +1451,7 @@ async fn book_online_search_enforces_cancel_on_future_drop() {
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin.token))
                 .body(Body::from(
-                    serde_json::json!({ "raw_json": src_json.to_string() }).to_string(),
+                    serde_json::json!({ "content": src_code }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -1547,7 +1461,6 @@ async fn book_online_search_enforces_cancel_on_future_drop() {
     let imp_body: serde_json::Value =
         serde_json::from_slice(&to_bytes(imp_res.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     let sid = imp_body["sources"][0]["id"].as_str().unwrap().to_string();
-
     {
         let search_fut = app.clone().oneshot(
             Request::builder()
@@ -1727,31 +1640,37 @@ async fn book_online_non_search_and_test_enforce_cancel_on_future_drop() {
         .nest("/api/v1/plugins", plugins_router(&state))
         .nest("/api/v1/book", rest_router(state));
 
-    let src_json = serde_json::json!([{
-        "bookSourceName": "DropBookNonSearchSource",
-        "bookSourceUrl": base,
-        "searchUrl": format!("{base}/search1?q={{{{key}}}}"),
-        "ruleSearch": {
-            "bookList": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/search1', '/step2')); 'Book'",
-            "bookUrl": "$.url"
-        },
-        "ruleBookInfo": {
-            "name": "@js:java.ajax(baseUrl.replace('/book1', '/step2')); 'Book'",
-            "tocUrl": "$.tocUrl"
-        },
-        "ruleToc": {
-            "chapterList": "$.chapters[*]",
-            "chapterName": "$.title",
-            "chapterUrl": "$.url",
-            "nextTocUrl": "$.next"
-        },
-        "ruleContent": {
-            "title": "$.title",
-            "content": "$.body",
-            "nextContentUrl": "$.next"
-        }
-    }]);
+    let src_code = format!(
+        r#"
+export default definePlugin({{
+  id: "drop.nonsearch",
+  name: "DropBookNonSearchSource",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  async search(ctx, {{ keyword }}) {{
+    ctx.http.get("{base}/search1?q=" + encodeURIComponent(keyword));
+    ctx.http.get("{base}/step2");
+    return [{{ name: "Book", bookUrl: "{base}/book1" }}];
+  }},
+  async getBookInfo(ctx, {{ bookUrl }}) {{
+    ctx.http.get(bookUrl);
+    ctx.http.get("{base}/step2");
+    return {{ name: "Book", tocUrl: "{base}/toc1" }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    ctx.http.get(tocUrl);
+    ctx.http.get("{base}/step2");
+    return [{{ title: "Ch1", url: "{base}/content1" }}];
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    ctx.http.get(chapterUrl);
+    ctx.http.get("{base}/step2");
+    return "Body";
+  }}
+}});
+"#
+    );
     let imp_res = app
         .clone()
         .oneshot(
@@ -1761,7 +1680,7 @@ async fn book_online_non_search_and_test_enforce_cancel_on_future_drop() {
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", admin.token))
                 .body(Body::from(
-                    serde_json::json!({ "raw_json": src_json.to_string() }).to_string(),
+                    serde_json::json!({ "content": src_code }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -1771,7 +1690,6 @@ async fn book_online_non_search_and_test_enforce_cancel_on_future_drop() {
     let imp_body: serde_json::Value =
         serde_json::from_slice(&to_bytes(imp_res.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     let sid = imp_body["sources"][0]["id"].as_str().unwrap().to_string();
-
     for (uri, payload) in [
         (
             "/api/v1/book/online/book-info",
@@ -1946,33 +1864,39 @@ async fn book_online_non_search_enforces_timeout_on_stalled_upstream() {
     .unwrap()
     .with_timeouts(Duration::from_millis(120), Duration::from_millis(160));
 
-    let raw_src = serde_json::json!([{
-        "bookSourceName": "StalledMultiPageBook",
-        "bookSourceUrl": base,
-        "ruleBookInfo": {
-            "init": format!("@js:java.ajax('{base}/stall')"),
-            "name": format!("@js:java.ajax('{base}/after'); 'Book'"),
-            "tocUrl": "$.tocUrl"
-        },
-        "ruleToc": {
-            "chapterList": "$.chapters[*]",
-            "chapterName": "$.title",
-            "chapterUrl": "$.url",
-            "nextTocUrl": "$.next"
-        },
-        "ruleContent": {
-            "title": "$.title",
-            "content": "$.body",
-            "nextContentUrl": "$.next"
-        }
-    }]);
+    let src_code = format!(
+        r#"
+export default definePlugin({{
+  id: "stalled.book",
+  name: "StalledMultiPageBook",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  async search() {{ return []; }},
+  async getBookInfo(ctx) {{
+    ctx.http.get("{base}/stall");
+    ctx.http.get("{base}/after");
+    return {{ name: "Book", tocUrl: "{base}/toc1" }};
+  }},
+  async getToc(ctx) {{
+    ctx.http.get("{base}/stall");
+    ctx.http.get("{base}/after");
+    return [{{ title: "Ch1", url: "{base}/content1" }}];
+  }},
+  async getChapterContent(ctx) {{
+    ctx.http.get("{base}/stall");
+    ctx.http.get("{base}/after");
+    return "Body";
+  }}
+}});
+"#
+    );
     let imported = svc
         .sources()
-        .import_sources(&admin, &raw_src.to_string())
+        .import_sources(&admin, &src_code)
         .await
         .unwrap();
     let sid = imported.sources[0].id;
-
     let t_start = std::time::Instant::now();
     let info_err = svc
         .fetch_book_info(&admin, sid, &format!("{base}/hop1"), None)

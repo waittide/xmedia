@@ -26,7 +26,7 @@ impl MusicOnlineService {
     ) -> DomainResult<OnlineMusicResolvedTrackDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -238,7 +238,7 @@ impl MusicOnlineService {
         if final_state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, final_state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, final_state)
                 .await;
         }
         if !actor.role.is_admin() {
@@ -301,7 +301,7 @@ impl MusicOnlineService {
     ) -> DomainResult<OnlineMusicStreamResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -365,7 +365,7 @@ impl MusicOnlineService {
         if out.state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await;
         }
 
@@ -397,7 +397,7 @@ impl MusicOnlineService {
     ) -> DomainResult<StructuredLyrics> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -459,7 +459,7 @@ impl MusicOnlineService {
         if out.state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await;
         }
 

@@ -14,8 +14,6 @@ pub type UpdateMusicSourceInput = UpdateSourceInput;
 pub type BatchMusicSourceAction = BatchSourceAction;
 pub type BatchMusicSourcesInput = BatchSourcesInput;
 pub type BatchMusicSourcesReportDto = BatchSourcesReportDto;
-pub type LoginActionResponseDto =
-    xmedia_source::crud::LoginActionResponseDto<MusicSourceSummaryDto>;
 pub type SourceDebugStepDto = SourceTestStepDto;
 pub type StructuredLyricsDto = StructuredLyrics;
 

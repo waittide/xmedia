@@ -652,11 +652,16 @@ async fn online_items_http_crud_lookup_and_progress_roundtrip() {
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "raw_json": serde_json::json!({
-                            "bookSourceName": "在线书架源",
-                            "bookSourceUrl": "https://shelf.example.com",
-                            "enabled": true
-                        }).to_string()
+                        "content": r#"
+export default definePlugin({
+  id: "book.shelf",
+  name: "在线书架源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://shelf.example.com",
+  async search() { return []; }
+});
+"#
                     })
                     .to_string(),
                 ))

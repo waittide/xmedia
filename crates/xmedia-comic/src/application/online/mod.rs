@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 use xmedia_core::application::ports::RealtimeEventPort;
-use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::repository::LibraryRepository;
-use xmedia_core::domain::user::User;
 use xmedia_source::crud::SourceCrudService;
 use xmedia_source::model::ConcurrentRateSpec;
 
@@ -90,27 +88,6 @@ impl ComicOnlineService {
 
     pub fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         self.engine.http_config()
-    }
-
-    pub async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        login_info: HashMap<String, String>,
-        action: Option<String>,
-    ) -> DomainResult<LoginActionResponseDto> {
-        let engine = self.engine.clone();
-        self.source_crud
-            .run_login_action_with(
-                actor,
-                id,
-                login_info,
-                action,
-                move |spec, state, merged_login, act| {
-                    engine.run_login_action_sync(spec, state, merged_login, act)
-                },
-            )
-            .await
     }
 
     pub(super) async fn acquire_rate_slot(

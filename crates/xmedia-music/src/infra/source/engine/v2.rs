@@ -232,6 +232,17 @@ impl MusicSourceEngine {
                 url: c.id.clone(),
             })
             .collect();
+        if let Some(explicit) = explore_url_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && !default_cats.is_empty()
+            && !default_cats.iter().any(|c| c.url == explicit)
+        {
+            return Err(SourceCallError::new(
+                "不允许请求未配置的发现分类",
+                Default::default(),
+            ));
+        }
         let cat_id = explore_url_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -463,7 +474,10 @@ impl MusicSourceEngine {
                     for (k, v) in hdrs {
                         if let Some(sv) = v.as_str() {
                             let kt = k.trim();
-                            if !kt.is_empty() && !kt.eq_ignore_ascii_case("range") {
+                            if !kt.is_empty()
+                                && !kt.eq_ignore_ascii_case("range")
+                                && !xmedia_source::http::is_forbidden_custom_header(kt)
+                            {
                                 headers.retain(|ek, _| !ek.eq_ignore_ascii_case(kt));
                                 headers.insert(kt.to_string(), sv.to_string());
                             }

@@ -338,7 +338,7 @@ export default definePlugin({{
     assert_eq!(import_dto["imported_count"], 1);
     let src = &import_dto["sources"][0];
     let admin_plugin_id = src["id"].as_str().unwrap().to_string();
-    assert_eq!(src["format"], "js_module");
+    assert_eq!(src["domain"], "music");
     assert_eq!(src["version"], "1.2.0");
     assert_eq!(src["auth"]["qr_code"], true);
     assert_eq!(src["settings_schema"].as_array().unwrap().len(), 2);

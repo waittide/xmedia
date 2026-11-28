@@ -89,18 +89,10 @@ impl VideoProxyUrlBuilder for RestVideoProxyUrlBuilder {
 pub fn plugin_handler(online: Arc<VideoOnlineService>) -> Arc<dyn PluginDomainHandler> {
     let crud = online.source_crud().clone();
     let http_config = online.http_config();
-    let online_login = online.clone();
     let online_test = online;
     CrudPluginDomainHandler::into_arc_with_http_config(
         crud,
         http_config,
-        move |user, id, req| {
-            let svc = online_login.clone();
-            async move {
-                svc.run_login_action(&user, id, req.login_info, req.action)
-                    .await
-            }
-        },
         move |user, id, payload| {
             let svc = online_test.clone();
             async move {

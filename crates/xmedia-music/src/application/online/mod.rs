@@ -12,9 +12,7 @@ use std::time::Duration;
 use uuid::Uuid;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::ports::RealtimeEventPort;
-use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::repository::LibraryRepository;
-use xmedia_core::domain::user::User;
 pub(super) use xmedia_source::concurrency::{
     AsyncLockMap, CancelOnDrop, CancelTasksOnDrop, weak_lock,
 };
@@ -115,27 +113,6 @@ impl MusicOnlineService {
         self.op_timeout = op_timeout;
         self.track_info_timeout = track_info_timeout;
         self
-    }
-
-    pub async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        login_info: HashMap<String, String>,
-        action: Option<String>,
-    ) -> DomainResult<LoginActionResponseDto> {
-        let engine = self.engine.clone();
-        self.sources
-            .run_login_action_with(
-                actor,
-                id,
-                login_info,
-                action,
-                move |spec, state, merged, act| {
-                    engine.run_login_action_sync(spec, state, merged, act)
-                },
-            )
-            .await
     }
 
     pub(super) async fn acquire_rate_slot(

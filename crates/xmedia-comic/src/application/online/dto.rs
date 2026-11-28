@@ -15,8 +15,6 @@ pub type UpdateComicSourceInput = xmedia_source::crud::UpdateSourceInput;
 pub type BatchComicSourceAction = xmedia_source::crud::BatchSourceAction;
 pub type BatchComicSourcesInput = xmedia_source::crud::BatchSourcesInput;
 pub type BatchComicSourcesReportDto = xmedia_source::crud::BatchSourcesReportDto;
-pub type LoginActionResponseDto =
-    xmedia_source::crud::LoginActionResponseDto<ComicSourceSummaryDto>;
 pub type SourceDebugStepDto = xmedia_source::crud::SourceTestStepDto;
 
 #[derive(Debug, Clone, Default, Deserialize)]

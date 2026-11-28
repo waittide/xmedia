@@ -498,7 +498,7 @@ impl MusicOnlineService {
     ) -> DomainResult<MusicSourceTestReportDto> {
         let rec = self.sources.load_owned_source(actor, id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -566,14 +566,8 @@ impl MusicOnlineService {
 
                 let run_explore = mode == MusicSourceTestMode::Explore
                     || (mode == MusicSourceTestMode::Full
-                        && parsed
-                            .search_url
-                            .as_deref()
-                            .is_none_or(|s| s.trim().is_empty())
-                        && parsed
-                            .explore_url
-                            .as_deref()
-                            .is_some_and(|s| !s.trim().is_empty()));
+                        && !parsed.has_rule(MusicRuleKind::Search)
+                        && parsed.has_rule(MusicRuleKind::Explore));
                 let run_search = mode == MusicSourceTestMode::Search
                     || (mode == MusicSourceTestMode::Full && !run_explore);
 
@@ -693,7 +687,7 @@ impl MusicOnlineService {
 
         if let Some(final_state) = maybe_final_state {
             self.sources
-                .persist_runtime_state_with_base(id, &prev_state_cmp, final_state, false)
+                .persist_runtime_state_with_base(id, &prev_state_cmp, final_state)
                 .await?;
         }
         self.sources

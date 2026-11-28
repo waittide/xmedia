@@ -11,7 +11,7 @@ use xmedia_source::crud::{
 
 use crate::application::ports::BookSourceEnginePort;
 use crate::domain::online::{
-    BookJsContext, ChapterJsContext, ExecutionDiagnostics, LegadoBookSource, OnlineBookDetail,
+    BookJsContext, BookPluginSpec, ChapterJsContext, ExecutionDiagnostics, OnlineBookDetail,
     OnlineChapterItem, SearchBookResult, SourceRuntimeState,
 };
 
@@ -57,7 +57,7 @@ impl DebugRunAcc {
         chapter_index_override: Option<usize>,
         prev_state: SourceRuntimeState,
         engine: &dyn BookSourceEnginePort,
-        parsed: &LegadoBookSource,
+        parsed: &BookPluginSpec,
         cancel_worker: Arc<AtomicBool>,
     ) -> (SourceRuntimeState, SourceTestReportDto) {
         let is_direct_url = |s: &str| {
@@ -216,7 +216,7 @@ impl DebugRunAcc {
     fn run_search_stage(
         &mut self,
         engine: &dyn BookSourceEnginePort,
-        parsed: &LegadoBookSource,
+        parsed: &BookPluginSpec,
         kw: &str,
         budget: Duration,
         cancel: Arc<AtomicBool>,
@@ -280,7 +280,7 @@ impl DebugRunAcc {
     fn run_book_info_stage(
         &mut self,
         engine: &dyn BookSourceEnginePort,
-        parsed: &LegadoBookSource,
+        parsed: &BookPluginSpec,
         b_url: &str,
         budget: Duration,
         cancel: Arc<AtomicBool>,
@@ -372,7 +372,7 @@ impl DebugRunAcc {
     fn run_toc_stage(
         &mut self,
         engine: &dyn BookSourceEnginePort,
-        parsed: &LegadoBookSource,
+        parsed: &BookPluginSpec,
         t_url: &str,
         book_ctx: &BookJsContext,
         budget: Duration,
@@ -450,7 +450,7 @@ impl DebugRunAcc {
     fn run_content_stage(
         &mut self,
         engine: &dyn BookSourceEnginePort,
-        parsed: &LegadoBookSource,
+        parsed: &BookPluginSpec,
         c_url: &str,
         book_ctx: &BookJsContext,
         budget: Duration,
@@ -544,8 +544,8 @@ impl BookOnlineService {
         input: SourceTestInput,
     ) -> DomainResult<SourceTestReportDto> {
         let rec = self.sources.load_owned_source(actor, id).await?;
-        let parsed = <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -697,7 +697,7 @@ impl BookOnlineService {
 
         if let Some(final_state) = maybe_final_state {
             self.sources
-                .persist_runtime_state_with_base(id, &base_state, final_state, false)
+                .persist_runtime_state_with_base(id, &base_state, final_state)
                 .await?;
         }
         self.sources

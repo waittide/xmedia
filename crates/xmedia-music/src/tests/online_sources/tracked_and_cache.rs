@@ -30,18 +30,22 @@ use crate::{ensure_music_schema, init_music_module_with_allow_private_ips, regis
 async fn online_music_items_favorites_progress_and_remote_e2e() {
     let h = setup_online_test_harness(true).await;
 
-    let src_json = serde_json::json!({
-        "sourceName": "Test Music Source",
-        "sourceUrl": "https://music-item.test",
-        "sourceGroup": "Test",
-        "ruleSearch": { "trackList": "$.items[*]", "title": "$.t", "trackId": "$.id" }
-    });
+    let plugin_code = r#"export default definePlugin({
+        id: "test.music.source",
+        name: "Test Music Source",
+        version: "1.0.0",
+        domain: "music",
+        baseUrl: "https://music-item.test",
+        group: "Test",
+        async search() { return []; },
+        async getStream() { return null; }
+    });"#;
     let (st_imp, _, b_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -342,27 +346,30 @@ async fn online_tracked_music_hybrid_cache_and_opensubsonic_e2e() {
         axum::serve(listener, mock_router).await.unwrap();
     });
 
-    let source_spec = serde_json::json!({
-        "sourceName": "Mock Tracked Music Source",
-        "sourceUrl": base_url,
-        "enabled": true,
-        "ruleStream": {
-            "requestUrl": format!("{base_url}/stream/{{{{track.id}}}}"),
-            "streamUrl": "$.url",
-            "format": "$.format",
-            "bitrate": "$.br"
-        },
-        "ruleLyric": {
-            "requestUrl": format!("{base_url}/lyric/{{{{track.id}}}}"),
-            "lyric": "$.lyric"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "mock.tracked.music",
+            name: "Mock Tracked Music Source",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base_url}",
+            async search() {{ return []; }},
+            async getStream(ctx, {{ id }}) {{
+                const j = ctx.http.get("{base_url}/stream/" + encodeURIComponent(id)).json();
+                return {{ url: j.url, format: j.format, bitrate: j.br }};
+            }},
+            async getLyrics(ctx, {{ id }}) {{
+                const j = ctx.http.get("{base_url}/lyric/" + encodeURIComponent(id)).json();
+                return {{ lyric: j.lyric }};
+            }}
+        }});"#
+    );
     let (st_imp, _, b_imp) = send_json(
         &app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &admin_session.token,
-        Some(serde_json::json!({ "raw_json": source_spec.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(
@@ -469,7 +476,7 @@ async fn online_tracked_music_hybrid_cache_and_opensubsonic_e2e() {
         "POST",
         "/api/v1/plugins/import?domain=music",
         &member_session.token,
-        Some(serde_json::json!({ "raw_json": source_spec.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_mem_imp, StatusCode::OK);

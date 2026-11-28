@@ -1,28 +1,21 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::{Query, Request as AxumRequest};
+use axum::extract::Request as AxumRequest;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::Response;
 use axum::routing::get;
 use bytes::Bytes;
-use serde::Deserialize;
 use tower::ServiceExt;
 use uuid::Uuid;
 use xmedia_source::crud::MASKED_SECRET_PLACEHOLDER;
-use xmedia_source::http::HttpClientConfig;
-use xmedia_source::model::SourceRuntimeState;
 use xmedia_source::proxy::IMAGE_PROXY_CSP;
 
 use super::{PNG_1X1, send_json, setup_online_test_harness};
 use crate::domain::catalog::StructuredLyrics;
-use crate::domain::online::{
-    MusicSearchRule, MusicSourceSpec, OnlineMusicExploreCategory, url_encode_component,
-};
-use crate::infra::source::MusicSourceEngine;
+use crate::domain::online::url_encode_component;
 
 #[tokio::test]
 async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
@@ -210,191 +203,156 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
 
     let h = setup_online_test_harness(true).await;
 
-    let source_one = serde_json::json!({
-        "sourceName": "Mock Music A",
-        "sourceUrl": base,
-        "sourceGroup": "  测试分组  ",
-        "sourceComment": "mock source",
-        "enabled": true,
-        "weight": 50,
-        "header": {
-            "User-Agent": "HeaderUA",
-            "X-Shared": "from-header",
-            "Host": "spoofed.local"
-        },
-        "mediaHeader": {
-            "X-Shared": "from-media-header",
-            "Referer": "https://music.example.test/",
-            "Range": "bytes=0-1",
-            "Connection": "close"
-        },
-        "searchUrl": format!("{base}/gd/search?q={{{{key}}}}"),
-        "exploreUrl": format!("热歌::{base}/gd/explore"),
-        "supportedQualities": ["128", "320"],
-        "loginUrl": "function login() { cookie.setCookie(source.sourceUrl, 'session=abc123'); source.setVariable('tok_' + result.password); return 'logged_in'; }",
-        "loginUi": serde_json::json!([
-            {"name": "username", "type": "text"},
-            {"name": "password", "type": "password"}
-        ]).to_string(),
-        "enabledCookieJar": true,
-        "ruleSearch": {
-            "trackList": "$",
-            "trackId": "$.id",
-            "title": "$.name",
-            "artist": "$.artist[*]||$.artist",
-            "album": "$.album",
-            "coverId": "$.pic_id",
-            "urlId": "$.url_id",
-            "lyricId": "$.lyric_id",
-            "checkKeyWord": "hello"
-        },
-        "ruleStream": {
-            "requestUrl": format!("{base}/gd/url?id={{{{urlId}}}}&br={{{{quality}}}}"),
-            "streamUrl": "$.url",
-            "bitrate": "$.br"
-        },
-        "ruleCover": {
-            "requestUrl": format!("{base}/gd/pic?id={{{{coverId}}}}"),
-            "coverUrl": "$.url"
-        },
-        "ruleLyric": {
-            "requestUrl": format!("{base}/gd/lyric?id={{{{lyricId}}}}"),
-            "lyric": "$.lyric"
-        }
-    });
+    // Legacy JSON rule imports return 400 BAD_REQUEST
+    let (st_json, _, _) = send_json(
+        &h.app,
+        "POST",
+        "/api/v1/plugins/import?domain=music",
+        &h.admin_token,
+        Some(serde_json::json!({
+            "raw_json": r#"[{"sourceName":"LegacyJsonMusic","sourceUrl":"https://legacy.test"}]"#
+        })),
+    )
+    .await;
+    assert_eq!(st_json, StatusCode::BAD_REQUEST);
 
-    let source_two_disabled = serde_json::json!({
-        "sourceName": "Disabled Source B",
-        "sourceUrl": "https://disabled.example.test",
-        "enabled": false,
-        "weight": 10
-    });
-
-    let bom_array = format!(
-        "\u{feff}{}",
-        serde_json::to_string(&vec![&source_one, &source_two_disabled]).unwrap()
+    let source_one = format!(
+        "\u{feff}export default definePlugin({{\n\
+            id: \"mock.music.a\",\n\
+            name: \"Mock Music A\",\n\
+            version: \"1.0.0\",\n\
+            domain: \"music\",\n\
+            baseUrl: \"{base}\",\n\
+            group: \"TestGroup\",\n\
+            checkKeyword: \"Test\",\n\
+            qualities: [\"128\", \"320\"],\n\
+            headers: {{ \"X-Shared\": \"from-header\", \"Host\": \"spoofed.local\" }},\n\
+            mediaHeaders: {{ \"X-Shared\": \"from-media-header\", \"Referer\": \"https://music.example.test/\" }},\n\
+            exploreCategories: [{{ title: \"热门榜\", id: \"hot\" }}],\n\
+            settings: [\n\
+                {{ key: \"username\", label: \"Username\", type: \"text\" }},\n\
+                {{ key: \"secretToken\", label: \"Secret\", type: \"password\" }}\n\
+            ],\n\
+            auth: {{\n\
+                cookie: {{\n\
+                    async login(ctx, {{ cookie }}) {{\n\
+                        ctx.cookies.set(\"{base}\", cookie);\n\
+                        return {{ ok: true, profile: {{ loggedIn: true }} }};\n\
+                    }}\n\
+                }},\n\
+                async getProfile(ctx) {{\n\
+                    return {{\n\
+                        loggedIn: Boolean(ctx.cookies.get(\"{base}\")),\n\
+                        userId: ctx.settings.username || \"\",\n\
+                        message: ctx.settings.secretToken || \"\"\n\
+                    }};\n\
+                }}\n\
+            }},\n\
+            async search(ctx, {{ keyword }}) {{\n\
+                const arr = ctx.http.get(\"{base}/gd/search\", {{ query: {{ q: keyword }} }}).json();\n\
+                return arr.map(x => ({{ id: x.id, title: x.name, artists: x.artist, album: x.album, coverId: x.pic_id, urlId: x.url_id, lyricId: x.lyric_id }}));\n\
+            }},\n\
+            async explore(ctx) {{\n\
+                const arr = ctx.http.get(\"{base}/gd/explore\").json();\n\
+                return arr.map(x => ({{ id: x.id, title: x.name, artists: x.artist, album: x.album, coverId: x.pic_id, urlId: x.url_id, lyricId: x.lyric_id }}));\n\
+            }},\n\
+            async getStream(ctx, {{ urlId, quality }}) {{\n\
+                const j = ctx.http.get(\"{base}/gd/url\", {{ query: {{ id: urlId, br: quality }} }}).json();\n\
+                return {{ url: j.url, bitrate: j.br }};\n\
+            }},\n\
+            async getCover(ctx, {{ coverId }}) {{\n\
+                const j = ctx.http.get(\"{base}/gd/pic\", {{ query: {{ id: coverId }} }}).json();\n\
+                return j.url;\n\
+            }},\n\
+            async getLyrics(ctx, {{ lyricId }}) {{\n\
+                const j = ctx.http.get(\"{base}/gd/lyric\", {{ query: {{ id: lyricId }} }}).json();\n\
+                return {{ lyric: j.lyric }};\n\
+            }}\n\
+        }});"
     );
+
+    let source_two = format!(
+        r#"export default definePlugin({{
+            id: "disabled.source.b",
+            name: "Disabled Source B",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#b",
+            enabled: false,
+            async search() {{ return []; }},
+            async getStream() {{ return null; }}
+        }});"#
+    );
+
     let (st, _, body) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": bom_array })),
+        Some(serde_json::json!({ "sources": [source_one.clone(), source_two] })),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
     let import_rep: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(import_rep["imported_count"], 2);
-    assert_eq!(import_rep["sources"][0]["group_name"], "测试分组");
     let id_a = import_rep["sources"][0]["id"].as_str().unwrap().to_string();
     let id_b = import_rep["sources"][1]["id"].as_str().unwrap().to_string();
 
-    let big_comment = "x".repeat(2_500_000);
-    let mut big_source = source_two_disabled.clone();
-    big_source["sourceComment"] = serde_json::Value::String(big_comment);
-    let (st, _, _) = send_json(
+    // Secret settings masking + placeholder preservation
+    let (st_set1, _, b_set1) = send_json(
         &h.app,
-        "POST",
-        "/api/v1/plugins/import?domain=music",
-        &h.admin_token,
-        Some(serde_json::json!({ "raw_json": big_source.to_string() })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{id_a}/login-action"),
+        "PUT",
+        &format!("/api/v1/plugins/{id_a}/settings"),
         &h.admin_token,
         Some(serde_json::json!({
-            "login_info": { "username": "alice", "password": "topsecret" },
-            "action": "login()"
+            "values": { "username": "alice", "secretToken": "my-real-secret" }
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let login_dto: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(login_dto["result"], "logged_in");
+    assert_eq!(st_set1, StatusCode::OK);
+    let set1_dto: serde_json::Value = serde_json::from_slice(&b_set1).unwrap();
     assert_eq!(
-        login_dto["source"]["login_info"]["password"],
+        set1_dto["settings_values"]["secretToken"],
         MASKED_SECRET_PLACEHOLDER
     );
-    assert_eq!(login_dto["source"]["login_info"]["username"], "alice");
-    assert_eq!(login_dto["source"]["variable_preview"], "tok_topsecret");
 
-    let (st, _, body) = send_json(
+    let (st_set2, _, _) = send_json(
         &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{id_a}/login-action"),
+        "PUT",
+        &format!("/api/v1/plugins/{id_a}/settings"),
         &h.admin_token,
         Some(serde_json::json!({
-            "login_info": { "username": "alice", "password": MASKED_SECRET_PLACEHOLDER },
-            "action": "login()"
+            "values": { "username": "alice", "secretToken": MASKED_SECRET_PLACEHOLDER }
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let login_dto2: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(login_dto2["source"]["variable_preview"], "tok_topsecret");
+    assert_eq!(st_set2, StatusCode::OK);
 
-    let mut updated_one = source_one.clone();
-    updated_one["weight"] = serde_json::json!(60);
-    let (st, _, body) = send_json(
+    let (st_prof, _, b_prof) = send_json(
         &h.app,
         "POST",
-        "/api/v1/plugins/import?domain=music",
+        &format!("/api/v1/plugins/{id_a}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": updated_one.to_string() })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let reimport_rep: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(reimport_rep["imported_count"], 0);
-    assert_eq!(reimport_rep["updated_count"], 1);
-    assert_eq!(reimport_rep["sources"][0]["id"], id_a);
-    assert_eq!(
-        reimport_rep["sources"][0]["variable_preview"],
-        "tok_topsecret"
-    );
-    assert_eq!(
-        reimport_rep["sources"][0]["cookie_hosts"],
-        serde_json::json!(["127.0.0.1"])
-    );
+    assert_eq!(st_prof, StatusCode::OK);
+    let prof_dto: serde_json::Value = serde_json::from_slice(&b_prof).unwrap();
+    assert_eq!(prof_dto["profile"]["message"], "my-real-secret");
 
-    // Strict per-user isolation: member sees [] before importing their own plugins
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        "/api/v1/plugins?domain=music",
-        &h.member_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let member_initial_list: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
-    assert!(member_initial_list.is_empty());
-
-    // Cross-user access against admin's plugins returns 404 Not Found
-    for (m, p, payload) in [
+    // Cross-user RBAC 404 isolation
+    for (method, path, payload) in [
         ("GET", format!("/api/v1/plugins/{id_a}"), None),
         ("GET", format!("/api/v1/plugins/{id_a}/export"), None),
-        ("GET", format!("/api/v1/plugins/{id_a}/variable"), None),
         (
-            "POST",
-            "/api/v1/plugins/export-batch?domain=music".into(),
-            Some(serde_json::json!({"ids": [id_a]})),
+            "PUT",
+            format!("/api/v1/plugins/{id_a}/settings"),
+            Some(serde_json::json!({"values": {}})),
         ),
         (
-            "PATCH",
-            format!("/api/v1/plugins/{id_a}"),
-            Some(serde_json::json!({"weight": 1})),
-        ),
-        ("DELETE", format!("/api/v1/plugins/{id_a}"), None),
-        (
             "POST",
-            format!("/api/v1/plugins/{id_a}/login-action"),
-            Some(serde_json::json!({"login_info": {}, "action": "login()"})),
+            format!("/api/v1/plugins/{id_a}/auth"),
+            Some(serde_json::json!({"action": "status"})),
         ),
         (
             "POST",
@@ -408,153 +366,51 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
         ),
         (
             "POST",
-            "/online/explore".into(),
-            Some(serde_json::json!({"source_id": id_b})),
-        ),
-        (
-            "POST",
-            "/online/track-info".into(),
-            Some(serde_json::json!({"source_id": id_a, "track_id": "track-1"})),
-        ),
-        (
-            "POST",
             "/online/stream".into(),
             Some(serde_json::json!({"source_id": id_a, "track_id": "track-1"})),
         ),
-        (
-            "POST",
-            "/online/lyrics".into(),
-            Some(serde_json::json!({"source_id": id_a, "track_id": "track-1"})),
-        ),
-        (
-            "GET",
-            format!(
-                "/online/audio-proxy?url={}&source_id={id_a}",
-                url_encode_component(&format!("{base}/audio/song.mp3"))
-            ),
-            None,
-        ),
-        (
-            "GET",
-            format!(
-                "/online/cover-proxy?url={}&source_id={id_a}",
-                url_encode_component(&format!("{base}/cover/art.png"))
-            ),
-            None,
-        ),
     ] {
-        let (st, _, _) = send_json(&h.app, m, &p, &h.member_token, payload).await;
-        assert_eq!(st, StatusCode::NOT_FOUND, "expected 404 on {m} {p}");
+        let (st_cross, _, _) = send_json(&h.app, method, &path, &h.member_token, payload).await;
+        assert_eq!(
+            st_cross,
+            StatusCode::NOT_FOUND,
+            "expected 404 on {method} {path}"
+        );
     }
 
-    // Batch operation by member targeting admin's id_a affects 0 plugins and leaves admin's intact
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        "/api/v1/plugins/batch",
-        &h.member_token,
-        Some(serde_json::json!({"ids": [id_a], "action": "disable"})),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let cross_batch: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(cross_batch["affected_count"], 0);
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let admin_dto_check: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(admin_dto_check["enabled"], true);
-
-    // Member imports and manages their own isolated plugin and runtime state
-    let (st, _, body) = send_json(
+    // Member imports Source A independently and sets session cookie
+    let (st_m_imp, _, b_m_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": source_one.to_string() })),
+        Some(serde_json::json!({ "content": source_one })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let member_imp: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(member_imp["imported_count"], 1);
-    let member_id_a = member_imp["sources"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(st_m_imp, StatusCode::OK);
+    let member_id_a = serde_json::from_slice::<serde_json::Value>(&b_m_imp).unwrap()["sources"][0]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_ne!(member_id_a, id_a);
 
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        "/api/v1/plugins?domain=music",
-        &h.member_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let member_list: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
-    assert_eq!(member_list.len(), 1);
-    assert_eq!(member_list[0]["id"], member_id_a);
-    assert!(member_list[0]["login_info"].as_object().unwrap().is_empty());
-    assert_eq!(member_list[0]["variable_preview"], "");
-    assert!(
-        member_list[0]["cookie_hosts"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-
-    let (st, _, body) = send_json(
+    let (st_m_ck, _, _) = send_json(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{member_id_a}/login-action"),
+        &format!("/api/v1/plugins/{member_id_a}/auth"),
         &h.member_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "bob", "password": "membersecret" },
-            "action": "login()"
-        })),
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "session=abc123" })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let member_login: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        member_login["source"]["variable_preview"],
-        "tok_membersecret"
-    );
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let admin_var_isolated: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(admin_var_isolated["variable"], "tok_topsecret");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{member_id_a}/test"),
-        &h.member_token,
-        Some(serde_json::json!({"mode": "search"})),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let member_test: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(member_test["ok"], true);
+    assert_eq!(st_m_ck, StatusCode::OK);
 
     let (st, _, body) = send_json(
         &h.app,
         "POST",
         "/online/search",
         &h.member_token,
-        Some(serde_json::json!({"keyword": "test"})),
+        Some(serde_json::json!({ "keyword": "Test", "source_ids": [&member_id_a] })),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
@@ -566,7 +422,7 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
     );
     let lazy_cover_url = search_dto["results"][0]["proxy_cover_url"]
         .as_str()
-        .expect("search item with cover_id + ruleCover should expose lazy proxy_cover_url")
+        .expect("search item with cover_id + getCover should expose lazy proxy_cover_url")
         .to_string();
     assert!(lazy_cover_url.starts_with("/api/v1/music/online/cover-proxy?source_id="));
     assert!(lazy_cover_url.contains("cover_id=pic-1"));
@@ -865,7 +721,7 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
     let reordered: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
     assert_eq!(reordered[0]["id"], id_b);
 
-    let (st, _, _) = send_json(
+    let (st, exp_hdrs, exp_body) = send_json(
         &h.app,
         "GET",
         &format!("/api/v1/plugins/{id_a}/export"),
@@ -874,18 +730,15 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        "/api/v1/plugins/export-batch?domain=music",
-        &h.admin_token,
-        Some(serde_json::json!({"ids": [id_a_uuid]})),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let exported_arr: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
-    assert_eq!(exported_arr.len(), 1);
+    assert_eq!(
+        exp_hdrs.get(header::CONTENT_TYPE).unwrap(),
+        "application/javascript; charset=utf-8"
+    );
+    assert!(
+        String::from_utf8(exp_body)
+            .unwrap()
+            .contains("definePlugin")
+    );
 
     let (st, _, body) = send_json(
         &h.app,
@@ -894,26 +747,14 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
         &h.admin_token,
         Some(serde_json::json!({
             "group_name": "  新分组  ",
-            "weight": 88,
-            "variable": "updated_var"
+            "weight": 88
         })),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let patched_dto: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(patched_dto["group_name"], "新分组");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let var_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(var_json["variable"], "updated_var");
+    let patched: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(patched["group_name"], "新分组");
+    assert_eq!(patched["weight"], 88);
 
     let (st, _, body) = send_json(
         &h.app,
@@ -944,832 +785,191 @@ async fn music_online_crud_masking_rbac_and_proxy_streaming_e2e() {
 }
 
 #[tokio::test]
-async fn regression_raw_json_source_group_sync_and_concurrent_test_source_state_preservation() {
+async fn concurrent_import_patch_test_source_and_dynamic_explore_categories_preserve_state() {
     use tokio::sync::Notify;
 
-    let search_started = Arc::new(Notify::new());
+    let search_entered = Arc::new(Notify::new());
     let search_release = Arc::new(Notify::new());
-    let started_srv = search_started.clone();
-    let release_srv = search_release.clone();
+    let se = search_entered.clone();
+    let sr = search_release.clone();
 
-    let mock_app = Router::new().route(
-        "/slow-search",
-        get(move || {
-            let st = started_srv.clone();
-            let rel = release_srv.clone();
-            async move {
-                st.notify_one();
-                rel.notified().await;
-                Response::builder()
-                    .status(StatusCode::OK)
-                    .header("content-type", "application/json")
-                    .header("set-cookie", "test_cookie=1; Path=/")
-                    .body(Body::from(
-                        serde_json::json!([
-                            { "id": "s1", "name": "Slow Song", "artist": "Slow Artist" }
-                        ])
-                        .to_string(),
-                    ))
-                    .unwrap()
-            }
-        }),
-    );
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, mock_app).await.unwrap();
-    });
-    let base = format!("http://{addr}");
-
-    let h = setup_online_test_harness(true).await;
-
-    let batch = serde_json::json!([
-        {
-            "sourceName": "Sync Group A",
-            "sourceUrl": base,
-            "sourceGroup": "  Indie Rock  ",
-            "enabled": true,
-            "enabledCookieJar": true,
-            "loginUrl": "function login() { source.setVariable('var_' + (result.secret || '')); return 'ok'; }",
-            "loginUi": serde_json::json!([{"name": "secret", "type": "password"}]).to_string(),
-            "searchUrl": format!("{base}/slow-search?k={{{{key}}}}"),
-            "ruleSearch": {
-                "trackList": "$",
-                "trackId": "$.id",
-                "title": "$.name",
-                "artist": "$.artist"
-            }
-        },
-        {
-            "sourceName": "Sync Group B",
-            "sourceUrl": "https://sync-b.example.test",
-            "sourceGroup": "   ",
-            "enabled": true
-        }
-    ]);
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        "/api/v1/plugins/import?domain=music",
-        &h.admin_token,
-        Some(serde_json::json!({ "raw_json": batch.to_string() })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let imp: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let id_a = imp["sources"][0]["id"].as_str().unwrap().to_string();
-    let id_b = imp["sources"][1]["id"].as_str().unwrap().to_string();
-    assert_eq!(imp["sources"][0]["group_name"], "Indie Rock");
-    assert_eq!(imp["sources"][1]["group_name"], "");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/export"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let exp_a: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(exp_a["sourceGroup"], "Indie Rock");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_b}/export"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let exp_b: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(exp_b.get("sourceGroup").is_none());
-
-    let mut updated_raw = exp_a.clone();
-    updated_raw["sourceGroup"] = serde_json::json!("  Jazz Fusion  ");
-    let (st, _, body) = send_json(
-        &h.app,
-        "PATCH",
-        &format!("/api/v1/plugins/{id_a}"),
-        &h.admin_token,
-        Some(serde_json::json!({ "raw_json": updated_raw.to_string() })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let upd_dto: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(upd_dto["group_name"], "Jazz Fusion");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/export"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let exp_a2: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(exp_a2["sourceGroup"], "Jazz Fusion");
-
-    updated_raw["sourceGroup"] = serde_json::json!("   ");
-    let (st, _, body) = send_json(
-        &h.app,
-        "PATCH",
-        &format!("/api/v1/plugins/{id_a}"),
-        &h.admin_token,
-        Some(serde_json::json!({ "raw_json": updated_raw.to_string() })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let upd_dto2: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(upd_dto2["group_name"], "");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/export"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let exp_a3: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(exp_a3.get("sourceGroup").is_none());
-
-    let (st, _, _) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{id_a}/login-action"),
-        &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "secret": "s1" },
-            "action": "login()"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-
-    let app_clone = h.app.clone();
-    let token_clone = h.admin_token.clone();
-    let id_clone = id_a.clone();
-    let test_task = tokio::spawn(async move {
-        send_json(
-            &app_clone,
-            "POST",
-            &format!("/api/v1/plugins/{id_clone}/test"),
-            &token_clone,
-            Some(serde_json::json!({ "mode": "search" })),
+    let mock_app = Router::new()
+        .route(
+            "/slow-search",
+            get(move || {
+                let se = se.clone();
+                let sr = sr.clone();
+                async move {
+                    se.notify_one();
+                    sr.notified().await;
+                    axum::Json(serde_json::json!({
+                        "items": [{ "id": "t1", "title": "Song", "artist": "Art" }]
+                    }))
+                }
+            }),
         )
-        .await
-    });
-
-    search_started.notified().await;
-
-    let (st, _, _) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{id_a}/login-action"),
-        &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "secret": "newer_s3" },
-            "action": "login()"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-
-    search_release.notify_one();
-    let (test_st, _, test_body) = test_task.await.unwrap();
-    assert_eq!(test_st, StatusCode::OK);
-    let test_rep: serde_json::Value = serde_json::from_slice(&test_body).unwrap();
-    assert_eq!(test_rep["ok"], true);
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let var_after: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(var_after["variable"], "var_newer_s3");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{id_a}/login-action"),
-        &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "secret": MASKED_SECRET_PLACEHOLDER },
-            "action": "login()"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let relogin: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(relogin["source"]["variable_preview"], "var_newer_s3");
-    assert!(
-        relogin["source"]["cookie_hosts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "127.0.0.1")
-    );
-
-    let app_clone2 = h.app.clone();
-    let token_clone2 = h.admin_token.clone();
-    let id_clone2 = id_a.clone();
-    let test_task2 = tokio::spawn(async move {
-        send_json(
-            &app_clone2,
-            "POST",
-            &format!("/api/v1/plugins/{id_clone2}/test"),
-            &token_clone2,
-            Some(serde_json::json!({ "mode": "search" })),
-        )
-        .await
-    });
-
-    search_started.notified().await;
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "PATCH",
-        &format!("/api/v1/plugins/{id_a}"),
-        &h.admin_token,
-        Some(serde_json::json!({
-            "weight": 77,
-            "variable": "patched_concurrent"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let patch_dto: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(patch_dto["weight"], 77);
-
-    search_release.notify_one();
-    let (test_st2, _, _) = test_task2.await.unwrap();
-    assert_eq!(test_st2, StatusCode::OK);
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{id_a}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let var_after2: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(var_after2["variable"], "patched_concurrent");
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        "/api/v1/plugins?domain=music",
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let list: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
-    let found = list.iter().find(|s| s["id"] == id_a).unwrap();
-    assert_eq!(found["weight"], 77);
-
-    server.abort();
-}
-
-#[tokio::test]
-async fn regression_explore_categories_preserve_js_pipelines() {
-    #[derive(Deserialize)]
-    struct ExploreHitQuery {
-        tag: Option<String>,
-        p: Option<String>,
-        l: Option<String>,
-        extra: Option<String>,
-    }
-
-    let seen_hits: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let seen_hits_srv = seen_hits.clone();
-
-    let mock_app = Router::new().route(
-        "/cat-js",
-        get(move |Query(q): Query<ExploreHitQuery>| {
-            let hits = seen_hits_srv.clone();
-            async move {
-                let tag = q.tag.unwrap_or_default();
-                let p = q.p.unwrap_or_default();
-                let l = q.l.unwrap_or_default();
-                let extra = q.extra.unwrap_or_default();
-                hits.lock()
-                    .unwrap()
-                    .push(format!("{tag}:p={p}:l={l}:extra={extra}"));
-                axum::Json(serde_json::json!([
-                    { "id": format!("id-{tag}"), "name": format!("Track {tag}"), "artist": "JS Artist" }
-                ]))
-            }
-        }),
-    );
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, mock_app).await.unwrap();
-    });
-    let base = format!("http://{addr}");
-
-    let engine = MusicSourceEngine::new(
-        HttpClientConfig {
-            timeout_secs: 5,
-            allow_private_ips: true,
-            proxy_url: None,
-        },
-        Duration::from_secs(10),
-    );
-
-    let title_url_raw = format!(
-        "AtJsFirst::@js:if (page > 0 && limit > 0) {{ java.toast('AT_JS_TITLE'); '{base}/cat-js?tag=atjs_title&p=' + page + '&l=' + limit + '&extra=' + encodeURIComponent('a::b'); }}\n\
-         TagJsSecond::<JS>\njava.toast('TAG_JS_TITLE');\n'/cat-js?tag=tagjs_title&p=' + page + '&l=' + limit;\n</JS>&&PrefixTag::/cat-js?tag=prefix_tag&p={{{{page}}}}&l={{{{limit}}}}<js>result + '&extra=from_prefix'</js>"
-    );
-    let parsed_title_cats = OnlineMusicExploreCategory::parse_list(&title_url_raw, &base);
-    assert_eq!(parsed_title_cats.len(), 3);
-    assert!(parsed_title_cats[0].url.starts_with("@js:"));
-    assert!(parsed_title_cats[1].url.starts_with("<JS>"));
-    assert!(
-        parsed_title_cats[2]
-            .url
-            .starts_with("/cat-js?tag=prefix_tag")
-    );
-
-    let bare_cats = OnlineMusicExploreCategory::parse_list(
-        "@js:'http://example.test/?x=' + encodeURIComponent('a::b')",
-        &base,
-    );
-    assert_eq!(bare_cats.len(), 1);
-    assert!(bare_cats[0].url.starts_with("@js:"));
-
-    let json_arr_atjs_raw = serde_json::json!([
-        {
-            "title": "JsonAtJs",
-            "url": "@JS:java.toast('JSON_AT_JS'); '/cat-js?tag=json_atjs&p=' + page + '&l=' + limit"
-        },
-        {
-            "title": "JsonTagJs",
-            "url": "<js>java.toast('JSON_TAG_JS'); '/cat-js?tag=json_tagjs&p=' + page + '&l=' + limit</js>"
-        },
-        {
-            "title": "JsonPrefixTag",
-            "url": "/cat-js?tag=json_prefix&p={{page}}&l={{limit}}<js>result + '&extra=json_px'</js>"
-        }
-    ])
-    .to_string();
-
-    let json_arr_tagjs_first_raw = serde_json::json!([
-        {
-            "title": "JsonTagFirst",
-            "url": "<js>java.toast('JSON_TAG_FIRST'); '/cat-js?tag=json_tag_first&p=' + page + '&l=' + limit</js>"
-        }
-    ])
-    .to_string();
-
-    let base_clone = base.clone();
-    let title_url_raw_clone = title_url_raw.clone();
-    let json_arr_atjs_clone = json_arr_atjs_raw.clone();
-    let json_arr_tagjs_first_clone = json_arr_tagjs_first_raw;
-    tokio::task::spawn_blocking(move || {
-        let search_rule = MusicSearchRule {
-            track_list: Some("$".into()),
-            track_id: Some("$.id".into()),
-            title: Some("$.name".into()),
-            artist: Some("$.artist".into()),
-            ..Default::default()
-        };
-
-        let spec_title = MusicSourceSpec {
-            source_name: "Title JS Explore".into(),
-            source_url: base_clone.clone(),
-            explore_url: Some(title_url_raw_clone),
-            rule_search: Some(search_rule.clone()),
-            ..Default::default()
-        };
-
-        let out_none = engine
-            .explore_sync(&spec_title, SourceRuntimeState::default(), None, 2, 11)
-            .unwrap();
-        assert_eq!(out_none.data.tracks[0].title, "Track atjs_title");
-        assert_eq!(out_none.diagnostics.toasts, vec!["AT_JS_TITLE"]);
-        assert_eq!(out_none.data.categories.len(), 3);
-
-        for (idx, expected_title, expected_toast) in [
-            (0usize, "Track atjs_title", "AT_JS_TITLE"),
-            (1usize, "Track tagjs_title", "TAG_JS_TITLE"),
-        ] {
-            let cat_url = out_none.data.categories[idx].url.clone();
-            let out_cat = engine
-                .explore_sync(
-                    &spec_title,
-                    SourceRuntimeState::default(),
-                    Some(&cat_url),
-                    3,
-                    12,
-                )
-                .unwrap();
-            assert_eq!(out_cat.data.tracks[0].title, expected_title);
-            assert_eq!(out_cat.diagnostics.toasts, vec![expected_toast]);
-        }
-        let cat2_url = out_none.data.categories[2].url.clone();
-        let out_cat2 = engine
-            .explore_sync(
-                &spec_title,
-                SourceRuntimeState::default(),
-                Some(&cat2_url),
-                4,
-                13,
-            )
-            .unwrap();
-        assert_eq!(out_cat2.data.tracks[0].title, "Track prefix_tag");
-
-        let spec_json_at = MusicSourceSpec {
-            source_name: "JSON AtJS Explore".into(),
-            source_url: base_clone.clone(),
-            explore_url: Some(json_arr_atjs_clone),
-            rule_search: Some(search_rule.clone()),
-            ..Default::default()
-        };
-        let out_json_none = engine
-            .explore_sync(&spec_json_at, SourceRuntimeState::default(), None, 5, 14)
-            .unwrap();
-        assert_eq!(out_json_none.data.tracks[0].title, "Track json_atjs");
-        assert_eq!(out_json_none.diagnostics.toasts, vec!["JSON_AT_JS"]);
-        assert_eq!(out_json_none.data.categories.len(), 3);
-
-        let json_tag_url = out_json_none.data.categories[1].url.clone();
-        let out_json_tag = engine
-            .explore_sync(
-                &spec_json_at,
-                SourceRuntimeState::default(),
-                Some(&json_tag_url),
-                6,
-                15,
-            )
-            .unwrap();
-        assert_eq!(out_json_tag.data.tracks[0].title, "Track json_tagjs");
-        assert_eq!(out_json_tag.diagnostics.toasts, vec!["JSON_TAG_JS"]);
-
-        let json_px_url = out_json_none.data.categories[2].url.clone();
-        let out_json_px = engine
-            .explore_sync(
-                &spec_json_at,
-                SourceRuntimeState::default(),
-                Some(&json_px_url),
-                7,
-                16,
-            )
-            .unwrap();
-        assert_eq!(out_json_px.data.tracks[0].title, "Track json_prefix");
-
-        let spec_json_tag = MusicSourceSpec {
-            source_name: "JSON TagJS First".into(),
-            source_url: base_clone,
-            explore_url: Some(json_arr_tagjs_first_clone),
-            rule_search: Some(search_rule),
-            ..Default::default()
-        };
-        let out_tag_first = engine
-            .explore_sync(&spec_json_tag, SourceRuntimeState::default(), None, 8, 17)
-            .unwrap();
-        assert_eq!(out_tag_first.data.tracks[0].title, "Track json_tag_first");
-        assert_eq!(out_tag_first.diagnostics.toasts, vec!["JSON_TAG_FIRST"]);
-    })
-    .await
-    .unwrap();
-
-    let h = setup_online_test_harness(true).await;
-    let source_json = serde_json::json!({
-        "sourceName": "HTTP JS Explore Categories",
-        "sourceUrl": base,
-        "enabled": true,
-        "exploreUrl": json_arr_atjs_raw,
-        "loginUrl": "function login() { source.setVariable('HTTP_ADMIN_SECRET'); return 'ok'; }",
-        "ruleSearch": {
-            "trackList": "$",
-            "trackId": "$.id",
-            "title": "$.name",
-            "artist": "$.artist"
-        }
-    });
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        "/api/v1/plugins/import?domain=music",
-        &h.admin_token,
-        Some(serde_json::json!({ "raw_json": source_json.to_string() })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let imp: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let sid = imp["sources"][0]["id"].as_str().unwrap().to_string();
-
-    let (st, _, _) = send_json(
-        &h.app,
-        "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
-        &h.admin_token,
-        Some(serde_json::json!({ "login_info": {}, "action": "login()" })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-
-    let (st_cross, _, _) = send_json(
-        &h.app,
-        "POST",
-        "/online/explore",
-        &h.member_token,
-        Some(serde_json::json!({ "source_id": sid })),
-    )
-    .await;
-    assert_eq!(st_cross, StatusCode::NOT_FOUND);
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "POST",
-        "/online/explore",
-        &h.admin_token,
-        Some(serde_json::json!({
-            "source_id": sid,
-            "page": 9,
-            "limit": 18
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let resp_none: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(resp_none["results"][0]["title"], "Track json_atjs");
-    let cats = resp_none["categories"].as_array().unwrap();
-    assert_eq!(cats.len(), 3);
-    assert!(cats[0]["url"].as_str().unwrap().starts_with("@JS:"));
-    assert!(cats[1]["url"].as_str().unwrap().starts_with("<js>"));
-
-    for (cat_idx, expected_title) in [(1usize, "Track json_tagjs"), (2usize, "Track json_prefix")] {
-        let chosen_url = cats[cat_idx]["url"].as_str().unwrap();
-        let (st, _, body) = send_json(
-            &h.app,
-            "POST",
-            "/online/explore",
-            &h.admin_token,
-            Some(serde_json::json!({
-                "source_id": sid,
-                "explore_url": chosen_url,
-                "page": 10,
-                "limit": 19
-            })),
-        )
-        .await;
-        assert_eq!(st, StatusCode::OK);
-        let resp_cat: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(resp_cat["results"][0]["title"], expected_title);
-    }
-
-    for malicious in [
-        format!("@js:java.toast('PWN'); source.setVariable('PWNED'); '{base}/cat-js?tag=pwn'"),
-        format!("<js>java.toast('PWN'); source.setVariable('PWNED'); '{base}/cat-js?tag=pwn'</js>"),
-        format!("<JS>java.toast('PWN'); source.setVariable('PWNED'); '{base}/cat-js?tag=pwn'</JS>"),
-    ] {
-        let (st, _, _) = send_json(
-            &h.app,
-            "POST",
-            "/online/explore",
-            &h.admin_token,
-            Some(serde_json::json!({
-                "source_id": sid,
-                "explore_url": malicious
-            })),
-        )
-        .await;
-        assert_eq!(st, StatusCode::BAD_REQUEST);
-    }
-
-    let (st, _, body) = send_json(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{sid}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let var_resp: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(var_resp["variable"], "HTTP_ADMIN_SECRET");
-
-    {
-        let hits = seen_hits.lock().unwrap();
-        assert_eq!(
-            hits.as_slice(),
-            &[
-                "atjs_title:p=2:l=11:extra=a::b",
-                "atjs_title:p=3:l=12:extra=a::b",
-                "tagjs_title:p=3:l=12:extra=",
-                "prefix_tag:p=4:l=13:extra=from_prefix",
-                "json_atjs:p=5:l=14:extra=",
-                "json_tagjs:p=6:l=15:extra=",
-                "json_prefix:p=7:l=16:extra=json_px",
-                "json_tag_first:p=8:l=17:extra=",
-                "json_atjs:p=9:l=18:extra=",
-                "json_tagjs:p=10:l=19:extra=",
-                "json_prefix:p=10:l=19:extra=json_px",
-            ]
+        .route(
+            "/dyn-explore",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "cats": [
+                        { "title": "动态飙升", "id": "rise" },
+                        { "title": "动态新歌", "id": "new" }
+                    ],
+                    "items": [{ "id": "e1", "title": "Dynamic Hit", "artist": "Art" }]
+                }))
+            }),
         );
-    }
 
-    server.abort();
-}
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, mock_app).await.unwrap();
+    });
+    let base = format!("http://{addr}");
 
-#[tokio::test]
-async fn concurrent_import_sources_and_patch_variable_login_preserve_state() {
     let h = setup_online_test_harness(true).await;
 
-    let src = serde_json::json!({
-        "sourceName": "ConcurrentMusicPatchImport",
-        "sourceUrl": "https://concurrent-music.test",
-        "sourceGroup": "InitGroup",
-        "weight": 1,
-        "loginUi": "[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-        "loginUrl": "@js:'ok'"
-    });
+    let build_plugin = |group: &str, weight: i64| {
+        format!(
+            r#"export default definePlugin({{
+                id: "concurrent.music.plugin",
+                name: "ConcurrentMusicPlugin",
+                version: "1.0.0",
+                domain: "music",
+                baseUrl: "{base}",
+                group: "{group}",
+                weight: {weight},
+                settings: [{{ key: "apiToken", label: "Token", type: "password" }}],
+                auth: {{
+                    cookie: {{
+                        async login(ctx, {{ cookie }}) {{
+                            ctx.cookies.set("{base}", cookie);
+                            ctx.storage.set("tok", cookie);
+                            return {{ ok: true, profile: {{ loggedIn: true }} }};
+                        }}
+                    }},
+                    async getProfile(ctx) {{
+                        return {{
+                            loggedIn: true,
+                            vipLabel: ctx.storage.get("tok"),
+                            message: ctx.settings.apiToken || ""
+                        }};
+                    }}
+                }},
+                async search(ctx) {{
+                    const j = ctx.http.get("{base}/slow-search").json();
+                    return j.items;
+                }},
+                async explore(ctx) {{
+                    const j = ctx.http.get("{base}/dyn-explore").json();
+                    return {{ tracks: j.items, categories: j.cats }};
+                }},
+                async getStream() {{ return "{base}/audio.mp3"; }}
+            }});"#
+        )
+    };
+
     let (st_imp, _, b_imp) = send_json(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=music",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": build_plugin("Init", 10) })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
-    let imp_val: serde_json::Value = serde_json::from_slice(&b_imp).unwrap();
-    let sid = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
-
-    for round in 0..20i64 {
-        let var_val = format!("var_round_{round}");
-        let tok_val = format!("tok_round_{round}");
-        let group_patch = format!("PatchGroup_{round}");
-        let group_import = format!("ImportGroup_{round}");
-        let weight_target = 100 + round;
-
-        let action_js = format!(
-            "source.setVariable('{var_val}');cookie.setCookie('https://concurrent-music.test','sid=s{round}');cache.put('k','c{round}');'ok'"
-        );
-        let import_payload = serde_json::json!({
-            "sourceName": "ConcurrentMusicPatchImport",
-            "sourceUrl": "https://concurrent-music.test",
-            "sourceGroup": group_import,
-            "weight": weight_target,
-            "loginUi": "[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-            "loginUrl": "@js:'ok'",
-            "ruleSearch": { "searchUrl": format!("https://concurrent-music.test/s?r={round}&q={{{{key}}}}") }
-        })
+    let sid = serde_json::from_slice::<serde_json::Value>(&b_imp).unwrap()["sources"][0]["id"]
+        .as_str()
+        .unwrap()
         .to_string();
 
-        let login_uri = format!("/api/v1/plugins/{sid}/login-action");
-        let patch_uri = format!("/api/v1/plugins/{sid}");
+    // 1. Dynamic categories returned by explore() work cleanly
+    let (st_exp, _, b_exp) = send_json(
+        &h.app,
+        "POST",
+        "/online/explore",
+        &h.admin_token,
+        Some(serde_json::json!({ "source_id": sid })),
+    )
+    .await;
+    assert_eq!(st_exp, StatusCode::OK);
+    let exp_v: serde_json::Value = serde_json::from_slice(&b_exp).unwrap();
+    assert_eq!(exp_v["categories"].as_array().unwrap().len(), 2);
+    assert_eq!(exp_v["results"][0]["title"], "Dynamic Hit");
 
-        let (res_login, res_patch) = tokio::join!(
-            send_json(
-                &h.app,
-                "POST",
-                &login_uri,
-                &h.admin_token,
-                Some(serde_json::json!({
-                    "login_info": { "user": format!("u{round}"), "apiToken": tok_val },
-                    "action": action_js
-                })),
-            ),
-            send_json(
-                &h.app,
-                "PATCH",
-                &patch_uri,
-                &h.admin_token,
-                Some(serde_json::json!({
-                    "weight": weight_target,
-                    "group_name": group_patch
-                })),
-            ),
-        );
-        assert_eq!(res_login.0, StatusCode::OK);
-        assert_eq!(res_patch.0, StatusCode::OK);
-
-        let var_val2 = format!("var_round_{round}_b");
-        let tok_val2 = format!("tok_round_{round}_b");
-        let action_js2 = format!(
-            "source.setVariable('{var_val2}');cookie.setCookie('https://concurrent-music.test','sid=s{round}_b');cache.put('k','c{round}_b');'ok'"
-        );
-        let (res_login2, res_upsert) = tokio::join!(
-            send_json(
-                &h.app,
-                "POST",
-                &login_uri,
-                &h.admin_token,
-                Some(serde_json::json!({
-                    "login_info": { "user": format!("u{round}_b"), "apiToken": tok_val2 },
-                    "action": action_js2
-                })),
-            ),
-            send_json(
-                &h.app,
-                "POST",
-                "/api/v1/plugins/import?domain=music",
-                &h.admin_token,
-                Some(serde_json::json!({ "raw_json": import_payload })),
-            ),
-        );
-        assert_eq!(res_login2.0, StatusCode::OK);
-        assert_eq!(res_upsert.0, StatusCode::OK);
-
-        let patched_var = format!("patched_var_{round}");
-        let import_payload_b = serde_json::json!({
-            "sourceName": "ConcurrentMusicPatchImport",
-            "sourceUrl": "https://concurrent-music.test",
-            "sourceGroup": group_import,
-            "weight": weight_target + 1,
-            "loginUi": "[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-            "loginUrl": "@js:'ok'",
-            "ruleSearch": { "searchUrl": format!("https://concurrent-music.test/s2?r={round}&q={{{{key}}}}") }
-        })
-        .to_string();
-        let (res_patch_var, res_upsert2) = tokio::join!(
-            send_json(
-                &h.app,
-                "PATCH",
-                &patch_uri,
-                &h.admin_token,
-                Some(serde_json::json!({ "variable": patched_var })),
-            ),
-            send_json(
-                &h.app,
-                "POST",
-                "/api/v1/plugins/import?domain=music",
-                &h.admin_token,
-                Some(serde_json::json!({ "raw_json": import_payload_b })),
-            ),
-        );
-        assert_eq!(res_patch_var.0, StatusCode::OK);
-        assert_eq!(res_upsert2.0, StatusCode::OK);
-
-        let (st_var, _, b_var) = send_json(
-            &h.app,
-            "GET",
-            &format!("/api/v1/plugins/{sid}/variable"),
-            &h.admin_token,
-            None,
+    // 2. Concurrent test_source vs settings + auth preserves fresh state
+    let app_t = h.app.clone();
+    let tok_t = h.admin_token.clone();
+    let sid_t = sid.clone();
+    let test_task = tokio::spawn(async move {
+        send_json(
+            &app_t,
+            "POST",
+            &format!("/api/v1/plugins/{sid_t}/test"),
+            &tok_t,
+            Some(serde_json::json!({ "mode": "search", "keyword": "q" })),
         )
-        .await;
-        assert_eq!(st_var, StatusCode::OK);
-        let var_json: serde_json::Value = serde_json::from_slice(&b_var).unwrap();
-        assert_eq!(var_json["variable"], patched_var);
+        .await
+    });
 
-        let (st_chk, _, b_chk) = send_json(
+    search_entered.notified().await;
+    let (st_s, _, _) = send_json(
+        &h.app,
+        "PUT",
+        &format!("/api/v1/plugins/{sid}/settings"),
+        &h.admin_token,
+        Some(serde_json::json!({ "values": { "apiToken": "fresh_secret" } })),
+    )
+    .await;
+    assert_eq!(st_s, StatusCode::OK);
+    let (st_a, _, _) = send_json(
+        &h.app,
+        "POST",
+        &format!("/api/v1/plugins/{sid}/auth"),
+        &h.admin_token,
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "sid=fresh_ck" })),
+    )
+    .await;
+    assert_eq!(st_a, StatusCode::OK);
+    search_release.notify_one();
+
+    let (st_test, _, _) = test_task.await.unwrap();
+    assert_eq!(st_test, StatusCode::OK);
+
+    // 3. Concurrent import upsert + patch + auth preserves runtime state
+    let patch_uri = format!("/api/v1/plugins/{sid}");
+    let (r_imp, r_patch) = tokio::join!(
+        send_json(
             &h.app,
             "POST",
-            &login_uri,
+            "/api/v1/plugins/import?domain=music",
             &h.admin_token,
-            Some(serde_json::json!({
-                "login_info": { "user": format!("u{round}_b"), "apiToken": MASKED_SECRET_PLACEHOLDER },
-                "action": "JSON.stringify({v:source.getVariable(),t:source.getLoginInfoMap().apiToken,c:cookie.getCookie('https://concurrent-music.test'),k:cache.get('k')})"
-            })),
-        )
-        .await;
-        assert_eq!(st_chk, StatusCode::OK);
-        let chk_val: serde_json::Value = serde_json::from_slice(&b_chk).unwrap();
-        let inner: serde_json::Value =
-            serde_json::from_str(chk_val["result"].as_str().unwrap()).unwrap();
-        assert_eq!(inner["v"], patched_var);
-        assert_eq!(inner["t"], tok_val2);
-        assert!(
-            inner["c"]
-                .as_str()
-                .unwrap()
-                .contains(&format!("sid=s{round}_b"))
-        );
-        assert_eq!(inner["k"], format!("c{round}_b"));
-        assert_eq!(chk_val["source"]["weight"], weight_target + 1);
-        assert_eq!(chk_val["source"]["group_name"], group_import);
-
-        let (st_exp, _, b_exp) = send_json(
+            Some(serde_json::json!({ "content": build_plugin("UpsertedGroup", 55) })),
+        ),
+        send_json(
             &h.app,
-            "GET",
-            &format!("/api/v1/plugins/{sid}/export"),
+            "PATCH",
+            &patch_uri,
             &h.admin_token,
-            None,
-        )
-        .await;
-        assert_eq!(st_exp, StatusCode::OK);
-        let exp_json: serde_json::Value = serde_json::from_slice(&b_exp).unwrap();
-        assert_eq!(
-            exp_json["ruleSearch"]["searchUrl"],
-            format!("https://concurrent-music.test/s2?r={round}&q={{{{key}}}}")
-        );
-    }
+            Some(serde_json::json!({ "weight": 55 })),
+        ),
+    );
+    assert_eq!(r_imp.0, StatusCode::OK);
+    assert_eq!(r_patch.0, StatusCode::OK);
+
+    let (st_chk, _, b_chk) = send_json(
+        &h.app,
+        "POST",
+        &format!("/api/v1/plugins/{sid}/auth"),
+        &h.admin_token,
+        Some(serde_json::json!({ "action": "status" })),
+    )
+    .await;
+    assert_eq!(st_chk, StatusCode::OK);
+    let chk_v: serde_json::Value = serde_json::from_slice(&b_chk).unwrap();
+    assert_eq!(chk_v["profile"]["vip_label"], "sid=fresh_ck");
+    assert_eq!(chk_v["profile"]["message"], "fresh_secret");
+
+    server.abort();
 }

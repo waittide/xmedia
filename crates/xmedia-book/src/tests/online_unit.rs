@@ -26,10 +26,46 @@ use crate::application::online::*;
 use crate::domain::book::{BookFormat, BookSource};
 use crate::domain::online::ConcurrentRateSpec;
 use crate::infra::source::BookSourceEngine;
-use crate::infra::source::http::HttpClientConfig;
 use crate::infra::source::packager::BookFormatPackager;
 use crate::infra::source::tracked_store::TrackedBookStore;
 use crate::{ensure_book_schema, init_book_module, register_book_models};
+use xmedia_source::http::HttpClientConfig;
+use xmedia_source::plugin_v2::PluginAuthActionRequest;
+
+fn build_toc_content_book_plugin(
+    id: &str,
+    name: &str,
+    base_url: &str,
+    rate_limit: Option<&str>,
+) -> String {
+    let rate_line = rate_limit
+        .map(|r| format!(r#"  rateLimit: "{r}","#))
+        .unwrap_or_default();
+    format!(
+        r##"
+export default definePlugin({{
+  id: "{id}",
+  name: "{name}",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base_url}",
+{rate_line}
+  async search() {{ return []; }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#toc li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    )
+}
 
 async fn setup_test_online_service() -> (TempDir, User, Arc<BookOnlineService>) {
     let (tmp, admin, _member, online_svc) = setup_test_online_service_with_member().await;
@@ -226,20 +262,12 @@ async fn concurrent_download_reports_realtime_speed_preserves_order_and_deletes_
     });
 
     let (tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_source = serde_json::json!({
-        "bookSourceName": "并发测试书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "concurrentRate": "4/100",
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": {
-            "content": "id.body@html"
-        }
-    })
-    .to_string();
+    let raw_source = build_toc_content_book_plugin(
+        "concurrent.dl",
+        "并发测试书源",
+        &format!("http://{addr}"),
+        Some("4/100"),
+    );
     let imported = online_svc
         .sources()
         .import_sources(&admin, &raw_source)
@@ -372,20 +400,12 @@ async fn download_can_be_cancelled_mid_flight() {
     });
 
     let (tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_source = serde_json::json!({
-        "bookSourceName": "慢速可取消书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "concurrentRate": "200",
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": {
-            "content": "id.body@html"
-        }
-    })
-    .to_string();
+    let raw_source = build_toc_content_book_plugin(
+        "cancel.dl",
+        "慢速可取消书源",
+        &format!("http://{addr}"),
+        Some("200"),
+    );
     let imported = online_svc
         .sources()
         .import_sources(&admin, &raw_source)
@@ -468,19 +488,12 @@ async fn tracked_online_book_creates_unified_book_and_syncs_standard_epub3() {
     });
 
     let (tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_source = serde_json::json!({
-        "bookSourceName": "统一书籍测试书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": {
-            "content": "id.body@html"
-        }
-    })
-    .to_string();
+    let raw_source = build_toc_content_book_plugin(
+        "unified.epub",
+        "统一书籍测试书源",
+        &format!("http://{addr}"),
+        None,
+    );
     let imported = online_svc
         .sources()
         .import_sources(&admin, &raw_source)
@@ -713,36 +726,50 @@ async fn test_source_debugger_runs_full_chain_and_individual_rule_modes() {
     });
 
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_source = serde_json::json!({
-        "bookSourceName": "全链路调试书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": {
-            "checkKeyWord": "星辰",
-            "bookList": ".item",
-            "name": ".title@text",
-            "bookUrl": ".title@href",
-            "author": ".author@text",
-            "kind": ".kind@text",
-            "lastChapter": ".latest@text",
-            "intro": ".intro@text"
-        },
-        "ruleBookInfo": {
-            "name": "#name@text",
-            "author": "#author@text",
-            "intro": "#intro@text",
-            "tocUrl": "#toc-link@href"
-        },
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": {
-            "content": "id.body@html"
-        }
-    })
-    .to_string();
+    let base = format!("http://{addr}");
+    let raw_source = format!(
+        r##"
+export default definePlugin({{
+  id: "debug.full",
+  name: "全链路调试书源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  checkKeyword: "星辰",
+  async search(ctx, {{ keyword }}) {{
+    const html = ctx.http.get("{base}/search?q=" + encodeURIComponent(keyword)).text;
+    return ctx.html.selectList(html, ".item").map(el => ({{
+      name: ctx.html.selectText(el, ".title@text"),
+      bookUrl: ctx.html.selectText(el, ".title@href"),
+      author: ctx.html.selectText(el, ".author@text"),
+      kind: ctx.html.selectText(el, ".kind@text"),
+      lastChapter: ctx.html.selectText(el, ".latest@text"),
+      intro: ctx.html.selectText(el, ".intro@text")
+    }}));
+  }},
+  async getBookInfo(ctx, {{ bookUrl }}) {{
+    const html = ctx.http.get(bookUrl).text;
+    return {{
+      name: ctx.html.selectText(html, "#name@text"),
+      author: ctx.html.selectText(html, "#author@text"),
+      intro: ctx.html.selectText(html, "#intro@text"),
+      tocUrl: ctx.html.selectText(html, "#toc-link@href")
+    }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#toc li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
 
     let imported = online_svc
         .sources()
@@ -818,13 +845,32 @@ async fn test_source_debugger_runs_full_chain_and_individual_rule_modes() {
 async fn reorder_sources_persists_custom_order_across_enabled_and_disabled() {
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
     let src_crud = online_svc.sources();
-    let batch = serde_json::json!([
-        { "bookSourceName": "书源A", "bookSourceUrl": "https://a.example", "enabled": true },
-        { "bookSourceName": "书源B", "bookSourceUrl": "https://b.example", "enabled": false },
-        { "bookSourceName": "书源C", "bookSourceUrl": "https://c.example", "enabled": true }
-    ])
-    .to_string();
-    let imported = src_crud.import_sources(&admin, &batch).await.unwrap();
+    let make = |id: &str, name: &str, url: &str, enabled: bool| {
+        format!(
+            r#"
+export default definePlugin({{
+  id: "{id}",
+  name: "{name}",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{url}",
+  enabled: {enabled},
+  async search() {{ return []; }}
+}});
+"#
+        )
+    };
+    let imported = src_crud
+        .import_sources_list(
+            &admin,
+            &[
+                make("a", "书源A", "https://a.example", true),
+                make("b", "书源B", "https://b.example", false),
+                make("c", "书源C", "https://c.example", true),
+            ],
+        )
+        .await
+        .unwrap();
     let id_a = imported.sources[0].id;
     let id_b = imported.sources[1].id;
     let id_c = imported.sources[2].id;
@@ -845,13 +891,32 @@ async fn reorder_sources_persists_custom_order_across_enabled_and_disabled() {
 async fn batch_source_operations_enable_disable_group_export_and_delete() {
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
     let src_crud = online_svc.sources();
-    let batch = serde_json::json!([
-        { "bookSourceName": "源1", "bookSourceUrl": "https://s1.example", "enabled": true },
-        { "bookSourceName": "源2", "bookSourceUrl": "https://s2.example", "enabled": false },
-        { "bookSourceName": "源3", "bookSourceUrl": "https://s3.example", "enabled": true }
-    ])
-    .to_string();
-    let imported = src_crud.import_sources(&admin, &batch).await.unwrap();
+    let make = |id: &str, name: &str, url: &str, enabled: bool| {
+        format!(
+            r#"
+export default definePlugin({{
+  id: "{id}",
+  name: "{name}",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{url}",
+  enabled: {enabled},
+  async search() {{ return []; }}
+}});
+"#
+        )
+    };
+    let imported = src_crud
+        .import_sources_list(
+            &admin,
+            &[
+                make("s1", "源1", "https://s1.example", true),
+                make("s2", "源2", "https://s2.example", false),
+                make("s3", "源3", "https://s3.example", true),
+            ],
+        )
+        .await
+        .unwrap();
     let id1 = imported.sources[0].id;
     let id2 = imported.sources[1].id;
     let id3 = imported.sources[2].id;
@@ -903,13 +968,8 @@ async fn batch_source_operations_enable_disable_group_export_and_delete() {
     assert!(s2.enabled && s2.group_name == "精选");
     assert!(!s3.enabled && s3.group_name.is_empty());
 
-    let exported = src_crud
-        .export_sources_batch_json(&admin, vec![id1, id2])
-        .await
-        .unwrap();
-    let arr: Vec<serde_json::Value> = serde_json::from_str(&exported).unwrap();
-    assert_eq!(arr.len(), 2);
-    assert_eq!(arr[0]["bookSourceGroup"], "精选");
+    let exported = src_crud.export_source(&admin, id1).await.unwrap();
+    assert!(exported.contains("definePlugin"));
 
     let del = src_crud
         .batch_sources(
@@ -950,24 +1010,13 @@ async fn start_download_enforces_admin_and_source_consistency_for_tracked_books(
     });
 
     let (_tmp, admin, member, online_svc) = setup_test_online_service_with_member().await;
-    let raw_sources = serde_json::json!([
-        {
-            "bookSourceName": "源A",
-            "bookSourceUrl": format!("http://{addr}"),
-            "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-            "ruleContent": { "content": "id.body@html" }
-        },
-        {
-            "bookSourceName": "源B",
-            "bookSourceUrl": format!("http://{addr}#b"),
-            "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-            "ruleContent": { "content": "id.body@html" }
-        }
-    ])
-    .to_string();
+    let raw_sources = vec![
+        build_toc_content_book_plugin("src.a", "源A", &format!("http://{addr}"), None),
+        build_toc_content_book_plugin("src.b", "源B", &format!("http://{addr}#b"), None),
+    ];
     let imported = online_svc
         .sources()
-        .import_sources(&admin, &raw_sources)
+        .import_sources_list(&admin, &raw_sources)
         .await
         .unwrap();
     let src_a = imported.sources[0].id;
@@ -1090,7 +1139,7 @@ async fn start_download_enforces_admin_and_source_consistency_for_tracked_books(
 
     let member_imported = online_svc
         .sources()
-        .import_sources(&member, &raw_sources)
+        .import_sources_list(&member, &raw_sources)
         .await
         .unwrap();
     let member_src_a = member_imported.sources[0].id;
@@ -1159,31 +1208,82 @@ async fn non_admin_cannot_call_disabled_source_and_logs_are_stripped() {
     });
 
     let (_tmp, admin, member, online_svc) = setup_test_online_service_with_member().await;
-    let raw_enabled = serde_json::json!({
-        "bookSourceName": "带日志启用源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "enabled": true,
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "bookList": ".b", "name": "a@text", "bookUrl": "a@href" },
-        "ruleBookInfo": {
-            "name": "<js>java.log('SECRET_TOKEN_123'); java.getString('#n@text');</js>",
-            "tocUrl": "#t@href"
-        },
-        "ruleToc": { "chapterList": "#c li a", "chapterName": "text", "chapterUrl": "href" },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
-    let raw_disabled = serde_json::json!({
-        "bookSourceName": "已禁用源",
-        "bookSourceUrl": format!("http://{addr}#disabled"),
-        "enabled": false,
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "bookList": ".b", "name": "a@text", "bookUrl": "a@href" },
-        "ruleBookInfo": { "name": "#n@text", "tocUrl": "#t@href" },
-        "ruleToc": { "chapterList": "#c li a", "chapterName": "text", "chapterUrl": "href" },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
+    let base = format!("http://{addr}");
+    let raw_enabled = format!(
+        r##"
+export default definePlugin({{
+  id: "rbac.en",
+  name: "带日志启用源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  enabled: true,
+  async search(ctx, {{ keyword }}) {{
+    const html = ctx.http.get("{base}/search?q=" + encodeURIComponent(keyword)).text;
+    return ctx.html.selectList(html, ".b").map(el => ({{
+      name: ctx.html.selectText(el, "a@text"),
+      bookUrl: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getBookInfo(ctx, {{ bookUrl }}) {{
+    ctx.log("SECRET_TOKEN_123");
+    const html = ctx.http.get(bookUrl).text;
+    return {{
+      name: ctx.html.selectText(html, "#n@text"),
+      tocUrl: ctx.html.selectText(html, "#t@href")
+    }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#c li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
+    let raw_disabled = format!(
+        r##"
+export default definePlugin({{
+  id: "rbac.dis",
+  name: "已禁用源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}#disabled",
+  enabled: false,
+  async search(ctx, {{ keyword }}) {{
+    const html = ctx.http.get("{base}/search?q=" + encodeURIComponent(keyword)).text;
+    return ctx.html.selectList(html, ".b").map(el => ({{
+      name: ctx.html.selectText(el, "a@text"),
+      bookUrl: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getBookInfo(ctx, {{ bookUrl }}) {{
+    const html = ctx.http.get(bookUrl).text;
+    return {{
+      name: ctx.html.selectText(html, "#n@text"),
+      tocUrl: ctx.html.selectText(html, "#t@href")
+    }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#c li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
     let en_id = online_svc
         .sources()
         .import_sources(&admin, &raw_enabled)
@@ -1390,24 +1490,13 @@ async fn switch_tracked_source_preserves_old_state_on_failure_and_updates_cover_
     });
 
     let (_tmp, admin, member, online_svc) = setup_test_online_service_with_member().await;
-    let raw_sources = serde_json::json!([
-        {
-            "bookSourceName": "旧源",
-            "bookSourceUrl": format!("http://{addr}"),
-            "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-            "ruleContent": { "content": "id.body@html" }
-        },
-        {
-            "bookSourceName": "新源",
-            "bookSourceUrl": format!("http://{addr}#new"),
-            "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-            "ruleContent": { "content": "id.body@html" }
-        }
-    ])
-    .to_string();
+    let raw_sources = vec![
+        build_toc_content_book_plugin("sw.old", "旧源", &format!("http://{addr}"), None),
+        build_toc_content_book_plugin("sw.new", "新源", &format!("http://{addr}#new"), None),
+    ];
     let imported = online_svc
         .sources()
-        .import_sources(&admin, &raw_sources)
+        .import_sources_list(&admin, &raw_sources)
         .await
         .unwrap();
     let old_src = imported.sources[0].id;
@@ -1456,7 +1545,7 @@ async fn switch_tracked_source_preserves_old_state_on_failure_and_updates_cover_
     ));
     let member_imported = online_svc
         .sources()
-        .import_sources(&member, &raw_sources)
+        .import_sources_list(&member, &raw_sources)
         .await
         .unwrap();
     let member_old_src = member_imported.sources[0].id;
@@ -1598,50 +1687,69 @@ async fn switch_tracked_source_preserves_old_state_on_failure_and_updates_cover_
 }
 
 #[tokio::test]
-async fn source_consistency_dedup_raw_json_sync_variable_and_credential_masking() {
+async fn source_consistency_upsert_isolation_settings_masking_and_auth() {
     let (_tmp, admin, member, online_svc) = setup_test_online_service_with_member().await;
     let src_crud = online_svc.sources();
-    let dup_batch = serde_json::json!([
-        {
-            "bookSourceName": "同批重复源",
-            "bookSourceUrl": "https://dup.example",
-            "enabled": true,
-            "weight": 10,
-            "loginUi": r#"[{"name":"口令","type":"password"},{"name":"自定义密钥","type":"text"},{"name":"昵称","type":"text"}]"#,
-            "loginUrl": "function save(){ return 'ok'; }"
-        },
-        {
-            "bookSourceName": "同批重复源",
-            "bookSourceUrl": "https://dup.example",
-            "bookSourceGroup": "更新分组",
-            "enabled": true,
-            "weight": 20,
-            "loginUi": r#"[{"name":"口令","type":"password"},{"name":"自定义密钥","type":"text"},{"name":"昵称","type":"text"}]"#,
-            "loginUrl": "function save(){ return 'ok'; }"
-        }
-    ])
+
+    // JSON rules must be rejected with Validation error
+    let json_err = src_crud
+        .import_sources(
+            &admin,
+            r#"[{"bookSourceName":"Legacy","bookSourceUrl":"https://legacy.example"}]"#,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(json_err, DomainError::Validation(_)));
+
+    let v1_code = r#"
+export default definePlugin({
+  id: "dup.book",
+  name: "同批重复源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://dup.example",
+  weight: 10,
+  settings: [
+    { key: "apiKey", label: "密钥", type: "password", default: "" },
+    { key: "nickname", label: "昵称", type: "text", default: "默认" }
+  ],
+  async search() { return []; }
+});
+"#
     .to_string();
-    let report = src_crud.import_sources(&admin, &dup_batch).await.unwrap();
-    assert_eq!(report.imported_count, 1);
-    assert_eq!(src_crud.list_sources(&admin).await.unwrap().len(), 1);
+    let v2_code = r#"
+export default definePlugin({
+  id: "dup.book",
+  name: "同批重复源",
+  version: "1.1.0",
+  domain: "book",
+  baseUrl: "https://dup.example",
+  group: "更新分组",
+  weight: 20,
+  settings: [
+    { key: "apiKey", label: "密钥", type: "password", default: "" },
+    { key: "nickname", label: "昵称", type: "text", default: "默认" }
+  ],
+  async search() { return []; }
+});
+"#
+    .to_string();
+
+    let first_report = src_crud
+        .import_sources_list(&admin, &[v1_code.clone(), v1_code.clone()])
+        .await
+        .unwrap();
+    assert_eq!(first_report.imported_count, 1);
+    assert_eq!(first_report.updated_count, 0);
+
+    let report = src_crud.import_sources(&admin, &v2_code).await.unwrap();
+    assert_eq!(report.imported_count, 0);
+    assert_eq!(report.updated_count, 1);
     let sid = report.sources[0].id;
+    assert_eq!(report.sources[0].group_name, "更新分组");
+    assert_eq!(report.sources[0].weight, 20);
 
-    assert!(
-        src_crud
-            .update_source(
-                &admin,
-                sid,
-                UpdateBookSourceInput {
-                    raw_json: Some(dup_batch.clone()),
-                    ..Default::default()
-                },
-            )
-            .await
-            .is_err()
-    );
-
-    let long_var = "x".repeat(500);
-    let updated = src_crud
+    let patched = src_crud
         .update_source(
             &admin,
             sid,
@@ -1649,24 +1757,23 @@ async fn source_consistency_dedup_raw_json_sync_variable_and_credential_masking(
                 enabled: Some(false),
                 weight: Some(77),
                 group_name: Some("精校组".into()),
-                variable: Some(long_var.clone()),
-                ..Default::default()
+                content: None,
             },
         )
         .await
         .unwrap();
-    assert_eq!(updated.variable_preview.chars().count(), 240);
-    let full_var = src_crud.get_source_variable(&admin, sid).await.unwrap();
-    assert_eq!(full_var, long_var);
+    assert!(!patched.enabled);
+    assert_eq!(patched.weight, 77);
+    assert_eq!(patched.group_name, "精校组");
 
-    // Per-user isolation: member cannot see or mutate admin's plugin, and owns their own copy
+    // Strict per-user isolation: member cannot touch admin's plugin
     assert!(src_crud.list_sources(&member).await.unwrap().is_empty());
     assert!(matches!(
         src_crud.get_source(&member, sid).await,
         Err(DomainError::NotFound(_))
     ));
     assert!(matches!(
-        src_crud.get_source_variable(&member, sid).await,
+        src_crud.export_source(&member, sid).await,
         Err(DomainError::NotFound(_))
     ));
     assert!(matches!(
@@ -1679,115 +1786,55 @@ async fn source_consistency_dedup_raw_json_sync_variable_and_credential_masking(
         src_crud.delete_source(&member, sid).await,
         Err(DomainError::NotFound(_))
     ));
-    assert!(matches!(
-        online_svc
-            .run_login_action(&member, sid, HashMap::new(), None)
-            .await,
-        Err(DomainError::NotFound(_))
-    ));
 
-    let member_report = src_crud.import_sources(&member, &dup_batch).await.unwrap();
+    let member_report = src_crud.import_sources(&member, &v2_code).await.unwrap();
     assert_eq!(member_report.imported_count, 1);
     let member_sid = member_report.sources[0].id;
     assert_ne!(member_sid, sid);
-    src_crud
-        .update_source(
-            &member,
-            member_sid,
-            UpdateBookSourceInput {
-                variable: Some("member-var".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        src_crud
-            .get_source_variable(&member, member_sid)
-            .await
-            .unwrap(),
-        "member-var"
-    );
-    let member_login = online_svc
-        .run_login_action(
-            &member,
-            member_sid,
-            HashMap::from([("昵称".into(), "成员甲".into())]),
-            Some("save()".to_string()),
-        )
-        .await
-        .unwrap();
-    assert_eq!(member_login.result, "ok");
     src_crud.delete_source(&member, member_sid).await.unwrap();
     assert!(src_crud.list_sources(&member).await.unwrap().is_empty());
     assert_eq!(src_crud.list_sources(&admin).await.unwrap().len(), 1);
 
-    let exported_single: serde_json::Value =
-        serde_json::from_str(&src_crud.export_source_json(&admin, sid).await.unwrap()).unwrap();
-    assert_eq!(exported_single["enabled"], false);
-    assert_eq!(exported_single["weight"], 77);
-    assert_eq!(exported_single["bookSourceGroup"], "精校组");
-
-    let exported_batch: Vec<serde_json::Value> = serde_json::from_str(
-        &src_crud
-            .export_sources_batch_json(&admin, vec![sid, sid, sid])
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(exported_batch.len(), 1);
-
-    let login1 = online_svc
-        .run_login_action(
+    // Password settings masking & placeholder preservation
+    let updated_settings = src_crud
+        .update_plugin_settings(
             &admin,
             sid,
             HashMap::from([
-                ("口令".into(), "secret-pass".into()),
-                ("自定义密钥".into(), "api-key-999".into()),
-                ("昵称".into(), "小明".into()),
+                ("apiKey".into(), serde_json::json!("secret-key-999")),
+                ("nickname".into(), serde_json::json!("小明")),
             ]),
-            Some("save()".to_string()),
         )
         .await
         .unwrap();
     assert_eq!(
-        login1.source.login_info.get("口令").map(String::as_str),
-        Some("••••••••")
+        updated_settings.settings_values.get("apiKey"),
+        Some(&serde_json::json!("••••••••"))
     );
     assert_eq!(
-        login1
-            .source
-            .login_info
-            .get("自定义密钥")
-            .map(String::as_str),
-        Some("••••••••")
-    );
-    assert_eq!(
-        login1.source.login_info.get("昵称").map(String::as_str),
-        Some("小明")
+        updated_settings.settings_values.get("nickname"),
+        Some(&serde_json::json!("小明"))
     );
 
-    let login2 = online_svc
-        .run_login_action(
+    let updated_again = src_crud
+        .update_plugin_settings(
             &admin,
             sid,
-            HashMap::from([("口令".into(), "••••••••".into())]),
-            Some(
-                "source.getLoginInfoMap()['口令'] + ':' + source.getLoginInfoMap()['自定义密钥']"
-                    .to_string(),
-            ),
+            HashMap::from([
+                ("apiKey".into(), serde_json::json!("••••••••")),
+                ("nickname".into(), serde_json::json!("小红")),
+            ]),
         )
         .await
         .unwrap();
-    assert_eq!(login2.result, "secret-pass:api-key-999");
-
-    let _ = src_crud.reorder_sources(&admin, vec![sid]).await.unwrap();
-    let after_reorder: serde_json::Value =
-        serde_json::from_str(&src_crud.export_source_json(&admin, sid).await.unwrap()).unwrap();
-    assert_eq!(after_reorder["weight"], 10);
     assert_eq!(
-        src_crud.get_source_variable(&admin, sid).await.unwrap(),
-        long_var
+        updated_again.settings_values.get("nickname"),
+        Some(&serde_json::json!("小红"))
+    );
+    let raw_rec = src_crud.load_owned_source(&admin, sid).await.unwrap();
+    assert_eq!(
+        raw_rec.runtime_state.settings.get("apiKey"),
+        Some(&serde_json::json!("secret-key-999"))
     );
 }
 
@@ -1822,21 +1869,33 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
     });
 
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_large = serde_json::json!({
-        "bookSourceName": "大目录调试源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "ruleBookInfo": {
-            "name": "<js>result.name</js>",
-            "tocUrl": format!("<js>'http://{addr}/toc-510'</js>")
-        },
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
+    let base = format!("http://{addr}");
+    let raw_large = format!(
+        r##"
+export default definePlugin({{
+  id: "debug.large",
+  name: "大目录调试源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}",
+  async search() {{ return []; }},
+  async getBookInfo() {{
+    return {{ name: "DataUrl书", tocUrl: "{base}/toc-510" }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#toc li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
     let large_id = online_svc
         .sources()
         .import_sources(&admin, &raw_large)
@@ -1845,16 +1904,12 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
         .sources[0]
         .id;
 
-    let b64 = base64::Engine::encode(
-        &base64::engine::general_purpose::STANDARD,
-        r#"{"name":"DataUrl书"}"#,
-    );
     let report_large = online_svc
         .test_source(
             &admin,
             large_id,
             SourceTestInput {
-                keyword: Some(format!("data:;base64,{b64}")),
+                keyword: Some(format!("{base}/book/large")),
                 mode: SourceTestMode::Full,
                 chapter_index: Some(505),
                 ..Default::default()
@@ -1875,21 +1930,32 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
             .contains("章节正文编号505")
     );
 
-    let raw_vol = serde_json::json!({
-        "bookSourceName": "空链接目录源",
-        "bookSourceUrl": format!("http://{addr}#vol"),
-        "ruleBookInfo": {
-            "name": "<js>'测试书'</js>",
-            "tocUrl": format!("<js>'http://{addr}/toc-vol-only'</js>")
-        },
-        "ruleToc": {
-            "chapterList": "#toc li a",
-            "chapterName": "text",
-            "chapterUrl": "href"
-        },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
+    let raw_vol = format!(
+        r##"
+export default definePlugin({{
+  id: "debug.vol",
+  name: "空链接目录源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}#vol",
+  async search() {{ return []; }},
+  async getBookInfo() {{
+    return {{ name: "测试书", tocUrl: "{base}/toc-vol-only" }};
+  }},
+  async getToc(ctx, {{ tocUrl }}) {{
+    const html = ctx.http.get(tocUrl).text;
+    return ctx.html.selectList(html, "#toc li").map(el => ({{
+      title: ctx.html.selectText(el, "a@text"),
+      url: ctx.html.selectText(el, "a@href")
+    }}));
+  }},
+  async getChapterContent(ctx, {{ chapterUrl }}) {{
+    const html = ctx.http.get(chapterUrl).text;
+    return ctx.html.selectText(html, "#body@html");
+  }}
+}});
+"##
+    );
     let vol_id = online_svc
         .sources()
         .import_sources(&admin, &raw_vol)
@@ -1902,7 +1968,7 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
             &admin,
             vol_id,
             SourceTestInput {
-                book_url: Some(format!("data:;base64,{b64}")),
+                book_url: Some(format!("{base}/book/vol")),
                 mode: SourceTestMode::Full,
                 ..Default::default()
             },
@@ -1920,13 +1986,21 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
             .any(|s| s.stage == "content" && !s.ok)
     );
 
-    let raw_fail = serde_json::json!({
-        "bookSourceName": "失败保留日志源",
-        "bookSourceUrl": format!("http://{addr}#fail"),
-        "searchUrl": "<js>java.log('TRACE_BEFORE_BOOM'); throw new Error('boom');</js>",
-        "ruleSearch": { "bookList": ".x" }
-    })
-    .to_string();
+    let raw_fail = format!(
+        r#"
+export default definePlugin({{
+  id: "debug.fail",
+  name: "失败保留日志源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "{base}#fail",
+  async search(ctx) {{
+    ctx.log("TRACE_BEFORE_BOOM");
+    throw new Error("boom");
+  }}
+}});
+"#
+    );
     let fail_id = online_svc
         .sources()
         .import_sources(&admin, &raw_fail)
@@ -1959,7 +2033,6 @@ async fn test_source_debugger_edge_cases_diagnostics_large_toc_empty_urls_and_da
 
     server_handle.abort();
 }
-
 #[tokio::test]
 async fn concurrent_track_online_book_creates_single_book_and_delete_cleans_locks() {
     let mock_app = Router::new().route(
@@ -1976,13 +2049,8 @@ async fn concurrent_track_online_book_creates_single_book_and_delete_cleans_lock
     });
 
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_src = serde_json::json!({
-        "bookSourceName": "并发建书源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
+    let raw_src =
+        build_toc_content_book_plugin("track.conc", "并发建书源", &format!("http://{addr}"), None);
     let sid = online_svc
         .sources()
         .import_sources(&admin, &raw_src)
@@ -2067,13 +2135,8 @@ async fn sync_tracked_epub_preserves_dirty_flag_when_chapter_arrives_concurrentl
     });
 
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
-    let raw_src = serde_json::json!({
-        "bookSourceName": "同步竞态源",
-        "bookSourceUrl": format!("http://{addr}"),
-        "ruleToc": { "chapterList": "#toc li a", "chapterName": "text", "chapterUrl": "href" },
-        "ruleContent": { "content": "id.body@html" }
-    })
-    .to_string();
+    let raw_src =
+        build_toc_content_book_plugin("sync.race", "同步竞态源", &format!("http://{addr}"), None);
     let sid = online_svc
         .sources()
         .import_sources(&admin, &raw_src)
@@ -2129,112 +2192,119 @@ async fn sync_tracked_epub_preserves_dirty_flag_when_chapter_arrives_concurrentl
 }
 
 #[tokio::test]
-async fn login_action_supports_clearing_variable_cache_cookie_and_concurrent_same_host_cookies() {
+async fn contract_auth_supports_clearing_storage_cookie_and_concurrent_same_host_cookies() {
     let (_tmp, admin, online_svc) = setup_test_online_service().await;
     let src_crud = online_svc.sources();
-    let raw_src = serde_json::json!({
-        "bookSourceName": "状态清理与Cookie并发源",
-        "bookSourceUrl": "https://book-probe.test",
-        "ruleSearch": { "bookList": "$.list", "name": "$.name", "bookUrl": "$.url" }
-    })
-    .to_string();
+    let raw_src = r#"
+export default definePlugin({
+  id: "auth.probe",
+  name: "状态清理与Cookie并发源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://book-probe.test",
+  auth: {
+    cookie: {
+      async login(ctx, { cookie }) {
+        if (cookie.startsWith("SAME:")) {
+          ctx.cookies.set("https://same-host.test", cookie.slice(5));
+        } else {
+          ctx.storage.set("k1", "v1");
+          ctx.cookies.set("https://book-probe.test", cookie);
+        }
+        return { ok: true };
+      }
+    },
+    async getProfile(ctx) {
+      const ck = ctx.cookies.get("https://same-host.test");
+      const probeCk = ctx.cookies.get("https://book-probe.test");
+      const k1 = ctx.storage.get("k1");
+      return {
+        loggedIn: true,
+        message: JSON.stringify({ k1: k1 || null, probeCk, ck })
+      };
+    },
+    async logout(ctx) {
+      ctx.storage.remove("k1");
+      ctx.cookies.remove("https://book-probe.test");
+    }
+  },
+  async search() { return []; }
+});
+"#;
     let sid = src_crud
-        .import_sources(&admin, &raw_src)
+        .import_sources(&admin, raw_src)
         .await
         .unwrap()
         .sources[0]
         .id;
 
-    online_svc
-        .run_login_action(
+    src_crud
+        .run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some(
-                "source.setVariable('BOOK_NONEMPTY');\
-                 cache.put('k1', 'v1');\
-                 cookie.setCookie('https://book-probe.test', 'a=1; b=2');\
-                 'ok'"
-                    .into(),
-            ),
+            PluginAuthActionRequest::CookieLogin {
+                cookie: "a=1; b=2".into(),
+            },
+            HttpClientConfig::default(),
         )
         .await
         .unwrap();
-    assert_eq!(
-        src_crud.get_source_variable(&admin, sid).await.unwrap(),
-        "BOOK_NONEMPTY"
-    );
 
-    online_svc
-        .run_login_action(
+    src_crud
+        .run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some(
-                "source.setVariable('');\
-                 cache.delete('k1');\
-                 cookie.removeCookie('https://book-probe.test');\
-                 'cleared'"
-                    .into(),
-            ),
+            PluginAuthActionRequest::Logout,
+            HttpClientConfig::default(),
         )
         .await
         .unwrap();
-    let check_res = online_svc
-        .run_login_action(
+
+    let status_res = src_crud
+        .run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some(
-                "JSON.stringify({\
-                    v: source.getVariable(),\
-                    k1: cache.get('k1'),\
-                    ck: cookie.getCookie('https://book-probe.test')\
-                })"
-                .into(),
-            ),
+            PluginAuthActionRequest::Status,
+            HttpClientConfig::default(),
         )
         .await
         .unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&check_res.result).unwrap();
-    assert_eq!(parsed["v"], "");
-    assert!(parsed["k1"].is_null());
-    assert_eq!(parsed["ck"], "");
-    assert_eq!(src_crud.get_source_variable(&admin, sid).await.unwrap(), "");
+    let msg_json: serde_json::Value =
+        serde_json::from_str(status_res.profile.unwrap().message.as_deref().unwrap()).unwrap();
+    assert!(msg_json["k1"].is_null());
+    assert_eq!(msg_json["probeCk"], "");
 
     let (r1, r2) = tokio::join!(
-        online_svc.run_login_action(
+        src_crud.run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some("cookie.setCookie('https://same-host.test', 'kA=valA'); 'a'".into()),
+            PluginAuthActionRequest::CookieLogin {
+                cookie: "SAME:kA=valA".into(),
+            },
+            HttpClientConfig::default(),
         ),
-        online_svc.run_login_action(
+        src_crud.run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some("cookie.setCookie('https://same-host.test', 'kB=valB'); 'b'".into()),
+            PluginAuthActionRequest::CookieLogin {
+                cookie: "SAME:kB=valB".into(),
+            },
+            HttpClientConfig::default(),
         ),
     );
     r1.unwrap();
     r2.unwrap();
-    let cookie_check = online_svc
-        .run_login_action(
+
+    let merged_status = src_crud
+        .run_plugin_auth(
             &admin,
             sid,
-            HashMap::new(),
-            Some("cookie.getCookie('https://same-host.test')".into()),
+            PluginAuthActionRequest::Status,
+            HttpClientConfig::default(),
         )
         .await
         .unwrap();
-    assert!(
-        cookie_check.result.contains("kA=valA"),
-        "expected kA=valA to survive, got: {}",
-        cookie_check.result
-    );
-    assert!(
-        cookie_check.result.contains("kB=valB"),
-        "expected kB=valB to survive, got: {}",
-        cookie_check.result
-    );
+    let merged_msg = merged_status.profile.unwrap().message.unwrap();
+    assert!(merged_msg.contains("kA=valA"), "got: {merged_msg}");
+    assert!(merged_msg.contains("kB=valB"), "got: {merged_msg}");
 }

@@ -410,14 +410,10 @@ impl XMediaApp {
         if bindings_table_created {
             backfill_admin_bindings(users_repo.as_ref(), &bindings, &backfill_batches).await?;
         }
-        migrate_legacy_sources_to_first_admin(&db, users_repo.as_ref(), plugins_repo.as_ref())
-            .await?;
 
         let _ = opts.allow_private_ips;
 
         let gateway_state = GatewayState {
-            db,
-            plugins_repo,
             auth: auth.clone(),
             libraries: libraries.clone(),
             libraries_repo,
@@ -675,71 +671,6 @@ async fn backfill_admin_bindings(
         total_bound,
         "completed one-time upgrade backfill for user_media_bindings"
     );
-    Ok(())
-}
-
-pub(crate) async fn migrate_all_legacy_sources_to_user(
-    db: &Db,
-    plugins_repo: &dyn UserPluginRepository,
-    owner_user_id: uuid::Uuid,
-) -> DomainResult<usize> {
-    #[allow(unused_mut)]
-    let mut migrated = 0usize;
-    #[cfg(feature = "book")]
-    {
-        let mut db_clone = db.clone();
-        migrated +=
-            xmedia_book::migrate_legacy_book_sources(&mut db_clone, owner_user_id, plugins_repo)
-                .await?;
-    }
-    #[cfg(feature = "comic")]
-    {
-        let mut db_clone = db.clone();
-        migrated +=
-            xmedia_comic::migrate_legacy_comic_sources(&mut db_clone, owner_user_id, plugins_repo)
-                .await?;
-    }
-    #[cfg(feature = "music")]
-    {
-        let mut db_clone = db.clone();
-        migrated +=
-            xmedia_music::migrate_legacy_music_sources(&mut db_clone, owner_user_id, plugins_repo)
-                .await?;
-    }
-    #[cfg(feature = "video")]
-    {
-        let mut db_clone = db.clone();
-        migrated +=
-            xmedia_video::migrate_legacy_video_sources(&mut db_clone, owner_user_id, plugins_repo)
-                .await?;
-    }
-    let _ = (db, plugins_repo, owner_user_id);
-    if migrated > 0 {
-        tracing::info!(
-            owner_user_id = %owner_user_id,
-            migrated,
-            "migrated legacy global sources into isolated user_plugins"
-        );
-    }
-    Ok(migrated)
-}
-
-async fn migrate_legacy_sources_to_first_admin(
-    db: &Db,
-    users_repo: &dyn UserRepository,
-    plugins_repo: &dyn UserPluginRepository,
-) -> anyhow::Result<()> {
-    let first_admin = users_repo
-        .list_all()
-        .await
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?
-        .into_iter()
-        .find(|u| u.role.is_admin());
-    if let Some(admin) = first_admin {
-        migrate_all_legacy_sources_to_user(db, plugins_repo, admin.id.0)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    }
     Ok(())
 }
 

@@ -17,7 +17,7 @@ use crate::application::online::helpers::{
 use crate::application::online::{BookOnlineService, DOWNLOAD_STATE_PERSIST_BATCH};
 use crate::domain::book::{BookId, BookSource};
 use crate::domain::online::{
-    BookJsContext, ChapterJsContext, LegadoBookSource, OnlineChapterItem, PackBookMetadata,
+    BookJsContext, BookPluginSpec, ChapterJsContext, OnlineChapterItem, PackBookMetadata,
     PackChapterInput, TrackedChapterFile,
 };
 
@@ -64,8 +64,8 @@ impl BookOnlineService {
             }
         };
         let parsed_source =
-            match <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                &src_rec.raw_json,
+            match <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+                &src_rec.raw_source,
             ) {
                 Ok(p) => Arc::new(p),
                 Err(e) => {
@@ -430,7 +430,6 @@ impl BookOnlineService {
                                     input.source_id,
                                     &last_persisted_state,
                                     snap.clone(),
-                                    false,
                                 )
                                 .await
                                 .is_ok()
@@ -450,12 +449,7 @@ impl BookOnlineService {
         if final_snap != last_persisted_state
             && let Err(err) = self
                 .sources
-                .persist_runtime_state_with_base(
-                    input.source_id,
-                    &last_persisted_state,
-                    final_snap,
-                    false,
-                )
+                .persist_runtime_state_with_base(input.source_id, &last_persisted_state, final_snap)
                 .await
         {
             tracing::warn!(source_id = %input.source_id, error = %err, "failed to persist final download runtime state");

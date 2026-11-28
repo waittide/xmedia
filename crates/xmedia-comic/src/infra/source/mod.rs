@@ -1,9 +1,7 @@
-pub mod engine;
-pub mod session;
+mod engine;
 
 #[cfg(test)]
 mod tests;
 
 pub use engine::{ComicSourceEngine, SourceCallError, SourceCallOutput};
-pub use session::{ReusableComicContext, ReusableComicSession};
-pub use xmedia_source::{http, js_runtime, rule};
+pub use xmedia_source::{html, http, js_runtime};

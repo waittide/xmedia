@@ -9,7 +9,7 @@ use xmedia_source::crud::SourceRecord;
 use xmedia_source::http::HttpClientConfig;
 
 use crate::domain::online::{
-    BookJsContext, ChapterJsContext, ExecutionDiagnostics, LegadoBookSource,
+    BookJsContext, BookPluginSpec, ChapterJsContext, ExecutionDiagnostics,
 };
 
 use super::dto::{
@@ -46,8 +46,8 @@ impl BookOnlineService {
             let engine = Arc::clone(&self.engine);
             let kw_owned = kw.to_string();
             let parsed_res =
-                <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+                    &rec.raw_source,
                 );
             let sid = rec.id;
             let sname = rec.name.clone();
@@ -130,7 +130,7 @@ impl BookOnlineService {
                         if out.state != prev_state
                             && let Err(err) = self
                                 .sources
-                                .persist_runtime_state_with_base(sid, &prev_state, out.state, false)
+                                .persist_runtime_state_with_base(sid, &prev_state, out.state)
                                 .await
                         {
                             tracing::warn!(source_id = %sid, error = %err, "failed to persist source runtime state after search");
@@ -173,8 +173,8 @@ impl BookOnlineService {
         include_logs: bool,
     ) -> DomainResult<OnlineBookDetailResponseDto> {
         let source_id = rec.id;
-        let parsed = <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -229,7 +229,7 @@ impl BookOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after fetch_book_info");
@@ -246,63 +246,12 @@ impl BookOnlineService {
         })
     }
 
-    pub(super) fn validate_caller_http_url(raw: &str, raw_json: &str) -> DomainResult<String> {
+    pub(super) fn validate_caller_http_url(raw: &str, raw_source: &str) -> DomainResult<String> {
         let base =
-            <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(raw_json)
+            <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(raw_source)
                 .ok()
-                .map(|s| s.book_source_url);
+                .map(|s| s.manifest.base_url);
         xmedia_source::http::resolve_literal_http_url(raw, base.as_deref())
-    }
-
-    pub(super) fn validate_caller_source_url(raw: &str, raw_json: &str) -> DomainResult<String> {
-        const MAX_DATA_URL_BYTES: usize = 256 * 1024;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err(DomainError::Validation("URL 不能为空".to_string()));
-        }
-
-        if trimmed
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
-        {
-            let parsed_src =
-                <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    raw_json,
-                )
-                .ok();
-            if !parsed_src
-                .as_ref()
-                .is_some_and(LegadoBookSource::supports_data_pseudo_urls)
-            {
-                return Err(DomainError::Validation(
-                    "该接口不接受 data: URL".to_string(),
-                ));
-            }
-            if trimmed.len() > MAX_DATA_URL_BYTES {
-                return Err(DomainError::Validation(
-                    "data: URL 长度超出限制".to_string(),
-                ));
-            }
-            let parsed_url = xmedia_source::http::parse_legado_url(trimmed);
-            if parsed_url.options.method.is_some()
-                || parsed_url.options.headers.is_some()
-                || parsed_url.options.body.is_some()
-                || parsed_url.options.web_view.is_some()
-            {
-                return Err(DomainError::Validation(
-                    "data: URL 不允许携带 HTTP 请求配置选项".to_string(),
-                ));
-            }
-            match xmedia_source::http::try_resolve_data_url(&parsed_url) {
-                Some(Ok(_)) => return Ok(trimmed.to_string()),
-                Some(Err(err)) => return Err(DomainError::Validation(err)),
-                None => {
-                    return Err(DomainError::Validation("无效的 data: URL".to_string()));
-                }
-            }
-        }
-
-        Self::validate_caller_http_url(trimmed, raw_json)
     }
 
     pub async fn fetch_book_info(
@@ -313,13 +262,13 @@ impl BookOnlineService {
         fallback_hint: Option<BookJsContext>,
     ) -> DomainResult<OnlineBookDetailResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_book_url = Self::validate_caller_source_url(book_url, &rec.raw_json)?;
+        let clean_book_url = Self::validate_caller_http_url(book_url, &rec.raw_source)?;
         if let Some(ref hint) = fallback_hint {
             if !hint.book_url.trim().is_empty() {
-                Self::validate_caller_source_url(&hint.book_url, &rec.raw_json)?;
+                Self::validate_caller_http_url(&hint.book_url, &rec.raw_source)?;
             }
             if !hint.toc_url.trim().is_empty() {
-                Self::validate_caller_source_url(&hint.toc_url, &rec.raw_json)?;
+                Self::validate_caller_http_url(&hint.toc_url, &rec.raw_source)?;
             }
         }
         self.fetch_book_info_internal(rec, &clean_book_url, fallback_hint, actor.role.is_admin())
@@ -334,8 +283,8 @@ impl BookOnlineService {
         include_logs: bool,
     ) -> DomainResult<OnlineTocResponseDto> {
         let source_id = rec.id;
-        let parsed = <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -390,7 +339,7 @@ impl BookOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after fetch_toc");
@@ -414,12 +363,12 @@ impl BookOnlineService {
         book_ctx: BookJsContext,
     ) -> DomainResult<OnlineTocResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_toc_url = Self::validate_caller_source_url(toc_url, &rec.raw_json)?;
+        let clean_toc_url = Self::validate_caller_http_url(toc_url, &rec.raw_source)?;
         if !book_ctx.book_url.trim().is_empty() {
-            Self::validate_caller_source_url(&book_ctx.book_url, &rec.raw_json)?;
+            Self::validate_caller_http_url(&book_ctx.book_url, &rec.raw_source)?;
         }
         if !book_ctx.toc_url.trim().is_empty() {
-            Self::validate_caller_source_url(&book_ctx.toc_url, &rec.raw_json)?;
+            Self::validate_caller_http_url(&book_ctx.toc_url, &rec.raw_source)?;
         }
         self.fetch_toc_internal(rec, &clean_toc_url, book_ctx, actor.role.is_admin())
             .await
@@ -454,8 +403,8 @@ impl BookOnlineService {
             }
         }
 
-        let parsed = <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -512,7 +461,7 @@ impl BookOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after fetch_chapter_content");
@@ -549,15 +498,15 @@ impl BookOnlineService {
         force_refresh: bool,
     ) -> DomainResult<OnlineContentResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_chapter_url = Self::validate_caller_source_url(chapter_url, &rec.raw_json)?;
+        let clean_chapter_url = Self::validate_caller_http_url(chapter_url, &rec.raw_source)?;
         if !book_ctx.book_url.trim().is_empty() {
-            Self::validate_caller_source_url(&book_ctx.book_url, &rec.raw_json)?;
+            Self::validate_caller_http_url(&book_ctx.book_url, &rec.raw_source)?;
         }
         if !book_ctx.toc_url.trim().is_empty() {
-            Self::validate_caller_source_url(&book_ctx.toc_url, &rec.raw_json)?;
+            Self::validate_caller_http_url(&book_ctx.toc_url, &rec.raw_source)?;
         }
         if !chapter_ctx.url.trim().is_empty() {
-            Self::validate_caller_source_url(&chapter_ctx.url, &rec.raw_json)?;
+            Self::validate_caller_http_url(&chapter_ctx.url, &rec.raw_source)?;
         }
         self.fetch_chapter_content_internal(
             rec,
@@ -595,13 +544,13 @@ impl BookOnlineService {
                 None => self.sources.load_source(sid).await?,
             };
             if let Ok(spec) =
-                <LegadoBookSource as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+                    &rec.raw_source,
                 )
             {
                 headers =
                     spec.build_image_headers_with_cookies(&rec.runtime_state.cookies, trimmed);
-                source_url = Some(spec.book_source_url);
+                source_url = Some(spec.manifest.base_url);
             }
         }
 

@@ -81,7 +81,7 @@ impl ComicOnlineService {
             .load_source_for_actor(actor, input.source_id)
             .await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 

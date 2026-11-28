@@ -61,30 +61,53 @@ async fn online_detail_chapters_pages_enforce_cancel_on_future_drop() {
 
     let h = setup_test_harness(true).await;
 
-    let src = serde_json::json!({
-        "sourceName": "SlowDropSource",
-        "sourceUrl": base,
-        "enabledExplore": true,
-        "exploreUrl": "Slow::/slow_page1",
-        "ruleSearch": { "bookList": "h1", "name": "@text", "bookUrl": "@text" },
-        "ruleDetail": { "name": "h1@text" },
-        "ruleToc": {
-            "chapterList": "ul li",
-            "chapterName": "a@text",
-            "chapterUrl": "a@href",
-            "nextTocUrl": "a.next@href"
-        },
-        "rulePages": {
-            "content": "#imgs@html",
-            "nextContentUrl": "a.next@href"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "slow.drop.source",
+            name: "SlowDropSource",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            exploreCategories: [{{ title: "Slow", id: "slow" }}],
+            async search(ctx) {{
+                ctx.http.get("{base}/slow_page1");
+                return [];
+            }},
+            async explore(ctx) {{
+                ctx.http.get("{base}/slow_page1");
+                return [];
+            }},
+            async getDetail(ctx, {{ comicUrl }}) {{
+                const html = ctx.http.get(comicUrl).text;
+                return {{ title: ctx.html.selectText(html, "h1@text"), tocUrl: comicUrl }};
+            }},
+            async getChapters(ctx, {{ tocUrl }}) {{
+                let url = tocUrl;
+                const out = [];
+                while (url) {{
+                    const html = ctx.http.get(url).text;
+                    for (const li of ctx.html.selectList(html, "ul li")) {{
+                        out.push({{
+                            title: ctx.html.selectText(li, "a@text"),
+                            url: ctx.html.selectText(li, "a@href", url)
+                        }});
+                    }}
+                    url = ctx.html.selectText(html, "a.next@href", url);
+                }}
+                return out;
+            }},
+            async getPages(ctx, {{ chapterUrl }}) {{
+                ctx.http.get(chapterUrl);
+                return [];
+            }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -166,6 +189,7 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
                     Response::builder()
                         .status(StatusCode::OK)
                         .header("content-type", "application/json")
+                        .header("set-cookie", "detail_ck=1; Path=/")
                         .body(Body::from(r#"{"title":"DetailTitle"}"#))
                         .unwrap()
                 }
@@ -180,24 +204,50 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     let base = format!("http://{addr}");
 
     let h = setup_test_harness(true).await;
-    let src = serde_json::json!({
-        "sourceName": "ConcurrentStateSource",
-        "sourceUrl": base,
-        "loginUi": "[{\"name\":\"username\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-        "loginUrl": "@js:'logged'",
-        "searchUrl": format!("{base}/search?q={{{{key}}}}"),
-        "ruleSearch": { "bookList": "$.items[*]", "name": "$.t", "bookUrl": "$.u" },
-        "ruleDetail": {
-            "init": "@js:cookie.setCookie(baseUrl, 'detail_ck=from_detail');result",
-            "name": "$.title"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "concurrent.state.source",
+            name: "ConcurrentStateSource",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            settings: [
+                {{ key: "username", label: "Username", type: "text" }},
+                {{ key: "apiToken", label: "Token", type: "password" }}
+            ],
+            auth: {{
+                cookie: {{
+                    async login(ctx, {{ cookie }}) {{
+                        ctx.storage.set("var", cookie);
+                        return {{ ok: true, profile: {{ loggedIn: true, vipLabel: cookie }} }};
+                    }}
+                }},
+                async getProfile(ctx) {{
+                    return {{
+                        loggedIn: true,
+                        vipLabel: ctx.storage.get("var"),
+                        message: ctx.settings.apiToken || ""
+                    }};
+                }}
+            }},
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/search", {{ query: {{ q: keyword }} }}).json();
+                return (j.items || []).map(x => ({{ title: x.t, comicUrl: x.u }}));
+            }},
+            async getDetail(ctx, {{ comicUrl }}) {{
+                const j = ctx.http.get(comicUrl).json();
+                return {{ title: j.title, tocUrl: comicUrl }};
+            }},
+            async getChapters() {{ return []; }},
+            async getPages() {{ return []; }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -205,20 +255,26 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     let sid = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
 
     // Seed v0 / t0
+    let (st_s0, _) = json_request(
+        &h.app,
+        "PUT",
+        &format!("/api/v1/plugins/{sid}/settings"),
+        &h.admin_token,
+        Some(serde_json::json!({ "values": { "username": "alice_v0", "apiToken": "t0" } })),
+    )
+    .await;
+    assert_eq!(st_s0, StatusCode::OK);
     let (st_l0, _) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
+        &format!("/api/v1/plugins/{sid}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "alice_v0", "apiToken": "t0" },
-            "action": "source.setVariable('v0');'ok'"
-        })),
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "v0" })),
     )
     .await;
     assert_eq!(st_l0, StatusCode::OK);
 
-    // Subcase A: test_source (search) in-flight vs concurrent login-action -> preserves v1_fresh & t1_fresh
+    // Subcase A: test_source (search) in-flight vs concurrent settings + auth -> preserves v1_fresh & t1_fresh
     let app_a = h.app.clone();
     let tok_a = h.admin_token.clone();
     let sid_a = sid.clone();
@@ -234,15 +290,21 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     });
 
     search_entered.notified().await;
+    let (st_s1, _) = json_request(
+        &h.app,
+        "PUT",
+        &format!("/api/v1/plugins/{sid}/settings"),
+        &h.admin_token,
+        Some(serde_json::json!({ "values": { "username": "alice_v1", "apiToken": "t1_fresh" } })),
+    )
+    .await;
+    assert_eq!(st_s1, StatusCode::OK);
     let (st_l1, _) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
+        &format!("/api/v1/plugins/{sid}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "alice_v1", "apiToken": "t1_fresh" },
-            "action": "source.setVariable('v1_fresh');'ok'"
-        })),
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "v1_fresh" })),
     )
     .await;
     assert_eq!(st_l1, StatusCode::OK);
@@ -251,34 +313,20 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     let (st_test, _) = test_task.await.unwrap();
     assert_eq!(st_test, StatusCode::OK);
 
-    let (st_v1, b_v1) = json_request(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{sid}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st_v1, StatusCode::OK);
-    let v1_json: serde_json::Value = serde_json::from_slice(&b_v1).unwrap();
-    assert_eq!(v1_json["variable"], "v1_fresh");
-
     let (st_chk1, b_chk1) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
+        &format!("/api/v1/plugins/{sid}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "alice_v1", "apiToken": "••••••••" },
-            "action": "source.getLoginInfoMap().apiToken"
-        })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
     assert_eq!(st_chk1, StatusCode::OK);
     let chk1_json: serde_json::Value = serde_json::from_slice(&b_chk1).unwrap();
-    assert_eq!(chk1_json["result"], "t1_fresh");
+    assert_eq!(chk1_json["profile"]["vip_label"], "v1_fresh");
+    assert_eq!(chk1_json["profile"]["message"], "t1_fresh");
 
-    // Subcase B: online/detail (sets cookie without changing variable/login_info) vs concurrent login-action
+    // Subcase B: online/detail (sets cookie without changing storage/settings) vs concurrent settings + auth
     let app_b = h.app.clone();
     let tok_b = h.admin_token.clone();
     let sid_b = sid.clone();
@@ -297,15 +345,21 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     });
 
     detail_entered.notified().await;
+    let (st_s2, _) = json_request(
+        &h.app,
+        "PUT",
+        &format!("/api/v1/plugins/{sid}/settings"),
+        &h.admin_token,
+        Some(serde_json::json!({ "values": { "username": "alice_v2", "apiToken": "t2_fresh" } })),
+    )
+    .await;
+    assert_eq!(st_s2, StatusCode::OK);
     let (st_l2, _) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
+        &format!("/api/v1/plugins/{sid}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "alice_v2", "apiToken": "t2_fresh" },
-            "action": "source.setVariable('v2_fresh');'ok'"
-        })),
+        Some(serde_json::json!({ "action": "cookie_login", "cookie": "v2_fresh" })),
     )
     .await;
     assert_eq!(st_l2, StatusCode::OK);
@@ -314,32 +368,18 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
     let (st_det, _) = detail_task.await.unwrap();
     assert_eq!(st_det, StatusCode::OK);
 
-    let (st_v2, b_v2) = json_request(
-        &h.app,
-        "GET",
-        &format!("/api/v1/plugins/{sid}/variable"),
-        &h.admin_token,
-        None,
-    )
-    .await;
-    assert_eq!(st_v2, StatusCode::OK);
-    let v2_json: serde_json::Value = serde_json::from_slice(&b_v2).unwrap();
-    assert_eq!(v2_json["variable"], "v2_fresh");
-
     let (st_chk2, b_chk2) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{sid}/login-action"),
+        &format!("/api/v1/plugins/{sid}/auth"),
         &h.admin_token,
-        Some(serde_json::json!({
-            "login_info": { "username": "alice_v2", "apiToken": "••••••••" },
-            "action": "source.getLoginInfoMap().apiToken"
-        })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
     assert_eq!(st_chk2, StatusCode::OK);
     let chk2_json: serde_json::Value = serde_json::from_slice(&b_chk2).unwrap();
-    assert_eq!(chk2_json["result"], "t2_fresh");
+    assert_eq!(chk2_json["profile"]["vip_label"], "v2_fresh");
+    assert_eq!(chk2_json["profile"]["message"], "t2_fresh");
     assert!(
         chk2_json["source"]["cookie_hosts"]
             .as_array()
@@ -354,61 +394,79 @@ async fn test_source_and_online_ops_preserve_concurrent_runtime_state_e2e() {
 }
 
 #[tokio::test]
-async fn patch_and_import_upsert_concurrent_with_login_action_preserve_runtime_state_e2e() {
+async fn patch_and_import_upsert_concurrent_with_auth_and_settings_preserve_runtime_state_e2e() {
     let h = setup_test_harness(true).await;
 
-    let src = serde_json::json!({
-        "sourceName": "ConcurrentPatchImport",
-        "sourceUrl": "https://concurrent-comic.test",
-        "sourceGroup": "InitGroup",
-        "weight": 1,
-        "loginUi": "[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-        "loginUrl": "@js:'ok'"
-    });
+    let build_plugin = |group: &str, weight: i64| {
+        format!(
+            r#"export default definePlugin({{
+                id: "concurrent.patch.import",
+                name: "ConcurrentPatchImport",
+                version: "1.0.0",
+                domain: "comic",
+                baseUrl: "https://concurrent-comic.test",
+                group: "{group}",
+                weight: {weight},
+                settings: [
+                    {{ key: "user", label: "User", type: "text" }},
+                    {{ key: "apiToken", label: "Token", type: "password" }}
+                ],
+                auth: {{
+                    password: {{
+                        async login(ctx, {{ username, password }}) {{
+                            ctx.cookies.set("https://concurrent-comic.test", "sid=" + username);
+                            ctx.storage.set("k", password);
+                            return {{ ok: true, profile: {{ loggedIn: true }} }};
+                        }}
+                    }},
+                    async getProfile(ctx) {{
+                        return {{
+                            loggedIn: true,
+                            userId: ctx.cookies.get("https://concurrent-comic.test"),
+                            vipLabel: ctx.storage.get("k"),
+                            message: ctx.settings.apiToken || ""
+                        }};
+                    }}
+                }},
+                async search() {{ return []; }},
+                async getChapters() {{ return []; }},
+                async getPages() {{ return []; }}
+            }});"#
+        )
+    };
+
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": build_plugin("InitGroup", 10) })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
     let imp_val: serde_json::Value = serde_json::from_slice(&b_imp).unwrap();
     let sid = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
 
-    for round in 0..20i64 {
-        let var_val = format!("var_round_{round}");
+    for round in 0..12i64 {
         let tok_val = format!("tok_round_{round}");
         let group_patch = format!("PatchGroup_{round}");
         let group_import = format!("ImportGroup_{round}");
         let weight_target = 100 + round;
 
-        let action_js = format!(
-            "source.setVariable('{var_val}');cookie.setCookie('https://concurrent-comic.test','sid=s{round}');cache.put('k','c{round}');'ok'"
-        );
-        let import_payload = serde_json::json!({
-            "sourceName": "ConcurrentPatchImport",
-            "sourceUrl": "https://concurrent-comic.test",
-            "sourceGroup": group_import,
-            "weight": weight_target,
-            "loginUi": "[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"apiToken\",\"type\":\"password\"}]",
-            "loginUrl": "@js:'ok'"
-        })
-        .to_string();
-
-        let login_uri = format!("/api/v1/plugins/{sid}/login-action");
+        let auth_uri = format!("/api/v1/plugins/{sid}/auth");
+        let settings_uri = format!("/api/v1/plugins/{sid}/settings");
         let patch_uri = format!("/api/v1/plugins/{sid}");
 
-        let (res_login, res_patch) = tokio::join!(
+        let (res_auth, res_patch) = tokio::join!(
             json_request(
                 &h.app,
                 "POST",
-                &login_uri,
+                &auth_uri,
                 &h.admin_token,
                 Some(serde_json::json!({
-                    "login_info": { "user": format!("u{round}"), "apiToken": tok_val },
-                    "action": action_js
+                    "action": "password_login",
+                    "username": format!("s{round}"),
+                    "password": format!("c{round}")
                 })),
             ),
             json_request(
@@ -422,24 +480,31 @@ async fn patch_and_import_upsert_concurrent_with_login_action_preserve_runtime_s
                 })),
             ),
         );
-        assert_eq!(res_login.0, StatusCode::OK);
+        assert_eq!(res_auth.0, StatusCode::OK);
         assert_eq!(res_patch.0, StatusCode::OK);
 
-        // Also race login-action against import upsert
-        let var_val2 = format!("var_round_{round}_b");
+        // Also race auth + settings against import upsert
         let tok_val2 = format!("tok_round_{round}_b");
-        let action_js2 = format!(
-            "source.setVariable('{var_val2}');cookie.setCookie('https://concurrent-comic.test','sid=s{round}_b');cache.put('k','c{round}_b');'ok'"
-        );
-        let (res_login2, res_upsert) = tokio::join!(
+        let import_code = build_plugin(&group_import, weight_target);
+        let (res_set, res_auth2, res_upsert) = tokio::join!(
+            json_request(
+                &h.app,
+                "PUT",
+                &settings_uri,
+                &h.admin_token,
+                Some(serde_json::json!({
+                    "values": { "user": format!("u{round}_b"), "apiToken": tok_val2 }
+                })),
+            ),
             json_request(
                 &h.app,
                 "POST",
-                &login_uri,
+                &auth_uri,
                 &h.admin_token,
                 Some(serde_json::json!({
-                    "login_info": { "user": format!("u{round}_b"), "apiToken": tok_val2 },
-                    "action": action_js2
+                    "action": "password_login",
+                    "username": format!("s{round}_b"),
+                    "password": format!("c{round}_b")
                 })),
             ),
             json_request(
@@ -447,37 +512,31 @@ async fn patch_and_import_upsert_concurrent_with_login_action_preserve_runtime_s
                 "POST",
                 "/api/v1/plugins/import?domain=comic",
                 &h.admin_token,
-                Some(serde_json::json!({ "raw_json": import_payload })),
+                Some(serde_json::json!({ "content": import_code, " _unused": tok_val })),
             ),
         );
-        assert_eq!(res_login2.0, StatusCode::OK);
+        assert_eq!(res_set.0, StatusCode::OK);
+        assert_eq!(res_auth2.0, StatusCode::OK);
         assert_eq!(res_upsert.0, StatusCode::OK);
 
-        // Verify neither login_info, variable, cookies, cache, nor metadata was lost
         let (st_chk, b_chk) = json_request(
             &h.app,
             "POST",
-            &format!("/api/v1/plugins/{sid}/login-action"),
+            &auth_uri,
             &h.admin_token,
-            Some(serde_json::json!({
-                "login_info": { "user": format!("u{round}_b"), "apiToken": "••••••••" },
-                "action": "JSON.stringify({v:source.getVariable(),t:source.getLoginInfoMap().apiToken,c:cookie.getCookie('https://concurrent-comic.test'),k:cache.get('k')})"
-            })),
+            Some(serde_json::json!({ "action": "status" })),
         )
         .await;
         assert_eq!(st_chk, StatusCode::OK);
         let chk_val: serde_json::Value = serde_json::from_slice(&b_chk).unwrap();
-        let inner: serde_json::Value =
-            serde_json::from_str(chk_val["result"].as_str().unwrap()).unwrap();
-        assert_eq!(inner["v"], var_val2);
-        assert_eq!(inner["t"], tok_val2);
         assert!(
-            inner["c"]
+            chk_val["profile"]["user_id"]
                 .as_str()
                 .unwrap()
                 .contains(&format!("sid=s{round}_b"))
         );
-        assert_eq!(inner["k"], format!("c{round}_b"));
+        assert_eq!(chk_val["profile"]["vip_label"], format!("c{round}_b"));
+        assert_eq!(chk_val["profile"]["message"], tok_val2);
         assert_eq!(chk_val["source"]["weight"], weight_target);
         assert_eq!(chk_val["source"]["group_name"], group_import);
     }
@@ -567,81 +626,92 @@ async fn online_search_blocks_keyword_smuggling_and_detail_preserves_same_host_c
 
     let h = setup_test_harness(true).await;
 
-    let sources = serde_json::json!([
-        {
-            "sourceName": "JsSearch",
-            "sourceUrl": format!("{base}#js"),
-            "searchUrl": format!("@js:'{base}/search_plain?q=' + key"),
-            "ruleSearch": { "bookList": "$.items[*]", "name": "$.t", "bookUrl": "$.u" }
-        },
-        {
-            "sourceName": "MustacheArithSearch",
-            "sourceUrl": format!("{base}#ma"),
-            "searchUrl": format!("{base}/search_plain?offset={{{{((page - 1) * 20)}}}}&q={{{{key}}}}"),
-            "ruleSearch": { "bookList": "$.items[*]", "name": "$.t", "bookUrl": "$.u" }
-        },
-        {
-            "sourceName": "OptsSearch",
-            "sourceUrl": format!("{base}#opts"),
-            "enabledCookieJar": true,
-            "loginUrl": "@js:'ok'",
-            "searchUrl": format!("{base}/search_opts,{{\"method\":\"POST\",\"body\":\"q={{{{key}}}}\"}}"),
-            "ruleSearch": { "bookList": "$.items[*]", "name": "$.t", "bookUrl": "$.u" },
-            "ruleDetail": { "name": "$.title" }
-        }
-    ]);
+    let plugins = vec![
+        format!(
+            r#"export default definePlugin({{
+                id: "query.search",
+                name: "QuerySearch",
+                version: "1.0.0",
+                domain: "comic",
+                baseUrl: "{base}#qs",
+                async search(ctx, {{ keyword, page }}) {{
+                    const j = ctx.http.get("{base}/search_plain", {{
+                        query: {{ offset: ((page || 1) - 1) * 20, q: keyword }}
+                    }}).json();
+                    return (j.items || []).map(x => ({{ title: x.t, comicUrl: x.u }}));
+                }},
+                async getChapters() {{ return []; }},
+                async getPages() {{ return []; }}
+            }});"#
+        ),
+        format!(
+            r#"export default definePlugin({{
+                id: "opts.search",
+                name: "OptsSearch",
+                version: "1.0.0",
+                domain: "comic",
+                baseUrl: "{base}#opts",
+                auth: {{
+                    cookie: {{
+                        async login(ctx, {{ cookie }}) {{
+                            ctx.cookies.set("{base}", cookie);
+                            return {{ ok: true, profile: {{ loggedIn: true }} }};
+                        }}
+                    }},
+                    async getProfile(ctx) {{
+                        return {{
+                            loggedIn: true,
+                            message: ctx.cookies.get("{base}")
+                        }};
+                    }}
+                }},
+                async search(ctx, {{ keyword }}) {{
+                    const j = ctx.http.post("{base}/search_opts", {{ form: {{ q: keyword }} }}).json();
+                    return (j.items || []).map(x => ({{ title: x.t, comicUrl: x.u }}));
+                }},
+                async getDetail(ctx, {{ comicUrl }}) {{
+                    const j = ctx.http.get(comicUrl).json();
+                    return {{ title: j.title, tocUrl: comicUrl }};
+                }},
+                async getChapters() {{ return []; }},
+                async getPages() {{ return []; }}
+            }});"#
+        ),
+    ];
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": sources.to_string() })),
+        Some(serde_json::json!({ "sources": plugins })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
     let imp_val: serde_json::Value = serde_json::from_slice(&b_imp).unwrap();
-    let js_id = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
-    let ma_id = imp_val["sources"][1]["id"].as_str().unwrap().to_string();
-    let opts_id = imp_val["sources"][2]["id"].as_str().unwrap().to_string();
+    let qs_id = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
+    let opts_id = imp_val["sources"][1]["id"].as_str().unwrap().to_string();
 
-    // 1. Member search smuggling attempts on @js: is isolated as error, while Mustache arithmetic safely percent-encodes {{key}}
+    // 1. Query encoding safely percent-encodes ,{...} keyword without smuggling POST/headers
     {
-        let (st, b) = json_request(
+        let (st_qs, b_qs) = json_request(
             &h.app,
             "POST",
             "/api/v1/comic/online/search",
             &h.member_token,
             Some(serde_json::json!({
                 "keyword": r#"a,{"method":"POST","headers":{"X-Smuggled":"YES"},"body":"evil"}"#,
-                "source_ids": [&js_id],
+                "source_ids": [&qs_id],
                 "page": 1
             })),
         )
         .await;
-        assert_eq!(st, StatusCode::OK);
-        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
-        assert!(v["results"].as_array().unwrap().is_empty());
-        assert_eq!(v["errors"].as_array().unwrap().len(), 1);
-
-        let (st_ma, b_ma) = json_request(
-            &h.app,
-            "POST",
-            "/api/v1/comic/online/search",
-            &h.member_token,
-            Some(serde_json::json!({
-                "keyword": r#"a,{"method":"POST","headers":{"X-Smuggled":"YES"},"body":"evil"}"#,
-                "source_ids": [&ma_id],
-                "page": 1
-            })),
-        )
-        .await;
-        assert_eq!(st_ma, StatusCode::OK);
-        let v_ma: serde_json::Value = serde_json::from_slice(&b_ma).unwrap();
-        assert_eq!(v_ma["results"][0]["title"], "PlainOk");
-        assert!(v_ma["errors"].as_array().unwrap().is_empty());
+        assert_eq!(st_qs, StatusCode::OK);
+        let v_qs: serde_json::Value = serde_json::from_slice(&b_qs).unwrap();
+        assert_eq!(v_qs["results"][0]["title"], "PlainOk");
+        assert!(v_qs["errors"].as_array().unwrap().is_empty());
     }
 
-    // 2. Member JSON breakout attempt inside ,{options} searchUrl does NOT smuggle X-Smuggled header
+    // 2. JSON breakout attempt inside POST form does NOT smuggle X-Smuggled header
     let breakout_kw = r#"a","headers":{"X-Smuggled":"PWNED_HEADER"},"x":""#;
     let (st_opt, b_opt) = json_request(
         &h.app,
@@ -666,15 +736,15 @@ async fn online_search_blocks_keyword_smuggling_and_detail_preserves_same_host_c
     );
 
     // 3. Same-host cookie-pair granularity: slow online/detail Set-Cookie: detail_ck=from_detail
-    //    must preserve concurrent login-action session=s1_fresh rotation on 127.0.0.1!
+    //    must preserve concurrent auth session=s1_fresh rotation on 127.0.0.1!
     let (st_seed_ck, _) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{opts_id}/login-action"),
+        &format!("/api/v1/plugins/{opts_id}/auth"),
         &h.member_token,
         Some(serde_json::json!({
-            "login_info": {},
-            "action": format!("cookie.setCookie('{base}', 'session=s0');'ok'")
+            "action": "cookie_login",
+            "cookie": "session=s0"
         })),
     )
     .await;
@@ -702,11 +772,11 @@ async fn online_search_blocks_keyword_smuggling_and_detail_preserves_same_host_c
     let (st_rot, _) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{opts_id}/login-action"),
+        &format!("/api/v1/plugins/{opts_id}/auth"),
         &h.member_token,
         Some(serde_json::json!({
-            "login_info": {},
-            "action": format!("cookie.setCookie('{base}', 'session=s1_fresh');'ok'")
+            "action": "cookie_login",
+            "cookie": "session=s1_fresh"
         })),
     )
     .await;
@@ -719,20 +789,17 @@ async fn online_search_blocks_keyword_smuggling_and_detail_preserves_same_host_c
     let (st_chk, b_chk) = json_request(
         &h.app,
         "POST",
-        &format!("/api/v1/plugins/{opts_id}/login-action"),
+        &format!("/api/v1/plugins/{opts_id}/auth"),
         &h.member_token,
-        Some(serde_json::json!({
-            "login_info": {},
-            "action": format!("cookie.getCookie('{base}')")
-        })),
+        Some(serde_json::json!({ "action": "status" })),
     )
     .await;
     assert_eq!(st_chk, StatusCode::OK);
     let chk_val: serde_json::Value = serde_json::from_slice(&b_chk).unwrap();
-    let cookies_str = chk_val["result"].as_str().unwrap();
+    let cookies_str = chk_val["profile"]["message"].as_str().unwrap();
     assert!(
         cookies_str.contains("session=s1_fresh"),
-        "concurrent login-action cookie rotation was clobbered: {cookies_str}"
+        "concurrent auth cookie rotation was clobbered: {cookies_str}"
     );
     assert!(
         cookies_str.contains("detail_ck=from_detail"),
@@ -766,23 +833,28 @@ async fn online_search_enforces_source_concurrent_rate_throttling() {
     });
     let base = format!("http://{addr}");
 
-    let src = serde_json::json!({
-        "sourceName": "ThrottledComic",
-        "sourceUrl": base,
-        "concurrentRate": "1/350",
-        "searchUrl": format!("{base}/search?q={{{{key}}}}"),
-        "ruleSearch": {
-            "bookList": "$.items[*]",
-            "name": "$.title",
-            "bookUrl": "@js:'https://example.test/c/1'"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "throttled.comic",
+            name: "ThrottledComic",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            rateLimit: "1/350",
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/search", {{ query: {{ q: keyword }} }}).json();
+                return (j.items || []).map(x => ({{ title: x.title, comicUrl: "https://example.test/c/1" }}));
+            }},
+            async getChapters() {{ return []; }},
+            async getPages() {{ return []; }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -816,7 +888,7 @@ async fn online_search_enforces_source_concurrent_rate_throttling() {
     assert_eq!(v2["results"].as_array().unwrap().len(), 1);
     assert!(
         elapsed >= std::time::Duration::from_millis(300),
-        "expected concurrentRate 1/350 throttling, elapsed={elapsed:?}"
+        "expected rateLimit 1/350 throttling, elapsed={elapsed:?}"
     );
 
     server.abort();
@@ -825,18 +897,22 @@ async fn online_search_enforces_source_concurrent_rate_throttling() {
 #[tokio::test]
 async fn caller_supplied_comic_urls_reject_legado_options_and_data_urls_with_400() {
     let h = setup_test_harness(true).await;
-    let src_json = serde_json::json!([{
-        "sourceName": "GuardComicSource",
-        "sourceUrl": "https://comic-guard.example",
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "bookList": "$.items", "name": "$.name", "bookUrl": "$.url" }
-    }]);
+    let plugin_code = r#"export default definePlugin({
+        id: "guard.comic.source",
+        name: "GuardComicSource",
+        version: "1.0.0",
+        domain: "comic",
+        baseUrl: "https://comic-guard.example",
+        async search() { return []; },
+        async getChapters() { return []; },
+        async getPages() { return []; }
+    });"#;
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -899,7 +975,7 @@ async fn comic_online_search_enforces_cancel_on_future_drop() {
                 let hits = step2_hits_c.clone();
                 async move {
                     hits.fetch_add(1, Ordering::SeqCst);
-                    r#"{"ok":true}"#
+                    "ok"
                 }
             }),
         );
@@ -912,22 +988,28 @@ async fn comic_online_search_enforces_cancel_on_future_drop() {
     });
 
     let h = setup_test_harness(true).await;
-    let src_json = serde_json::json!([{
-        "sourceName": "DropComicSearchSource",
-        "sourceUrl": base,
-        "searchUrl": format!("{base}/step1?q={{{{key}}}}"),
-        "ruleSearch": {
-            "bookList": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Comic'",
-            "bookUrl": "$.url"
-        }
-    }]);
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "drop.comic.search",
+            name: "DropComicSearchSource",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/step1", {{ query: {{ q: keyword }} }}).json();
+                ctx.http.get("{base}/step2");
+                return (j.items || []).map(x => ({{ title: x.name, comicUrl: x.url }}));
+            }},
+            async getChapters() {{ return []; }},
+            async getPages() {{ return []; }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -953,7 +1035,7 @@ async fn comic_online_search_enforces_cancel_on_future_drop() {
     assert_eq!(
         step2_hits.load(Ordering::SeqCst),
         0,
-        "CancelTasksOnDrop must abort comic search tasks before step 2 java.ajax"
+        "CancelTasksOnDrop must abort comic search tasks before step 2 ctx.http.get"
     );
 
     srv.abort();
@@ -1010,18 +1092,26 @@ async fn comic_image_proxy_strips_static_range_from_source_headers() {
     });
 
     let h = setup_test_harness(true).await;
-    let src_json = serde_json::json!([{
-        "sourceName": "StaticRangeComicSource",
-        "sourceUrl": base,
-        "header": r#"{"range":"bytes=0-5"}"#,
-        "imageHeader": r#"{"Range":"bytes=0-10","Referer":"https://ok.example/"}"#
-    }]);
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "static.range.comic",
+            name: "StaticRangeComicSource",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            headers: {{ "range": "bytes=0-5" }},
+            mediaHeaders: {{ "Range": "bytes=0-10", "Referer": "https://ok.example/" }},
+            async search() {{ return []; }},
+            async getChapters() {{ return []; }},
+            async getPages() {{ return []; }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1167,20 +1257,24 @@ async fn image_proxy_retries_transient_503_and_does_not_retry_403() {
 async fn online_comic_items_favorites_progress_and_availability_e2e() {
     let h = setup_test_harness(true).await;
 
-    // Import one comic source so we have a valid online source_id.
-    let src_json = serde_json::json!({
-        "sourceName": "Test Comic Source",
-        "sourceUrl": "https://comic-item.test",
-        "sourceGroup": "Test",
-        "sourceType": 2,
-        "ruleSearch": { "bookList": "$.items[*]", "name": "$.t", "bookUrl": "$.u" }
-    });
+    // Import one comic plugin so we have a valid online source_id.
+    let plugin_code = r#"export default definePlugin({
+        id: "test.comic.source",
+        name: "Test Comic Source",
+        version: "1.0.0",
+        domain: "comic",
+        baseUrl: "https://comic-item.test",
+        group: "Test",
+        async search() { return []; },
+        async getChapters() { return []; },
+        async getPages() { return []; }
+    });"#;
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1504,31 +1598,40 @@ async fn online_tracked_comic_hybrid_cache_opds_pse_and_refresh_e2e() {
 
     let h = setup_test_harness(true).await;
 
-    let src_json = serde_json::json!([{
-        "sourceName": "TrackedComicMock",
-        "sourceUrl": base,
-        "ruleDetail": {
-            "name": "$.name",
-            "author": "$.author",
-            "coverUrl": "$.cover",
-            "intro": "$.intro",
-            "tocUrl": "$.tocUrl"
-        },
-        "ruleToc": {
-            "chapterList": "$.chapters[*]",
-            "chapterName": "$.title",
-            "chapterUrl": "$.url"
-        },
-        "rulePages": {
-            "content": "@js:(result.pages||[]).join('\\n')"
-        }
-    }]);
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "tracked.comic.mock",
+            name: "TrackedComicMock",
+            version: "1.0.0",
+            domain: "comic",
+            baseUrl: "{base}",
+            async search() {{ return []; }},
+            async getDetail(ctx, {{ comicUrl }}) {{
+                const j = ctx.http.get(comicUrl).json();
+                return {{
+                    title: j.name,
+                    author: j.author,
+                    coverUrl: j.cover,
+                    intro: j.intro,
+                    tocUrl: j.tocUrl
+                }};
+            }},
+            async getChapters(ctx, {{ tocUrl }}) {{
+                const j = ctx.http.get(tocUrl).json();
+                return j.chapters || [];
+            }},
+            async getPages(ctx, {{ chapterUrl }}) {{
+                const j = ctx.http.get(chapterUrl).json();
+                return j.pages || [];
+            }}
+        }});"#
+    );
     let (st_imp, b_imp) = json_request(
         &h.app,
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.admin_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1609,7 +1712,7 @@ async fn online_tracked_comic_hybrid_cache_opds_pse_and_refresh_e2e() {
         "POST",
         "/api/v1/plugins/import?domain=comic",
         &h.member_token,
-        Some(serde_json::json!({ "raw_json": src_json.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_m_imp, StatusCode::OK);

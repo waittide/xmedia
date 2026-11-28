@@ -286,14 +286,6 @@ pub trait VideoSourceEnginePort: Send + Sync {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoPlayResult>, SourceCallError>;
 
-    fn run_login_action_sync(
-        &self,
-        source: &VideoSourceSpec,
-        state: SourceRuntimeState,
-        login_info: HashMap<String, String>,
-        action: Option<&str>,
-    ) -> Result<SourceCallOutput<String>, String>;
-
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()
     }

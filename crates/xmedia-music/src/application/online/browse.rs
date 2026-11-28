@@ -129,7 +129,7 @@ impl MusicOnlineService {
             let kw_owned = kw.to_string();
             let parsed_res =
                 <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                    &rec.raw_source,
                 );
             let sid = rec.id;
             let sname = rec.name.clone();
@@ -243,7 +243,7 @@ impl MusicOnlineService {
                     if out.state != prev_state {
                         let _ = self
                             .sources
-                            .persist_runtime_state_with_base(sid, &prev_state, out.state, false)
+                            .persist_runtime_state_with_base(sid, &prev_state, out.state)
                             .await;
                     }
                     for t in out.diagnostics.toasts {
@@ -291,7 +291,7 @@ impl MusicOnlineService {
     ) -> DomainResult<OnlineMusicExploreResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -360,7 +360,7 @@ impl MusicOnlineService {
         if out.state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await;
         }
 

@@ -33,7 +33,7 @@ impl ComicOnlineService {
             .load_source_for_actor(actor, source_id)
             .await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let clean_comic_url = resolve_literal_http_url(comic_url, Some(&parsed.source_url))?;
@@ -160,7 +160,7 @@ impl ComicOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .source_crud
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(
@@ -217,7 +217,7 @@ impl ComicOnlineService {
             .load_source_for_actor(actor, source_id)
             .await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let clean_toc_url = resolve_literal_http_url(toc_url, Some(&parsed.source_url))?;
@@ -285,7 +285,7 @@ impl ComicOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .source_crud
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(
@@ -320,7 +320,7 @@ impl ComicOnlineService {
             .load_source_for_actor(actor, source_id)
             .await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         let clean_chapter_url = resolve_literal_http_url(chapter_url, Some(&parsed.source_url))?;
@@ -398,7 +398,7 @@ impl ComicOnlineService {
         if out.state != prev_state_cmp
             && let Err(err) = self
                 .source_crud
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await
         {
             tracing::warn!(

@@ -17,8 +17,6 @@ pub type UpdateVideoSourceInput = xmedia_source::crud::UpdateSourceInput;
 pub type BatchVideoSourceAction = xmedia_source::crud::BatchSourceAction;
 pub type BatchVideoSourcesInput = xmedia_source::crud::BatchSourcesInput;
 pub type BatchVideoSourcesReportDto = xmedia_source::crud::BatchSourcesReportDto;
-pub type LoginActionResponseDto =
-    xmedia_source::crud::LoginActionResponseDto<VideoSourceSummaryDto>;
 pub type VideoSourceTestStepDto = xmedia_source::crud::SourceTestStepDto;
 
 #[derive(Debug, Clone, Default, Deserialize)]

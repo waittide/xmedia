@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
-use xmedia_source::crud::infer_plugin_domain;
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::model::{ExecutionDiagnostics, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
@@ -226,7 +225,7 @@ fn load_v2_file(path: &Path) -> anyhow::Result<(String, PluginV2Manifest)> {
         .with_context(|| format!("failed reading plugin file {}", path.display()))?;
     if !is_js_plugin_source(&raw) {
         bail!(
-            "{} is not a Plugin v2 JavaScript module (use `plugin check` to validate JSON rule files)",
+            "{} is not a valid Plugin v2 JavaScript module (expected `export default definePlugin({{ ... }})`)",
             path.display()
         );
     }
@@ -235,32 +234,12 @@ fn load_v2_file(path: &Path) -> anyhow::Result<(String, PluginV2Manifest)> {
 }
 
 pub fn check_plugin_file(path: &Path) -> anyhow::Result<serde_json::Value> {
-    let raw = std::fs::read_to_string(path)
-        .with_context(|| format!("failed reading plugin file {}", path.display()))?;
-    if is_js_plugin_source(&raw) {
-        let manifest = inspect_js_plugin_manifest(&raw).map_err(|e| anyhow::anyhow!(e))?;
-        return Ok(serde_json::json!({
-            "ok": true,
-            "format": "js_module",
-            "domain": manifest.domain.as_str(),
-            "manifest": manifest,
-        }));
-    }
-
-    let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
-    let val: serde_json::Value =
-        serde_json::from_str(trimmed).context("invalid JSON syntax in rule plugin")?;
-    let count = match &val {
-        serde_json::Value::Array(arr) => arr.len(),
-        serde_json::Value::Object(_) => 1,
-        _ => bail!("JSON rule plugin must be an object or array of objects"),
-    };
-    let domain = infer_plugin_domain(trimmed).map(|d| d.as_str());
+    let (_, manifest) = load_v2_file(path)?;
     Ok(serde_json::json!({
         "ok": true,
-        "format": "json_rule",
-        "domain": domain,
-        "entry_count": count,
+        "format": "js_module",
+        "domain": manifest.domain.as_str(),
+        "manifest": manifest,
     }))
 }
 
@@ -718,5 +697,14 @@ export default definePlugin({
         })
         .unwrap();
         assert_eq!(stream_out["format"], "flac");
+
+        let json_path = dir.path().join("legacy.json");
+        std::fs::write(
+            &json_path,
+            r#"[{"sourceName":"Legacy","sourceUrl":"https://example.com"}]"#,
+        )
+        .unwrap();
+        let err = execute_plugin_command(PluginCommand::Check { file: json_path }).unwrap_err();
+        assert!(err.to_string().contains("definePlugin"));
     }
 }

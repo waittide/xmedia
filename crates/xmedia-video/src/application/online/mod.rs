@@ -21,7 +21,7 @@ pub(super) use xmedia_source::concurrency::{
     AsyncLockMap, CancelOnDrop, CancelTasksOnDrop, weak_lock,
 };
 use xmedia_source::crud::{SourceCrudService, SourceRecord};
-use xmedia_source::model::{ConcurrentRateSpec, SourceCallError};
+use xmedia_source::model::ConcurrentRateSpec;
 use xmedia_source::rate_limit::{RateLimiterMap, acquire_source_rate_slot};
 
 use crate::application::ingest::VideoIngestService;
@@ -31,7 +31,7 @@ use crate::application::ports::{
 use crate::application::projector::VideoProjector;
 use crate::application::shows::VideoShowService;
 use crate::domain::id::VideoId;
-use crate::domain::online::{ExecutionDiagnostics, SourceRuntimeState, VideoSourceSpec};
+use crate::domain::online::{SourceRuntimeState, VideoSourceSpec};
 use crate::domain::repository::VideoCatalogRepository;
 
 pub use dto::*;
@@ -125,7 +125,7 @@ impl VideoOnlineService {
     ) -> DomainResult<HashMap<String, String>> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let spec = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         Ok(spec.build_media_headers(target_url, None))
@@ -139,7 +139,7 @@ impl VideoOnlineService {
     ) -> DomainResult<HashMap<String, String>> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let spec = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         Ok(spec.build_media_headers(target_url, Some(&rec.runtime_state.cookies)))
@@ -157,7 +157,7 @@ impl VideoOnlineService {
             return HashMap::new();
         };
         let Ok(spec) = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         ) else {
             return HashMap::new();
         };
@@ -169,42 +169,18 @@ impl VideoOnlineService {
         id: Uuid,
         base_state: &SourceRuntimeState,
         new_state: SourceRuntimeState,
-        allow_login_info_override: bool,
     ) -> DomainResult<()> {
         self.source_crud
-            .persist_runtime_state_with_base(id, base_state, new_state, allow_login_info_override)
+            .persist_runtime_state_with_base(id, base_state, new_state)
             .await
     }
 
     pub async fn import_sources(
         &self,
         actor: &User,
-        raw_json: &str,
+        raw_source: &str,
     ) -> DomainResult<ImportVideoSourcesReportDto> {
-        self.source_crud.import_sources(actor, raw_json).await
-    }
-
-    pub async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        login_info: HashMap<String, String>,
-        action: Option<String>,
-    ) -> DomainResult<LoginActionResponseDto> {
-        let engine = self.engine.clone();
-        self.source_crud
-            .run_login_action_with(
-                actor,
-                id,
-                login_info,
-                action,
-                move |spec, prev_state, merged_login, act| {
-                    engine
-                        .run_login_action_sync(spec, prev_state, merged_login, act)
-                        .map_err(|msg| SourceCallError::new(msg, ExecutionDiagnostics::default()))
-                },
-            )
-            .await
+        self.source_crud.import_sources(actor, raw_source).await
     }
 
     pub(super) async fn acquire_rate_slot(

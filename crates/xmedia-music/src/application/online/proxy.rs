@@ -19,7 +19,7 @@ use crate::domain::online::{
 /// Maximum byte ceiling enforced on proxied online audio streams (`2 GiB`).
 pub const MAX_AUDIO_PROXY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-fn hash_raw_json(raw: &str) -> u64 {
+fn hash_raw_source(raw: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     raw.hash(&mut hasher);
     hasher.finish()
@@ -30,7 +30,7 @@ fn extract_source_headers_from_record(
     target_url: &str,
 ) -> HashMap<String, String> {
     let Ok(spec) =
-        <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(&rec.raw_json)
+        <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(&rec.raw_source)
     else {
         return HashMap::new();
     };
@@ -85,7 +85,7 @@ impl MusicOnlineService {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let cache_key = (
             source_id,
-            hash_raw_json(&rec.raw_json),
+            hash_raw_source(&rec.raw_source),
             format!("{}|{}", cid.unwrap_or(""), tid.unwrap_or("")),
         );
 
@@ -101,7 +101,7 @@ impl MusicOnlineService {
         }
 
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         if !parsed.has_rule(MusicRuleKind::Cover) {
@@ -184,7 +184,7 @@ impl MusicOnlineService {
         if out.state != prev_state_cmp {
             let _ = self
                 .sources
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
                 .await;
         }
 

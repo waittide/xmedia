@@ -9,8 +9,8 @@ use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
 
 use models::{
     MusicAlbumModel, MusicArtistModel, MusicBookmarkModel, MusicPlayQueueModel, MusicPlayStatModel,
-    MusicPlaylistModel, MusicRatingModel, MusicScrobbleModel, MusicSourceRecordModel,
-    MusicStarredModel, MusicTrackModel, MusicTrackTagModel,
+    MusicPlaylistModel, MusicRatingModel, MusicScrobbleModel, MusicStarredModel, MusicTrackModel,
+    MusicTrackTagModel,
 };
 
 pub async fn ensure_music_indexes(db: &mut Db) -> DomainResult<()> {
@@ -35,7 +35,6 @@ pub fn register_music_models(set: &mut ModelSet) {
     <MusicPlayQueueModel as Model>::register(set);
     <MusicBookmarkModel as Model>::register(set);
     <MusicTrackTagModel as Model>::register(set);
-    <MusicSourceRecordModel as Model>::register(set);
 }
 
 pub async fn ensure_music_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
@@ -91,15 +90,6 @@ pub async fn ensure_music_schema(db: &mut Db, database_url: &str) -> DomainResul
     if MusicTrackTagModel::all().limit(1).exec(db).await.is_err() {
         <MusicTrackTagModel as Model>::register(&mut missing);
         labels.push("music_track_tags");
-    }
-    if MusicSourceRecordModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
-        <MusicSourceRecordModel as Model>::register(&mut missing);
-        labels.push("music_sources");
     }
     if !labels.is_empty() {
         let joined = labels.join(", ");

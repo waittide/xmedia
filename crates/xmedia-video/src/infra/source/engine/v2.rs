@@ -6,12 +6,11 @@ use xmedia_source::http::{build_sanitized_headers, resolve_relative_url};
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
 use xmedia_source::plugin_v2::{PluginV2Manifest, PluginV2Runner};
 
-use super::rules::is_http_url;
-use super::{VideoSourceEngine, applecms};
+use super::VideoSourceEngine;
 use crate::domain::online::{
     OnlineVideoCategory, OnlineVideoDetail, OnlineVideoEpisode, OnlineVideoPlayGroup,
     OnlineVideoPlayResult, OnlineVideoSubtitle, OnlineVideoSummary, VideoBrowseOutput,
-    VideoSourceSpec,
+    VideoSourceSpec, infer_stream_type, is_http_url,
 };
 
 fn val_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> Option<String> {
@@ -349,7 +348,7 @@ impl VideoSourceEngine {
                     Default::default(),
                 ));
             }
-            let stype = applecms::infer_stream_type(&resolved_input).to_string();
+            let stype = infer_stream_type(&resolved_input).to_string();
             return Ok(SourceCallOutput {
                 data: OnlineVideoPlayResult {
                     stream_url: resolved_input,
@@ -415,8 +414,7 @@ impl VideoSourceEngine {
                 out.diagnostics,
             ));
         }
-        let stream_type =
-            stype_opt.unwrap_or_else(|| applecms::infer_stream_type(&final_stream).to_string());
+        let stream_type = stype_opt.unwrap_or_else(|| infer_stream_type(&final_stream).to_string());
 
         Ok(SourceCallOutput {
             data: OnlineVideoPlayResult {

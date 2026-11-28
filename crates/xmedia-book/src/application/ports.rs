@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -14,7 +13,7 @@ use xmedia_core::domain::library::Library;
 
 use crate::domain::book::{Book, BookFormat, BookId, BookMetadata};
 use crate::domain::online::{
-    BookJsContext, ChapterJsContext, LegadoBookSource, OnlineBookDetail, OnlineChapterContent,
+    BookJsContext, BookPluginSpec, ChapterJsContext, OnlineBookDetail, OnlineChapterContent,
     OnlineChapterItem, PackBookMetadata, PackChapterInput, SearchBookResult, SourceCallError,
     SourceCallOutput, SourceRuntimeState, TrackedChapterFile, TrackedManifest,
 };
@@ -283,14 +282,14 @@ pub trait BookBatchContextPort: Send + Sync {
 pub trait BookSourceEnginePort: Send + Sync {
     fn prepare_batch_context(
         &self,
-        source: Arc<LegadoBookSource>,
+        source: Arc<BookPluginSpec>,
         initial_state: SourceRuntimeState,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<Arc<dyn BookBatchContextPort>, String>;
 
     fn search_sync_with_control(
         &self,
-        source: &LegadoBookSource,
+        source: &BookPluginSpec,
         state: SourceRuntimeState,
         keyword: &str,
         page: u32,
@@ -300,7 +299,7 @@ pub trait BookSourceEnginePort: Send + Sync {
 
     fn fetch_book_info_sync_with_control(
         &self,
-        source: &LegadoBookSource,
+        source: &BookPluginSpec,
         state: SourceRuntimeState,
         book_url: &str,
         fallback_hint: Option<&BookJsContext>,
@@ -310,7 +309,7 @@ pub trait BookSourceEnginePort: Send + Sync {
 
     fn fetch_toc_sync_with_control(
         &self,
-        source: &LegadoBookSource,
+        source: &BookPluginSpec,
         state: SourceRuntimeState,
         toc_url: &str,
         book_ctx: &BookJsContext,
@@ -321,7 +320,7 @@ pub trait BookSourceEnginePort: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn fetch_chapter_content_sync_with_control(
         &self,
-        source: &LegadoBookSource,
+        source: &BookPluginSpec,
         state: SourceRuntimeState,
         chapter_url: &str,
         book_ctx: &BookJsContext,
@@ -329,14 +328,6 @@ pub trait BookSourceEnginePort: Send + Sync {
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineChapterContent>, SourceCallError>;
-
-    fn run_login_action_sync(
-        &self,
-        source: &LegadoBookSource,
-        state: SourceRuntimeState,
-        login_info: HashMap<String, String>,
-        action_js: Option<&str>,
-    ) -> Result<SourceCallOutput<String>, SourceCallError>;
 
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()

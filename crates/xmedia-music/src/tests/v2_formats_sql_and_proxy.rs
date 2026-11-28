@@ -815,17 +815,34 @@ async fn audio_proxy_requires_enabled_source_and_enforces_2gib_content_length_an
         .await
         .unwrap();
 
+    let enabled_plugin = format!(
+        r#"export default definePlugin({{
+            id: "enabled.src",
+            name: "EnabledSrc",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}",
+            enabled: true,
+            async search() {{ return []; }},
+            async getStream() {{ return null; }}
+        }});"#
+    );
+    let disabled_plugin = format!(
+        r#"export default definePlugin({{
+            id: "disabled.src",
+            name: "DisabledSrc",
+            version: "1.0.0",
+            domain: "music",
+            baseUrl: "{base}#disabled",
+            enabled: false,
+            async search() {{ return []; }},
+            async getStream() {{ return null; }}
+        }});"#
+    );
     let admin_imported = music_services
         .online
         .sources_crud()
-        .import_sources(
-            &admin,
-            &serde_json::json!([
-                { "sourceName": "EnabledSrc", "sourceUrl": base, "enabled": true },
-                { "sourceName": "DisabledSrc", "sourceUrl": base, "enabled": false }
-            ])
-            .to_string(),
-        )
+        .import_sources_list(&admin, &[enabled_plugin.clone(), disabled_plugin])
         .await
         .unwrap();
     let admin_enabled_id = admin_imported.sources[0].id;
@@ -834,13 +851,7 @@ async fn audio_proxy_requires_enabled_source_and_enforces_2gib_content_length_an
     let member_imported = music_services
         .online
         .sources_crud()
-        .import_sources(
-            &member,
-            &serde_json::json!([
-                { "sourceName": "EnabledSrc", "sourceUrl": base, "enabled": true }
-            ])
-            .to_string(),
-        )
+        .import_sources_list(&member, &[enabled_plugin])
         .await
         .unwrap();
     let enabled_id = member_imported.sources[0].id;

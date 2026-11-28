@@ -13,13 +13,12 @@ use std::time::Duration;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
-use xmedia_core::domain::user::User;
 use xmedia_source::crud::SourceCrudService;
 
 use crate::application::catalog::BookCatalogService;
 use crate::application::ports::{BookPackagerPort, BookSourceEnginePort, TrackedBookStorePort};
 use crate::domain::book::BookId;
-use crate::domain::online::LegadoBookSource;
+use crate::domain::online::BookPluginSpec;
 
 pub use dto::*;
 use helpers::{AsyncLockMap, StoredDownloadJob};
@@ -37,7 +36,7 @@ const TRACKED_EPUB_DEBOUNCE: Duration = Duration::from_secs(6);
 const TRACKED_EPUB_IMMEDIATE_BATCH: u32 = 20;
 
 pub struct BookOnlineService {
-    sources: Arc<SourceCrudService<LegadoBookSource>>,
+    sources: Arc<SourceCrudService<BookPluginSpec>>,
     pub(crate) catalog: Arc<BookCatalogService>,
     engine: Arc<dyn BookSourceEnginePort>,
     packager: Arc<dyn BookPackagerPort>,
@@ -55,7 +54,7 @@ pub struct BookOnlineService {
 
 impl BookOnlineService {
     pub fn new(
-        sources: Arc<SourceCrudService<LegadoBookSource>>,
+        sources: Arc<SourceCrudService<BookPluginSpec>>,
         data_dir: &Path,
         catalog: Arc<BookCatalogService>,
         engine: Arc<dyn BookSourceEnginePort>,
@@ -125,7 +124,7 @@ impl BookOnlineService {
         })
     }
 
-    pub fn sources(&self) -> &Arc<SourceCrudService<LegadoBookSource>> {
+    pub fn sources(&self) -> &Arc<SourceCrudService<BookPluginSpec>> {
         &self.sources
     }
 
@@ -140,30 +139,8 @@ impl BookOnlineService {
         self
     }
 
-    /// Executes a `loginUi` / `loginUrl` action via `SourceCrudService::run_login_action_with`.
     pub fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         self.engine.http_config()
-    }
-
-    pub async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        login_info: HashMap<String, String>,
-        action: Option<String>,
-    ) -> DomainResult<LoginActionResponseDto> {
-        let engine = Arc::clone(&self.engine);
-        self.sources
-            .run_login_action_with(
-                actor,
-                id,
-                login_info,
-                action,
-                move |parsed, state, merged_login, act| {
-                    engine.run_login_action_sync(parsed, state, merged_login, act)
-                },
-            )
-            .await
     }
 
     /// Removes in-memory synchronization locks and generation counters for a deleted book.

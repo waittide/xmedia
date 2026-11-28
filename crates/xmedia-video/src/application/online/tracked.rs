@@ -460,7 +460,7 @@ impl VideoOnlineService {
 
         let rec = self.load_source(info.source_id).await?;
         let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
 
@@ -524,7 +524,7 @@ impl VideoOnlineService {
 
         if out.state != prev_state_cmp {
             let _ = self
-                .persist_runtime_state_with_base(info.source_id, &prev_state_cmp, out.state, false)
+                .persist_runtime_state_with_base(info.source_id, &prev_state_cmp, out.state)
                 .await;
         }
 

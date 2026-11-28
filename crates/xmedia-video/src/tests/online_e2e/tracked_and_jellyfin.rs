@@ -40,18 +40,21 @@ struct VodIdsQuery {
 async fn online_video_items_favorites_episode_progress_and_availability_e2e() {
     let (_tmp, app, admin_tok, member_tok) = setup_test_app(true).await;
 
-    let src_json = serde_json::json!({
-        "sourceName": "Test Video Source",
-        "sourceUrl": "https://video-item.test",
-        "sourceGroup": "Test",
-        "sourceType": 1,
-        "apiUrl": "https://video-item.test/api.php/provide/vod"
-    });
+    let plugin_code = r#"export default definePlugin({
+        id: "test.video.source",
+        name: "Test Video Source",
+        version: "1.0.0",
+        domain: "video",
+        baseUrl: "https://video-item.test",
+        group: "Test",
+        async search() { return []; },
+        async getDetail() { return { id: "1", title: "T", playGroups: [] }; }
+    });"#;
     let (st_adm, adm_val) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": plugin_code }),
     )
     .await;
     assert_eq!(st_adm, StatusCode::OK);
@@ -61,7 +64,7 @@ async fn online_video_items_favorites_episode_progress_and_availability_e2e() {
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": plugin_code }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -312,19 +315,39 @@ async fn online_tracked_video_movie_show_play_cache_and_refresh_e2e() {
         axum::serve(listener, mock_router).await.unwrap();
     });
 
-    let source_spec = serde_json::json!({
-        "sourceName": "Mock Tracked Video Source",
-        "sourceUrl": base_url,
-        "apiUrl": format!("{base_url}/api.php/provide/vod/"),
-        "sourceFormat": "applecms_v10",
-        "enabled": true
-    });
+    let plugin_code = format!(
+        r##"export default definePlugin({{
+            id: "mock.tracked.video",
+            name: "Mock Tracked Video Source",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base_url}",
+            async search() {{ return []; }},
+            async getDetail(ctx, {{ vodId }}) {{
+                const j = ctx.http.get("{base_url}/api.php/provide/vod/", {{ query: {{ ids: vodId }} }}).json();
+                const v = (j.list || [])[0] || {{}};
+                const episodes = String(v.vod_play_url || "").split("#").filter(Boolean).map(p => {{
+                    const [name, playUrl] = p.split("$");
+                    return {{ name, playUrl }};
+                }});
+                return {{
+                    id: String(v.vod_id || vodId),
+                    title: v.vod_name || "",
+                    coverUrl: v.vod_pic || null,
+                    year: v.vod_year || null,
+                    area: v.vod_area || null,
+                    intro: v.vod_content || null,
+                    playGroups: [{{ name: v.vod_play_from || "default", episodes }}]
+                }};
+            }}
+        }});"##
+    );
     let (st_imp, imp_val) = send_json_with_method(
         &app,
         "POST",
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        Some(serde_json::json!({ "raw_json": source_spec.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK, "{imp_val}");
@@ -397,7 +420,7 @@ async fn online_tracked_video_movie_show_play_cache_and_refresh_e2e() {
         "POST",
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        Some(serde_json::json!({ "raw_json": source_spec.to_string() })),
+        Some(serde_json::json!({ "content": plugin_code })),
     )
     .await;
     assert_eq!(st_m_imp, StatusCode::OK, "{m_imp_val}");
@@ -750,19 +773,38 @@ async fn jellyfin_api_local_and_online_tracked_video_e2e() {
         axum::serve(listener, mock_router).await.unwrap();
     });
 
-    let src_spec = serde_json::json!({
-        "sourceName": "JF Mock Source",
-        "sourceUrl": base_url,
-        "apiUrl": format!("{base_url}/api.php/provide/vod/"),
-        "sourceFormat": "applecms_v10",
-        "enabled": true
-    });
+    let jf_plugin = format!(
+        r##"export default definePlugin({{
+            id: "jf.mock.source",
+            name: "JF Mock Source",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base_url}",
+            async search() {{ return []; }},
+            async getDetail(ctx, {{ vodId }}) {{
+                const j = ctx.http.get("{base_url}/api.php/provide/vod/", {{ query: {{ ids: vodId }} }}).json();
+                const v = (j.list || [])[0] || {{}};
+                const episodes = String(v.vod_play_url || "").split("#").filter(Boolean).map(p => {{
+                    const [name, playUrl] = p.split("$");
+                    return {{ name, playUrl }};
+                }});
+                return {{
+                    id: String(v.vod_id || vodId),
+                    title: v.vod_name || "",
+                    coverUrl: v.vod_pic || null,
+                    year: v.vod_year || null,
+                    area: v.vod_area || null,
+                    playGroups: [{{ name: v.vod_play_from || "default", episodes }}]
+                }};
+            }}
+        }});"##
+    );
     let (st_imp, imp_val) = send_json_with_method(
         &app,
         "POST",
         "/api/v1/plugins/import?domain=video",
         &admin_session.token,
-        Some(serde_json::json!({ "raw_json": src_spec.to_string() })),
+        Some(serde_json::json!({ "content": jf_plugin })),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);

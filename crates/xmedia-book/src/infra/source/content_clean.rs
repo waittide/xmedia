@@ -2,8 +2,6 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::infra::source::rule::cached_regex;
-
 static RE_COMMENT_IMG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?is)<div\s+rs-native[^>]*>.*?</div>|<img[^>]+(?:data:image/svg\+xml|qtbzs|showCmt|chapter_review_svg)[^>]*>"#,
@@ -22,24 +20,6 @@ static RE_HTML_BREAKS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_HTML_TAGS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<[^>]+>").expect("valid html tags regex"));
-
-pub(super) fn apply_content_replace_regex(content: &str, replace_rule: &str) -> String {
-    let mut out = content.to_string();
-    for line in replace_rule.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some((pat, rep)) = trimmed.strip_prefix("##").and_then(|s| s.split_once("##"))
-            && let Some(re) = cached_regex(pat)
-        {
-            out = re.replace_all(&out, rep).into_owned();
-        } else if let Some(re) = cached_regex(trimmed) {
-            out = re.replace_all(&out, "").into_owned();
-        }
-    }
-    out
-}
 
 pub fn clean_chapter_html_to_text(raw: &str) -> String {
     if raw.trim().is_empty() {

@@ -53,22 +53,26 @@ async fn rule_play_subtitles_jsonpath_and_js_e2e() {
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src_json = serde_json::json!({
-        "sourceName": "Rule Subtitles JSONPath",
-        "sourceUrl": origin,
-        "sourceFormat": "rule",
-        "enabled": true,
-        "rulePlay": {
-            "requestUrl": "{{playUrl}}",
-            "streamUrl": "$.stream",
-            "subtitles": "$.subs"
-        }
-    });
+    let plugin_code = format!(
+        r#"export default definePlugin({{
+            id: "rule.subtitles",
+            name: "Rule Subtitles",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}",
+            async search() {{ return []; }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }},
+            async getPlayInfo(ctx, {{ playUrl }}) {{
+                const j = ctx.http.get(playUrl).json();
+                return {{ streamUrl: j.stream, subtitles: j.subs }};
+            }}
+        }});"#
+    );
     let (st_adm, adm_import) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": plugin_code }),
     )
     .await;
     assert_eq!(st_adm, StatusCode::OK);
@@ -90,7 +94,7 @@ async fn rule_play_subtitles_jsonpath_and_js_e2e() {
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": plugin_code }),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
@@ -158,12 +162,17 @@ async fn hls_proxy_rejects_malformed_playlist_missing_extm3u_header() {
         "/api/v1/plugins/import?domain=video",
         &member_tok,
         serde_json::json!({
-            "raw_json": serde_json::json!({
-                "sourceName": "MalformedHlsSource",
-                "sourceUrl": origin,
-                "apiUrl": format!("{origin}/api"),
-                "enabled": true
-            }).to_string()
+            "content": format!(
+                r#"export default definePlugin({{
+                    id: "malformed.hls.source",
+                    name: "MalformedHlsSource",
+                    version: "1.0.0",
+                    domain: "video",
+                    baseUrl: "{origin}",
+                    async search() {{ return []; }},
+                    async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+                }});"#
+            )
         }),
     )
     .await;
@@ -261,12 +270,17 @@ async fn hls_proxy_refetches_full_playlist_when_caller_sends_range_on_large_m3u8
         "/api/v1/plugins/import?domain=video",
         &member_tok,
         serde_json::json!({
-            "raw_json": serde_json::json!({
-                "sourceName": "LargeRangeHlsSource",
-                "sourceUrl": origin,
-                "apiUrl": format!("{origin}/api"),
-                "enabled": true
-            }).to_string()
+            "content": format!(
+                r#"export default definePlugin({{
+                    id: "large.range.hls.source",
+                    name: "LargeRangeHlsSource",
+                    version: "1.0.0",
+                    domain: "video",
+                    baseUrl: "{origin}",
+                    async search() {{ return []; }},
+                    async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+                }});"#
+            )
         }),
     )
     .await;
@@ -401,12 +415,17 @@ async fn proxy_rejects_xml_declared_svg_and_refetches_extensionless_octet_stream
         "/api/v1/plugins/import?domain=video",
         &member_tok,
         serde_json::json!({
-            "raw_json": serde_json::json!({
-                "sourceName": "XmlSvgGuardSource",
-                "sourceUrl": origin,
-                "apiUrl": format!("{origin}/api"),
-                "enabled": true
-            }).to_string()
+            "content": format!(
+                r#"export default definePlugin({{
+                    id: "xml.svg.guard.source",
+                    name: "XmlSvgGuardSource",
+                    version: "1.0.0",
+                    domain: "video",
+                    baseUrl: "{origin}",
+                    async search() {{ return []; }},
+                    async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+                }});"#
+            )
         }),
     )
     .await;
@@ -460,20 +479,21 @@ async fn proxy_rejects_xml_declared_svg_and_refetches_extensionless_octet_stream
 async fn video_caller_url_guards_chunked_partial_hls_and_utf16_comment_proxy_e2e() {
     let (_tmp, app, _admin_tok, member_tok) = setup_test_app(true).await;
 
-    let src_json = serde_json::json!([{
-        "sourceName": "GuardVideoSource",
-        "sourceUrl": "https://video-guard.example",
-        "sourceFormat": "rule",
-        "searchUrl": "/search?q={{key}}",
-        "ruleSearch": { "list": "$.items", "name": "$.title", "detailUrl": "$.url" },
-        "ruleDetail": { "name": "$.title" },
-        "rulePlay": { "requestUrl": "{{playUrl}}", "streamUrl": "$.url" }
-    }]);
+    let guard_plugin = r#"export default definePlugin({
+        id: "guard.video.source",
+        name: "GuardVideoSource",
+        version: "1.0.0",
+        domain: "video",
+        baseUrl: "https://video-guard.example",
+        async search() { return []; },
+        async getDetail() { return { id: "1", title: "T", playGroups: [] }; },
+        async getPlayInfo(ctx, { playUrl }) { return playUrl; }
+    });"#;
     let (st_imp, imp_res) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": guard_plugin }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -754,24 +774,26 @@ async fn video_online_search_enforces_source_concurrent_rate_throttling() {
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src = serde_json::json!({
-        "sourceName": "RateLimitedVideo",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "concurrentRate": "1/200",
-        "searchUrl": format!("{base}/api/search?q={{{{key}}}}"),
-        "ruleSearch": {
-            "list": "$.items[*]",
-            "vodId": "$.id",
-            "name": "$.title",
-            "detailUrl": "$.url"
-        }
-    });
+    let rate_plugin = format!(
+        r#"export default definePlugin({{
+            id: "rate.limited.video",
+            name: "RateLimitedVideo",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base}",
+            rateLimit: "1/200",
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{base}/api/search", {{ query: {{ q: keyword }} }}).json();
+                return (j.items || []).map(x => ({{ vodId: x.id, title: x.title, detailUrl: x.url }}));
+            }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+        }});"#
+    );
     let (st_imp, imp_val) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src.to_string() }),
+        serde_json::json!({ "content": rate_plugin }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -892,22 +914,27 @@ async fn subtitle_proxy_serves_vtt_converts_srt_injects_headers_and_enforces_sec
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src_json = serde_json::json!({
-        "sourceName": "Subtitle Proxy Source",
-        "sourceUrl": origin,
-        "sourceFormat": "rule",
-        "mediaHeader": { "Referer": "https://sub.origin.test/" },
-        "rulePlay": {
-            "requestUrl": "{{playUrl}}",
-            "streamUrl": "$.stream",
-            "subtitles": "$.subs"
-        }
-    });
+    let sub_plugin = format!(
+        r#"export default definePlugin({{
+            id: "subtitle.proxy.source",
+            name: "Subtitle Proxy Source",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}",
+            mediaHeaders: {{ "Referer": "https://sub.origin.test/" }},
+            async search() {{ return []; }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }},
+            async getPlayInfo(ctx, {{ playUrl }}) {{
+                const j = ctx.http.get(playUrl).json();
+                return {{ streamUrl: j.stream, subtitles: j.subs }};
+            }}
+        }});"#
+    );
     let (st_adm, adm_imp) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": sub_plugin }),
     )
     .await;
     assert_eq!(st_adm, StatusCode::OK);
@@ -927,7 +954,7 @@ async fn subtitle_proxy_serves_vtt_converts_srt_injects_headers_and_enforces_sec
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": sub_plugin }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1004,12 +1031,15 @@ async fn subtitle_proxy_serves_vtt_converts_srt_injects_headers_and_enforces_sec
         "/api/v1/plugins/import?domain=video",
         &mem_h,
         serde_json::json!({
-            "raw_json": serde_json::json!({
-                "sourceName": "HardenedSubSource",
-                "sourceUrl": "https://sub.example.test",
-                "apiUrl": "https://sub.example.test/api",
-                "enabled": true
-            }).to_string()
+            "content": r#"export default definePlugin({
+                id: "hardened.sub.source",
+                name: "HardenedSubSource",
+                version: "1.0.0",
+                domain: "video",
+                baseUrl: "https://sub.example.test",
+                async search() { return []; },
+                async getDetail() { return { id: "1", title: "T", playGroups: [] }; }
+            });"#
         }),
     )
     .await;
@@ -1071,46 +1101,46 @@ async fn video_online_endpoints_enforce_cancel_on_future_drop() {
 
     let (_tmp, app, _admin_tok, member_tok) = setup_test_app(true).await;
 
-    let src_json = serde_json::json!({
-        "sourceName": "DropVideoSource",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "searchable": true,
-        "enabledExplore": true,
-        "categoriesUrl": format!("{base}/step1"),
-        "ruleCategories": {
-            "list": "$.cats[*]",
-            "id": "$.id",
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Cat'"
-        },
-        "searchUrl": format!("{base}/step1?q={{{{key}}}}"),
-        "ruleSearch": {
-            "list": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Title'",
-            "vodId": "$.id"
-        },
-        "exploreUrl": format!("{base}/step1?p={{{{page}}}}"),
-        "ruleExplore": {
-            "list": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Browse'",
-            "vodId": "$.id"
-        },
-        "ruleDetail": {
-            "requestUrl": format!("{base}/step1"),
-            "name": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'Detail'",
-            "playUrl": "https://cdn.example/ep1.mp4"
-        },
-        "rulePlay": {
-            "requestUrl": format!("{base}/step1"),
-            "streamUrl": "@js:java.ajax(baseUrl.replace('/step1', '/step2')); 'https://cdn.example/v.mp4'"
-        }
-    });
+    let drop_plugin = format!(
+        r#"export default definePlugin({{
+            id: "drop.video.source",
+            name: "DropVideoSource",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base}",
+            async getCategories(ctx) {{
+                ctx.http.get("{base}/step1");
+                ctx.http.get("{base}/step2");
+                return [{{ id: "1", name: "Cat" }}];
+            }},
+            async search(ctx, {{ keyword }}) {{
+                ctx.http.get("{base}/step1", {{ query: {{ q: keyword }} }});
+                ctx.http.get("{base}/step2");
+                return [{{ vodId: "v1", title: "Title" }}];
+            }},
+            async browse(ctx, {{ page }}) {{
+                ctx.http.get("{base}/step1", {{ query: {{ p: page }} }});
+                ctx.http.get("{base}/step2");
+                return [{{ vodId: "v1", title: "Browse" }}];
+            }},
+            async getDetail(ctx) {{
+                ctx.http.get("{base}/step1");
+                ctx.http.get("{base}/step2");
+                return {{ id: "v1", title: "Detail", playGroups: [] }};
+            }},
+            async getPlayInfo(ctx) {{
+                ctx.http.get("{base}/step1");
+                ctx.http.get("{base}/step2");
+                return "https://cdn.example/v.mp4";
+            }}
+        }});"#
+    );
 
     let (st_imp, imp_res) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": drop_plugin }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1251,35 +1281,48 @@ async fn video_online_endpoints_enforce_timeout_on_stalled_upstream() {
     let svc = VideoOnlineService::new(source_crud, engine, transport)
         .with_timeouts(Duration::from_millis(120), Duration::from_millis(160));
 
-    let raw_src = serde_json::json!({
-        "sourceName": "StalledMultiHopVideo",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "enabledExplore": true,
-        "categoriesUrl": format!("<js>java.ajax('{base}/hop1'); '{base}/stall'</js>"),
-        "ruleCategories": {
-            "list": "$.cats[*]",
-            "id": "$.id",
-            "name": "@js:java.ajax(baseUrl.replace('/stall', '/after')); 'Cat'"
-        },
-        "exploreUrl": format!("<js>java.ajax('{base}/hop1'); '{base}/stall'</js>"),
-        "ruleExplore": {
-            "list": "$.items[*]",
-            "name": "@js:java.ajax(baseUrl.replace('/stall', '/after')); 'Item'",
-            "vodId": "$.id"
-        },
-        "ruleDetail": {
-            "requestUrl": format!("<js>java.ajax('{base}/hop1'); '{base}/stall'</js>"),
-            "name": "@js:java.ajax(baseUrl.replace('/stall', '/after')); 'Detail'",
-            "playUrl": "https://cdn.example/ep1.mp4"
-        },
-        "rulePlay": {
-            "requestUrl": format!("<js>java.ajax('{base}/hop1'); '{base}/stall'</js>"),
-            "streamUrl": "@js:java.ajax(baseUrl.replace('/stall', '/after')); 'https://cdn.example/v.mp4'"
-        }
-    });
+    let stalled_plugin = format!(
+        r#"export default definePlugin({{
+            id: "stalled.multihop.video",
+            name: "StalledMultiHopVideo",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base}",
+            async getCategories(ctx) {{
+                ctx.http.get("{base}/hop1");
+                ctx.http.get("{base}/stall");
+                ctx.http.get("{base}/after");
+                return [{{ id: "1", name: "Cat" }}];
+            }},
+            async search(ctx) {{
+                ctx.http.get("{base}/hop1");
+                ctx.http.get("{base}/stall");
+                ctx.http.get("{base}/after");
+                return [];
+            }},
+            async browse(ctx) {{
+                ctx.http.get("{base}/hop1");
+                ctx.http.get("{base}/stall");
+                ctx.http.get("{base}/after");
+                return [];
+            }},
+            async getDetail(ctx) {{
+                ctx.http.get("{base}/hop1");
+                ctx.http.get("{base}/stall");
+                ctx.http.get("{base}/after");
+                return {{ id: "1", title: "Detail", playGroups: [] }};
+            }},
+            async getPlayInfo(ctx) {{
+                ctx.http.get("{base}/hop1");
+                ctx.http.get("{base}/stall");
+                ctx.http.get("{base}/after");
+                return "https://cdn.example/v.mp4";
+            }}
+        }});"#
+    );
     let imported = svc
-        .import_sources(&admin, &raw_src.to_string())
+        .source_crud()
+        .import_sources_list(&admin, &[stalled_plugin])
         .await
         .unwrap();
     let sid = imported.sources[0].id;
@@ -1355,42 +1398,59 @@ async fn video_play_headers_applied_matches_build_sanitized_headers() {
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let forbidden_applecms = serde_json::json!({
-        "sourceName": "ForbiddenHeadersApplecms",
-        "apiUrl": format!("{origin}/applecms/api.php/provide/vod/"),
-        "header": r#"{"Host":"evil.com","Connection":"close"}"#,
-        "mediaHeader": r#"{"Transfer-Encoding":"chunked","Bad\nName":"v","X-Newline":"a\nb"}"#
-    });
-    let forbidden_rule = serde_json::json!({
-        "sourceName": "ForbiddenHeadersRule",
-        "sourceUrl": origin,
-        "sourceFormat": "rule",
-        "header": r#"{"Host":"evil.com"}"#,
-        "mediaHeader": r#"{"Connection":"close"}"#,
-        "rulePlay": {
-            "requestUrl": "{{playUrl}}",
-            "streamUrl": "$.stream"
-        }
-    });
-    let valid_rule = serde_json::json!({
-        "sourceName": "ValidCustomHeaderRule",
-        "sourceUrl": origin,
-        "sourceFormat": "rule",
-        "header": r#"{"Host":"evil.com"}"#,
-        "mediaHeader": r#"{"Referer":"https://player.example.com/"}"#,
-        "rulePlay": {
-            "requestUrl": "{{playUrl}}",
-            "streamUrl": "$.stream"
-        }
-    });
+    let hdr_plugins = vec![
+        format!(
+            r#"export default definePlugin({{
+                id: "forbidden.direct",
+                name: "ForbiddenHeadersDirect",
+                version: "1.0.0",
+                domain: "video",
+                baseUrl: "{origin}#f1",
+                headers: {{ "Host": "evil.com", "Connection": "close" }},
+                mediaHeaders: {{ "Transfer-Encoding": "chunked", "Bad\nName": "v", "X-Newline": "a\nb" }},
+                async search() {{ return []; }},
+                async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+            }});"#
+        ),
+        format!(
+            r#"export default definePlugin({{
+                id: "forbidden.rule",
+                name: "ForbiddenHeadersRule",
+                version: "1.0.0",
+                domain: "video",
+                baseUrl: "{origin}#f2",
+                headers: {{ "Host": "evil.com" }},
+                mediaHeaders: {{ "Connection": "close" }},
+                async search() {{ return []; }},
+                async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }},
+                async getPlayInfo(ctx, {{ playUrl }}) {{
+                    return ctx.http.get(playUrl).json().stream;
+                }}
+            }});"#
+        ),
+        format!(
+            r#"export default definePlugin({{
+                id: "valid.rule",
+                name: "ValidCustomHeaderRule",
+                version: "1.0.0",
+                domain: "video",
+                baseUrl: "{origin}#f3",
+                headers: {{ "Host": "evil.com" }},
+                mediaHeaders: {{ "Referer": "https://player.example.com/" }},
+                async search() {{ return []; }},
+                async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }},
+                async getPlayInfo(ctx, {{ playUrl }}) {{
+                    return ctx.http.get(playUrl).json().stream;
+                }}
+            }});"#
+        ),
+    ];
 
     let (st_imp, imp_res) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({
-            "raw_json": serde_json::Value::Array(vec![forbidden_applecms, forbidden_rule, valid_rule]).to_string()
-        }),
+        serde_json::json!({ "sources": hdr_plugins }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);
@@ -1543,25 +1603,27 @@ async fn video_proxies_strip_static_range_from_source_media_headers() {
         axum::serve(listener, origin_app).await.unwrap();
     });
 
-    let src_json = serde_json::json!({
-        "sourceName": "StaticRangeSource",
-        "sourceUrl": origin,
-        "sourceFormat": "rule",
-        "header": r#"{"range":"bytes=0-5"}"#,
-        "mediaHeader": {
-            "Range": "bytes=0-10",
-            "Referer": "https://ok.example/"
-        },
-        "rulePlay": {
-            "requestUrl": "{{playUrl}}",
-            "streamUrl": "$.stream"
-        }
-    });
+    let range_plugin = format!(
+        r#"export default definePlugin({{
+            id: "static.range.source",
+            name: "StaticRangeSource",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}",
+            headers: {{ "range": "bytes=0-5" }},
+            mediaHeaders: {{ "Range": "bytes=0-10", "Referer": "https://ok.example/" }},
+            async search() {{ return []; }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }},
+            async getPlayInfo(ctx, {{ playUrl }}) {{
+                return ctx.http.get(playUrl).json().stream;
+            }}
+        }});"#
+    );
     let (st_imp, imp_res) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": src_json.to_string() }),
+        serde_json::json!({ "content": range_plugin }),
     )
     .await;
     assert_eq!(st_imp, StatusCode::OK);

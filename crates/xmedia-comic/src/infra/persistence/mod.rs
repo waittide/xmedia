@@ -10,7 +10,7 @@ use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
 
 use models::{
     ComicBookmarkModel, ComicChapterModel, ComicChapterProgressModel, ComicFavoriteSeriesModel,
-    ComicSeriesModel, ComicSeriesReaderPrefModel, ComicShelfModel, ComicSourceRecordModel,
+    ComicSeriesModel, ComicSeriesReaderPrefModel, ComicShelfModel,
 };
 
 pub async fn ensure_comic_indexes(db: &mut Db) -> DomainResult<()> {
@@ -42,7 +42,6 @@ pub fn register_comic_models(set: &mut ModelSet) {
     <ComicFavoriteSeriesModel as Model>::register(set);
     <ComicShelfModel as Model>::register(set);
     <ComicBookmarkModel as Model>::register(set);
-    <ComicSourceRecordModel as Model>::register(set);
 }
 
 pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
@@ -97,15 +96,6 @@ pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResul
     if ComicBookmarkModel::all().limit(1).exec(db).await.is_err() {
         <ComicBookmarkModel as Model>::register(&mut missing);
         labels.push("comic_bookmarks");
-    }
-    if ComicSourceRecordModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
-        <ComicSourceRecordModel as Model>::register(&mut missing);
-        labels.push("comic_sources");
     }
     if !labels.is_empty() {
         let joined = labels.join(", ");

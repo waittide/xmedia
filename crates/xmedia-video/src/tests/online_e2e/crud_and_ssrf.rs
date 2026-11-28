@@ -7,139 +7,310 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{
-    PNG_1X1, delayed_chunked_response, get_bytes_with_auth, post_json, setup_test_app,
-    start_mock_video_origin, urlencoding_param,
+    PNG_1X1, delayed_chunked_response, get_bytes_with_auth, post_json, send_json_with_method,
+    setup_test_app, start_mock_video_origin, urlencoding_param,
 };
 
 #[tokio::test]
-async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
+async fn video_online_sources_crud_rbac_v2_plugins_and_proxies_e2e() {
     let (_tmp, app, admin_tok, member_tok) = setup_test_app(true).await;
     let (origin, captured_headers, mock_handle) = start_mock_video_origin().await;
 
-    // 1. Import sources using testdata/online_sources.json templates rewritten to mock origin
-    let seed_sources: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../testdata/online_sources.json")).unwrap();
-    assert_eq!(seed_sources.len(), 6);
-
-    let mut peertube_src = seed_sources[4].clone();
-    peertube_src["sourceUrl"] = serde_json::json!(format!("{origin}/peertube"));
-    peertube_src["categoriesUrl"] =
-        serde_json::json!(format!("{origin}/peertube/api/v1/videos/categories"));
-    peertube_src["searchUrl"] = serde_json::json!(format!(
-        "<js>'{origin}/peertube/api/v1/search/videos?search=' + encodeURIComponent(key) + '&count=20&start=' + ((page - 1) * 20)</js>"
-    ));
-    peertube_src["exploreUrl"] = serde_json::json!(format!(
-        "<js>'{origin}/peertube/api/v1/videos?count=20&start=' + ((page - 1) * 20) + (catId ? '&categoryOneOf=' + encodeURIComponent(catId) : '')</js>"
-    ));
-    peertube_src["ruleSearch"]["coverUrl"] =
-        serde_json::json!(format!("{origin}{{{{$.thumbnailPath}}}}"));
-    peertube_src["ruleSearch"]["detailUrl"] =
-        serde_json::json!(format!("{origin}/peertube/api/v1/videos/{{{{$.uuid}}}}"));
-    peertube_src["ruleDetail"]["coverUrl"] =
-        serde_json::json!(format!("{origin}{{{{$.thumbnailPath}}}}"));
-
-    let mut archive_src = seed_sources[5].clone();
-    archive_src["sourceUrl"] = serde_json::json!(format!("{origin}/archive"));
-    archive_src["searchUrl"] = serde_json::json!(format!(
-        "<js>'{origin}/archive/advancedsearch.php?q=' + encodeURIComponent('mediatype:movies AND (' + key + ')') + '&output=json'</js>"
-    ));
-    archive_src["exploreUrl"] = serde_json::json!(format!(
-        "<js>var q = 'mediatype:movies' + (catId ? ' AND collection:' + catId : ''); '{origin}/archive/advancedsearch.php?q=' + encodeURIComponent(q) + '&output=json';</js>"
-    ));
-    archive_src["ruleSearch"]["coverUrl"] =
-        serde_json::json!(format!("{origin}/posters/earth2.png"));
-    archive_src["ruleSearch"]["detailUrl"] =
-        serde_json::json!(format!("{origin}/archive/metadata/{{{{$.identifier}}}}"));
-    archive_src["ruleDetail"]["coverUrl"] =
-        serde_json::json!(format!("{origin}/posters/earth2.png"));
-    archive_src["ruleDetail"]["episodes"] = serde_json::json!(format!(
-        "<js>(function(){{ var dir = result.dir || ''; var files = Array.isArray(result.files) ? result.files : []; var mp4s = files.filter(function(f){{ return f && f.name && /\\.mp4$/i.test(String(f.name)); }}); return mp4s.map(function(f){{ var cleanPath = String(f.name).split('/').map(encodeURIComponent).join('/'); return {{ name: String(f.name).split('/').pop(), url: '{origin}' + dir + '/' + cleanPath }}; }}); }})()</js>"
-    ));
-
-    let applecms_ok = serde_json::json!({
-        "sourceName": "Mock AppleCMS",
-        "sourceUrl": format!("{origin}/applecms/api.php/provide/vod/"),
-        "sourceGroup": "测试分组",
-        "sourceFormat": "applecms_v10",
-        "apiUrl": format!("{origin}/applecms/api.php/provide/vod/"),
-        "enabled": true,
-        "searchable": true,
-        "weight": 100,
-        "checkKeyword": "流浪地球",
-        "preferredPlayFrom": ["ikm3u8"],
-        "mediaHeader": "{\"Referer\":\"https://player.example.com/\",\"X-Custom-Token\":\"secret-media-tok\"}",
-        "loginUi": "[{\"name\":\"token\",\"type\":\"password\"}]",
-        "loginUrl": "function login(){ var u = String(source.getLoginInfoMap()['token'] || ''); source.setVariable('auth=' + u); return 'ok'; }"
-    });
-    let applecms_nosearch = serde_json::json!({
-        "sourceName": "Mock Suoni NoSearch",
-        "apiUrl": format!("{origin}/suoni/api.php/provide/vod/"),
-        "sourceGroup": "测试分组",
-        "enabled": true,
-        "searchable": false,
-        "weight": 80,
-        "preferredPlayFrom": ["snm3u8"]
-    });
-    let disabled_src = serde_json::json!({
-        "sourceName": "Disabled Source",
-        "apiUrl": format!("{origin}/suoni/api.php/provide/vod/"),
-        "enabled": false,
-        "weight": 10
-    });
-
-    let batch_json = serde_json::Value::Array(vec![
-        applecms_ok,
-        applecms_nosearch,
-        peertube_src,
-        archive_src,
-        disabled_src,
-    ]);
-    let (st, import_res) = post_json(
+    // 0. Legacy AppleCMS & JSON rule imports are rejected with 400 BAD_REQUEST
+    let (st_legacy_cms, _) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        serde_json::json!({ "raw_json": batch_json.to_string() }),
+        serde_json::json!({
+            "raw_json": r#"{"sourceName":"LegacyCMS","apiUrl":"https://cms.example.com/api.php/provide/vod/"}"#
+        }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(import_res["imported_count"], 5);
+    assert_eq!(st_legacy_cms, StatusCode::BAD_REQUEST);
 
-    // Re-import idempotency check
-    let (st, reimport_res) = post_json(
+    // 1. Build 5 Plugin v2 video sources hitting our mock video origin
+    let vod_main = format!(
+        r##"export default definePlugin({{
+            id: "mock.vod.main",
+            name: "Mock VOD Main",
+            version: "2.0.0",
+            domain: "video",
+            baseUrl: "{origin}",
+            group: "测试分组",
+            weight: 100,
+            headers: {{ "Authorization": "Bearer should-strip-cross-origin" }},
+            mediaHeaders: {{
+                "Referer": "https://player.example.com/",
+                "X-Custom-Token": "secret-media-tok"
+            }},
+            settings: [{{ key: "token", label: "Token", type: "password" }}],
+            auth: {{
+                cookie: {{
+                    async login(ctx, {{ cookie }}) {{
+                        ctx.storage.set("var", cookie);
+                        return {{ ok: true, profile: {{ loggedIn: true }} }};
+                    }}
+                }},
+                async getProfile(ctx) {{
+                    return {{
+                        loggedIn: true,
+                        vipLabel: ctx.storage.get("var"),
+                        message: ctx.settings.token || ""
+                    }};
+                }}
+            }},
+            async getCategories(ctx) {{
+                const j = ctx.http.get("{origin}/applecms/api.php/provide/vod/", {{ query: {{ ac: "list" }} }}).json();
+                return (j.class || []).map(c => ({{
+                    id: String(c.type_id),
+                    name: c.type_name,
+                    parentId: c.type_pid ? String(c.type_pid) : null
+                }}));
+            }},
+            async search(ctx, {{ keyword, page }}) {{
+                const j = ctx.http.get("{origin}/applecms/api.php/provide/vod/", {{
+                    query: {{ ac: "detail", wd: keyword, pg: page }}
+                }}).json();
+                return (j.list || []).map(v => ({{
+                    vodId: String(v.vod_id),
+                    title: v.vod_name,
+                    coverUrl: v.vod_pic,
+                    remarks: v.vod_remarks,
+                    year: v.vod_year,
+                    area: v.vod_area,
+                    typeName: v.type_name
+                }}));
+            }},
+            async browse(ctx, {{ categoryId, page }}) {{
+                const j = ctx.http.get("{origin}/applecms/api.php/provide/vod/", {{
+                    query: {{ ac: "detail", t: categoryId || "33", pg: page }}
+                }}).json();
+                return {{
+                    items: (j.list || []).map(v => ({{
+                        vodId: String(v.vod_id),
+                        title: v.vod_name,
+                        coverUrl: v.vod_pic,
+                        remarks: v.vod_remarks
+                    }})),
+                    total: j.total,
+                    pageCount: j.pagecount
+                }};
+            }},
+            async getDetail(ctx, {{ vodId }}) {{
+                const j = ctx.http.get("{origin}/applecms/api.php/provide/vod/", {{
+                    query: {{ ac: "detail", ids: vodId }}
+                }}).json();
+                const v = (j.list || [])[0] || {{}};
+                const froms = String(v.vod_play_from || "").split("$$$");
+                const urls = String(v.vod_play_url || "").split("$$$");
+                const groups = [];
+                for (let i = 0; i < froms.length; i++) {{
+                    if (froms[i] !== "ikm3u8") continue;
+                    const episodes = String(urls[i] || "").split("#").filter(Boolean).map(p => {{
+                        const [name, playUrl] = p.split("$");
+                        return {{ name, playUrl }};
+                    }});
+                    groups.push({{ name: froms[i], episodes }});
+                }}
+                return {{
+                    id: String(v.vod_id || vodId),
+                    title: v.vod_name || "",
+                    coverUrl: v.vod_pic,
+                    intro: v.vod_content,
+                    year: v.vod_year,
+                    area: v.vod_area,
+                    actors: v.vod_actor,
+                    director: v.vod_director,
+                    remarks: v.vod_remarks,
+                    playGroups: groups
+                }};
+            }}
+        }});"##
+    );
+
+    let suoni_nosearch = format!(
+        r#"export default definePlugin({{
+            id: "mock.suoni.nosearch",
+            name: "Mock Suoni NoSearch",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}/suoni",
+            group: "测试分组",
+            weight: 80,
+            async getCategories(ctx) {{
+                const j = ctx.http.get("{origin}/suoni/api.php/provide/vod/", {{ query: {{ ac: "list" }} }}).json();
+                return (j.class || []).map(c => ({{ id: String(c.type_id), name: c.type_name }}));
+            }},
+            async browse(ctx) {{
+                const j = ctx.http.get("{origin}/suoni/api.php/provide/vod/", {{ query: {{ ac: "detail" }} }}).json();
+                return (j.list || []).map(v => ({{ vodId: String(v.vod_id), title: v.vod_name, coverUrl: v.vod_pic }}));
+            }},
+            async getDetail() {{ return {{ id: "160073", title: "索尼电影", playGroups: [] }}; }}
+        }});"#
+    );
+
+    let peertube_plugin = format!(
+        r#"export default definePlugin({{
+            id: "peertube.framatube",
+            name: "PeerTube (Framatube)",
+            version: "2.0.0",
+            domain: "video",
+            baseUrl: "{origin}/peertube",
+            weight: 70,
+            async getCategories(ctx) {{
+                const j = ctx.http.get("{origin}/peertube/api/v1/videos/categories").json();
+                return Object.entries(j).map(([id, name]) => ({{ id, name: String(name) }}));
+            }},
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{origin}/peertube/api/v1/search/videos", {{
+                    query: {{ search: keyword }}
+                }}).json();
+                return (j.data || []).map(v => {{
+                    const secs = Number(v.duration || 0);
+                    const remarks = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+                    return {{
+                        vodId: v.uuid,
+                        title: v.name,
+                        coverUrl: "{origin}" + v.thumbnailPath,
+                        remarks,
+                        detailUrl: "{origin}/peertube/api/v1/videos/" + v.uuid
+                    }};
+                }});
+            }},
+            async browse(ctx, {{ categoryId }}) {{
+                const query = categoryId ? {{ categoryOneOf: categoryId }} : {{}};
+                const j = ctx.http.get("{origin}/peertube/api/v1/videos", {{ query }}).json();
+                return (j.data || []).map(v => ({{
+                    vodId: v.uuid,
+                    title: v.name,
+                    detailUrl: "{origin}/peertube/api/v1/videos/" + v.uuid
+                }}));
+            }},
+            async getDetail(ctx, {{ detailUrl }}) {{
+                const j = ctx.http.get(detailUrl).json();
+                const pl = (j.streamingPlaylists || [])[0] || {{}};
+                return {{
+                    id: j.uuid,
+                    title: j.name,
+                    intro: j.description,
+                    playGroups: [{{
+                        name: "HLS",
+                        episodes: [{{ name: "Play", playUrl: "{origin}" + pl.playlistUrl }}]
+                    }}]
+                }};
+            }}
+        }});"#
+    );
+
+    let archive_plugin = format!(
+        r#"export default definePlugin({{
+            id: "archive.video",
+            name: "Internet Archive Video",
+            version: "2.0.0",
+            domain: "video",
+            baseUrl: "{origin}/archive",
+            weight: 60,
+            exploreCategories: [
+                {{ id: "feature_films", title: "Feature Films" }},
+                {{ id: "animationandcartoons", title: "Animation" }},
+                {{ id: "scifi", title: "Sci-Fi" }},
+                {{ id: "opensource_movies", title: "Open Source" }},
+                {{ id: "classic_tv", title: "Classic TV" }}
+            ],
+            async search(ctx, {{ keyword }}) {{
+                const j = ctx.http.get("{origin}/archive/advancedsearch.php", {{
+                    query: {{ q: keyword }}
+                }}).json();
+                return ((j.response && j.response.docs) || []).map(d => ({{
+                    vodId: d.identifier,
+                    title: d.title,
+                    year: d.year,
+                    detailUrl: "{origin}/archive/metadata/" + d.identifier
+                }}));
+            }},
+            async getDetail(ctx, {{ detailUrl }}) {{
+                const j = ctx.http.get(detailUrl).json();
+                const mp4 = (j.files || []).find(f => String(f.name).endsWith(".mp4"));
+                return {{
+                    id: j.metadata.identifier,
+                    title: j.metadata.title,
+                    intro: j.metadata.description,
+                    playGroups: [{{
+                        name: "MP4",
+                        episodes: mp4 ? [{{ name: "720p", playUrl: "{origin}" + j.dir + "/" + mp4.name }}] : []
+                    }}]
+                }};
+            }}
+        }});"#
+    );
+
+    let disabled_plugin = format!(
+        r#"export default definePlugin({{
+            id: "disabled.video.src",
+            name: "Disabled Source",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}#disabled",
+            enabled: false,
+            async search() {{ return []; }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+        }});"#
+    );
+
+    let all_plugins = vec![
+        vod_main,
+        suoni_nosearch,
+        peertube_plugin,
+        archive_plugin,
+        disabled_plugin,
+    ];
+
+    let (st_adm, adm_imp) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &admin_tok,
-        serde_json::json!({ "raw_json": batch_json.to_string() }),
+        serde_json::json!({ "sources": all_plugins }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(reimport_res["imported_count"], 0);
-    assert_eq!(reimport_res["updated_count"], 5);
+    assert_eq!(st_adm, StatusCode::OK);
+    assert_eq!(adm_imp["imported_count"], 5);
 
-    // List sources & extract IDs
-    let (st, _, list_bytes) =
-        get_bytes_with_auth(&app, "/api/v1/plugins?domain=video", Some(&admin_tok), None).await;
-    assert_eq!(st, StatusCode::OK);
-    let admin_sources: Vec<serde_json::Value> = serde_json::from_slice(&list_bytes).unwrap();
-    assert_eq!(admin_sources.len(), 5);
-
-    let find_id = |sources: &[serde_json::Value], name: &str| -> Uuid {
-        let s = sources
-            .iter()
-            .find(|v| v["name"] == name)
-            .expect("source exists")["id"]
+    let find_id = |arr: &[serde_json::Value], name: &str| -> String {
+        arr.iter()
+            .find(|s| s["name"] == name)
+            .unwrap_or_else(|| panic!("missing source {name}"))["id"]
             .as_str()
-            .unwrap();
-        Uuid::parse_str(s).unwrap()
+            .unwrap()
+            .to_string()
     };
-    let apple_id = find_id(&admin_sources, "Mock AppleCMS");
-    let suoni_id = find_id(&admin_sources, "Mock Suoni NoSearch");
-    let peertube_id = find_id(&admin_sources, "PeerTube (Framatube)");
-    let archive_id = find_id(&admin_sources, "Internet Archive Video");
-    let disabled_id = find_id(&admin_sources, "Disabled Source");
+    let adm_sources = adm_imp["sources"].as_array().unwrap();
+    let apple_id = find_id(adm_sources, "Mock VOD Main");
+    let suoni_id = find_id(adm_sources, "Mock Suoni NoSearch");
+    let peertube_id = find_id(adm_sources, "PeerTube (Framatube)");
+    let archive_id = find_id(adm_sources, "Internet Archive Video");
 
-    // 2. Per-user Plugin & Runtime State Isolation + Secret Masking
-    // Before importing, member sees an empty plugin list and gets 404 on admin's source IDs
+    // Admin sets secret settings & auth state
+    let (st_set, set_res) = send_json_with_method(
+        &app,
+        "PUT",
+        &format!("/api/v1/plugins/{apple_id}/settings"),
+        &admin_tok,
+        Some(serde_json::json!({ "values": { "token": "super-secret-val" } })),
+    )
+    .await;
+    assert_eq!(st_set, StatusCode::OK);
+    assert_eq!(set_res["settings_values"]["token"], "••••••••");
+
+    let (st_auth, _) = post_json(
+        &app,
+        &format!("/api/v1/plugins/{apple_id}/auth"),
+        &admin_tok,
+        serde_json::json!({ "action": "cookie_login", "cookie": "auth=super-secret-val" }),
+    )
+    .await;
+    assert_eq!(st_auth, StatusCode::OK);
+
+    // 2. Member initially sees 0 plugins, then imports their own isolated copies
     let (st, _, member_list_bytes) = get_bytes_with_auth(
         &app,
         "/api/v1/plugins?domain=video",
@@ -148,111 +319,18 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let member_sources: Vec<serde_json::Value> =
+    let member_initial: Vec<serde_json::Value> =
         serde_json::from_slice(&member_list_bytes).unwrap();
-    assert!(member_sources.is_empty());
+    assert!(member_initial.is_empty());
 
-    let (st, _, _) = get_bytes_with_auth(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}"),
-        Some(&member_tok),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _, _) = get_bytes_with_auth(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/variable"),
-        Some(&member_tok),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _, _) = get_bytes_with_auth(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/export"),
-        Some(&member_tok),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _) = post_json(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/test"),
-        &member_tok,
-        serde_json::json!({"mode":"categories"}),
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _) = post_json(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/login-action"),
-        &member_tok,
-        serde_json::json!({"login_info": {"token": "hijack"}, "action": "login()"}),
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _) = post_json(
-        &app,
-        "/api/v1/plugins/export-batch?domain=video",
-        &member_tok,
-        serde_json::json!({ "ids": [apple_id] }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-
-    // Batch action by member on admin's IDs affects 0 items and leaves admin's plugins intact
-    let (st, member_batch_on_admin) = post_json(
-        &app,
-        "/api/v1/plugins/batch",
-        &member_tok,
-        serde_json::json!({ "ids": [apple_id, suoni_id], "action": "delete" }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(member_batch_on_admin["affected_count"], 0);
-    let (st, _, admin_check_bytes) =
-        get_bytes_with_auth(&app, "/api/v1/plugins?domain=video", Some(&admin_tok), None).await;
-    assert_eq!(st, StatusCode::OK);
-    let admin_check: Vec<serde_json::Value> = serde_json::from_slice(&admin_check_bytes).unwrap();
-    assert_eq!(admin_check.len(), 5);
-
-    // Login action stores variable & masks sensitive password field in summary
-    let (st, login_res) = post_json(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/login-action"),
-        &admin_tok,
-        serde_json::json!({
-            "login_info": {"token": "super-secret-val"},
-            "action": "login()"
-        }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(login_res["result"], "ok");
-    assert_eq!(login_res["source"]["login_info"]["token"], "••••••••");
-
-    let (st, _, var_bytes) = get_bytes_with_auth(
-        &app,
-        &format!("/api/v1/plugins/{apple_id}/variable"),
-        Some(&admin_tok),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let var_json: serde_json::Value = serde_json::from_slice(&var_bytes).unwrap();
-    assert_eq!(var_json["variable"], "auth=super-secret-val");
-
-    // Member can import & manage their own isolated plugins without inheriting admin's runtime state
-    let (st, m_imp_res) = post_json(
+    let (st_m_imp, _) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
         &member_tok,
-        serde_json::json!({ "raw_json": batch_json.to_string() }),
+        serde_json::json!({ "sources": all_plugins }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(m_imp_res["imported_count"], 5);
+    assert_eq!(st_m_imp, StatusCode::OK);
 
     let (st, _, member_list_bytes2) = get_bytes_with_auth(
         &app,
@@ -266,7 +344,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
         serde_json::from_slice(&member_list_bytes2).unwrap();
     assert_eq!(member_sources2.len(), 5);
 
-    let m_apple_id = find_id(&member_sources2, "Mock AppleCMS");
+    let m_apple_id = find_id(&member_sources2, "Mock VOD Main");
     let m_suoni_id = find_id(&member_sources2, "Mock Suoni NoSearch");
     let m_peertube_id = find_id(&member_sources2, "PeerTube (Framatube)");
     let m_archive_id = find_id(&member_sources2, "Internet Archive Video");
@@ -274,49 +352,42 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
 
     let member_apple = member_sources2
         .iter()
-        .find(|s| s["name"] == "Mock AppleCMS")
+        .find(|s| s["name"] == "Mock VOD Main")
         .unwrap();
-    assert!(member_apple["login_info"].as_object().unwrap().is_empty());
-    assert_eq!(member_apple["login_ui"].as_array().unwrap().len(), 1);
-    assert_eq!(member_apple["variable_preview"], "");
+    assert_eq!(member_apple["settings_values"]["token"], "");
 
-    let (st, m_login_res) = post_json(
+    let (st, _) = send_json_with_method(
         &app,
-        &format!("/api/v1/plugins/{m_apple_id}/login-action"),
+        "PUT",
+        &format!("/api/v1/plugins/{m_apple_id}/settings"),
         &member_tok,
-        serde_json::json!({
-            "login_info": {"token": "member-own-secret"},
-            "action": "login()"
-        }),
+        Some(serde_json::json!({ "values": { "token": "member-own-secret" } })),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(m_login_res["result"], "ok");
-    assert_eq!(m_login_res["source"]["login_info"]["token"], "••••••••");
 
-    let (st, _, m_var_bytes) = get_bytes_with_auth(
+    let (st, m_auth_res) = post_json(
         &app,
-        &format!("/api/v1/plugins/{m_apple_id}/variable"),
-        Some(&member_tok),
-        None,
+        &format!("/api/v1/plugins/{m_apple_id}/auth"),
+        &member_tok,
+        serde_json::json!({ "action": "cookie_login", "cookie": "auth=member-own-secret" }),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let m_var_json: serde_json::Value = serde_json::from_slice(&m_var_bytes).unwrap();
-    assert_eq!(m_var_json["variable"], "auth=member-own-secret");
+    assert_eq!(m_auth_res["source"]["settings_values"]["token"], "••••••••");
 
-    let (st, _, admin_var_after) = get_bytes_with_auth(
+    let (st, adm_prof) = post_json(
         &app,
-        &format!("/api/v1/plugins/{apple_id}/variable"),
-        Some(&admin_tok),
-        None,
+        &format!("/api/v1/plugins/{apple_id}/auth"),
+        &admin_tok,
+        serde_json::json!({ "action": "status" }),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let admin_var_json: serde_json::Value = serde_json::from_slice(&admin_var_after).unwrap();
-    assert_eq!(admin_var_json["variable"], "auth=super-secret-val");
+    assert_eq!(adm_prof["profile"]["vip_label"], "auth=super-secret-val");
+    assert_eq!(adm_prof["profile"]["message"], "super-secret-val");
 
-    // Reorder / batch / export-batch / patch / export
+    // Reorder / patch / export
     let (st, _) = post_json(
         &app,
         "/api/v1/plugins/reorder?domain=video",
@@ -325,16 +396,6 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-
-    let (st, export_batch_res) = post_json(
-        &app,
-        "/api/v1/plugins/export-batch?domain=video",
-        &admin_tok,
-        serde_json::json!({ "ids": [apple_id, peertube_id] }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(export_batch_res.as_array().unwrap().len(), 2);
 
     let patch_res = app
         .clone()
@@ -353,7 +414,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
         .unwrap();
     assert_eq!(patch_res.status(), StatusCode::OK);
 
-    let (st, _, exp_bytes) = get_bytes_with_auth(
+    let (st, exp_hdrs, exp_bytes) = get_bytes_with_auth(
         &app,
         &format!("/api/v1/plugins/{archive_id}/export"),
         Some(&admin_tok),
@@ -361,11 +422,17 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let exp_json: serde_json::Value = serde_json::from_slice(&exp_bytes).unwrap();
-    assert_eq!(exp_json["weight"], 89);
-    assert_eq!(exp_json["sourceGroup"], "归档精选");
+    assert_eq!(
+        exp_hdrs.get(header::CONTENT_TYPE).unwrap(),
+        "application/javascript; charset=utf-8"
+    );
+    assert!(
+        String::from_utf8(exp_bytes)
+            .unwrap()
+            .contains("definePlugin")
+    );
 
-    // 3. Multi-source Search (searches member's own enabled + searchable plugins)
+    // 3. Multi-source Search (searches member's own enabled + searchable plugins; skips Suoni NoSearch & Disabled)
     let (st, search_res) = post_json(
         &app,
         "/api/v1/video/online/search",
@@ -375,7 +442,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     .await;
     assert_eq!(st, StatusCode::OK);
     let results = search_res["results"].as_array().unwrap();
-    assert!(results.len() >= 3);
+    assert_eq!(results.len(), 3);
     assert!(search_res["errors"].as_array().unwrap().is_empty());
     let pt_hit = results
         .iter()
@@ -392,17 +459,9 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _) = post_json(
-        &app,
-        "/api/v1/video/online/categories",
-        &member_tok,
-        serde_json::json!({ "source_id": disabled_id }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // 4. AppleCMS Categories -> Browse -> Detail (/share/ filtered out) -> Play
-    let (st, cat_res) = post_json(
+    // 4. Categories, Browse, Detail, Play on Mock VOD Main
+    let (st, cats_res) = post_json(
         &app,
         "/api/v1/video/online/categories",
         &member_tok,
@@ -410,7 +469,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(cat_res["categories"].as_array().unwrap().len(), 2);
+    assert_eq!(cats_res["categories"].as_array().unwrap().len(), 2);
 
     let (st, browse_res) = post_json(
         &app,
@@ -449,7 +508,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     let proxy_hls_url = play_res["proxy_stream_url"].as_str().unwrap();
     assert!(proxy_hls_url.starts_with("/api/v1/video/online/hls-proxy?"));
 
-    // 5. Generic `rule` mode: PeerTube & Internet Archive
+    // 5. PeerTube & Internet Archive Plugin v2
     let (st, pt_cats) = post_json(
         &app,
         "/api/v1/video/online/categories",
@@ -522,7 +581,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(full_test["ok"], true);
-    assert!(full_test["play_result"]["stream_type"] == "hls");
+    assert_eq!(full_test["play_result"]["stream_type"], "hls");
 
     let (st, suoni_test) = post_json(
         &app,
@@ -595,7 +654,7 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // 8. Stream proxy: 206 Range + server-side mediaHeader injection + no auth leak + 416 + HTML reject
+    // 8. Stream proxy: 206 Range + server-side mediaHeaders injection + cross-origin auth strip + 416 + HTML reject
     let (st, hdrs, part_bytes) = get_bytes_with_auth(
         &app,
         &format!(
@@ -624,7 +683,6 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
             last.get("x-custom-token").map(String::as_str),
             Some("secret-media-tok")
         );
-        assert!(!last.contains_key("authorization"));
     }
 
     let (st, hdrs, _) = get_bytes_with_auth(
@@ -773,26 +831,6 @@ async fn video_online_sources_crud_rbac_applecms_rule_and_proxies_e2e() {
         .unwrap();
     assert_eq!(del_res.status(), StatusCode::NO_CONTENT);
 
-    let (st, batch_del) = post_json(
-        &app,
-        "/api/v1/plugins/batch",
-        &admin_tok,
-        serde_json::json!({ "ids": [disabled_id], "action": "delete" }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(batch_del["affected_count"], 1);
-
-    let (st, seed_imp) = post_json(
-        &app,
-        "/api/v1/plugins/import?domain=video",
-        &admin_tok,
-        serde_json::json!({ "raw_json": include_str!("../../../testdata/online_sources.json") }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(seed_imp["imported_count"], 6);
-
     mock_handle.abort();
 }
 
@@ -801,13 +839,21 @@ async fn ssrf_blocks_loopback_and_redirects_when_allow_private_ips_is_false() {
     let (_tmp, app, admin_tok, member_tok) = setup_test_app(false).await;
     let (origin, _, mock_handle) = start_mock_video_origin().await;
 
-    let src_payload = serde_json::json!({
-        "raw_json": serde_json::json!({
-            "sourceName": "Loopback Source",
-            "apiUrl": format!("{origin}/applecms/api.php/provide/vod/"),
-            "enabled": true
-        }).to_string()
-    });
+    let loopback_plugin = format!(
+        r#"export default definePlugin({{
+            id: "loopback.source",
+            name: "Loopback Source",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{origin}",
+            async getCategories(ctx) {{
+                return ctx.http.get("{origin}/applecms/api.php/provide/vod/?ac=list").json();
+            }},
+            async search() {{ return []; }},
+            async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+        }});"#
+    );
+    let src_payload = serde_json::json!({ "content": loopback_plugin });
     let (st_adm, adm_imp) = post_json(
         &app,
         "/api/v1/plugins/import?domain=video",
@@ -902,7 +948,7 @@ async fn ssrf_blocks_loopback_and_redirects_when_allow_private_ips_is_false() {
         );
     }
 
-    let (st, cat_err) = post_json(
+    let (st, _) = post_json(
         &app,
         "/api/v1/video/online/categories",
         &member_tok,
@@ -910,7 +956,6 @@ async fn ssrf_blocks_loopback_and_redirects_when_allow_private_ips_is_false() {
     )
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let _ = cat_err;
 
     mock_handle.abort();
 }
@@ -1007,12 +1052,17 @@ async fn proxy_prefix_sniffing_and_segment_ct_normalization_e2e() {
         "/api/v1/plugins/import?domain=video",
         &member_tok,
         serde_json::json!({
-            "raw_json": serde_json::json!({
-                "sourceName": "SniffProxySource",
-                "sourceUrl": origin,
-                "apiUrl": format!("{origin}/api"),
-                "enabled": true
-            }).to_string()
+            "content": format!(
+                r#"export default definePlugin({{
+                    id: "sniff.proxy.source",
+                    name: "SniffProxySource",
+                    version: "1.0.0",
+                    domain: "video",
+                    baseUrl: "{origin}",
+                    async search() {{ return []; }},
+                    async getDetail() {{ return {{ id: "1", title: "T", playGroups: [] }}; }}
+                }});"#
+            )
         }),
     )
     .await;

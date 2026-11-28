@@ -297,14 +297,6 @@ pub trait MusicSourceEnginePort: Send + Sync {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Option<OnlineMusicLyricsResult>>, SourceCallError>;
 
-    fn run_login_action_sync(
-        &self,
-        source: &MusicSourceSpec,
-        initial_state: SourceRuntimeState,
-        login_info: HashMap<String, String>,
-        action_js: Option<&str>,
-    ) -> Result<SourceCallOutput<String>, SourceCallError>;
-
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()
     }

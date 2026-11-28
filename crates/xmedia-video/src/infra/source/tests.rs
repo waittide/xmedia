@@ -1,16 +1,15 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use url::Url;
 use uuid::Uuid;
 use xmedia_source::crud::SourceSpecAdapter;
-use xmedia_source::http::{HttpClientConfig, LegadoHttpClient};
+use xmedia_source::http::HttpClientConfig;
 
-use crate::domain::online::{SourceRuntimeState, VideoSourceFormat, VideoSourceSpec};
-use crate::infra::source::applecms::{
-    fetch_detail as applecms_fetch_detail, infer_stream_type, parse_vod_play_groups,
-    search as applecms_search,
-};
+use crate::application::ports::VideoSourceEnginePort;
+use crate::domain::online::{SourceRuntimeState, VideoSourceSpec, infer_stream_type};
 use crate::infra::source::engine::VideoSourceEngine;
 use crate::infra::source::hls::{
     MAX_SUBTITLE_BYTES, infer_segment_content_type, is_hls_playlist_response,
@@ -31,181 +30,188 @@ fn test_hls_proxy_url(target_url: &str, source_id: Option<Uuid>, token: Option<&
 }
 
 #[test]
-fn parse_seeds_video_json_succeeds_with_all_six_verified_sources() {
-    let raw = include_str!("../../../testdata/online_sources.json");
-    let batch = VideoSourceSpec::parse_batch(raw).expect("video.json must parse");
-    assert_eq!(batch.len(), 6);
+fn video_source_spec_rejects_applecms_and_json_rules_and_parses_v2_manifest() {
+    let applecms_err = <VideoSourceSpec as SourceSpecAdapter>::parse_single(
+        r#"{"sourceName":"LegacyCMS","apiUrl":"https://cms.example.com/api.php/provide/vod/"}"#,
+    )
+    .unwrap_err();
+    assert!(applecms_err.contains("definePlugin") || applecms_err.contains("JSON"));
 
-    assert_eq!(batch[0].0.source_name, "爱坤资源 (ikunzy)");
-    assert_eq!(
-        batch[0].0.effective_format(),
-        VideoSourceFormat::ApplecmsV10
-    );
-    assert!(batch[0].0.searchable);
-    assert_eq!(batch[0].0.preferred_play_from, vec!["ikm3u8"]);
+    let rule_err = <VideoSourceSpec as SourceSpecAdapter>::parse_single(
+        r#"{"sourceName":"LegacyRule","sourceUrl":"https://v.example.com","sourceFormat":"rule"}"#,
+    )
+    .unwrap_err();
+    assert!(rule_err.contains("definePlugin") || rule_err.contains("JSON"));
 
-    assert_eq!(batch[1].0.source_name, "魔都资源 (moduzy)");
-    assert_eq!(batch[1].0.preferred_play_from, vec!["modum3u8"]);
-
-    assert_eq!(batch[2].0.source_name, "索尼资源 (suoniapi)");
-    assert!(!batch[2].0.searchable);
-
-    assert_eq!(batch[3].0.source_name, "樱花资源 (apiyhzy)");
-    assert!(!batch[3].0.searchable);
-
-    assert_eq!(batch[4].0.source_name, "PeerTube (Framatube)");
-    assert_eq!(batch[4].0.effective_format(), VideoSourceFormat::Rule);
-
-    assert_eq!(batch[5].0.source_name, "Internet Archive Video");
-    assert_eq!(batch[5].0.effective_format(), VideoSourceFormat::Rule);
-}
-
-#[test]
-fn video_source_spec_normalizes_empty_source_url_from_api_url_and_auto_detects_format() {
-    let raw = r#"{
-        "sourceName": "NoSourceUrlCMS",
-        "apiUrl": "https://cms.example.com/api.php/provide/vod/",
-        "preferredPlayFrom": "ikm3u8, snm3u8"
-    }"#;
-    let batch = VideoSourceSpec::parse_batch(raw).unwrap();
-    assert_eq!(batch.len(), 1);
-    let (spec, clean_raw) = &batch[0];
-    assert_eq!(
-        spec.effective_source_url(),
-        "https://cms.example.com/api.php/provide/vod/"
-    );
-    assert_eq!(spec.effective_format(), VideoSourceFormat::ApplecmsV10);
-    assert_eq!(spec.preferred_play_from, vec!["ikm3u8", "snm3u8"]);
-    let reparsed: serde_json::Value = serde_json::from_str(clean_raw).unwrap();
-    assert_eq!(
-        reparsed["sourceUrl"],
-        "https://cms.example.com/api.php/provide/vod/"
-    );
-}
-
-#[test]
-fn applecms_parses_groups_filters_share_urls_and_sorts_preferred_play_from() {
-    let groups = parse_vod_play_groups(
-        Some("kuaikan$$$ikm3u8$$$other"),
-        Some(
-            "第1集$https://share.example.com/share/abc#第2集$https://share.example.com/share/def$$$第1集$https://cdn.example.com/1/index.m3u8#https://cdn.example.com/2/index.m3u8$$$HD$https://other.example.com/ep1.mp4?token=1",
-        ),
-        &["ikm3u8".into()],
-        VideoSourceSpec::DEFAULT_PLAY_FILTER_REGEX,
-    );
-
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].name, "ikm3u8");
-    assert_eq!(groups[0].episodes.len(), 2);
-    assert_eq!(groups[0].episodes[0].name, "第1集");
-    assert_eq!(
-        groups[0].episodes[0].play_url,
-        "https://cdn.example.com/1/index.m3u8"
-    );
-    assert_eq!(groups[0].episodes[1].name, "第2集");
-    assert_eq!(
-        groups[0].episodes[1].play_url,
-        "https://cdn.example.com/2/index.m3u8"
-    );
-
-    assert_eq!(groups[1].name, "other");
-    assert_eq!(groups[1].episodes.len(), 1);
-    assert_eq!(groups[1].episodes[0].name, "HD");
-}
-
-#[test]
-fn applecms_falls_back_to_all_http_episodes_when_filter_regex_matches_none() {
-    let groups = parse_vod_play_groups(
-        Some("stream"),
-        Some("播放$https://cdn.example.com/live/channel1"),
-        &[],
-        VideoSourceSpec::DEFAULT_PLAY_FILTER_REGEX,
-    );
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].episodes.len(), 1);
-    assert_eq!(
-        groups[0].episodes[0].play_url,
-        "https://cdn.example.com/live/channel1"
-    );
-
-    let share_only = parse_vod_play_groups(
-        Some("shareonly"),
-        Some("正片$http://127.0.0.1:9/share/2001"),
-        &[],
-        VideoSourceSpec::DEFAULT_PLAY_FILTER_REGEX,
-    );
-    assert!(
-        share_only.is_empty(),
-        "obvious /share/ HTML page must be excluded"
-    );
+    let code = r#"
+export default definePlugin({
+    id: "v2.vod",
+    name: "V2Vod",
+    version: "1.0.0",
+    domain: "video",
+    baseUrl: "https://vod.example.com",
+    checkKeyword: "科幻",
+    rateLimit: "2/500",
+    async search() { return []; },
+    async getDetail() { return { id: "1", title: "T", playGroups: [] }; }
+});
+"#;
+    let spec = <VideoSourceSpec as SourceSpecAdapter>::parse_single(code).unwrap();
+    assert_eq!(spec.source_name, "V2Vod");
+    assert_eq!(spec.effective_source_url(), "https://vod.example.com");
+    assert!(spec.searchable);
+    assert_eq!(spec.default_test_keyword(), "科幻");
+    assert!(spec.parse_concurrent_rate().is_some());
 }
 
 #[tokio::test]
-async fn applecms_detail_strips_html_tags_and_decodes_entities_in_intro() {
+async fn video_engine_v2_categories_search_browse_detail_play_subtitles_and_scheme_guards() {
     use axum::Router;
-    use axum::body::Body;
-    use axum::http::StatusCode;
-    use axum::response::Response;
     use axum::routing::get;
 
-    let origin_app = Router::new().route(
-        "/api.php/provide/vod/",
-        get(|| async {
-            Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    serde_json::json!({
-                        "code": 1,
-                        "list": [{
-                            "vod_id": 42,
-                            "vod_name": "Test Video",
-                            "vod_content": "<p>Sci-Fi &amp; Action</p><br/><p>Line&nbsp;2 &lt;HD&gt;</p>",
-                            "vod_play_from": "ikm3u8",
-                            "vod_play_url": "正片$https://cdn.example.com/42/index.m3u8"
-                        }]
-                    })
-                    .to_string(),
-                ))
-                .unwrap()
-        }),
-    );
+    let app = Router::new()
+        .route(
+            "/cats",
+            get(|| async { r#"[{"id":"1","name":"电影"},{"id":"2","name":"剧集"}]"# }),
+        )
+        .route(
+            "/search",
+            get(|| async {
+                r#"[{"vodId":"101","title":"流浪地球2","coverUrl":"/img/e2.jpg","remarks":"HD"}]"#
+            }),
+        )
+        .route(
+            "/detail",
+            get(|| async {
+                r#"{"id":"101","title":"流浪地球2","intro":"科幻大片","playGroups":[{"name":"HLS","episodes":[{"name":"正片","playUrl":"/play/101"}]}]}"#
+            }),
+        )
+        .route(
+            "/play/101",
+            get(|| async {
+                r#"{"streamUrl":"/hls/master.m3u8","subtitles":[{"label":"简中","lang":"zh","url":"/subs/zh.vtt"}]}"#
+            }),
+        );
+
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let srv = tokio::spawn(async move {
-        axum::serve(listener, origin_app).await.unwrap();
+        axum::serve(listener, app).await.unwrap();
     });
-    let origin = format!("http://{addr}");
+    let base = format!("http://{addr}");
 
-    let spec: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "IntroHtmlStrip",
-        "sourceUrl": format!("{origin}/api.php/provide/vod/"),
-        "sourceFormat": "applecms_v10",
-        "apiUrl": format!("{origin}/api.php/provide/vod/")
-    }))
+    let spec = <VideoSourceSpec as SourceSpecAdapter>::parse_single(&format!(
+        r#"export default definePlugin({{
+            id: "v2.vod.e2e",
+            name: "V2VodE2E",
+            version: "1.0.0",
+            domain: "video",
+            baseUrl: "{base}",
+            mediaHeaders: {{ "Referer": "https://vod.example/" }},
+            async getCategories(ctx) {{
+                return ctx.http.get("{base}/cats").json();
+            }},
+            async search(ctx, {{ keyword }}) {{
+                return ctx.http.get("{base}/search", {{ query: {{ wd: keyword }} }}).json();
+            }},
+            async browse(ctx) {{
+                return {{ items: ctx.http.get("{base}/search").json(), total: 1, pageCount: 1 }};
+            }},
+            async getDetail(ctx) {{
+                return ctx.http.get("{base}/detail").json();
+            }},
+            async getPlayInfo(ctx, {{ playUrl }}) {{
+                if (playUrl.includes("evil")) return "javascript:alert(1)";
+                return ctx.http.get(playUrl).json();
+            }}
+        }});"#
+    ))
     .unwrap();
-    let detail = tokio::task::spawn_blocking(move || {
-        let cookies = Arc::new(Mutex::new(HashMap::new()));
-        let http = LegadoHttpClient::new(
-            HttpClientConfig {
-                allow_private_ips: true,
-                ..Default::default()
-            },
-            cookies,
+
+    let engine = VideoSourceEngine::new(
+        HttpClientConfig {
+            allow_private_ips: true,
+            ..Default::default()
+        },
+        Duration::from_secs(10),
+    );
+    let spec_c = spec.clone();
+    tokio::task::spawn_blocking(move || {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cats = engine
+            .fetch_categories_sync_with_control(
+                &spec_c,
+                SourceRuntimeState::default(),
+                Duration::from_secs(5),
+                cancel.clone(),
+            )
+            .unwrap();
+        assert_eq!(cats.data.len(), 2);
+
+        let s = engine
+            .search_sync_with_control(
+                &spec_c,
+                cats.state,
+                "流浪",
+                1,
+                Duration::from_secs(5),
+                cancel.clone(),
+            )
+            .unwrap();
+        assert_eq!(s.data[0].title, "流浪地球2");
+
+        let b = engine
+            .browse_sync_with_control(
+                &spec_c,
+                s.state,
+                Some("1"),
+                1,
+                Duration::from_secs(5),
+                cancel.clone(),
+            )
+            .unwrap();
+        assert_eq!(b.data.items.len(), 1);
+
+        let d = engine
+            .fetch_detail_sync_with_control(
+                &spec_c,
+                b.state,
+                Some("101"),
+                None,
+                Duration::from_secs(5),
+                cancel.clone(),
+            )
+            .unwrap();
+        assert_eq!(d.data.play_groups[0].episodes[0].name, "正片");
+
+        let p = engine
+            .resolve_play_sync_with_control(
+                &spec_c,
+                d.state.clone(),
+                &d.data.play_groups[0].episodes[0].play_url,
+                Some("HLS"),
+                Duration::from_secs(5),
+                cancel.clone(),
+            )
+            .unwrap();
+        assert_eq!(p.data.stream_type, "hls");
+        assert!(p.data.headers_applied);
+        assert_eq!(p.data.subtitles.len(), 1);
+        assert!(p.data.subtitles[0].url.ends_with("/subs/zh.vtt"));
+
+        let bad = engine.resolve_play_sync_with_control(
+            &spec_c,
+            d.state,
+            "https://evil.example/evil",
             None,
-            false,
-        )
-        .unwrap();
-        applecms_fetch_detail(&spec, |u, b| http.fetch(u, b), Some("42"), None)
+            Duration::from_secs(5),
+            cancel,
+        );
+        assert!(bad.is_err());
     })
     .await
-    .unwrap()
     .unwrap();
 
-    assert_eq!(
-        detail.intro.as_deref(),
-        Some("Sci-Fi & Action\nLine 2 <HD>")
-    );
     srv.abort();
 }
 
@@ -323,61 +329,6 @@ fn hls_detection_and_segment_mime_inference_avoid_text_and_detect_bom_extm3u() {
     );
 }
 
-#[tokio::test]
-async fn applecms_guards_against_plain_text_and_403_search_errors() {
-    use axum::Router;
-    use axum::http::StatusCode;
-    use axum::routing::get;
-
-    let app = Router::new()
-        .route(
-            "/text/api.php/provide/vod/",
-            get(|| async { (StatusCode::OK, "暂不支持搜索") }),
-        )
-        .route(
-            "/forbidden/api.php/provide/vod/",
-            get(|| async { (StatusCode::FORBIDDEN, "403 Forbidden") }),
-        );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let srv = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-
-    let spec_txt: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "TextErr",
-        "sourceUrl": format!("http://{addr}/text/api.php/provide/vod/"),
-        "apiUrl": format!("http://{addr}/text/api.php/provide/vod/"),
-        "searchable": true
-    }))
-    .unwrap();
-    let spec_403: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "403Err",
-        "sourceUrl": format!("http://{addr}/forbidden/api.php/provide/vod/"),
-        "apiUrl": format!("http://{addr}/forbidden/api.php/provide/vod/"),
-        "searchable": true
-    }))
-    .unwrap();
-
-    let res_txt = tokio::task::spawn_blocking(move || {
-        let cfg = HttpClientConfig {
-            allow_private_ips: true,
-            ..Default::default()
-        };
-        let cookies = Arc::new(Mutex::new(HashMap::new()));
-        let http = LegadoHttpClient::new(cfg, cookies, None, false).unwrap();
-        let e1 = applecms_search(&spec_txt, |u, b| http.fetch(u, b), "test", 1).unwrap_err();
-        let e2 = applecms_search(&spec_403, |u, b| http.fetch(u, b), "test", 1).unwrap_err();
-        (e1, e2)
-    })
-    .await
-    .unwrap();
-
-    assert!(res_txt.0.contains("非 JSON 响应"));
-    assert!(res_txt.1.contains("403"));
-    srv.abort();
-}
-
 #[test]
 fn rewrite_m3u8_playlist_strips_leading_bom_and_whitespace_before_extm3u() {
     let base_url = Url::parse("https://cdn.example.com/hls/master.m3u8").unwrap();
@@ -486,480 +437,6 @@ fn infer_segment_content_type_normalizes_case_and_generic_binary_for_compression
     );
 }
 
-#[tokio::test]
-async fn rule_play_subtitles_evaluates_jsonpath_js_and_edge_cases() {
-    use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
-
-    use axum::Router;
-    use axum::http::StatusCode;
-    use axum::routing::get;
-
-    let app = Router::new()
-        .route(
-            "/play/one",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    r#"{"stream":"/cdn/one.mp4","subs":[{"label":"中文","lang":"zh","url":"/subs/zh.vtt"}]}"#,
-                )
-            }),
-        )
-        .route(
-            "/play/multi",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    r#"{"stream":"/cdn/multi.mp4","subs":[{"label":"中文","lang":"zh","url":"/subs/zh.vtt"},{"url":"https://sub.example.com/en.srt"}]}"#,
-                )
-            }),
-        )
-        .route(
-            "/play/single-obj",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    r#"{"stream":"/cdn/obj.mp4","sub":{"label":"日语","lang":"ja","url":"/subs/ja.ass"}}"#,
-                )
-            }),
-        )
-        .route(
-            "/play/url-list",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    r#"{"stream":"/cdn/urls.mp4","subs":["/subs/a.vtt","https://sub.example.com/b.srt"]}"#,
-                )
-            }),
-        )
-        .route(
-            "/play/empty",
-            get(|| async { (StatusCode::OK, r#"{"stream":"/cdn/empty.mp4","subs":[]}"#) }),
-        )
-        .route(
-            "/play/null",
-            get(|| async { (StatusCode::OK, r#"{"stream":"/cdn/null.mp4","subs":null}"#) }),
-        );
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let origin = format!("http://{addr}");
-    let srv = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-
-    let origin_clone = origin.clone();
-    tokio::task::spawn_blocking(move || {
-        let engine = VideoSourceEngine::new(
-            HttpClientConfig {
-                allow_private_ips: true,
-                ..Default::default()
-            },
-            Duration::from_secs(10),
-        );
-
-        let make_spec = |sub_rule: &str| -> VideoSourceSpec {
-            let raw = serde_json::json!({
-                "sourceName": "SubTest",
-                "sourceUrl": origin_clone,
-                "sourceFormat": "rule",
-                "rulePlay": {
-                    "requestUrl": "{{playUrl}}",
-                    "streamUrl": "$.stream",
-                    "subtitles": sub_rule
-                }
-            });
-            VideoSourceSpec::parse_batch(&raw.to_string())
-                .unwrap()
-                .remove(0)
-                .0
-        };
-
-        let resolve = |sub_rule: &str, path: &str| {
-            let spec = make_spec(sub_rule);
-            engine
-                .resolve_play_sync_with_control(
-                    &spec,
-                    SourceRuntimeState::default(),
-                    path,
-                    None,
-                    Duration::from_secs(10),
-                    Arc::new(AtomicBool::new(false)),
-                )
-                .unwrap()
-                .data
-        };
-
-        // 1. JSONPath `$.subs` with 1 item
-        let r1 = resolve("$.subs", "/play/one");
-        assert_eq!(r1.subtitles.len(), 1);
-        assert_eq!(r1.subtitles[0].label, "中文");
-        assert_eq!(r1.subtitles[0].lang.as_deref(), Some("zh"));
-        assert_eq!(r1.subtitles[0].url, format!("{origin_clone}/subs/zh.vtt"));
-
-        // 2. JSONPath `$.subs` with 2 items
-        let r2 = resolve("$.subs", "/play/multi");
-        assert_eq!(r2.subtitles.len(), 2);
-        assert_eq!(r2.subtitles[0].label, "中文");
-        assert_eq!(r2.subtitles[1].label, "字幕 2");
-        assert_eq!(r2.subtitles[1].lang, None);
-        assert_eq!(r2.subtitles[1].url, "https://sub.example.com/en.srt");
-
-        // 3. JSONPath wildcard `$.subs[*]`
-        let r3 = resolve("$.subs[*]", "/play/multi");
-        assert_eq!(r3.subtitles.len(), 2);
-        assert_eq!(r3.subtitles[0].url, format!("{origin_clone}/subs/zh.vtt"));
-        assert_eq!(r3.subtitles[1].url, "https://sub.example.com/en.srt");
-
-        // 4. Single JSON object `$.sub`
-        let r4 = resolve("$.sub", "/play/single-obj");
-        assert_eq!(r4.subtitles.len(), 1);
-        assert_eq!(r4.subtitles[0].label, "日语");
-        assert_eq!(r4.subtitles[0].lang.as_deref(), Some("ja"));
-        assert_eq!(r4.subtitles[0].url, format!("{origin_clone}/subs/ja.ass"));
-
-        // 5. Array of URL strings
-        let r5 = resolve("$.subs", "/play/url-list");
-        assert_eq!(r5.subtitles.len(), 2);
-        assert_eq!(r5.subtitles[0].label, "字幕 1");
-        assert_eq!(r5.subtitles[0].url, format!("{origin_clone}/subs/a.vtt"));
-        assert_eq!(r5.subtitles[1].url, "https://sub.example.com/b.srt");
-
-        // 6. `<js>JSON.stringify(result.subs)</js>` and `<js>result.subs</js>`
-        let r6 = resolve("<js>JSON.stringify(result.subs)</js>", "/play/multi");
-        assert_eq!(r6.subtitles.len(), 2);
-        let r7 = resolve("<js>result.subs</js>", "/play/multi");
-        assert_eq!(r7.subtitles.len(), 2);
-
-        // 7. Empty / null / missing
-        assert!(resolve("$.subs", "/play/empty").subtitles.is_empty());
-        assert!(resolve("$.subs", "/play/null").subtitles.is_empty());
-        assert!(resolve("$.missing", "/play/one").subtitles.is_empty());
-        assert!(resolve("<js>null</js>", "/play/one").subtitles.is_empty());
-    })
-    .await
-    .unwrap();
-
-    srv.abort();
-}
-
-#[test]
-fn video_search_url_template_encodes_keyword_and_isolates_legado_options_json_injection() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-
-    #[derive(Default)]
-    struct Captured {
-        targets: Vec<String>,
-        bodies: Vec<String>,
-        has_injected_header: bool,
-    }
-
-    let captured = Arc::new(Mutex::new(Captured::default()));
-    let cap_clone = captured.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-
-    let server = std::thread::spawn(move || {
-        for _ in 0..2 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 8192];
-            let n = stream.read(&mut buf).unwrap();
-            let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
-            let (head, body) = req_str.split_once("\r\n\r\n").unwrap_or((&req_str, ""));
-            let first_line = head.lines().next().unwrap_or("");
-            let target = first_line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or("")
-                .to_string();
-            let has_injected = head
-                .lines()
-                .any(|l| l.to_ascii_lowercase().starts_with("x-injected:"));
-            {
-                let mut g = cap_clone.lock().unwrap();
-                g.targets.push(target);
-                g.bodies.push(body.to_string());
-                if has_injected {
-                    g.has_injected_header = true;
-                }
-            }
-            let payload = r#"{"items":[]}"#;
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                payload.len(),
-                payload
-            );
-            stream.write_all(resp.as_bytes()).unwrap();
-        }
-    });
-
-    let cfg = HttpClientConfig {
-        allow_private_ips: true,
-        ..Default::default()
-    };
-    let engine = VideoSourceEngine::new(cfg, Duration::from_secs(2));
-    let src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "InjectVideoTest",
-        "sourceUrl": format!("http://{addr}"),
-        "sourceFormat": "rule",
-        "searchUrl": "/search?q={{key}}&pg={{page}},{\"method\":\"POST\",\"body\":\"wd={{key}}&pg={{page}}\"}",
-        "ruleSearch": {
-            "list": "$.items[*]",
-            "name": "$.title",
-            "vodId": "$.id"
-        }
-    }))
-    .unwrap();
-
-    engine
-        .search_sync_with_control(
-            &src,
-            SourceRuntimeState::default(),
-            "hello world&injected=1",
-            1,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    let poison = "x\",\"headers\":{\"X-Injected\":\"pwned\"},\"z\":\"";
-    engine
-        .search_sync_with_control(
-            &src,
-            SourceRuntimeState::default(),
-            poison,
-            2,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    server.join().unwrap();
-    let cap = captured.lock().unwrap();
-    assert!(!cap.has_injected_header, "X-Injected header leaked!");
-    assert_eq!(
-        cap.targets[0],
-        "/search?q=hello%20world%26injected%3D1&pg=1"
-    );
-    assert_eq!(cap.bodies[0], "wd=hello%20world%26injected%3D1&pg=1");
-    assert!(cap.targets[1].contains("q=x%22"));
-    assert!(!cap.targets[1].contains("X-Injected\":\"pwned"));
-}
-
-#[test]
-fn video_search_url_js_options_block_duplicate_key_and_support_unquoted_and_mixed_js_urls() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-
-    #[derive(Default)]
-    struct Captured {
-        methods: Vec<String>,
-        targets: Vec<String>,
-        bodies: Vec<String>,
-        signs: Vec<String>,
-    }
-
-    let captured = Arc::new(Mutex::new(Captured::default()));
-    let cap_clone = captured.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-
-    let server = std::thread::spawn(move || {
-        for _ in 0..4 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 8192];
-            let n = stream.read(&mut buf).unwrap();
-            let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
-            let (head, body) = req_str.split_once("\r\n\r\n").unwrap_or((&req_str, ""));
-            let first_line = head.lines().next().unwrap_or("");
-            let mut parts = first_line.split_whitespace();
-            let method = parts.next().unwrap_or("").to_string();
-            let target = parts.next().unwrap_or("").to_string();
-            let sign = head
-                .lines()
-                .find_map(|l| {
-                    let (k, v) = l.split_once(':')?;
-                    k.trim()
-                        .eq_ignore_ascii_case("x-sign")
-                        .then(|| v.trim().to_string())
-                })
-                .unwrap_or_default();
-            {
-                let mut g = cap_clone.lock().unwrap();
-                g.methods.push(method);
-                g.targets.push(target);
-                g.bodies.push(body.to_string());
-                g.signs.push(sign);
-            }
-            let payload = r#"{"items":[]}"#;
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                payload.len(),
-                payload
-            );
-            stream.write_all(resp.as_bytes()).unwrap();
-        }
-    });
-
-    let cfg = HttpClientConfig {
-        allow_private_ips: true,
-        ..Default::default()
-    };
-    let engine = VideoSourceEngine::new(cfg, Duration::from_secs(2));
-    let dup_key_payload = "x\",\"method\":\"DELETE\",\"charset\":\"";
-
-    let make_src = |search_url: &str| -> VideoSourceSpec {
-        serde_json::from_value(serde_json::json!({
-            "sourceName": "JsOptsVideoTest",
-            "sourceUrl": format!("http://{addr}"),
-            "sourceFormat": "rule",
-            "jsLib": "function sign(k){ return 'sig:' + k.length; } function flag(){ return true; }",
-            "searchUrl": search_url,
-            "ruleSearch": {
-                "list": "$.items[*]",
-                "name": "$.title",
-                "vodId": "$.id"
-            }
-        }))
-        .unwrap()
-    };
-
-    // 1. JS-enabled LegadoUrlOptions + {{key}} + trailing key + mixed JS URL part
-    let src_js_opts = make_src(
-        "/s?wd={{key}}&t={{100 + 23}},{\"method\":\"POST\",\"headers\":{\"X-Sign\":\"{{sign(key)}}\"},\"body\":\"q={{key}}\",\"charset\":\"UTF-8\"}",
-    );
-    engine
-        .search_sync_with_control(
-            &src_js_opts,
-            SourceRuntimeState::default(),
-            dup_key_payload,
-            1,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    // 2. Unquoted {{...}} placeholders inside JS-enabled LegadoUrlOptions
-    let src_unquoted_opts = make_src(
-        "/unq,{\"method\":\"POST\",\"webView\":{{flag()}},\"body\":{\"page\":{{page}},\"kw\":\"{{key}}\"}}",
-    );
-    engine
-        .search_sync_with_control(
-            &src_unquoted_opts,
-            SourceRuntimeState::default(),
-            dup_key_payload,
-            3,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    // 3. Mixed {{key}} + JS {{...}} without options percent-encodes {{key}}
-    let src_mixed_url = make_src("/mixed?wd={{key}}&t={{40 + 2}}");
-    engine
-        .search_sync_with_control(
-            &src_mixed_url,
-            SourceRuntimeState::default(),
-            "a&admin=1",
-            1,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    // 4. Case-insensitive <JS> pipeline still permitted to build options
-    let src_ci_js = make_src("<JS>'/ci,' + JSON.stringify({method:'POST',body:'ok'})</JS>");
-    engine
-        .search_sync_with_control(
-            &src_ci_js,
-            SourceRuntimeState::default(),
-            "q",
-            1,
-            Duration::from_secs(5),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        )
-        .unwrap();
-
-    // 5. Options smuggling via {{...}} when no @js:/<js> is present must be rejected
-    let src_smuggle_mustache =
-        make_src("/bad?q={{key}}&x={{\",{\\\"method\\\":\\\"DELETE\\\"}\"}}");
-    assert!(
-        engine
-            .search_sync_with_control(
-                &src_smuggle_mustache,
-                SourceRuntimeState::default(),
-                "q",
-                1,
-                Duration::from_secs(5),
-                Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            )
-            .is_err()
-    );
-
-    server.join().unwrap();
-    let cap = captured.lock().unwrap();
-    assert_eq!(cap.methods, vec!["POST", "POST", "GET", "POST"]);
-    assert!(cap.targets[0].starts_with("/s?wd=x%22") && cap.targets[0].ends_with("&t=123"));
-    assert_eq!(
-        cap.bodies[0],
-        format!(
-            "q={}",
-            xmedia_source::http::url_encode_component(dup_key_payload)
-        )
-    );
-    assert_eq!(cap.signs[0], format!("sig:{}", dup_key_payload.len()));
-
-    let unq_body: serde_json::Value = serde_json::from_str(&cap.bodies[1]).unwrap();
-    assert_eq!(unq_body["page"], 3);
-    assert_eq!(unq_body["kw"].as_str(), Some(dup_key_payload));
-
-    assert_eq!(cap.targets[2], "/mixed?wd=a%26admin%3D1&t=42");
-    assert_eq!(cap.targets[3], "/ci");
-    assert_eq!(cap.bodies[3], "ok");
-}
-
-#[test]
-fn video_run_login_action_strips_at_js_and_tag_js_wrappers() {
-    let engine = VideoSourceEngine::default();
-    let src_at: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "AtJsLogin",
-        "sourceUrl": "https://video.example.test",
-        "loginUrl": "@js:function login() { return 'at:' + (source.getLoginInfoMap().user || ''); }"
-    }))
-    .unwrap();
-    let out_at = engine
-        .run_login_action_sync(
-            &src_at,
-            SourceRuntimeState::default(),
-            HashMap::from([("user".to_string(), "alice".to_string())]),
-            Some("login()"),
-        )
-        .unwrap();
-    assert_eq!(out_at.data, "at:alice");
-
-    let src_tag: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "TagJsLogin",
-        "sourceUrl": "https://video.example.test",
-        "loginUrl": "<js>function check() { return 'tag:' + (source.getLoginInfoMap().user || ''); }</js>",
-        "loginCheckJs": "@js:check()"
-    }))
-    .unwrap();
-    let out_tag = engine
-        .run_login_action_sync(
-            &src_tag,
-            SourceRuntimeState::default(),
-            HashMap::from([("user".to_string(), "bob".to_string())]),
-            None,
-        )
-        .unwrap();
-    assert_eq!(out_tag.data, "tag:bob");
-}
-
 #[test]
 fn subtitle_proxy_normalizer_passes_vtt_converts_srt_and_rejects_xss_or_oversized() {
     let vtt = b"\xEF\xBB\xBFWEBVTT\r\n\r\n00:00:01.000 --> 00:00:03.000\r\nHello, world!\r\n";
@@ -1002,451 +479,6 @@ fn subtitle_proxy_normalizer_passes_vtt_converts_srt_and_rejects_xss_or_oversize
     assert!(validate_and_normalize_subtitle_to_vtt(&[0xFF, 0xFE, b'W', 0x00], None).is_err());
     let oversized = vec![b'a'; MAX_SUBTITLE_BYTES + 1];
     assert!(validate_and_normalize_subtitle_to_vtt(&oversized, None).is_err());
-}
-
-#[tokio::test]
-async fn video_js_pipeline_url_blocks_option_injection_and_mutation_while_restoring_globals() {
-    use axum::Router;
-    use axum::body::{Body, to_bytes};
-    use axum::http::StatusCode;
-    use axum::response::Response;
-    use axum::routing::any;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    let pwned_hits = Arc::new(AtomicUsize::new(0));
-    let pwned_hits_c = pwned_hits.clone();
-    let app = Router::new().route(
-        "/{*rest}",
-        any(move |req: axum::extract::Request| {
-            let hits = pwned_hits_c.clone();
-            async move {
-                if req.headers().get("x-pwned").is_some() {
-                    hits.fetch_add(1, Ordering::SeqCst);
-                }
-                let uri = req.uri().to_string();
-                let _body = to_bytes(req.into_body(), 16 * 1024)
-                    .await
-                    .unwrap_or_default();
-                let json = if uri.contains("/detail") {
-                    serde_json::json!({ "title": "DetailOk", "play": "/stream.mp4" })
-                } else if uri.contains("/play") {
-                    serde_json::json!({ "stream": "https://cdn.example.test/ok.mp4" })
-                } else {
-                    serde_json::json!({ "items": [{ "id": "v1", "title": "SearchOk" }] })
-                };
-                Response::builder()
-                    .status(StatusCode::OK)
-                    .header("content-type", "application/json")
-                    .body(Body::from(json.to_string()))
-                    .unwrap()
-            }
-        }),
-    );
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let srv = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    let base = format!("http://{addr}");
-
-    let engine = VideoSourceEngine::new(
-        HttpClientConfig {
-            allow_private_ips: true,
-            ..Default::default()
-        },
-        Duration::from_secs(5),
-    );
-    let evil = r#"test,{"method":"POST","headers":{"X-Pwned":"1"},"body":"evil=1"}"#;
-    let mut_key = r#"1","headers":{"X-Pwned":"1"},"z":""#;
-
-    let search_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "JsSearchInject",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "searchUrl": "<js>'/search?q=' + key</js>",
-        "ruleSearch": { "list": "$.items[*]", "name": "$.title", "vodId": "$.id" }
-    }))
-    .unwrap();
-
-    let search_mut_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "JsSearchMutate",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "searchUrl": "<js>'/search-opt?q=' + encodeURIComponent(key) + ',{\"method\":\"POST\",\"body\":\"q=' + key + '\"}'</js>",
-        "ruleSearch": { "list": "$.items[*]", "name": "$.title", "vodId": "$.id" }
-    }))
-    .unwrap();
-
-    let browse_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "JsBrowseInject",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "exploreUrl": "@js:'/browse?cat=' + catId",
-        "ruleExplore": { "list": "$.items[*]", "name": "$.title", "vodId": "$.id" }
-    }))
-    .unwrap();
-
-    let detail_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "JsDetailInject",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "ruleDetail": {
-            "requestUrl": "<js>'/detail?id=' + vodId</js>",
-            "name": "$.title",
-            "playUrl": "$.play"
-        }
-    }))
-    .unwrap();
-
-    let play_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "JsPlayInject",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "rulePlay": {
-            "requestUrl": "@js:'/play?g=' + groupName",
-            "streamUrl": "$.stream"
-        }
-    }))
-    .unwrap();
-
-    let split_js_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "SplitJsInject",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "searchUrl": "<js>'/search?q=' + key</js>,{\"method\":\"POST\"}",
-        "ruleSearch": { "list": "$.items[*]", "name": "$.title", "vodId": "$.id" }
-    }))
-    .unwrap();
-
-    let safe_restore_src: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "SafeJsonStringifyAndRestore",
-        "sourceUrl": base,
-        "sourceFormat": "rule",
-        "rulePlay": {
-            "requestUrl": "<js>'/play?u=' + encodeURIComponent(playUrl) + ',' + JSON.stringify({method:'POST',body:JSON.stringify({g:groupName})})</js>",
-            "streamUrl": "@js:'https://cdn.example.test/' + encodeURIComponent(video.groupName) + '?p=' + encodeURIComponent(video.playUrl)"
-        }
-    }))
-    .unwrap();
-
-    tokio::task::spawn_blocking(move || {
-        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let t = Duration::from_secs(5);
-
-        assert!(
-            engine
-                .search_sync_with_control(
-                    &search_src,
-                    SourceRuntimeState::default(),
-                    evil,
-                    1,
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-        assert!(
-            engine
-                .search_sync_with_control(
-                    &search_mut_src,
-                    SourceRuntimeState::default(),
-                    mut_key,
-                    1,
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-        assert!(
-            engine
-                .browse_sync_with_control(
-                    &browse_src,
-                    SourceRuntimeState::default(),
-                    Some(evil),
-                    1,
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-        assert!(
-            engine
-                .fetch_detail_sync_with_control(
-                    &detail_src,
-                    SourceRuntimeState::default(),
-                    Some(evil),
-                    None,
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-        assert!(
-            engine
-                .resolve_play_sync_with_control(
-                    &play_src,
-                    SourceRuntimeState::default(),
-                    "https://cdn.example.test/ep1.mp4",
-                    Some(evil),
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-        assert!(
-            engine
-                .search_sync_with_control(
-                    &split_js_src,
-                    SourceRuntimeState::default(),
-                    evil,
-                    1,
-                    t,
-                    cancel.clone()
-                )
-                .is_err()
-        );
-
-        let safe_group = "line\"A;test\nline";
-        let ok = engine
-            .resolve_play_sync_with_control(
-                &safe_restore_src,
-                SourceRuntimeState::default(),
-                "/ep1.mp4",
-                Some(safe_group),
-                t,
-                cancel,
-            )
-            .unwrap();
-        assert!(
-            ok.data.stream_url.contains("line%22A%3Btest%0Aline"),
-            "video.groupName must be restored after probe, got: {}",
-            ok.data.stream_url
-        );
-    })
-    .await
-    .unwrap();
-
-    assert_eq!(pwned_hits.load(Ordering::SeqCst), 0);
-    srv.abort();
-}
-
-#[tokio::test]
-async fn rule_play_sanitizes_dangerous_schemes_and_merges_header_with_media_header() {
-    use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
-
-    use axum::{Router, routing::get};
-
-    let app = Router::new()
-        .route(
-            "/play/js-stream",
-            get(|| async { r#"{"stream":"javascript:alert(1)"}"# }),
-        )
-        .route(
-            "/play/data-stream",
-            get(|| async { r#"{"stream":"data:text/html,<script>alert(1)</script>"}"# }),
-        )
-        .route(
-            "/play/file-stream",
-            get(|| async { r#"{"stream":"file:///etc/passwd"}"# }),
-        )
-        .route(
-            "/play/vb-stream",
-            get(|| async { r#"{"stream":"vbscript:msgbox(1)"}"# }),
-        )
-        .route(
-            "/play/mixed-subs",
-            get(|| async {
-                serde_json::json!({
-                    "stream": "https://cdn.example/master.m3u8",
-                    "subs": [
-                        { "label": "XSS1", "url": "javascript:alert(1)" },
-                        { "label": "XSS2", "url": "data:text/html,<script>alert(1)</script>" },
-                        { "label": "LFI", "url": "file:///etc/passwd" },
-                        { "label": "VBS", "url": "vbscript:msgbox(1)" },
-                        { "label": "OK", "url": "https://cdn.example/sub.vtt" },
-                        { "label": "REL", "url": "/subs/rel.srt" }
-                    ],
-                    "textSubs": [
-                        "javascript:evil.vtt",
-                        "data:text/vtt,evil.vtt",
-                        "file:///etc/sub.vtt",
-                        "https://cdn.example/text-ok.vtt"
-                    ]
-                })
-                .to_string()
-            }),
-        );
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let origin = format!("http://{addr}");
-    let srv = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-
-    // 1. header + mediaHeader merging (case-insensitive override, null skipped)
-    let merged_spec: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-        "sourceName": "MergedHeaderVideo",
-        "sourceUrl": "https://video.example",
-        "header": r#"{"Cookie":"sid=1","X-Global":"g1","Referer":"https://base.example","Drop":null}"#,
-        "mediaHeader": r#"{"referer":"https://cdn.example","X-Media":"m1"}"#
-    }))
-    .unwrap();
-    let merged_headers = merged_spec.build_media_headers("https://video.example/stream.mp4", None);
-    assert_eq!(
-        merged_headers.get("Cookie").map(String::as_str),
-        Some("sid=1")
-    );
-    assert_eq!(
-        merged_headers.get("X-Global").map(String::as_str),
-        Some("g1")
-    );
-    assert_eq!(
-        merged_headers.get("X-Media").map(String::as_str),
-        Some("m1")
-    );
-    assert_eq!(
-        merged_headers.get("referer").map(String::as_str),
-        Some("https://cdn.example")
-    );
-    assert!(!merged_headers.contains_key("Referer"));
-    assert!(!merged_headers.contains_key("Drop"));
-
-    let origin_c = origin.clone();
-    tokio::task::spawn_blocking(move || {
-        let engine = VideoSourceEngine::new(
-            HttpClientConfig {
-                allow_private_ips: true,
-                ..Default::default()
-            },
-            Duration::from_secs(5),
-        );
-        let cancel = Arc::new(AtomicBool::new(false));
-
-        // 2. AppleCMS / no-rulePlay rejects non-HTTP(S) playUrl
-        let apple_spec: VideoSourceSpec = serde_json::from_value(serde_json::json!({
-            "sourceName": "AppleSchemeCheck",
-            "sourceUrl": origin_c,
-            "apiUrl": format!("{origin_c}/api.php/provide/vod/"),
-            "sourceFormat": "applecms_v10"
-        }))
-        .unwrap();
-        for bad in [
-            "javascript:alert(1)",
-            "data:text/html,x",
-            "file:///etc/passwd",
-        ] {
-            assert!(
-                engine
-                    .resolve_play_sync_with_control(
-                        &apple_spec,
-                        SourceRuntimeState::default(),
-                        bad,
-                        None,
-                        Duration::from_secs(5),
-                        cancel.clone(),
-                    )
-                    .is_err(),
-                "expected rejection for {bad}"
-            );
-        }
-
-        // 3. rulePlay rejects dangerous streamUrl schemes
-        let make_rule_spec =
-            |sub_rule: &str, rule_headers: Option<&str>, media_header: Option<&str>| {
-                VideoSourceSpec::parse_batch(
-                    &serde_json::json!({
-                        "sourceName": "RulePlaySanitize",
-                        "sourceUrl": origin_c,
-                        "sourceFormat": "rule",
-                        "mediaHeader": media_header,
-                        "rulePlay": {
-                            "requestUrl": "{{playUrl}}",
-                            "streamUrl": "$.stream",
-                            "headers": rule_headers,
-                            "subtitles": sub_rule
-                        }
-                    })
-                    .to_string(),
-                )
-                .unwrap()
-                .remove(0)
-                .0
-            };
-
-        let spec = make_rule_spec("$.subs", Some(r#"{"X-Rule-Only":"1"}"#), None);
-        for path in [
-            "/play/js-stream",
-            "/play/data-stream",
-            "/play/file-stream",
-            "/play/vb-stream",
-        ] {
-            let err = engine
-                .resolve_play_sync_with_control(
-                    &spec,
-                    SourceRuntimeState::default(),
-                    path,
-                    None,
-                    Duration::from_secs(5),
-                    cancel.clone(),
-                )
-                .expect_err("non-HTTP(S) stream_url must be rejected");
-            assert!(
-                err.message.contains("HTTP(S)"),
-                "unexpected error for {path}: {}",
-                err.message
-            );
-        }
-
-        // 4. rulePlay drops dangerous subtitle schemes from JSON objects while keeping https:// + relative
-        //    and does not claim headers_applied=true when only unpropagated rulePlay.headers is set.
-        let ok_res = engine
-            .resolve_play_sync_with_control(
-                &spec,
-                SourceRuntimeState::default(),
-                "/play/mixed-subs",
-                None,
-                Duration::from_secs(5),
-                cancel.clone(),
-            )
-            .unwrap()
-            .data;
-        assert_eq!(ok_res.stream_url, "https://cdn.example/master.m3u8");
-        assert!(!ok_res.headers_applied);
-        assert_eq!(ok_res.subtitles.len(), 2);
-        assert_eq!(ok_res.subtitles[0].label, "OK");
-        assert_eq!(ok_res.subtitles[0].url, "https://cdn.example/sub.vtt");
-        assert_eq!(ok_res.subtitles[1].label, "REL");
-        assert_eq!(ok_res.subtitles[1].url, format!("{origin_c}/subs/rel.srt"));
-
-        // 5. Text subtitle list also drops dangerous schemes and mediaHeader sets headers_applied=true.
-        let text_sub_spec = make_rule_spec(
-            "$.textSubs",
-            None,
-            Some(r#"{"Referer":"https://cdn.example"}"#),
-        );
-        let text_res = engine
-            .resolve_play_sync_with_control(
-                &text_sub_spec,
-                SourceRuntimeState::default(),
-                "/play/mixed-subs",
-                None,
-                Duration::from_secs(5),
-                cancel,
-            )
-            .unwrap()
-            .data;
-        assert!(text_res.headers_applied);
-        assert_eq!(text_res.subtitles.len(), 1);
-        assert_eq!(text_res.subtitles[0].url, "https://cdn.example/text-ok.vtt");
-    })
-    .await
-    .unwrap();
-
-    srv.abort();
 }
 
 #[tokio::test]

@@ -9,7 +9,6 @@ use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
 
 use models::{
     VideoFavoriteModel, VideoItemModel, VideoProgressModel, VideoShelfModel, VideoShowModel,
-    VideoSourceRecordModel,
 };
 
 pub async fn ensure_video_indexes(db: &mut Db) -> DomainResult<()> {
@@ -32,7 +31,6 @@ pub fn register_video_models(set: &mut ModelSet) {
     <VideoProgressModel as Model>::register(set);
     <VideoFavoriteModel as Model>::register(set);
     <VideoShelfModel as Model>::register(set);
-    <VideoSourceRecordModel as Model>::register(set);
 }
 
 pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
@@ -64,15 +62,6 @@ pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResul
     if VideoShelfModel::all().limit(1).exec(db).await.is_err() {
         <VideoShelfModel as Model>::register(&mut missing);
         labels.push("video_shelves");
-    }
-    if VideoSourceRecordModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
-        <VideoSourceRecordModel as Model>::register(&mut missing);
-        labels.push("video_sources");
     }
     if !labels.is_empty() {
         let joined = labels.join(", ");

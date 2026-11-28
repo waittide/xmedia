@@ -77,7 +77,7 @@ impl ComicOnlineService {
             let kw_owned = kw.to_string();
             let parsed_res =
                 <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_json,
+                    &rec.raw_source,
                 );
             let sid = rec.id;
             let sname = rec.name.clone();
@@ -169,7 +169,7 @@ impl ComicOnlineService {
                         if out.state != prev_state
                             && let Err(err) = self
                                 .source_crud
-                                .persist_runtime_state_with_base(sid, &prev_state, out.state, false)
+                                .persist_runtime_state_with_base(sid, &prev_state, out.state)
                                 .await
                         {
                             tracing::warn!(
@@ -216,7 +216,7 @@ impl ComicOnlineService {
             .load_source_for_actor(actor, source_id)
             .await?;
         let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_json,
+            &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
         self.acquire_rate_slot(
@@ -319,7 +319,7 @@ impl ComicOnlineService {
         if state != prev_state_cmp
             && let Err(err) = self
                 .source_crud
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, state, false)
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, state)
                 .await
         {
             tracing::warn!(
@@ -352,7 +352,7 @@ impl ComicOnlineService {
         let custom_headers = if let Some(sid) = source_id {
             let rec = self.source_crud.load_source_for_actor(actor, sid).await?;
             let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                &rec.raw_json,
+                &rec.raw_source,
             )
             .map_err(DomainError::Validation)?;
             let mut headers = parsed.image_headers(Some(raw_url));
