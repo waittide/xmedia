@@ -8,5 +8,7 @@ pub mod fonts;
 pub mod persistence;
 #[cfg(feature = "server")]
 pub mod security;
+#[cfg(feature = "server")]
+pub mod storage_guard;
 pub mod stream;
 pub mod thumbnail;

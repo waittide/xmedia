@@ -31,6 +31,7 @@ use xmedia_core::infra::persistence::repositories::{
     ToastyUserMediaBindingRepository, ToastyUserPluginRepository, ToastyUserRepository,
 };
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
+use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
 use xmedia_core::{
     ensure_core_schema, ensure_sqlite_parent_dir, is_core_schema_initialized, register_core_models,
 };
@@ -83,6 +84,7 @@ pub struct XMediaApp {
     enabled_modules: Vec<MediaKind>,
     router: Router,
     temp_dir: PathBuf,
+    _data_dir_lock: Arc<DataDirLock>,
     #[cfg(feature = "book")]
     book_catalog: Arc<xmedia_book::application::catalog::BookCatalogService>,
     #[cfg(feature = "comic")]
@@ -170,11 +172,17 @@ impl XMediaApp {
         std::fs::create_dir_all(&cfg.data_dir).with_context(|| {
             format!("failed to create data directory {}", cfg.data_dir.display())
         })?;
+        let data_dir_lock = Arc::new(
+            DataDirLock::acquire(&cfg.data_dir).map_err(|e| anyhow::anyhow!(e.to_string()))?,
+        );
         let temp_dir = cfg.data_dir.join("tmp");
         if let Err(err) = xmedia_core::http::configure_temp_dir(temp_dir.clone()) {
             tracing::warn!(error = %err, "failed to prepare application temp directory");
         }
         ensure_sqlite_parent_dir(&cfg.database_url).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        let backups_dir = cfg.data_dir.join("backups");
+        apply_staged_sqlite_restore_on_startup(&cfg.database_url, &backups_dir)
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
         let (db, bindings_table_created) = connect_and_migrate_db(&cfg.database_url).await?;
 
@@ -426,6 +434,10 @@ impl XMediaApp {
             ffmpeg_status_cache: FfmpegStatusCache::new(),
             enabled_modules: Arc::new(enabled_modules.clone()),
             external_web_dir: cfg.external_web_dir,
+            db,
+            database_url: cfg.database_url,
+            backups_dir,
+            _data_dir_lock: data_dir_lock.clone(),
         };
 
         let router = build_gateway_router(gateway_state, api_v1, root_protocols, &opts)?;
@@ -437,6 +449,7 @@ impl XMediaApp {
             enabled_modules,
             router,
             temp_dir,
+            _data_dir_lock: data_dir_lock,
             #[cfg(feature = "book")]
             book_catalog,
             #[cfg(feature = "comic")]

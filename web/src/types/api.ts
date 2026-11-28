@@ -162,3 +162,15 @@ export interface UnbindMediaItemResultDto {
   remaining_bindings: number
   deleted_from_pool: boolean
 }
+
+export interface BackupSnapshotDto {
+  filename: string
+  size_bytes: number
+  created_at: string
+}
+
+export interface BackupStatusDto {
+  supported: boolean
+  pending_restore_from: string | null
+  backups: BackupSnapshotDto[]
+}

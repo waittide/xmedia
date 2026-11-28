@@ -7,6 +7,8 @@ import {
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import type {
   AuthSessionDto,
+  BackupSnapshotDto,
+  BackupStatusDto,
   CoreLibraryDto,
   MediaKind,
   SystemCapabilitiesDto,
@@ -284,4 +286,24 @@ export const api = {
     requestJson<{ ok: boolean }>(`/libraries/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  listSystemBackups: () => requestJson<BackupStatusDto>('/system/backups'),
+  createSystemBackup: () =>
+    requestJson<BackupSnapshotDto>('/system/backups', {
+      method: 'POST',
+    }),
+  stageSystemBackupRestore: (filename: string) =>
+    requestJson<BackupStatusDto>(`/system/backups/${encodeURIComponent(filename)}/restore`, {
+      method: 'POST',
+    }),
+  cancelSystemBackupRestore: () =>
+    requestJson<BackupStatusDto>('/system/backups-restore', {
+      method: 'DELETE',
+    }),
+  deleteSystemBackup: (filename: string) =>
+    requestJson<BackupStatusDto>(`/system/backups/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
+  systemBackupDownloadUrl: (filename: string) =>
+    withAuthToken(`/api/v1/system/backups/${encodeURIComponent(filename)}/download`),
 }

@@ -2043,4 +2043,165 @@ mod custom_font_and_preferences_tests {
             .unwrap();
         assert_eq!(gone_res.status(), StatusCode::NOT_FOUND);
     }
+
+    #[tokio::test]
+    async fn data_dir_lock_and_admin_sqlite_hot_backup_lifecycle() {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("xmedia_backup_e2e.db");
+        let cfg = XMediaConfig {
+            data_dir: tmp.path().to_path_buf(),
+            database_url: format!("sqlite:{}", db_path.display()),
+            secret: "backup-e2e-secret-0123456789abcdef".into(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "__missing_ffmpeg__".into(),
+            external_web_dir: None,
+        };
+
+        let app = {
+            let app_instance = XMediaApp::init(cfg.clone()).await.unwrap();
+
+            // Concurrent XMediaApp::init against the same data_dir must fail with lock conflict
+            let conflict_err = match XMediaApp::init(cfg.clone()).await {
+                Ok(_) => panic!("second XMediaApp::init on locked data_dir must fail"),
+                Err(err) => err,
+            };
+            assert!(
+                conflict_err.to_string().contains("already locked"),
+                "unexpected error: {conflict_err}"
+            );
+
+            app_instance.router
+        };
+        let setup_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/setup")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","display_name":"Admin","password":"password123"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(setup_res.status(), StatusCode::CREATED);
+        let setup_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let admin_token = setup_json["token"].as_str().unwrap().to_string();
+
+        // Create member user and verify 403 on /api/v1/system/backups
+        let create_member_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/users")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"reader","password":"password123","role":"member"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_member_res.status(), StatusCode::CREATED);
+
+        let login_member_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"reader","password":"password123"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let member_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(login_member_res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let member_token = member_json["token"].as_str().unwrap();
+
+        let forbidden_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/backups")
+                    .header(header::AUTHORIZATION, format!("Bearer {member_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden_res.status(), StatusCode::FORBIDDEN);
+
+        // Admin creates online SQLite VACUUM INTO snapshot
+        let create_bk_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/system/backups")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_bk_res.status(), StatusCode::CREATED);
+        let snap_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(create_bk_res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let snap_name = snap_json["filename"].as_str().unwrap().to_string();
+
+        // Download snapshot and verify SQLite 3 magic header
+        let dl_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/system/backups/{snap_name}/download"))
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_res.status(), StatusCode::OK);
+        let dl_bytes = to_bytes(dl_res.into_body(), usize::MAX).await.unwrap();
+        assert!(dl_bytes.starts_with(b"SQLite format 3\0"));
+
+        // Stage restore and verify restart applies it cleanly after dropping first router
+        let stage_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/system/backups/{snap_name}/restore"))
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stage_res.status(), StatusCode::OK);
+
+        drop(app);
+        let restarted = XMediaApp::init(cfg)
+            .await
+            .expect("re-init after lock drop and staged restore must succeed");
+        drop(restarted);
+    }
 }

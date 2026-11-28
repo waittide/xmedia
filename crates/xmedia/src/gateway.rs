@@ -6,14 +6,16 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use axum::body::Body;
 use axum::extract::{FromRef, Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use futures_core::Stream;
 use serde::{Deserialize, Serialize};
+use toasty::Db;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{RwLock, mpsc};
 use uuid::Uuid;
@@ -28,10 +30,11 @@ use xmedia_core::application::dto::{
     UpdateUserInput, UserDto,
 };
 use xmedia_core::application::library::LibraryService;
-use xmedia_core::application::ports::SystemEvent;
+use xmedia_core::application::ports::{ByteRangeSpec, SystemEvent};
+use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::library::{LibraryId, LibraryKind, MediaKind, ScanStatus};
 use xmedia_core::domain::repository::LibraryRepository;
-use xmedia_core::domain::user::{UserId, UserPreferences};
+use xmedia_core::domain::user::{User, UserId, UserPreferences};
 use xmedia_core::http::{
     AUTH_COOKIE_NAME, ApiError, ApiResult, ClientIp, PeerIp, attach_cookie, clear_cookie,
     core_fonts_router, error_json_response, extract_peer_ip, session_cookie, verify_cookie_csrf,
@@ -39,6 +42,12 @@ use xmedia_core::http::{
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
+use xmedia_core::infra::storage_guard::{
+    BackupSnapshotDto, BackupStatusDto, DataDirLock, cancel_staged_sqlite_restore,
+    create_sqlite_hot_backup, delete_sqlite_backup, list_sqlite_backups,
+    resolve_sqlite_backup_download_path, stage_sqlite_restore, validate_backup_filename,
+};
+use xmedia_core::infra::stream::open_file_range_stream_spec;
 
 const FFMPEG_STATUS_CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_SSE_STREAMS_PER_USER: usize = 8;
@@ -149,6 +158,10 @@ pub struct GatewayState {
     pub ffmpeg_status_cache: FfmpegStatusCache,
     pub enabled_modules: Arc<Vec<MediaKind>>,
     pub external_web_dir: Option<PathBuf>,
+    pub db: Db,
+    pub database_url: String,
+    pub backups_dir: PathBuf,
+    pub _data_dir_lock: Arc<DataDirLock>,
 }
 
 impl FromRef<GatewayState> for Arc<AuthService> {
@@ -187,6 +200,23 @@ pub fn core_api_router() -> Router<GatewayState> {
         .route("/libraries/{id}/scan", post(trigger_library_scan))
         .route("/system/capabilities", get(system_capabilities))
         .route("/system/overview", get(system_overview))
+        .route(
+            "/system/backups",
+            get(list_system_backups).post(create_system_backup),
+        )
+        .route("/system/backups/{name}", delete(delete_system_backup))
+        .route(
+            "/system/backups/{name}/download",
+            get(download_system_backup),
+        )
+        .route(
+            "/system/backups/{name}/restore",
+            post(stage_system_backup_restore),
+        )
+        .route(
+            "/system/backups-restore",
+            delete(cancel_system_backup_restore),
+        )
         .route("/activity/heartbeat", post(record_activity_heartbeat))
         .route("/activity/heatmap", get(get_activity_heatmap))
         .route("/events/stream", get(events_stream))
@@ -529,6 +559,98 @@ async fn system_overview(
         domains,
         libraries,
     }))
+}
+
+fn require_admin_user(user: &User) -> Result<(), DomainError> {
+    if user.role.is_admin() {
+        Ok(())
+    } else {
+        Err(DomainError::Forbidden(
+            "administrator privileges required".into(),
+        ))
+    }
+}
+
+async fn list_system_backups(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+) -> ApiResult<Json<BackupStatusDto>> {
+    require_admin_user(&user)?;
+    let status = list_sqlite_backups(&state.backups_dir, &state.database_url).await?;
+    Ok(Json(status))
+}
+
+async fn create_system_backup(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+) -> ApiResult<(StatusCode, Json<BackupSnapshotDto>)> {
+    require_admin_user(&user)?;
+    let snap = create_sqlite_hot_backup(&state.db, &state.database_url, &state.backups_dir).await?;
+    Ok((StatusCode::CREATED, Json(snap)))
+}
+
+async fn download_system_backup(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Path(name): Path<String>,
+) -> ApiResult<Response> {
+    require_admin_user(&user)?;
+    let clean_name = validate_backup_filename(&name)?.to_string();
+    let backups_dir = state.backups_dir.clone();
+    let name_for_resolve = clean_name.clone();
+    let file_path = tokio::task::spawn_blocking(move || {
+        resolve_sqlite_backup_download_path(&backups_dir, &name_for_resolve)
+    })
+    .await
+    .map_err(|e| DomainError::Storage(format!("failed to resolve backup file: {e}")))??;
+
+    let stream = open_file_range_stream_spec(&file_path, ByteRangeSpec::Full).await?;
+    let disposition = format!("attachment; filename=\"{clean_name}\"");
+    let mut res = Response::new(Body::from_stream(stream.stream));
+    *res.status_mut() = StatusCode::OK;
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/vnd.sqlite3"),
+    );
+    if let Ok(len_hdr) = HeaderValue::from_str(&stream.total_size.to_string()) {
+        res.headers_mut().insert(header::CONTENT_LENGTH, len_hdr);
+    }
+    if let Ok(disp_hdr) = HeaderValue::from_str(&disposition) {
+        res.headers_mut()
+            .insert(header::CONTENT_DISPOSITION, disp_hdr);
+    }
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
+async fn stage_system_backup_restore(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Path(name): Path<String>,
+) -> ApiResult<Json<BackupStatusDto>> {
+    require_admin_user(&user)?;
+    let status = stage_sqlite_restore(&state.backups_dir, &state.database_url, &name).await?;
+    Ok(Json(status))
+}
+
+async fn cancel_system_backup_restore(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+) -> ApiResult<Json<BackupStatusDto>> {
+    require_admin_user(&user)?;
+    let status = cancel_staged_sqlite_restore(&state.backups_dir, &state.database_url).await?;
+    Ok(Json(status))
+}
+
+async fn delete_system_backup(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Path(name): Path<String>,
+) -> ApiResult<Json<BackupStatusDto>> {
+    require_admin_user(&user)?;
+    let status = delete_sqlite_backup(&state.backups_dir, &state.database_url, &name).await?;
+    Ok(Json(status))
 }
 
 struct SseEventStream {
