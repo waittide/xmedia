@@ -741,6 +741,13 @@ a,
    Uses the MD3 Compact/Medium boundary (600px) matching `sm:`. */
 :root {
   --md-snackbar-bottom: 1.5rem;
+  --reader-inline-margin-scale: 1;
+}
+
+@media (max-width: 599.98px) {
+  :root {
+    --reader-inline-margin-scale: 0.55;
+  }
 }
 
 @media (min-width: 600px) {

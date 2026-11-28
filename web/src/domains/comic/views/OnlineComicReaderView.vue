@@ -748,11 +748,15 @@ watch(
       <MdButton
         v-if="ctx?.sourceId && ctx?.comicUrl"
         variant="tonal"
+        size="sm"
         :icon="LuLibrary"
         :loading="trackingBusy"
+        :aria-label="globalT('pool.bindBtn')"
+        :title="globalT('pool.bindBtn')"
+        class="px-2.5 sm:px-4"
         @click="handleTrackFromReader"
       >
-        {{ globalT('pool.bindBtn') }}
+        <span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span>
       </MdButton>
     </template>
 

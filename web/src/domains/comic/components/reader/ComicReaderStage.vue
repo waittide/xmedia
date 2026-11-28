@@ -4,7 +4,7 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuAlertTriangle, LuChevronRight, LuRotateCw } from 'vue-icons-plus/lu'
 import { MdButton, MdCircularProgress } from '@/components/ui'
 import { useComicI18n } from '@/domains/comic/i18n'
-import type { ReaderMode } from '@/domains/comic/types'
+import type { ReaderFitMode, ReaderMode } from '@/domains/comic/types'
 
 defineProps<{
   loading: boolean
@@ -12,6 +12,7 @@ defineProps<{
   hasContent: boolean
   backLabel: string
   readerMode: ReaderMode
+  fitMode: ReaderFitMode
   chapterKey: string
   totalPages: number
   webtoonWidth: number
@@ -77,7 +78,7 @@ defineExpose({
     <div
       v-else-if="readerMode === 'webtoon'"
       ref="webtoonContainerRef"
-      class="h-full w-full overflow-y-auto motion-safe:scroll-smooth"
+      class="h-full w-full overflow-x-hidden overflow-y-auto motion-safe:scroll-smooth"
       @scroll.passive="emit('webtoonScroll')"
     >
       <div
@@ -149,7 +150,17 @@ defineExpose({
       </div>
     </div>
 
-    <div v-else class="flex h-full w-full overflow-auto">
+    <div
+      v-else
+      class="flex h-full w-full"
+      :class="
+        zoomPercent > 100 || fitMode === 'original'
+          ? 'overflow-auto'
+          : fitMode === 'fit_width'
+            ? 'overflow-x-hidden overflow-y-auto'
+            : 'overflow-hidden'
+      "
+    >
       <div
         class="m-auto flex items-center justify-center gap-0"
         :class="isRtl ? 'flex-row-reverse' : 'flex-row'"

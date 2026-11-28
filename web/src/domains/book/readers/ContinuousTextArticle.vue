@@ -48,6 +48,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   scroll: []
+  'hide-hud': []
   retry: []
   'retry-append': []
   'prev-chapter': []
@@ -61,10 +62,22 @@ const { t } = useI18n()
 const appearance = useReaderAppearance()
 
 const scrollContainerRef = ref<HTMLElement | null>(null)
+let lastHudScrollTop = 0
+
+function onContainerScroll(): void {
+  emit('scroll')
+  const el = scrollContainerRef.value
+  if (!el) return
+  const cur = el.scrollTop
+  if (Math.abs(cur - lastHudScrollTop) > 48) {
+    lastHudScrollTop = cur
+    emit('hide-hud')
+  }
+}
 
 const scrollAreaStyle = computed(() => ({
-  paddingLeft: `calc(var(--safe-area-left) + ${appearance.marginLeftPx.value}px)`,
-  paddingRight: `calc(var(--safe-area-right) + ${appearance.marginRightPx.value}px)`,
+  paddingLeft: `calc(var(--safe-area-left) + ${appearance.marginLeftPx.value}px * var(--reader-inline-margin-scale, 1))`,
+  paddingRight: `calc(var(--safe-area-right) + ${appearance.marginRightPx.value}px * var(--reader-inline-margin-scale, 1))`,
 }))
 
 const outerMarginStyle = computed(() => ({
@@ -105,9 +118,9 @@ defineExpose({
   >
     <div
       ref="scrollContainerRef"
-      class="h-full w-full overflow-y-auto pt-4 pb-8"
+      class="h-full w-full overflow-x-hidden overflow-y-auto pt-4 pb-8"
       :style="scrollAreaStyle"
-      @scroll.passive="emit('scroll')"
+      @scroll.passive="onContainerScroll"
     >
       <div class="mx-auto w-full max-w-4xl" :style="articleStyle">
       <!-- Primary Loading -->
@@ -236,12 +249,13 @@ defineExpose({
 
         <!-- Chapter Navigation Footer -->
         <div
-          class="mt-6 flex items-center justify-between gap-3 rounded-corner-lg bg-on-surface/[0.04] px-4 py-3"
+          class="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-on-surface/[0.04] px-3 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-3"
         >
           <MdButton
             variant="tonal"
             :icon="LuChevronLeft"
             :disabled="!hasPrev"
+            class="px-3.5 sm:px-6"
             @click="emit('prev-chapter')"
           >
             {{ t('reader.prevChapter') }}
@@ -251,6 +265,7 @@ defineExpose({
             v-if="showTocButton"
             variant="text"
             :icon="LuList"
+            class="px-2.5 sm:px-3"
             @click="emit('open-toc')"
           >
             {{ t('reader.toc') }}
@@ -265,11 +280,12 @@ defineExpose({
           <MdButton
             variant="filled"
             :disabled="!hasNext || appendingNext"
+            class="px-3.5 sm:px-6"
             @click="emit('next-chapter')"
           >
             <span>{{ t('reader.nextChapter') }}</span>
             <template #trailing>
-              <LuChevronRight class="h-4 w-4" aria-hidden="true" />
+              <LuChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
             </template>
           </MdButton>
         </div>

@@ -213,6 +213,10 @@ function applyRenditionTheme(): void {
   const paragraphSpacing = appearance.paragraphSpacingPx.value
 
   rendition.themes.default({
+    html: {
+      'overflow-x': 'hidden !important',
+      'max-width': '100% !important',
+    },
     body: {
       background: `${bg} !important`,
       color: `${fg} !important`,
@@ -220,8 +224,14 @@ function applyRenditionTheme(): void {
       'font-size': `${fontSize}px !important`,
       'line-height': `${lineHeight} !important`,
       'letter-spacing': `${letterSpacing}em !important`,
+      'overflow-x': 'hidden !important',
+      'max-width': '100% !important',
       margin: '0 !important',
       padding: '0 !important',
+    },
+    'img, svg, video, table': {
+      'max-width': '100% !important',
+      height: 'auto !important',
     },
     p: {
       color: `${fg} !important`,
@@ -722,3 +732,9 @@ onBeforeUnmount(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+:deep(.epub-container) {
+  overflow-x: hidden !important;
+}
+</style>

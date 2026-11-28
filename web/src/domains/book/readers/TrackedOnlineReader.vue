@@ -31,6 +31,7 @@ const emit = defineEmits<{
   ]
   'toc-loaded': [items: TocItem[]]
   'switch-source': []
+  'hide-hud': []
 }>()
 
 const { t } = useI18n()
@@ -235,6 +236,7 @@ defineExpose({ navigateTo, reload })
     show-chapter-refetch
     :show-switch-source-on-error="authStore.isAdmin"
     @scroll="reader.handleScroll()"
+    @hide-hud="emit('hide-hud')"
     @retry="handleRetry"
     @retry-append="reader.appendNextChapter()"
     @prev-chapter="reader.prevPos.value !== null && reader.openChapter(reader.prevPos.value)"

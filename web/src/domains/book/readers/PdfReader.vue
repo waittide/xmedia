@@ -60,6 +60,8 @@ let unmounted = false
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let touchStartX = 0
 let touchStartY = 0
+let touchStartScrollLeft = 0
+let touchStartMaxScrollLeft = 0
 
 function emitState(): void {
   emit('state-change', {
@@ -216,18 +218,28 @@ async function applyFitMode(mode: 'width' | 'page'): Promise<void> {
 }
 
 function handleTouchStart(ev: TouchEvent): void {
+  if (ev.touches.length > 1) return
   const touch = ev.changedTouches[0]
   if (!touch) return
-  touchStartX = touch.screenX
-  touchStartY = touch.screenY
+  touchStartX = touch.clientX
+  touchStartY = touch.clientY
+  const container = scrollAreaEl.value
+  touchStartScrollLeft = container?.scrollLeft ?? 0
+  touchStartMaxScrollLeft = container
+    ? Math.max(0, container.scrollWidth - container.clientWidth)
+    : 0
 }
 
 function handleTouchEnd(ev: TouchEvent): void {
   const touch = ev.changedTouches[0]
   if (!touch) return
-  const dx = touch.screenX - touchStartX
-  const dy = touch.screenY - touchStartY
+  const dx = touch.clientX - touchStartX
+  const dy = touch.clientY - touchStartY
   if (Math.abs(dx) >= SWIPE_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    if (touchStartMaxScrollLeft > 4) {
+      if (dx > 0 && touchStartScrollLeft > 2) return
+      if (dx < 0 && touchStartScrollLeft < touchStartMaxScrollLeft - 2) return
+    }
     if (dx > 0) {
       void prevPage()
     } else {

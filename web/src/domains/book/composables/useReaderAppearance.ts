@@ -135,8 +135,8 @@ export function useReaderAppearance() {
     color: resolvedTextColor.value,
     paddingTop: `calc(var(--safe-area-top) + ${marginTopPx.value}px)`,
     paddingBottom: `calc(var(--safe-area-bottom) + ${marginBottomPx.value}px)`,
-    paddingLeft: `calc(var(--safe-area-left) + ${marginLeftPx.value}px)`,
-    paddingRight: `calc(var(--safe-area-right) + ${marginRightPx.value}px)`,
+    paddingLeft: `calc(var(--safe-area-left) + ${marginLeftPx.value}px * var(--reader-inline-margin-scale, 1))`,
+    paddingRight: `calc(var(--safe-area-right) + ${marginRightPx.value}px * var(--reader-inline-margin-scale, 1))`,
   }))
 
   return {

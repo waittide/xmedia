@@ -27,6 +27,7 @@ const emit = defineEmits<{
       scroll_ratio?: number | null
     },
   ]
+  'hide-hud': []
 }>()
 
 const { t } = useI18n()
@@ -176,6 +177,7 @@ defineExpose({ navigateTo })
     :has-prev="reader.prevPos.value !== null"
     :has-next="reader.nextAppendablePos.value !== null"
     @scroll="reader.handleScroll()"
+    @hide-hud="emit('hide-hud')"
     @retry="openAt(reader.activePos.value)"
     @retry-append="reader.appendNextChapter()"
     @prev-chapter="reader.prevPos.value !== null && openAt(reader.prevPos.value, 0)"

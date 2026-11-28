@@ -569,6 +569,7 @@ onBeforeUnmount(() => {
         @progress="handleProgressUpdate"
         @toc-loaded="toc = $event"
         @switch-source="switchSourceOpen = true"
+        @hide-hud="!activeSheet && !switchSourceOpen && immersiveRef?.hideHud()"
       />
       <EpubReader
         v-else-if="book.format === 'epub'"
@@ -587,6 +588,7 @@ onBeforeUnmount(() => {
         :book-id="bookId"
         :initial-location="initialLocation"
         @progress="handleProgressUpdate"
+        @hide-hud="!activeSheet && immersiveRef?.hideHud()"
       />
       <PdfReader
         v-else
@@ -601,8 +603,8 @@ onBeforeUnmount(() => {
 
     <!-- Floating Auto-Hide Bottom Control Bar (PDF only) -->
     <template v-if="isPdf" #footer>
-      <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
+      <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <div class="flex items-center gap-0.5 sm:gap-1">
           <MdIconButton
             size="sm"
             variant="standard"
@@ -611,8 +613,8 @@ onBeforeUnmount(() => {
             :aria-label="t('reader.prevPage')"
             @click="pdfRef?.prevPage()"
           />
-          <form class="flex items-center gap-1.5" @submit.prevent="handlePdfPageSubmit">
-            <div class="w-16">
+          <form class="flex items-center gap-1 sm:gap-1.5" @submit.prevent="handlePdfPageSubmit">
+            <div class="w-13 sm:w-16">
               <MdTextField
                 v-model="pdfPageInput"
                 type="number"
@@ -622,7 +624,7 @@ onBeforeUnmount(() => {
                 :aria-label="t('reader.page')"
               />
             </div>
-            <span class="text-label-medium tabular-nums text-on-surface-variant">
+            <span class="text-label-medium whitespace-nowrap tabular-nums text-on-surface-variant">
               / {{ pdfState.totalPages }}
             </span>
           </form>
@@ -636,7 +638,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-0.5 sm:gap-1">
           <MdIconButton
             size="sm"
             variant="standard"
@@ -644,7 +646,7 @@ onBeforeUnmount(() => {
             :aria-label="t('reader.zoomOut')"
             @click="pdfRef?.zoomOut()"
           />
-          <span class="text-label-medium w-12 text-center font-mono tabular-nums text-on-surface">
+          <span class="text-label-medium hidden w-12 text-center font-mono tabular-nums text-on-surface sm:inline-block">
             {{ Math.round(pdfState.scale * 100) }}%
           </span>
           <MdIconButton

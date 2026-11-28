@@ -680,12 +680,18 @@ watch(
     <template v-if="sourceId && (videoId || detailUrl)" #header-actions>
       <MdButton
         variant="tonal"
+        size="sm"
         :icon="LuLibrary"
         :loading="trackingToLibrary"
         :disabled="trackingToLibrary"
+        :aria-label="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')"
+        :title="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')"
+        class="px-2.5 sm:px-4"
         @click="handleTrackToLibrary"
       >
-        {{ trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn') }}
+        <span class="hidden sm:inline">
+          {{ trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn') }}
+        </span>
       </MdButton>
     </template>
   </VideoPlayerShell>

@@ -241,6 +241,10 @@ function handleStageClick(ev: MouseEvent): void {
   ) {
     return
   }
+  const activeSelection = target.ownerDocument?.getSelection?.()?.toString().trim()
+  if (activeSelection && activeSelection.length > 0) {
+    return
+  }
 
   emit('stage-tap', ev)
 
@@ -363,7 +367,7 @@ defineExpose({
             variant="text"
             :icon="LuArrowLeft"
             :aria-label="resolvedBackLabel"
-            class="shrink-0"
+            class="shrink-0 px-2 sm:px-3"
             @click="handleBackClick"
           >
             <span class="hidden sm:inline">{{ resolvedBackLabel }}</span>

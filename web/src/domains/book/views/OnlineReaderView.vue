@@ -138,11 +138,15 @@ function handleRetryPrimary(): void {
       <MdButton
         v-if="readerCtx"
         variant="tonal"
+        size="sm"
         :icon="LuBookMarked"
         :loading="savingShelf"
+        :aria-label="globalT('pool.bindBtn')"
+        :title="globalT('pool.bindBtn')"
+        class="px-2.5 sm:px-4"
         @click="handleSaveToShelf"
       >
-        {{ globalT('pool.bindBtn') }}
+        <span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span>
       </MdButton>
 
       <MdIconButton
@@ -225,6 +229,7 @@ function handleRetryPrimary(): void {
       show-toc-button
       show-switch-source-on-error
       @scroll="handleContentScroll"
+      @hide-hud="!activeOverlay && !combinedLoading && !errorMsg && (hudVisible = false)"
       @retry="handleRetryPrimary"
       @retry-append="appendNextChapter"
       @prev-chapter="prevReadableIndex !== null && openChapter(prevReadableIndex)"

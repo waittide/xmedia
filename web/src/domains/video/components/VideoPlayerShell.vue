@@ -450,7 +450,7 @@ defineExpose({
       <template #header-controls>
         <slot name="header-actions" />
 
-        <div v-if="headerSelectOptions.length > 0" class="w-32 sm:w-40">
+        <div v-if="headerSelectOptions.length > 0" class="w-24 sm:w-40">
           <MdSelect
             :model-value="headerSelectValue"
             :options="headerSelectOptions"

@@ -420,6 +420,7 @@ defineExpose({
       :has-content="hasContent"
       :back-label="backLabel"
       :reader-mode="readerMode"
+      :fit-mode="fitMode"
       :chapter-key="chapterKey"
       :total-pages="totalPages"
       :webtoon-width="webtoonWidth"
@@ -447,7 +448,7 @@ defineExpose({
 
     <template v-if="hasContent && !loading && !loadError" #footer>
       <div
-        class="flex items-center gap-3"
+        class="flex items-center gap-2 sm:gap-3"
         :class="isRtl ? 'flex-row-reverse' : 'flex-row'"
       >
         <MdButton
@@ -455,17 +456,17 @@ defineExpose({
           :icon="isRtl ? LuSkipForward : LuSkipBack"
           :disabled="!hasPrevChapter"
           :aria-label="hasPrevChapter ? t('reader.prevChapterAria') : t('reader.noPrevChapter')"
-          class="shrink-0"
+          class="shrink-0 px-3 sm:px-6"
           @click="handlePrevChapterClick"
         >
           <span class="hidden sm:inline">{{ t('reader.prevChapter') }}</span>
         </MdButton>
 
         <div
-          class="flex min-w-0 flex-1 items-center gap-3"
+          class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3"
           :class="isRtl ? 'flex-row-reverse' : 'flex-row'"
         >
-          <span class="text-label-medium w-20 shrink-0 text-center font-mono tabular-nums text-on-surface-variant">
+          <span class="text-label-medium min-w-14 shrink-0 text-center font-mono tabular-nums text-on-surface-variant sm:w-20">
             {{ pageCounterText }}
           </span>
 
@@ -487,12 +488,12 @@ defineExpose({
           variant="tonal"
           :disabled="!hasNextChapter"
           :aria-label="hasNextChapter ? t('reader.nextChapterAria') : t('reader.noNextChapter')"
-          class="shrink-0"
+          class="shrink-0 px-3 sm:px-6"
           @click="handleNextChapterClick"
         >
           <span class="hidden sm:inline">{{ t('reader.nextChapter') }}</span>
           <template #trailing>
-            <component :is="isRtl ? LuSkipBack : LuSkipForward" class="h-4 w-4" aria-hidden="true" />
+            <component :is="isRtl ? LuSkipBack : LuSkipForward" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
           </template>
         </MdButton>
       </div>
