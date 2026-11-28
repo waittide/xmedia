@@ -8,8 +8,8 @@ use clap::{Args, Subcommand};
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::model::{ExecutionDiagnostics, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
-    PluginAuthActionRequest, PluginV2Manifest, PluginV2Runner, inspect_js_plugin_manifest,
-    is_js_plugin_source,
+    PluginAuthActionRequest, PluginV2Manifest, PluginV2Runner, flatten_setting_leaf_fields,
+    inspect_js_plugin_manifest, is_js_plugin_source,
 };
 
 #[derive(Debug, Clone, Args)]
@@ -58,12 +58,32 @@ pub enum PluginAuthSubcommand {
         #[arg(long, default_value = "86")]
         country_code: String,
     },
+    /// Fetch an optional graphical captcha before password login (`auth.password.getCaptcha`)
+    PasswordCaptcha,
     /// Login with username and password (`auth.password`)
     Password {
         #[arg(long)]
         username: String,
         #[arg(long)]
         password: String,
+        #[arg(long)]
+        captcha_id: Option<String>,
+        #[arg(long)]
+        captcha_code: Option<String>,
+    },
+    /// Start an OAuth2 / PKCE authorization flow (`auth.oauth`)
+    OauthStart {
+        #[arg(long)]
+        redirect_uri: Option<String>,
+    },
+    /// Exchange an OAuth2 authorization code for tokens (`auth.oauth`)
+    OauthExchange {
+        #[arg(long)]
+        code: String,
+        #[arg(long)]
+        state: Option<String>,
+        #[arg(long)]
+        redirect_uri: Option<String>,
     },
     /// Login by importing a raw Cookie header string (`auth.cookie`)
     Cookie {
@@ -81,14 +101,18 @@ pub enum PluginCommand {
         /// Path to the plugin file (.js, .mjs, or .json)
         file: PathBuf,
     },
-    /// Execute `search(ctx, { keyword, page, limit })` on a Plugin v2 JS module
+    /// Execute `search(ctx, { keyword, page, limit, filters })` on a Plugin v2 JS module
     Search {
         file: PathBuf,
+        #[arg(default_value = "")]
         keyword: String,
         #[arg(long, default_value_t = 1)]
         page: u32,
         #[arg(long, default_value_t = 20)]
         limit: u32,
+        /// Optional JSON object of filter values (e.g. '{"sort":"hot","original":true}')
+        #[arg(long)]
+        filters: Option<String>,
         #[command(flatten)]
         flags: PluginExecFlags,
     },
@@ -101,6 +125,19 @@ pub enum PluginCommand {
         page: u32,
         #[arg(long, default_value_t = 20)]
         limit: u32,
+        #[command(flatten)]
+        flags: PluginExecFlags,
+    },
+    /// Execute `getHome(ctx)` on a Plugin v2 JS module
+    Home {
+        file: PathBuf,
+        #[command(flatten)]
+        flags: PluginExecFlags,
+    },
+    /// Execute `resolveUrl(ctx, { url })` on a Plugin v2 JS module
+    ResolveUrl {
+        file: PathBuf,
+        url: String,
         #[command(flatten)]
         flags: PluginExecFlags,
     },
@@ -265,14 +302,14 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
             if key.is_empty() {
                 bail!("setting key cannot be empty");
             }
-            let known = manifest.settings.iter().any(|s| s.key == key);
+            let leaf_settings = flatten_setting_leaf_fields(&manifest.settings);
+            let known = leaf_settings.iter().any(|s| s.key == key);
             if !known {
                 bail!(
                     "unknown setting key '{}' for plugin '{}' (declared keys: {})",
                     key,
                     manifest.name,
-                    manifest
-                        .settings
+                    leaf_settings
                         .iter()
                         .map(|s| s.key.as_str())
                         .collect::<Vec<_>>()
@@ -296,10 +333,18 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
             keyword,
             page,
             limit,
+            filters,
             flags,
         } => {
             let (js_code, manifest) = load_v2_file(&file)?;
             let initial_state = load_state_file(flags.state.as_deref())?;
+            let filters_json = match filters {
+                Some(raw) if !raw.trim().is_empty() => {
+                    serde_json::from_str::<serde_json::Value>(raw.trim())
+                        .with_context(|| format!("--filters must be valid JSON: {raw}"))?
+                }
+                _ => serde_json::json!({}),
+            };
             let timeout = Duration::from_secs(flags.timeout_secs.max(3));
             let out = PluginV2Runner::call_method_sync(
                 &js_code,
@@ -314,6 +359,7 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
                     "keyword": keyword,
                     "page": page.max(1),
                     "limit": limit.clamp(1, 100),
+                    "filters": filters_json,
                 })],
             )
             .map_err(|e| {
@@ -323,6 +369,49 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
             emit_diagnostics(&out.diagnostics);
             save_state_file(flags.state.as_deref(), &out.state)?;
             Ok(out.data)
+        }
+        PluginCommand::Home { file, flags } => {
+            let (js_code, manifest) = load_v2_file(&file)?;
+            let initial_state = load_state_file(flags.state.as_deref())?;
+            let timeout = Duration::from_secs(flags.timeout_secs.max(3));
+            let out = PluginV2Runner::call_method_sync(
+                &js_code,
+                &manifest,
+                initial_state,
+                &build_http_config(&flags),
+                timeout,
+                timeout,
+                Arc::new(AtomicBool::new(false)),
+                &["getHome"],
+                &[],
+            )
+            .map_err(|e| {
+                emit_diagnostics(&e.diagnostics);
+                anyhow::anyhow!(e.message)
+            })?;
+            emit_diagnostics(&out.diagnostics);
+            save_state_file(flags.state.as_deref(), &out.state)?;
+            Ok(out.data)
+        }
+        PluginCommand::ResolveUrl { file, url, flags } => {
+            let (js_code, manifest) = load_v2_file(&file)?;
+            let initial_state = load_state_file(flags.state.as_deref())?;
+            let timeout = Duration::from_secs(flags.timeout_secs.max(3));
+            let out = PluginV2Runner::resolve_url_sync(
+                &js_code,
+                &manifest,
+                initial_state,
+                &build_http_config(&flags),
+                &url,
+                timeout,
+            )
+            .map_err(|e| {
+                emit_diagnostics(&e.diagnostics);
+                anyhow::anyhow!(e.message)
+            })?;
+            emit_diagnostics(&out.diagnostics);
+            save_state_file(flags.state.as_deref(), &out.state)?;
+            Ok(serde_json::to_value(out.data)?)
         }
         PluginCommand::Explore {
             file,
@@ -573,9 +662,30 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
                     phone,
                     code,
                 },
-                PluginAuthSubcommand::Password { username, password } => {
-                    PluginAuthActionRequest::PasswordLogin { username, password }
+                PluginAuthSubcommand::PasswordCaptcha => PluginAuthActionRequest::PasswordCaptcha,
+                PluginAuthSubcommand::Password {
+                    username,
+                    password,
+                    captcha_id,
+                    captcha_code,
+                } => PluginAuthActionRequest::PasswordLogin {
+                    username,
+                    password,
+                    captcha_id,
+                    captcha_code,
+                },
+                PluginAuthSubcommand::OauthStart { redirect_uri } => {
+                    PluginAuthActionRequest::OAuthStart { redirect_uri }
                 }
+                PluginAuthSubcommand::OauthExchange {
+                    code,
+                    state,
+                    redirect_uri,
+                } => PluginAuthActionRequest::OAuthExchange {
+                    code,
+                    state,
+                    redirect_uri,
+                },
                 PluginAuthSubcommand::Cookie { cookie } => {
                     PluginAuthActionRequest::CookieLogin { cookie }
                 }
@@ -602,8 +712,13 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
                 "qr_key": out.data.qr_key,
                 "qr_url": out.data.qr_url,
                 "qr_image": out.data.qr_image,
+                "captcha_id": out.data.captcha_id,
+                "captcha_image": out.data.captcha_image,
+                "oauth_url": out.data.oauth_url,
+                "oauth_state": out.data.oauth_state,
                 "cooldown_secs": out.data.cooldown_secs,
                 "profile": out.data.profile,
+                "refreshed_scopes": out.data.refreshed_scopes,
             }))
         }
     }

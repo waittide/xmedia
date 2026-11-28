@@ -7,7 +7,7 @@ use std::time::Duration;
 use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::User;
-use xmedia_source::crud::SourceRecord;
+
 use xmedia_source::proxy::{limit_byte_stream, validate_proxy_content_length};
 
 use super::{COVER_URL_CACHE_MAX_ENTRIES, CancelOnDrop, MusicOnlineService};
@@ -25,45 +25,29 @@ fn hash_raw_source(raw: &str) -> u64 {
     hasher.finish()
 }
 
-fn extract_source_headers_from_record(
-    rec: &SourceRecord,
-    target_url: &str,
-) -> HashMap<String, String> {
-    let Ok(spec) =
-        <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(&rec.raw_source)
-    else {
-        return HashMap::new();
-    };
-    spec.build_media_headers_with_cookies(&rec.runtime_state.cookies, target_url)
-}
-
 impl MusicOnlineService {
-    async fn build_optional_source_media_headers(
-        &self,
-        actor: &User,
-        source_id: Option<Uuid>,
-        target_url: &str,
-    ) -> DomainResult<HashMap<String, String>> {
-        let Some(sid) = source_id else {
-            return Ok(HashMap::new());
-        };
-        let rec = self.sources.load_source_for_actor(actor, sid).await?;
-        Ok(extract_source_headers_from_record(&rec, target_url))
-    }
-
     pub async fn fetch_cover_proxy(
         &self,
         actor: &User,
         raw_url: &str,
         source_id: Option<Uuid>,
     ) -> DomainResult<(Vec<u8>, &'static str)> {
-        let trimmed = raw_url.trim();
-        let headers = self
-            .build_optional_source_media_headers(actor, source_id, trimmed)
-            .await?;
+        let mut effective_url = raw_url.trim().to_string();
+        let headers = if let Some(sid) = source_id {
+            let rec = self.sources.load_source_for_actor(actor, sid).await?;
+            let cfg = self.engine.http_config();
+            let (mod_url, mod_headers, _) = self
+                .sources
+                .resolve_source_media_request(&rec, &effective_url, "cover", &cfg)
+                .await?;
+            effective_url = mod_url;
+            mod_headers
+        } else {
+            HashMap::new()
+        };
         let header_opt = (!headers.is_empty()).then_some(&headers);
         self.media_proxy
-            .fetch_cover_image(trimmed, header_opt)
+            .fetch_cover_image(&effective_url, header_opt)
             .await
     }
 
@@ -218,13 +202,16 @@ impl MusicOnlineService {
         if_range_header: Option<&str>,
     ) -> DomainResult<AudioProxyResponse> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let trimmed = raw_url.trim();
-        let source_headers = extract_source_headers_from_record(&rec, trimmed);
+        let cfg = self.engine.http_config();
+        let (effective_url, source_headers, _) = self
+            .sources
+            .resolve_source_media_request(&rec, raw_url.trim(), "audio", &cfg)
+            .await?;
 
         let mut resp = self
             .media_proxy
             .open_audio_proxy_stream(UpstreamAudioProxyRequest {
-                target_url: trimmed,
+                target_url: &effective_url,
                 headers: &source_headers,
                 range_header,
                 if_range_header,

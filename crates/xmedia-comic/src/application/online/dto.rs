@@ -90,6 +90,15 @@ pub struct OnlineComicExploreResponseDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnlineComicHomeResponseDto {
+    pub source_id: Uuid,
+    pub source_name: String,
+    pub has_home: bool,
+    pub sections: Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<ComicSearchResultItem>>,
+    pub diagnostics: ExecutionDiagnostics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OnlineComicDetailDto {
     pub title: String,
     pub author: String,

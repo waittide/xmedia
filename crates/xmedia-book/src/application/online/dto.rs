@@ -76,6 +76,32 @@ pub struct AggregatedSearchResponseDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookExploreCategoryDto {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnlineBookExploreResponseDto {
+    pub source_id: Uuid,
+    pub source_name: String,
+    pub page: u32,
+    pub has_explore: bool,
+    pub categories: Vec<BookExploreCategoryDto>,
+    pub items: Vec<AggregatedSearchItemDto>,
+    pub diagnostics: ExecutionDiagnostics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnlineBookHomeResponseDto {
+    pub source_id: Uuid,
+    pub source_name: String,
+    pub has_home: bool,
+    pub sections: Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<AggregatedSearchItemDto>>,
+    pub diagnostics: ExecutionDiagnostics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OnlineBookDetailResponseDto {
     pub source_id: Uuid,
     pub source_name: String,

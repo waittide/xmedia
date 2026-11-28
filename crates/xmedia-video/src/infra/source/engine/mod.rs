@@ -73,6 +73,48 @@ impl VideoSourceEnginePort for VideoSourceEngine {
             state,
             keyword,
             page,
+            None,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineVideoSummary>>, SourceCallError> {
+        self.search_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
+            keyword,
+            page,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineVideoSummary>>>,
+        SourceCallError,
+    > {
+        self.fetch_home_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
             op_timeout,
             cancel_flag,
         )

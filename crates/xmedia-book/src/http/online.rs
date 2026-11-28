@@ -19,8 +19,9 @@ use xmedia_source::crud::{CrudPluginDomainHandler, PluginDomainHandler};
 use crate::application::dto::BookSummaryDto;
 use crate::application::online::{
     AggregatedSearchResponseDto, BookOnlineService, OnlineBookDetailResponseDto,
-    OnlineContentResponseDto, OnlineDownloadJobDto, OnlineTocResponseDto, SourceTestInput,
-    StartDownloadInput, SwitchTrackedSourceInput, TrackOnlineBookInput, TrackedChapterResponseDto,
+    OnlineBookExploreResponseDto, OnlineBookHomeResponseDto, OnlineContentResponseDto,
+    OnlineDownloadJobDto, OnlineTocResponseDto, SourceTestInput, StartDownloadInput,
+    SwitchTrackedSourceInput, TrackOnlineBookInput, TrackedChapterResponseDto,
     TrackedTocResponseDto,
 };
 use crate::domain::book::BookId;
@@ -50,6 +51,8 @@ pub fn router() -> Router<BookHttpState> {
     Router::new()
         // Online search / detail / TOC / content / cover proxy
         .route("/online/search", post(online_search))
+        .route("/online/explore", post(online_explore))
+        .route("/online/home", post(online_home))
         .route("/online/book-info", post(online_book_info))
         .route("/online/toc", post(online_toc))
         .route("/online/content", post(online_content))
@@ -86,10 +89,26 @@ pub fn router() -> Router<BookHttpState> {
 
 #[derive(Debug, Deserialize)]
 struct OnlineSearchRequest {
+    #[serde(default)]
     keyword: String,
     source_ids: Option<Vec<Uuid>>,
     #[serde(default = "default_page")]
     page: u32,
+    #[serde(default)]
+    filters: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineExploreRequest {
+    source_id: Uuid,
+    category_id: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineHomeRequest {
+    source_id: Uuid,
 }
 
 fn default_page() -> u32 {
@@ -138,7 +157,33 @@ async fn online_search(
     let out = state
         .services
         .online
-        .search(&user, &req.keyword, req.source_ids, req.page)
+        .search_with_filters(&user, &req.keyword, req.source_ids, req.page, req.filters)
+        .await?;
+    Ok(Json(out))
+}
+
+async fn online_explore(
+    State(state): State<BookHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineExploreRequest>,
+) -> ApiResult<Json<OnlineBookExploreResponseDto>> {
+    let out = state
+        .services
+        .online
+        .explore(&user, req.source_id, req.category_id.as_deref(), req.page)
+        .await?;
+    Ok(Json(out))
+}
+
+async fn online_home(
+    State(state): State<BookHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineHomeRequest>,
+) -> ApiResult<Json<OnlineBookHomeResponseDto>> {
+    let out = state
+        .services
+        .online
+        .fetch_home(&user, req.source_id)
         .await?;
     Ok(Json(out))
 }

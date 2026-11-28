@@ -100,6 +100,75 @@ impl BookSourceEngine {
             self.js_timeout,
             keyword,
             page,
+            None,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_with_filters_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        v2::search_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
+            &self.http_config,
+            self.js_timeout,
+            keyword,
+            page,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    pub fn explore_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        category_id: &str,
+        page: u32,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        v2::explore_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
+            &self.http_config,
+            self.js_timeout,
+            category_id,
+            page,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    pub fn fetch_home_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<SearchBookResult>>>,
+        SourceCallError,
+    > {
+        v2::fetch_home_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
+            &self.http_config,
+            self.js_timeout,
             op_timeout,
             cancel_flag,
         )
@@ -249,6 +318,61 @@ impl BookSourceEnginePort for BookSourceEngine {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
         Self::search_sync_with_control(self, source, state, keyword, page, op_timeout, cancel_flag)
+    }
+
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        Self::search_with_filters_sync_with_control(
+            self,
+            source,
+            state,
+            keyword,
+            page,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn explore_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        category_id: &str,
+        page: u32,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        Self::explore_sync_with_control(
+            self,
+            source,
+            state,
+            category_id,
+            page,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<SearchBookResult>>>,
+        SourceCallError,
+    > {
+        Self::fetch_home_sync_with_control(self, source, state, op_timeout, cancel_flag)
     }
 
     fn fetch_book_info_sync_with_control(

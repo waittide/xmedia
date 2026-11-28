@@ -60,6 +60,50 @@ impl MusicSourceEnginePort for MusicSourceEngine {
             keyword,
             page,
             limit,
+            None,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        limit: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineMusicTrackItem>>, SourceCallError> {
+        self.search_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            initial_state,
+            keyword,
+            page,
+            limit,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineMusicTrackItem>>>,
+        SourceCallError,
+    > {
+        self.fetch_home_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            initial_state,
             op_timeout,
             cancel_flag,
         )

@@ -117,32 +117,35 @@ impl VideoOnlineService {
         self.source_crud.load_source_for_actor(actor, id).await
     }
 
-    pub(super) async fn resolve_source_media_headers(
+    pub(super) async fn resolve_source_media_request_for_actor(
         &self,
         actor: &User,
         source_id: Uuid,
         target_url: &str,
-    ) -> DomainResult<HashMap<String, String>> {
+        kind: &str,
+        include_cookies: bool,
+    ) -> DomainResult<(String, HashMap<String, String>)> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
         let spec = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        Ok(spec.build_media_headers(target_url, None))
-    }
-
-    pub(super) async fn resolve_source_media_headers_with_cookies(
-        &self,
-        actor: &User,
-        source_id: Uuid,
-        target_url: &str,
-    ) -> DomainResult<HashMap<String, String>> {
-        let rec = self.load_source_for_actor(actor, source_id).await?;
-        let spec = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-            &rec.raw_source,
-        )
-        .map_err(DomainError::Validation)?;
-        Ok(spec.build_media_headers(target_url, Some(&rec.runtime_state.cookies)))
+        if !spec.manifest.has_media_modifier {
+            let cookies = include_cookies.then_some(&rec.runtime_state.cookies);
+            return Ok((
+                target_url.to_string(),
+                spec.build_media_headers(target_url, cookies),
+            ));
+        }
+        let cfg = self.http_config();
+        let (mod_url, mut mod_headers, _) = self
+            .source_crud
+            .resolve_source_media_request(&rec, target_url, kind, &cfg)
+            .await?;
+        if !include_cookies {
+            mod_headers.retain(|k, _| !k.eq_ignore_ascii_case("cookie"));
+        }
+        Ok((mod_url, mod_headers))
     }
 
     pub(super) async fn resolve_internal_media_headers(

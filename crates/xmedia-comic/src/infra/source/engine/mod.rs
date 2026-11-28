@@ -106,6 +106,49 @@ impl ComicSourceEngine {
             state,
             keyword,
             page,
+            None,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_with_filters_sync_with_control(
+        &self,
+        source: &ComicSourceSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineComicItem>>, SourceCallError> {
+        self.search_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
+            keyword,
+            page,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    pub fn fetch_home_sync_with_control(
+        &self,
+        source: &ComicSourceSpec,
+        state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineComicItem>>>,
+        SourceCallError,
+    > {
+        self.fetch_home_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            state,
             op_timeout,
             cancel_flag,
         )
@@ -295,6 +338,47 @@ impl ComicSourceEnginePort for ComicSourceEngine {
             state,
             keyword,
             page,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &ComicSourceSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineComicItem>>, SourceCallError> {
+        ComicSourceEngine::search_with_filters_sync_with_control(
+            self,
+            source,
+            state,
+            keyword,
+            page,
+            filters,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &ComicSourceSpec,
+        state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineComicItem>>>,
+        SourceCallError,
+    > {
+        ComicSourceEngine::fetch_home_sync_with_control(
+            self,
+            source,
+            state,
             op_timeout,
             cancel_flag,
         )

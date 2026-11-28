@@ -15,14 +15,16 @@ impl VideoOnlineService {
         raw_url: &str,
         source_id: Option<Uuid>,
     ) -> DomainResult<(Vec<u8>, &'static str)> {
-        let headers = match source_id {
+        let (effective_url, headers) = match source_id {
             Some(sid) => {
-                self.resolve_source_media_headers_with_cookies(actor, sid, raw_url)
+                self.resolve_source_media_request_for_actor(actor, sid, raw_url, "cover", true)
                     .await?
             }
-            None => HashMap::new(),
+            None => (raw_url.to_string(), HashMap::new()),
         };
-        self.transport.fetch_poster_bytes(raw_url, &headers).await
+        self.transport
+            .fetch_poster_bytes(&effective_url, &headers)
+            .await
     }
 
     pub async fn open_subtitle_proxy(
@@ -31,10 +33,18 @@ impl VideoOnlineService {
         raw_url: &str,
         source_id: Uuid,
     ) -> DomainResult<String> {
-        let headers = self
-            .resolve_source_media_headers_with_cookies(actor, source_id, raw_url.trim())
+        let (effective_url, headers) = self
+            .resolve_source_media_request_for_actor(
+                actor,
+                source_id,
+                raw_url.trim(),
+                "subtitle",
+                true,
+            )
             .await?;
-        self.transport.fetch_subtitle_vtt(raw_url, &headers).await
+        self.transport
+            .fetch_subtitle_vtt(&effective_url, &headers)
+            .await
     }
 
     pub async fn open_stream_proxy(
@@ -44,11 +54,11 @@ impl VideoOnlineService {
         source_id: Uuid,
         range_header: Option<&str>,
     ) -> DomainResult<ProxyStreamOutcome> {
-        let source_headers = self
-            .resolve_source_media_headers(actor, source_id, raw_url)
+        let (effective_url, source_headers) = self
+            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", false)
             .await?;
         self.transport
-            .open_stream_proxy(raw_url, source_headers, range_header)
+            .open_stream_proxy(&effective_url, source_headers, range_header)
             .await
     }
 
@@ -75,11 +85,11 @@ impl VideoOnlineService {
         token: Option<&str>,
         url_builder: &dyn VideoProxyUrlBuilder,
     ) -> DomainResult<HlsProxyOutcome> {
-        let source_headers = self
-            .resolve_source_media_headers(actor, source_id, raw_url)
+        let (effective_url, source_headers) = self
+            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", false)
             .await?;
         self.transport
-            .open_hls_proxy(raw_url, source_headers, range_header, &|resolved| {
+            .open_hls_proxy(&effective_url, source_headers, range_header, &|resolved| {
                 url_builder.hls_proxy_url(resolved, source_id, token)
             })
             .await
@@ -96,11 +106,11 @@ impl VideoOnlineService {
     where
         F: Fn(&str) -> String + Send + Sync,
     {
-        let source_headers = self
-            .resolve_source_media_headers_with_cookies(actor, source_id, raw_url)
+        let (effective_url, source_headers) = self
+            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", true)
             .await?;
         self.transport
-            .open_hls_proxy(raw_url, source_headers, range_header, &rewrite_uri)
+            .open_hls_proxy(&effective_url, source_headers, range_header, &rewrite_uri)
             .await
     }
 }

@@ -113,6 +113,7 @@ pub fn router() -> Router<VideoHttpState> {
         .route("/online/categories", post(online_categories))
         .route("/online/search", post(online_search))
         .route("/online/browse", post(online_browse))
+        .route("/online/home", post(online_home))
         .route("/online/detail", post(online_detail))
         .route("/online/play", post(online_play))
         .route("/online/track", post(track_online_video))
@@ -142,10 +143,18 @@ struct OnlineCategoriesRequest {
 
 #[derive(Debug, Deserialize)]
 struct OnlineSearchRequest {
+    #[serde(default)]
     keyword: String,
     source_ids: Option<Vec<Uuid>>,
     #[serde(default = "default_page")]
     page: u32,
+    #[serde(default)]
+    filters: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineHomeRequest {
+    source_id: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -213,13 +222,27 @@ async fn online_search(
     let out = state
         .services
         .online
-        .search(
+        .search_with_filters(
             &user,
             &req.keyword,
             req.source_ids,
             req.page,
+            req.filters,
             &RestVideoProxyUrlBuilder,
         )
+        .await?;
+    Ok(Json(out))
+}
+
+async fn online_home(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineHomeRequest>,
+) -> ApiResult<Json<crate::application::online::OnlineVideoHomeResponseDto>> {
+    let out = state
+        .services
+        .online
+        .fetch_home(&user, req.source_id, &RestVideoProxyUrlBuilder)
         .await?;
     Ok(Json(out))
 }

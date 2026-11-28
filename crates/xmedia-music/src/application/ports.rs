@@ -249,6 +249,45 @@ pub trait MusicSourceEnginePort: Send + Sync {
     ) -> Result<SourceCallOutput<Vec<OnlineMusicTrackItem>>, SourceCallError>;
 
     #[allow(clippy::too_many_arguments)]
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        limit: u32,
+        _filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineMusicTrackItem>>, SourceCallError> {
+        self.search_sync_with_control(
+            source,
+            initial_state,
+            keyword,
+            page,
+            limit,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        _initial_state: SourceRuntimeState,
+        _op_timeout: Duration,
+        _cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineMusicTrackItem>>>,
+        SourceCallError,
+    > {
+        Err(SourceCallError::new(
+            format!("音源「{}」未实现 getHome", source.source_name),
+            Default::default(),
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn explore_sync_with_control(
         &self,
         source: &MusicSourceSpec,

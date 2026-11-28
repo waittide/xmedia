@@ -105,10 +105,28 @@ impl VideoOnlineService {
         page: u32,
         url_builder: &dyn VideoProxyUrlBuilder,
     ) -> DomainResult<OnlineVideoSearchResponseDto> {
+        self.search_with_filters(actor, keyword, source_ids, page, None, url_builder)
+            .await
+    }
+
+    pub async fn search_with_filters(
+        &self,
+        actor: &User,
+        keyword: &str,
+        source_ids: Option<Vec<Uuid>>,
+        page: u32,
+        filters: Option<serde_json::Value>,
+        url_builder: &dyn VideoProxyUrlBuilder,
+    ) -> DomainResult<OnlineVideoSearchResponseDto> {
         let kw = keyword.trim();
-        if kw.is_empty() {
+        let has_active_filters = filters
+            .as_ref()
+            .and_then(|v| v.as_object())
+            .is_some_and(|m| !m.is_empty());
+        if kw.is_empty() && !has_active_filters {
             return Err(DomainError::Validation("请输入搜索关键词".into()));
         }
+        let filters_arc = Arc::new(filters);
 
         let explicit_single_or_filtered = source_ids.as_ref().is_some_and(|v| !v.is_empty());
         let sources = self
@@ -137,6 +155,7 @@ impl VideoOnlineService {
 
             let engine = self.engine.clone();
             let kw_owned = kw.to_string();
+            let filters_for_task = Arc::clone(&filters_arc);
             let sid = rec.id;
             let sname = rec.name.clone();
             let state = rec.runtime_state.clone();
@@ -172,11 +191,12 @@ impl VideoOnlineService {
                     op_timeout,
                     tokio::task::spawn_blocking(move || {
                         engine
-                            .search_sync_with_control(
+                            .search_with_filters_sync_with_control(
                                 &parsed,
                                 state,
                                 &kw_owned,
                                 page_num,
+                                filters_for_task.as_ref().as_ref(),
                                 op_timeout,
                                 cancel_worker,
                             )
@@ -463,6 +483,102 @@ impl VideoOnlineService {
             source_id,
             source_name: rec.name,
             detail: out.data,
+            diagnostics: out.diagnostics,
+        })
+    }
+
+    pub async fn fetch_home(
+        &self,
+        actor: &User,
+        source_id: Uuid,
+        url_builder: &dyn VideoProxyUrlBuilder,
+    ) -> DomainResult<super::dto::OnlineVideoHomeResponseDto> {
+        let rec = self.load_source_for_actor(actor, source_id).await?;
+        let parsed = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
+        )
+        .map_err(DomainError::Validation)?;
+        let sname = rec.name.clone();
+
+        if !parsed.manifest.has_home {
+            return Ok(super::dto::OnlineVideoHomeResponseDto {
+                source_id,
+                source_name: sname,
+                has_home: false,
+                sections: Vec::new(),
+                diagnostics: Default::default(),
+            });
+        }
+
+        let op_timeout = self.op_timeout;
+        self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
+            .await
+            .map_err(DomainError::Validation)?;
+
+        let engine = self.engine.clone();
+        let prev_state = rec.runtime_state.clone();
+        let prev_state_cmp = prev_state.clone();
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_worker = cancel_flag.clone();
+        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+        let timed = tokio::time::timeout(
+            op_timeout,
+            tokio::task::spawn_blocking(move || {
+                engine
+                    .fetch_home_sync_with_control(&parsed, prev_state, op_timeout, cancel_worker)
+                    .map_err(|e| e.message)
+            }),
+        )
+        .await;
+
+        let mut out = match timed {
+            Ok(Ok(Ok(res))) => {
+                cancel_guard.disarm();
+                res
+            }
+            Ok(Ok(Err(err))) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Validation(err));
+            }
+            Ok(Err(e)) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Storage(format!("获取发现首页失败: {e}")));
+            }
+            Err(_) => {
+                cancel_flag.store(true, Ordering::Relaxed);
+                return Err(DomainError::Validation(format!(
+                    "获取发现首页超时（超过 {} 秒）",
+                    op_timeout.as_secs()
+                )));
+            }
+        };
+
+        if out.state != prev_state_cmp {
+            let _ = self
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
+                .await;
+        }
+        if !actor.role.is_admin() {
+            out.diagnostics.logs.clear();
+        }
+
+        for sec in &mut out.data {
+            for item in &mut sec.items {
+                if let Some(ref cover) = item.cover_url
+                    && !cover.trim().is_empty()
+                {
+                    item.proxy_cover_url =
+                        Some(url_builder.poster_proxy_url(cover, Some(source_id)));
+                }
+            }
+        }
+
+        Ok(super::dto::OnlineVideoHomeResponseDto {
+            source_id,
+            source_name: sname,
+            has_home: true,
+            sections: out.data,
             diagnostics: out.diagnostics,
         })
     }

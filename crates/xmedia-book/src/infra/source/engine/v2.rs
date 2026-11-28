@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use xmedia_source::http::{HttpClientConfig, resolve_relative_url};
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
-use xmedia_source::plugin_v2::{PluginV2Manifest, PluginV2Runner};
+use xmedia_source::plugin_v2::{
+    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
+};
 
 use super::super::content_clean::clean_chapter_html_to_text;
 use crate::domain::online::{
@@ -38,34 +40,8 @@ fn book_ctx_json(ctx: &BookJsContext) -> serde_json::Value {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn search_v2_sync(
-    manifest: &PluginV2Manifest,
-    js_code: &str,
-    initial_state: SourceRuntimeState,
-    http_config: &HttpClientConfig,
-    js_timeout: Duration,
-    keyword: &str,
-    page: u32,
-    op_timeout: Duration,
-    cancel_flag: Arc<AtomicBool>,
-) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
-    let out = PluginV2Runner::call_method_sync(
-        js_code,
-        manifest,
-        initial_state,
-        http_config,
-        js_timeout,
-        op_timeout,
-        cancel_flag,
-        &["search"],
-        &[serde_json::json!({
-            "keyword": keyword,
-            "page": page.max(1),
-        })],
-    )?;
-
-    let arr = match &out.data {
+pub(crate) fn parse_v2_book_list(val: &serde_json::Value, base_url: &str) -> Vec<SearchBookResult> {
+    let arr = match val {
         serde_json::Value::Array(a) => Some(a),
         serde_json::Value::Object(m) => m
             .get("books")
@@ -86,10 +62,10 @@ pub(crate) fn search_v2_sync(
             let Some(raw_url) = val_str(obj, &["bookUrl", "book_url", "url"]) else {
                 continue;
             };
-            let book_url = resolve_relative_url(&raw_url, &manifest.base_url);
+            let book_url = resolve_relative_url(&raw_url, base_url);
             let author = val_str(obj, &["author"]).unwrap_or_default();
             let cover_url = val_str(obj, &["coverUrl", "cover_url"])
-                .map(|u| resolve_relative_url(&u, &manifest.base_url));
+                .map(|u| resolve_relative_url(&u, base_url));
             results.push(SearchBookResult {
                 name,
                 author,
@@ -102,9 +78,104 @@ pub(crate) fn search_v2_sync(
             });
         }
     }
+    results
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn search_v2_sync(
+    manifest: &PluginV2Manifest,
+    js_code: &str,
+    initial_state: SourceRuntimeState,
+    http_config: &HttpClientConfig,
+    js_timeout: Duration,
+    keyword: &str,
+    page: u32,
+    filters: Option<&serde_json::Value>,
+    op_timeout: Duration,
+    cancel_flag: Arc<AtomicBool>,
+) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+    let filters_val = filters.cloned().unwrap_or_else(|| serde_json::json!({}));
+    let out = PluginV2Runner::call_method_sync(
+        js_code,
+        manifest,
+        initial_state,
+        http_config,
+        js_timeout,
+        op_timeout,
+        cancel_flag,
+        &["search"],
+        &[serde_json::json!({
+            "keyword": keyword,
+            "page": page.max(1),
+            "filters": filters_val,
+        })],
+    )?;
 
     Ok(SourceCallOutput {
-        data: results,
+        data: parse_v2_book_list(&out.data, &manifest.base_url),
+        state: out.state,
+        diagnostics: out.diagnostics,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn explore_v2_sync(
+    manifest: &PluginV2Manifest,
+    js_code: &str,
+    initial_state: SourceRuntimeState,
+    http_config: &HttpClientConfig,
+    js_timeout: Duration,
+    category_id: &str,
+    page: u32,
+    op_timeout: Duration,
+    cancel_flag: Arc<AtomicBool>,
+) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+    let out = PluginV2Runner::call_any_method_sync(
+        js_code,
+        manifest,
+        initial_state,
+        http_config,
+        js_timeout,
+        op_timeout,
+        cancel_flag,
+        &[&["explore"], &["browse"]],
+        &[serde_json::json!({
+            "categoryId": category_id.trim(),
+            "page": page.max(1),
+        })],
+    )?;
+    Ok(SourceCallOutput {
+        data: parse_v2_book_list(&out.data, &manifest.base_url),
+        state: out.state,
+        diagnostics: out.diagnostics,
+    })
+}
+
+pub(crate) fn fetch_home_v2_sync(
+    manifest: &PluginV2Manifest,
+    js_code: &str,
+    initial_state: SourceRuntimeState,
+    http_config: &HttpClientConfig,
+    js_timeout: Duration,
+    op_timeout: Duration,
+    cancel_flag: Arc<AtomicBool>,
+) -> Result<SourceCallOutput<Vec<PluginHomeSectionDto<SearchBookResult>>>, SourceCallError> {
+    let out = PluginV2Runner::call_method_sync(
+        js_code,
+        manifest,
+        initial_state,
+        http_config,
+        js_timeout,
+        op_timeout,
+        cancel_flag,
+        &["getHome"],
+        &[],
+    )?;
+    let sections = parse_home_sections(&out.data, |items| {
+        parse_v2_book_list(items, &manifest.base_url)
+    });
+    Ok(SourceCallOutput {
+        data: sections,
         state: out.state,
         diagnostics: out.diagnostics,
     })

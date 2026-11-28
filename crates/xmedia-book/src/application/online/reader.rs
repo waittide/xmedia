@@ -27,10 +27,27 @@ impl BookOnlineService {
         source_ids: Option<Vec<Uuid>>,
         page: u32,
     ) -> DomainResult<AggregatedSearchResponseDto> {
+        self.search_with_filters(actor, keyword, source_ids, page, None)
+            .await
+    }
+
+    pub async fn search_with_filters(
+        &self,
+        actor: &User,
+        keyword: &str,
+        source_ids: Option<Vec<Uuid>>,
+        page: u32,
+        filters: Option<serde_json::Value>,
+    ) -> DomainResult<AggregatedSearchResponseDto> {
         let kw = keyword.trim();
-        if kw.is_empty() {
+        let has_active_filters = filters
+            .as_ref()
+            .and_then(|v| v.as_object())
+            .is_some_and(|m| !m.is_empty());
+        if kw.is_empty() && !has_active_filters {
             return Err(DomainError::Validation("请输入搜索关键词".into()));
         }
+        let filters_arc = Arc::new(filters);
 
         let sources = self
             .sources
@@ -45,6 +62,7 @@ impl BookOnlineService {
         for rec in sources {
             let engine = Arc::clone(&self.engine);
             let kw_owned = kw.to_string();
+            let filters_for_task = Arc::clone(&filters_arc);
             let parsed_res =
                 <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
                     &rec.raw_source,
@@ -78,11 +96,12 @@ impl BookOnlineService {
                     op_timeout,
                     tokio::task::spawn_blocking(move || {
                         engine
-                            .search_sync_with_control(
+                            .search_with_filters_sync_with_control(
                                 &parsed,
                                 state,
                                 &kw_owned,
                                 page_num,
+                                filters_for_task.as_ref().as_ref(),
                                 op_timeout,
                                 cancel_worker,
                             )
@@ -527,13 +546,253 @@ impl BookOnlineService {
             .await
     }
 
+    pub async fn explore(
+        &self,
+        actor: &User,
+        source_id: Uuid,
+        category_id: Option<&str>,
+        page: u32,
+    ) -> DomainResult<super::dto::OnlineBookExploreResponseDto> {
+        let rec = self.sources.load_source_for_actor(actor, source_id).await?;
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
+        )
+        .map_err(DomainError::Validation)?;
+
+        let categories: Vec<super::dto::BookExploreCategoryDto> = parsed
+            .manifest
+            .explore_categories
+            .iter()
+            .map(|c| super::dto::BookExploreCategoryDto {
+                id: c.id.clone(),
+                title: c.title.clone(),
+            })
+            .collect();
+        let has_explore = parsed.manifest.has_explore;
+        let sname = rec.name.clone();
+        let page_num = page.max(1);
+
+        let Some(cat) = category_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| categories.first().map(|c| c.id.clone()))
+        else {
+            return Ok(super::dto::OnlineBookExploreResponseDto {
+                source_id,
+                source_name: sname,
+                page: page_num,
+                has_explore,
+                categories,
+                items: Vec::new(),
+                diagnostics: Default::default(),
+            });
+        };
+
+        if !has_explore {
+            return Ok(super::dto::OnlineBookExploreResponseDto {
+                source_id,
+                source_name: sname,
+                page: page_num,
+                has_explore: false,
+                categories,
+                items: Vec::new(),
+                diagnostics: Default::default(),
+            });
+        }
+
+        let op_timeout = self.op_timeout;
+        let engine = Arc::clone(&self.engine);
+        let prev_state = rec.runtime_state.clone();
+        let prev_state_cmp = prev_state.clone();
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_worker = cancel_flag.clone();
+        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+        let timed = tokio::time::timeout(
+            op_timeout,
+            tokio::task::spawn_blocking(move || {
+                engine
+                    .explore_sync_with_control(
+                        &parsed,
+                        prev_state,
+                        &cat,
+                        page_num,
+                        op_timeout,
+                        cancel_worker,
+                    )
+                    .map_err(|e| e.message)
+            }),
+        )
+        .await;
+
+        let mut out = match timed {
+            Ok(Ok(Ok(res))) => {
+                cancel_guard.disarm();
+                res
+            }
+            Ok(Ok(Err(err))) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Validation(err));
+            }
+            Ok(Err(e)) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Storage(format!("获取分类书籍失败: {e}")));
+            }
+            Err(_) => {
+                cancel_flag.store(true, Ordering::Relaxed);
+                return Err(DomainError::Validation(format!(
+                    "获取分类书籍超时（超过 {} 秒）",
+                    op_timeout.as_secs()
+                )));
+            }
+        };
+
+        if out.state != prev_state_cmp {
+            let _ = self
+                .sources
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
+                .await;
+        }
+        if !actor.role.is_admin() {
+            out.diagnostics.logs.clear();
+        }
+
+        let items = out
+            .data
+            .into_iter()
+            .map(|book| AggregatedSearchItemDto {
+                source_id,
+                source_name: sname.clone(),
+                book,
+            })
+            .collect();
+
+        Ok(super::dto::OnlineBookExploreResponseDto {
+            source_id,
+            source_name: sname,
+            page: page_num,
+            has_explore: true,
+            categories,
+            items,
+            diagnostics: out.diagnostics,
+        })
+    }
+
+    pub async fn fetch_home(
+        &self,
+        actor: &User,
+        source_id: Uuid,
+    ) -> DomainResult<super::dto::OnlineBookHomeResponseDto> {
+        let rec = self.sources.load_source_for_actor(actor, source_id).await?;
+        let parsed = <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
+        )
+        .map_err(DomainError::Validation)?;
+        let sname = rec.name.clone();
+
+        if !parsed.manifest.has_home {
+            return Ok(super::dto::OnlineBookHomeResponseDto {
+                source_id,
+                source_name: sname,
+                has_home: false,
+                sections: Vec::new(),
+                diagnostics: Default::default(),
+            });
+        }
+
+        let op_timeout = self.op_timeout;
+        let engine = Arc::clone(&self.engine);
+        let prev_state = rec.runtime_state.clone();
+        let prev_state_cmp = prev_state.clone();
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_worker = cancel_flag.clone();
+        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+        let timed = tokio::time::timeout(
+            op_timeout,
+            tokio::task::spawn_blocking(move || {
+                engine
+                    .fetch_home_sync_with_control(&parsed, prev_state, op_timeout, cancel_worker)
+                    .map_err(|e| e.message)
+            }),
+        )
+        .await;
+
+        let mut out = match timed {
+            Ok(Ok(Ok(res))) => {
+                cancel_guard.disarm();
+                res
+            }
+            Ok(Ok(Err(err))) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Validation(err));
+            }
+            Ok(Err(e)) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Storage(format!("获取发现首页失败: {e}")));
+            }
+            Err(_) => {
+                cancel_flag.store(true, Ordering::Relaxed);
+                return Err(DomainError::Validation(format!(
+                    "获取发现首页超时（超过 {} 秒）",
+                    op_timeout.as_secs()
+                )));
+            }
+        };
+
+        if out.state != prev_state_cmp {
+            let _ = self
+                .sources
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
+                .await;
+        }
+        if !actor.role.is_admin() {
+            out.diagnostics.logs.clear();
+        }
+
+        let sections = out
+            .data
+            .into_iter()
+            .map(|sec| xmedia_source::plugin_v2::PluginHomeSectionDto {
+                id: sec.id,
+                title: sec.title,
+                subtitle: sec.subtitle,
+                style: sec.style,
+                more_category_id: sec.more_category_id,
+                items: sec
+                    .items
+                    .into_iter()
+                    .map(|book| AggregatedSearchItemDto {
+                        source_id,
+                        source_name: sname.clone(),
+                        book,
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        Ok(super::dto::OnlineBookHomeResponseDto {
+            source_id,
+            source_name: sname,
+            has_home: true,
+            sections,
+            diagnostics: out.diagnostics,
+        })
+    }
+
     pub async fn fetch_cover_proxy_with_source(
         &self,
         actor: Option<&User>,
         raw_url: &str,
         source_id: Option<Uuid>,
     ) -> DomainResult<(Vec<u8>, String)> {
-        let trimmed = raw_url.trim();
+        let cfg = HttpClientConfig {
+            timeout_secs: xmedia_source::proxy::DEFAULT_IMAGE_PROXY_TIMEOUT_SECS,
+            allow_private_ips: self.allow_private_ips,
+            proxy_url: None,
+        };
+        let mut effective_url = raw_url.trim().to_string();
         let mut source_url: Option<String> = None;
         let mut headers: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
@@ -543,26 +802,25 @@ impl BookOnlineService {
                 Some(u) => self.sources.load_source_for_actor(u, sid).await?,
                 None => self.sources.load_source(sid).await?,
             };
-            if let Ok(spec) =
-                <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_source,
-                )
+            if let Ok((resolved_url, resolved_headers, modified)) = self
+                .sources
+                .resolve_source_media_request(&rec, &effective_url, "cover", &cfg)
+                .await
             {
-                headers =
-                    spec.build_image_headers_with_cookies(&rec.runtime_state.cookies, trimmed);
-                source_url = Some(spec.manifest.base_url);
+                effective_url = resolved_url;
+                headers = resolved_headers;
+                source_url = if modified {
+                    Some(effective_url.clone())
+                } else {
+                    Some(rec.source_url.clone())
+                };
             }
         }
 
-        let cfg = HttpClientConfig {
-            timeout_secs: xmedia_source::proxy::DEFAULT_IMAGE_PROXY_TIMEOUT_SECS,
-            allow_private_ips: self.allow_private_ips,
-            proxy_url: None,
-        };
         let header_opt = (!headers.is_empty()).then_some(&headers);
         let (bytes, mime) = xmedia_source::proxy::fetch_source_image(
             source_url.as_deref(),
-            trimmed,
+            &effective_url,
             header_opt,
             xmedia_source::proxy::DEFAULT_IMAGE_PROXY_MAX_BYTES,
             &cfg,

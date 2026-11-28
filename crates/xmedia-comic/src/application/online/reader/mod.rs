@@ -15,8 +15,8 @@ use xmedia_source::proxy::{DEFAULT_IMAGE_PROXY_TIMEOUT_SECS, fetch_source_image}
 use crate::domain::online::{ComicSearchResult, ComicSourceSpec};
 
 use super::dto::{
-    ComicSearchResultItem, OnlineComicExploreResponseDto, OnlineComicSearchResponseDto,
-    SourceSearchErrorDto,
+    ComicSearchResultItem, OnlineComicExploreResponseDto, OnlineComicHomeResponseDto,
+    OnlineComicSearchResponseDto, SourceSearchErrorDto,
 };
 use super::helpers::{
     CancelOnDrop, CancelTasksOnDrop, build_image_proxy_url, get_or_insert_rate_limiter,
@@ -58,10 +58,27 @@ impl ComicOnlineService {
         source_ids: Option<Vec<Uuid>>,
         page: u32,
     ) -> DomainResult<OnlineComicSearchResponseDto> {
+        self.search_with_filters(actor, keyword, source_ids, page, None)
+            .await
+    }
+
+    pub async fn search_with_filters(
+        &self,
+        actor: &User,
+        keyword: &str,
+        source_ids: Option<Vec<Uuid>>,
+        page: u32,
+        filters: Option<serde_json::Value>,
+    ) -> DomainResult<OnlineComicSearchResponseDto> {
         let kw = keyword.trim();
-        if kw.is_empty() {
+        let has_active_filters = filters
+            .as_ref()
+            .and_then(|v| v.as_object())
+            .is_some_and(|m| !m.is_empty());
+        if kw.is_empty() && !has_active_filters {
             return Err(DomainError::Validation("请输入搜索关键词".into()));
         }
+        let filters_arc = Arc::new(filters);
 
         let sources = self
             .source_crud
@@ -75,6 +92,7 @@ impl ComicOnlineService {
         for rec in sources {
             let engine = self.engine.clone();
             let kw_owned = kw.to_string();
+            let filters_for_task = Arc::clone(&filters_arc);
             let parsed_res =
                 <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
                     &rec.raw_source,
@@ -114,11 +132,12 @@ impl ComicOnlineService {
                     SEARCH_PER_SOURCE_TIMEOUT,
                     tokio::task::spawn_blocking(move || {
                         engine
-                            .search_sync_with_control(
+                            .search_with_filters_sync_with_control(
                                 &parsed,
                                 state,
                                 &kw_owned,
                                 page_num,
+                                filters_for_task.as_ref().as_ref(),
                                 SEARCH_PER_SOURCE_TIMEOUT,
                                 cancel_worker,
                             )
@@ -342,12 +361,130 @@ impl ComicOnlineService {
         })
     }
 
+    pub async fn fetch_home(
+        &self,
+        actor: &User,
+        source_id: Uuid,
+    ) -> DomainResult<OnlineComicHomeResponseDto> {
+        let rec = self
+            .source_crud
+            .load_source_for_actor(actor, source_id)
+            .await?;
+        let parsed = <ComicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
+            &rec.raw_source,
+        )
+        .map_err(DomainError::Validation)?;
+        let sname = rec.name.clone();
+
+        if !parsed.manifest.has_home {
+            return Ok(OnlineComicHomeResponseDto {
+                source_id,
+                source_name: sname,
+                has_home: false,
+                sections: Vec::new(),
+                diagnostics: Default::default(),
+            });
+        }
+
+        if let Some(rate) = parsed.parse_concurrent_rate() {
+            let rl = get_or_insert_rate_limiter(&self.rate_limiters, source_id);
+            rl.acquire(rate, SEARCH_PER_SOURCE_TIMEOUT)
+                .await
+                .map_err(DomainError::Validation)?;
+        }
+
+        let engine = self.engine.clone();
+        let prev_state = rec.runtime_state.clone();
+        let prev_state_cmp = prev_state.clone();
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_worker = cancel_flag.clone();
+        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+        let timed = tokio::time::timeout(
+            SEARCH_PER_SOURCE_TIMEOUT,
+            tokio::task::spawn_blocking(move || {
+                engine
+                    .fetch_home_sync_with_control(
+                        &parsed,
+                        prev_state,
+                        SEARCH_PER_SOURCE_TIMEOUT,
+                        cancel_worker,
+                    )
+                    .map_err(String::from)
+            }),
+        )
+        .await;
+
+        let mut out = match timed {
+            Ok(Ok(Ok(res))) => {
+                cancel_guard.disarm();
+                res
+            }
+            Ok(Ok(Err(err))) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Validation(err));
+            }
+            Ok(Err(e)) => {
+                cancel_guard.disarm();
+                return Err(DomainError::Storage(format!("获取发现首页失败: {e}")));
+            }
+            Err(_) => {
+                cancel_flag.store(true, Ordering::Relaxed);
+                return Err(DomainError::Validation(format!(
+                    "获取发现首页超时（超过 {} 秒）",
+                    SEARCH_PER_SOURCE_TIMEOUT.as_secs()
+                )));
+            }
+        };
+
+        if out.state != prev_state_cmp {
+            let _ = self
+                .source_crud
+                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
+                .await;
+        }
+        if !actor.role.is_admin() {
+            out.diagnostics.logs.clear();
+        }
+
+        let sections = out
+            .data
+            .into_iter()
+            .map(|sec| xmedia_source::plugin_v2::PluginHomeSectionDto {
+                id: sec.id,
+                title: sec.title,
+                subtitle: sec.subtitle,
+                style: sec.style,
+                more_category_id: sec.more_category_id,
+                items: sec
+                    .items
+                    .into_iter()
+                    .map(|c| to_search_item(source_id, sname.clone(), c))
+                    .collect(),
+            })
+            .collect();
+
+        Ok(OnlineComicHomeResponseDto {
+            source_id,
+            source_name: sname,
+            has_home: true,
+            sections,
+            diagnostics: out.diagnostics,
+        })
+    }
+
     pub async fn fetch_image_proxy(
         &self,
         actor: &User,
         source_id: Option<Uuid>,
         raw_url: &str,
     ) -> DomainResult<(Vec<u8>, String)> {
+        let cfg = HttpClientConfig {
+            timeout_secs: DEFAULT_IMAGE_PROXY_TIMEOUT_SECS,
+            allow_private_ips: self.allow_private_ips,
+            proxy_url: None,
+        };
+        let mut effective_url = raw_url.trim().to_string();
         let mut source_url: Option<String> = None;
         let custom_headers = if let Some(sid) = source_id {
             let rec = self.source_crud.load_source_for_actor(actor, sid).await?;
@@ -355,32 +492,42 @@ impl ComicOnlineService {
                 &rec.raw_source,
             )
             .map_err(DomainError::Validation)?;
-            let mut headers = parsed.image_headers(Some(raw_url));
+            let mut headers = parsed.image_headers(Some(&effective_url));
             headers.retain(|k, _| !k.eq_ignore_ascii_case("range"));
             if parsed.enabled_cookie_jar
                 && !headers.keys().any(|k| k.eq_ignore_ascii_case("cookie"))
-                && xmedia_source::proxy::has_origin_affinity(&parsed.source_url, raw_url)
+                && xmedia_source::proxy::has_origin_affinity(&parsed.source_url, &effective_url)
             {
-                let ck =
-                    xmedia_source::http::lookup_cookie_in_jar(&rec.runtime_state.cookies, raw_url);
+                let ck = xmedia_source::http::lookup_cookie_in_jar(
+                    &rec.runtime_state.cookies,
+                    &effective_url,
+                );
                 if !ck.is_empty() {
                     headers.insert("Cookie".to_string(), ck);
                 }
             }
-            source_url = Some(parsed.source_url);
+            if parsed.manifest.has_media_modifier {
+                let (mod_url, mod_headers, _) = self
+                    .source_crud
+                    .resolve_source_media_request(&rec, &effective_url, "image", &cfg)
+                    .await?;
+                effective_url = mod_url;
+                for (k, v) in mod_headers {
+                    headers.retain(|existing, _| !existing.eq_ignore_ascii_case(&k));
+                    headers.insert(k, v);
+                }
+                source_url = Some(effective_url.clone());
+            } else {
+                source_url = Some(parsed.source_url);
+            }
             Some(headers)
         } else {
             None
         };
 
-        let cfg = HttpClientConfig {
-            timeout_secs: DEFAULT_IMAGE_PROXY_TIMEOUT_SECS,
-            allow_private_ips: self.allow_private_ips,
-            proxy_url: None,
-        };
         let (bytes, mime) = fetch_source_image(
             source_url.as_deref(),
-            raw_url,
+            &effective_url,
             custom_headers.as_ref(),
             COMIC_IMAGE_PROXY_MAX_BYTES,
             &cfg,

@@ -297,6 +297,51 @@ pub trait BookSourceEnginePort: Send + Sync {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError>;
 
+    #[allow(clippy::too_many_arguments)]
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        _filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        self.search_sync_with_control(source, state, keyword, page, op_timeout, cancel_flag)
+    }
+
+    fn explore_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        _state: SourceRuntimeState,
+        _category_id: &str,
+        _page: u32,
+        _op_timeout: Duration,
+        _cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<SearchBookResult>>, SourceCallError> {
+        Err(SourceCallError::new(
+            format!("插件「{}」不支持分类发现", source.manifest.name),
+            Default::default(),
+        ))
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &BookPluginSpec,
+        _state: SourceRuntimeState,
+        _op_timeout: Duration,
+        _cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<SearchBookResult>>>,
+        SourceCallError,
+    > {
+        Err(SourceCallError::new(
+            format!("插件「{}」未实现 getHome", source.manifest.name),
+            Default::default(),
+        ))
+    }
+
     fn fetch_book_info_sync_with_control(
         &self,
         source: &BookPluginSpec,

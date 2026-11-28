@@ -50,6 +50,7 @@ pub fn router() -> Router<ComicHttpState> {
         // Online comic search / explore / detail / chapters / pages / image-proxy
         .route("/online/search", post(online_search))
         .route("/online/explore", post(online_explore))
+        .route("/online/home", post(online_home))
         .route("/online/detail", post(online_detail))
         .route("/online/chapters", post(online_chapters))
         .route("/online/pages", post(online_pages))
@@ -68,10 +69,18 @@ pub fn router() -> Router<ComicHttpState> {
 
 #[derive(Debug, Deserialize)]
 struct OnlineSearchRequest {
+    #[serde(default)]
     keyword: String,
     source_ids: Option<Vec<Uuid>>,
     #[serde(default = "default_page")]
     page: u32,
+    #[serde(default)]
+    filters: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineHomeRequest {
+    source_id: Uuid,
 }
 
 fn default_page() -> u32 {
@@ -126,7 +135,20 @@ async fn online_search(
     let out = state
         .services
         .online
-        .search(&user, &req.keyword, req.source_ids, req.page)
+        .search_with_filters(&user, &req.keyword, req.source_ids, req.page, req.filters)
+        .await?;
+    Ok(Json(out))
+}
+
+async fn online_home(
+    State(state): State<ComicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineHomeRequest>,
+) -> ApiResult<Json<crate::application::online::OnlineComicHomeResponseDto>> {
+    let out = state
+        .services
+        .online
+        .fetch_home(&user, req.source_id)
         .await?;
     Ok(Json(out))
 }

@@ -256,6 +256,36 @@ pub trait VideoSourceEnginePort: Send + Sync {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Vec<OnlineVideoSummary>>, SourceCallError>;
 
+    #[allow(clippy::too_many_arguments)]
+    fn search_with_filters_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        keyword: &str,
+        page: u32,
+        _filters: Option<&serde_json::Value>,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<OnlineVideoSummary>>, SourceCallError> {
+        self.search_sync_with_control(source, state, keyword, page, op_timeout, cancel_flag)
+    }
+
+    fn fetch_home_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        _state: SourceRuntimeState,
+        _op_timeout: Duration,
+        _cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginHomeSectionDto<OnlineVideoSummary>>>,
+        SourceCallError,
+    > {
+        Err(SourceCallError::new(
+            format!("影视插件「{}」未实现 getHome", source.manifest.name),
+            Default::default(),
+        ))
+    }
+
     fn browse_sync_with_control(
         &self,
         source: &VideoSourceSpec,

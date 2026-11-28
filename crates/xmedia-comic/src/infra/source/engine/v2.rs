@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use xmedia_source::http::resolve_relative_url;
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
-use xmedia_source::plugin_v2::{PluginV2Manifest, PluginV2Runner};
+use xmedia_source::plugin_v2::{
+    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
+};
 
 use super::ComicSourceEngine;
 use crate::domain::online::{
@@ -90,9 +92,11 @@ impl ComicSourceEngine {
         initial_state: SourceRuntimeState,
         keyword: &str,
         page: u32,
+        filters: Option<&serde_json::Value>,
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Vec<OnlineComicItem>>, SourceCallError> {
+        let filters_val = filters.cloned().unwrap_or_else(|| serde_json::json!({}));
         let out = PluginV2Runner::call_method_sync(
             js_code,
             manifest,
@@ -105,10 +109,40 @@ impl ComicSourceEngine {
             &[serde_json::json!({
                 "keyword": keyword,
                 "page": page.max(1),
+                "filters": filters_val,
             })],
         )?;
         Ok(SourceCallOutput {
             data: parse_v2_comic_list(&out.data, &manifest.base_url),
+            state: out.state,
+            diagnostics: out.diagnostics,
+        })
+    }
+
+    pub(super) fn fetch_home_v2_sync(
+        &self,
+        manifest: &PluginV2Manifest,
+        js_code: &str,
+        initial_state: SourceRuntimeState,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Vec<PluginHomeSectionDto<OnlineComicItem>>>, SourceCallError> {
+        let out = PluginV2Runner::call_method_sync(
+            js_code,
+            manifest,
+            initial_state,
+            &self.http_config,
+            self.js_timeout,
+            op_timeout,
+            cancel_flag,
+            &["getHome"],
+            &[],
+        )?;
+        let sections = parse_home_sections(&out.data, |items| {
+            parse_v2_comic_list(items, &manifest.base_url)
+        });
+        Ok(SourceCallOutput {
+            data: sections,
             state: out.state,
             diagnostics: out.diagnostics,
         })
