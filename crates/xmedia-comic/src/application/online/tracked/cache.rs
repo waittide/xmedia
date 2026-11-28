@@ -12,8 +12,9 @@ use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::user::User;
 use xmedia_formats::comic::comicinfo::{ComicInfoMeta, render_comic_info_xml_preserving};
+use xmedia_source::crud::SourceRecord;
 use xmedia_source::http::{HttpClientConfig, resolve_literal_http_url};
-use xmedia_source::proxy::{DEFAULT_IMAGE_PROXY_TIMEOUT_SECS, fetch_image};
+use xmedia_source::proxy::{DEFAULT_IMAGE_PROXY_TIMEOUT_SECS, fetch_source_image};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -24,9 +25,7 @@ use crate::application::online::{
 };
 use crate::domain::chapter::Chapter;
 use crate::domain::id::{ChapterId, SeriesId};
-use crate::domain::online::{
-    ComicChapterJsContext, ComicJsContext, ComicSourceSpec, strip_cross_origin_headers,
-};
+use crate::domain::online::{ComicChapterJsContext, ComicJsContext, ComicSourceSpec};
 use crate::domain::series::CoverUpdate;
 
 const MAX_TRACKED_PAGES_PER_CHAPTER: usize = 500;
@@ -48,7 +47,7 @@ impl ComicOnlineService {
         chapter_url: &str,
         comic_ctx: ComicJsContext,
         chapter_ctx: ComicChapterJsContext,
-    ) -> DomainResult<(Vec<String>, ComicSourceSpec)> {
+    ) -> DomainResult<(Vec<String>, ComicSourceSpec, SourceRecord)> {
         let rec = self.source_crud.load_source(source_id).await?;
         if !rec.enabled {
             return Err(DomainError::Validation(
@@ -129,7 +128,8 @@ impl ComicOnlineService {
             );
         }
 
-        Ok((out.data, parsed))
+        let fresh_rec = self.source_crud.load_source(source_id).await.unwrap_or(rec);
+        Ok((out.data, parsed, fresh_rec))
     }
 
     /// Ensures an `OnlineTracked` comic chapter has its pages downloaded and packaged as a local
@@ -205,7 +205,7 @@ impl ComicOnlineService {
             index: chapter.number.max(1.0) as usize - 1,
         };
 
-        let (page_urls, parsed_spec) = self
+        let (page_urls, _parsed_spec, source_rec) = self
             .fetch_pages_internal(info.source_id, &info.chapter_url, comic_ctx, chapter_ctx)
             .await?;
 
@@ -221,10 +221,8 @@ impl ComicOnlineService {
 
         let total_pages = limited_urls.len();
         let page_count = total_pages as u32;
-        let mut base_headers = parsed_spec.image_headers(None);
-        base_headers.retain(|k, _| !k.eq_ignore_ascii_case("range"));
-        let base_headers = Arc::new(base_headers);
-        let source_url_arc = Arc::new(parsed_spec.source_url.clone());
+        let source_rec_arc = Arc::new(source_rec);
+        let source_crud_arc = Arc::clone(&self.source_crud);
         let allow_private_ips = self.allow_private_ips;
 
         let series_title_for_xml = series.title.clone();
@@ -250,19 +248,23 @@ impl ComicOnlineService {
             let mut tasks = Vec::with_capacity(url_batch.len());
             for (offset, img_url) in url_batch.iter().cloned().enumerate() {
                 let idx = base_idx + offset;
-                let headers_c = Arc::clone(&base_headers);
-                let src_url_c = Arc::clone(&source_url_arc);
+                let rec_c = Arc::clone(&source_rec_arc);
+                let crud_c = Arc::clone(&source_crud_arc);
                 tasks.push(tokio::spawn(async move {
-                    let mut page_headers = (*headers_c).clone();
-                    strip_cross_origin_headers(&mut page_headers, &src_url_c, &img_url);
                     let cfg = HttpClientConfig {
                         timeout_secs: DEFAULT_IMAGE_PROXY_TIMEOUT_SECS,
                         allow_private_ips,
                         proxy_url: None,
                     };
-                    let (bytes, mime) = fetch_image(
-                        &img_url,
-                        Some(&page_headers),
+                    let (effective_url, mut page_headers, _) = crud_c
+                        .resolve_source_media_request(&rec_c, &img_url, "image", &cfg)
+                        .await?;
+                    page_headers.retain(|k, _| !k.eq_ignore_ascii_case("range"));
+                    let header_opt = (!page_headers.is_empty()).then_some(&page_headers);
+                    let (bytes, mime) = fetch_source_image(
+                        Some(&rec_c.source_url),
+                        &effective_url,
+                        header_opt,
                         COMIC_IMAGE_PROXY_MAX_BYTES,
                         &cfg,
                     )

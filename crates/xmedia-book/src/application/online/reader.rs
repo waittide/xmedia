@@ -802,18 +802,14 @@ impl BookOnlineService {
                 Some(u) => self.sources.load_source_for_actor(u, sid).await?,
                 None => self.sources.load_source(sid).await?,
             };
-            if let Ok((resolved_url, resolved_headers, modified)) = self
+            if let Ok((resolved_url, resolved_headers, _)) = self
                 .sources
                 .resolve_source_media_request(&rec, &effective_url, "cover", &cfg)
                 .await
             {
                 effective_url = resolved_url;
                 headers = resolved_headers;
-                source_url = if modified {
-                    Some(effective_url.clone())
-                } else {
-                    Some(rec.source_url.clone())
-                };
+                source_url = Some(rec.source_url.clone());
             }
         }
 

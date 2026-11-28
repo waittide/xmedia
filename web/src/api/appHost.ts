@@ -239,6 +239,7 @@ export function getActiveAuthHeader(): Record<string, string> {
 
 export function resolveAppApiUrl(path: string): string {
   if (!path) return activeAppServerBaseUrl || ''
+  if (path.startsWith('//')) return ''
   if (/^https?:\/\//i.test(path) || path.startsWith('data:') || path.startsWith('blob:')) {
     return path
   }

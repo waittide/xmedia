@@ -148,23 +148,35 @@ impl VideoOnlineService {
         Ok((mod_url, mod_headers))
     }
 
-    pub(super) async fn resolve_internal_media_headers(
+    pub(super) async fn resolve_internal_media_request(
         &self,
         source_id: Option<Uuid>,
         target_url: &str,
-    ) -> HashMap<String, String> {
+        kind: &str,
+    ) -> (String, HashMap<String, String>) {
         let Some(sid) = source_id else {
-            return HashMap::new();
+            return (target_url.to_string(), HashMap::new());
         };
         let Ok(rec) = self.load_source(sid).await else {
-            return HashMap::new();
+            return (target_url.to_string(), HashMap::new());
         };
+        let cfg = self.http_config();
+        if let Ok((mod_url, mod_headers, _)) = self
+            .source_crud
+            .resolve_source_media_request(&rec, target_url, kind, &cfg)
+            .await
+        {
+            return (mod_url, mod_headers);
+        }
         let Ok(spec) = <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
             &rec.raw_source,
         ) else {
-            return HashMap::new();
+            return (target_url.to_string(), HashMap::new());
         };
-        spec.build_media_headers(target_url, Some(&rec.runtime_state.cookies))
+        (
+            target_url.to_string(),
+            spec.build_media_headers(target_url, Some(&rec.runtime_state.cookies)),
+        )
     }
 
     pub(super) async fn persist_runtime_state_with_base(

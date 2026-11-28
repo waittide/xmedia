@@ -55,7 +55,7 @@ impl VideoOnlineService {
         range_header: Option<&str>,
     ) -> DomainResult<ProxyStreamOutcome> {
         let (effective_url, source_headers) = self
-            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", false)
+            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", true)
             .await?;
         self.transport
             .open_stream_proxy(&effective_url, source_headers, range_header)
@@ -68,11 +68,11 @@ impl VideoOnlineService {
         source_id: Uuid,
         range_header: Option<&str>,
     ) -> DomainResult<ProxyStreamOutcome> {
-        let source_headers = self
-            .resolve_internal_media_headers(Some(source_id), raw_url)
+        let (effective_url, source_headers) = self
+            .resolve_internal_media_request(Some(source_id), raw_url, "video")
             .await;
         self.transport
-            .open_stream_proxy(raw_url, source_headers, range_header)
+            .open_stream_proxy(&effective_url, source_headers, range_header)
             .await
     }
 
@@ -86,7 +86,7 @@ impl VideoOnlineService {
         url_builder: &dyn VideoProxyUrlBuilder,
     ) -> DomainResult<HlsProxyOutcome> {
         let (effective_url, source_headers) = self
-            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", false)
+            .resolve_source_media_request_for_actor(actor, source_id, raw_url, "video", true)
             .await?;
         self.transport
             .open_hls_proxy(&effective_url, source_headers, range_header, &|resolved| {

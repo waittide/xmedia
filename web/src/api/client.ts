@@ -47,13 +47,31 @@ function toApiV1Path(path: string): string {
 
 export function withAuthToken(rawUrl: string | null | undefined): string {
   if (!rawUrl) return ''
-  const resolved = rawUrl.startsWith('/') ? resolveAppApiUrl(rawUrl) : rawUrl
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.startsWith('//')) return ''
+  if (/^(data|blob):/i.test(trimmed)) return trimmed
+
+  const resolved = trimmed.startsWith('/') ? resolveAppApiUrl(trimmed) : trimmed
+  const activeBase = getActiveAppServerBaseUrl()
   const token = getActiveAuthToken()
-  if (!token || !getActiveAppServerBaseUrl() || /[?&]token=/.test(resolved)) {
+  if (!token || !activeBase || /[?&]token=/.test(resolved)) {
     return resolved
   }
-  const sep = resolved.includes('?') ? '&' : '?'
-  return `${resolved}${sep}token=${encodeURIComponent(token)}`
+
+  try {
+    const baseParsed = new URL(activeBase)
+    const targetParsed = new URL(resolved, baseParsed.origin)
+    if (targetParsed.origin !== baseParsed.origin) {
+      return resolved
+    }
+    if (!targetParsed.pathname.startsWith('/api/') && !targetParsed.pathname.startsWith('/_app/')) {
+      return resolved
+    }
+    targetParsed.searchParams.set('token', token)
+    return targetParsed.toString()
+  } catch {
+    return resolved
+  }
 }
 
 export function postKeepaliveJson(

@@ -46,25 +46,33 @@ fn infer_audio_ext_from_content_type(ct: &str) -> Option<&'static str> {
 }
 
 impl MusicOnlineService {
-    async fn build_internal_source_headers(
+    async fn resolve_internal_source_media_request(
         &self,
         source_id: Uuid,
         target_url: &str,
+        kind: &str,
         extra_headers: Option<&HashMap<String, String>>,
-    ) -> HashMap<String, String> {
+    ) -> (String, HashMap<String, String>) {
+        let mut effective_url = target_url.to_string();
         let mut merged = HashMap::new();
-        if let Ok(rec) = self.sources.load_source(source_id).await
-            && let Ok(spec) =
-                <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
-                    &rec.raw_source,
-                )
-        {
-            merged = spec.build_media_headers_with_cookies(&rec.runtime_state.cookies, target_url);
+        if let Ok(rec) = self.sources.load_source(source_id).await {
+            let cfg = self.engine.http_config();
+            if let Ok((mod_url, mod_headers, _)) = self
+                .sources
+                .resolve_source_media_request(&rec, target_url, kind, &cfg)
+                .await
+            {
+                effective_url = mod_url;
+                merged = mod_headers;
+            }
         }
         if let Some(extra) = extra_headers {
             for (k, v) in extra {
                 let kt = k.trim();
-                if kt.is_empty() {
+                if kt.is_empty()
+                    || kt.eq_ignore_ascii_case("range")
+                    || xmedia_source::http::is_forbidden_custom_header(kt)
+                {
                     continue;
                 }
                 merged.retain(|ek, _| !ek.eq_ignore_ascii_case(kt));
@@ -72,7 +80,7 @@ impl MusicOnlineService {
             }
         }
         merged.retain(|k, _| !k.eq_ignore_ascii_case("range"));
-        merged
+        (effective_url, merged)
     }
 
     pub(super) async fn fetch_and_save_cover_best_effort(
@@ -83,13 +91,13 @@ impl MusicOnlineService {
         cover_url: Option<&str>,
     ) -> Option<String> {
         let url = cover_url.map(str::trim).filter(|u| is_http_url(u))?;
-        let headers = self
-            .build_internal_source_headers(source_id, url, None)
+        let (effective_url, headers) = self
+            .resolve_internal_source_media_request(source_id, url, "cover", None)
             .await;
         let header_opt = (!headers.is_empty()).then_some(&headers);
         let (bytes, mime) = self
             .media_proxy
-            .fetch_cover_image(url, header_opt)
+            .fetch_cover_image(&effective_url, header_opt)
             .await
             .ok()?;
         let payload = BinaryPayload {
@@ -458,13 +466,18 @@ impl MusicOnlineService {
             .or_else(|| infer_audio_format(&resolved_url))
             .unwrap_or_else(|| track.format.extension().to_string());
 
-        let merged_headers = self
-            .build_internal_source_headers(source_id, &resolved_url, Some(&stream_out.data.headers))
+        let (effective_audio_url, merged_headers) = self
+            .resolve_internal_source_media_request(
+                source_id,
+                &resolved_url,
+                "audio",
+                Some(&stream_out.data.headers),
+            )
             .await;
         let downloaded = self
             .media_proxy
             .download_audio_to_temp_file(
-                &resolved_url,
+                &effective_audio_url,
                 &merged_headers,
                 &initial_ext,
                 MAX_TRACKED_AUDIO_BYTES,

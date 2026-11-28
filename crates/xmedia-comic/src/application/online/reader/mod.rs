@@ -516,10 +516,8 @@ impl ComicOnlineService {
                     headers.retain(|existing, _| !existing.eq_ignore_ascii_case(&k));
                     headers.insert(k, v);
                 }
-                source_url = Some(effective_url.clone());
-            } else {
-                source_url = Some(parsed.source_url);
             }
+            source_url = Some(parsed.source_url);
             Some(headers)
         } else {
             None

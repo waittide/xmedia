@@ -49,12 +49,12 @@ impl VideoOnlineService {
         let url = cover_url
             .map(str::trim)
             .filter(|u| u.starts_with("http://") || u.starts_with("https://"))?;
-        let headers = self
-            .resolve_internal_media_headers(Some(source_id), url)
+        let (effective_url, headers) = self
+            .resolve_internal_media_request(Some(source_id), url, "cover")
             .await;
         let (bytes, _mime) = self
             .transport
-            .fetch_poster_bytes(url, &headers)
+            .fetch_poster_bytes(&effective_url, &headers)
             .await
             .ok()?;
         deps.storage.save_poster_bytes(&bytes).await.ok()

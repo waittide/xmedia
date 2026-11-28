@@ -306,6 +306,9 @@ export default {
     homeMoreBtn: 'More',
     homeDiscoveryChip: 'Home',
     openResolvedUrlToast: 'Resolved plugin link: {name}',
+    loginSourceBtn: 'Sign in to source',
+    loginNamedSourceBtn: 'Sign in to "{name}"',
+    emptyLoginHint: 'Some sources require account sign-in before returning browse or search items.',
   },
   pagination: {
     navLabel: 'Pagination',

@@ -274,7 +274,7 @@ export interface MediaItemVM {
   subtitle?: string
   cover?: string
   badge?: MediaItemBadge
-  to: RouteLocationRaw
+  to?: RouteLocationRaw
   playTo?: RouteLocationRaw
   /** Epoch milliseconds used for cross-source chronological merging. */
   sortTimestamp?: number

@@ -196,12 +196,14 @@ async function handlePlayShelfItem(item: MediaItemVM): Promise<void> {
       const tr = await api.getTrack(item.ref.id)
       playerStore.playTrackAt(tr, 0)
     } catch {
-      void router.push(item.to)
+      if (item.to) void router.push(item.to)
     }
     return
   }
 
-  void router.push(item.to)
+  if (item.to) {
+    void router.push(item.to)
+  }
 }
 
 function handleFavoriteCardSelect(item: MediaItemVM): void {
@@ -211,7 +213,7 @@ function handleFavoriteCardSelect(item: MediaItemVM): void {
       item.to !== null &&
       'path' in item.to &&
       item.to.path === `/music/item/${encodeURIComponent(item.ref.id)}`
-    if (isAlbum) {
+    if (isAlbum && item.to) {
       void router.push(item.to)
       return
     }

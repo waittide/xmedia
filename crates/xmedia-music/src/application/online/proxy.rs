@@ -81,7 +81,15 @@ impl MusicOnlineService {
             guard.get(&cache_key).cloned()
         };
         if let Some(url) = cached_url {
-            return self.fetch_cover_proxy(actor, &url, Some(source_id)).await;
+            match self.fetch_cover_proxy(actor, &url, Some(source_id)).await {
+                Ok(res) => return Ok(res),
+                Err(_) => {
+                    self.cover_url_cache
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&cache_key);
+                }
+            }
         }
 
         let parsed = <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
@@ -203,10 +211,21 @@ impl MusicOnlineService {
     ) -> DomainResult<AudioProxyResponse> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
         let cfg = self.engine.http_config();
-        let (effective_url, source_headers, _) = self
+        let trimmed_raw = raw_url.trim();
+        let (effective_url, mut source_headers, _) = self
             .sources
-            .resolve_source_media_request(&rec, raw_url.trim(), "audio", &cfg)
+            .resolve_source_media_request(&rec, trimmed_raw, "audio", &cfg)
             .await?;
+
+        if let Some(dynamic_hdrs) = self
+            .lookup_stream_headers(source_id, trimmed_raw)
+            .or_else(|| self.lookup_stream_headers(source_id, &effective_url))
+        {
+            for (k, v) in dynamic_hdrs {
+                source_headers.retain(|ek, _| !ek.eq_ignore_ascii_case(&k));
+                source_headers.insert(k, v);
+            }
+        }
 
         let mut resp = self
             .media_proxy

@@ -259,6 +259,7 @@ impl MusicOnlineService {
 
         let (stream_url, proxy_stream_url, format, bitrate, expires_in_secs) =
             if let Some(s) = resolved_stream.filter(|s| is_http_url(&s.stream_url)) {
+                self.record_stream_headers(source_id, &s.stream_url, &s.headers);
                 let proxy = build_proxy_stream_url(source_id, &s.stream_url);
                 (
                     Some(s.stream_url),
@@ -376,6 +377,7 @@ impl MusicOnlineService {
             )));
         }
 
+        self.record_stream_headers(source_id, &stream_url, &out.data.headers);
         let proxy_stream_url = build_proxy_stream_url(source_id, &stream_url);
 
         Ok(OnlineMusicStreamResponseDto {

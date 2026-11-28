@@ -31,15 +31,15 @@ impl VideoOnlineService {
         source_id: Uuid,
         stream_url: &str,
     ) -> DomainResult<(TempFileGuard, VideoContainer)> {
-        let source_headers = self
-            .resolve_internal_media_headers(Some(source_id), stream_url.trim())
+        let (effective_url, source_headers) = self
+            .resolve_internal_media_request(Some(source_id), stream_url.trim(), "video")
             .await;
         let (temp, precreated) = TempFileGuard::create_exclusive("vid").await?;
         drop(precreated);
         let container = self
             .transport
             .download_direct_video_to_path(
-                stream_url,
+                &effective_url,
                 source_headers,
                 temp.path(),
                 MAX_TRACKED_VIDEO_BYTES,
@@ -53,11 +53,11 @@ impl VideoOnlineService {
         source_id: Uuid,
         raw_url: &str,
     ) -> DomainResult<(String, Url)> {
-        let headers = self
-            .resolve_internal_media_headers(Some(source_id), raw_url.trim())
+        let (effective_url, headers) = self
+            .resolve_internal_media_request(Some(source_id), raw_url.trim(), "video")
             .await;
         self.transport
-            .fetch_hls_playlist_text(raw_url, headers)
+            .fetch_hls_playlist_text(&effective_url, headers)
             .await
     }
 
@@ -68,12 +68,12 @@ impl VideoOnlineService {
         dest_path: &Path,
         total_bytes: u64,
     ) -> DomainResult<u64> {
-        let headers = self
-            .resolve_internal_media_headers(Some(source_id), raw_url.trim())
+        let (effective_url, headers) = self
+            .resolve_internal_media_request(Some(source_id), raw_url.trim(), "video")
             .await;
         self.transport
             .download_hls_asset_to_path(
-                raw_url,
+                &effective_url,
                 headers,
                 dest_path,
                 total_bytes,
@@ -154,11 +154,11 @@ impl VideoOnlineService {
         source_id: Uuid,
         raw_url: &str,
     ) -> Option<String> {
-        let headers = self
-            .resolve_internal_media_headers(Some(source_id), raw_url.trim())
+        let (effective_url, headers) = self
+            .resolve_internal_media_request(Some(source_id), raw_url.trim(), "subtitle")
             .await;
         self.transport
-            .fetch_subtitle_vtt(raw_url, &headers)
+            .fetch_subtitle_vtt(&effective_url, &headers)
             .await
             .ok()
     }

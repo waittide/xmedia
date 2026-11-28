@@ -37,6 +37,8 @@ use crate::domain::repository::MusicCatalogRepository;
 pub(super) const SEARCH_MAX_CONCURRENCY: usize = 16;
 pub(super) const COVER_RESOLVE_MAX_CONCURRENCY: usize = 6;
 pub(super) const COVER_URL_CACHE_MAX_ENTRIES: usize = 2048;
+pub(super) const STREAM_HEADERS_CACHE_MAX_ENTRIES: usize = 1024;
+pub(super) const STREAM_HEADERS_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 pub(super) const SEARCH_PER_SOURCE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const TRACK_INFO_OP_TIMEOUT: Duration = Duration::from_secs(45);
 pub(super) const SOURCE_TEST_TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -55,6 +57,8 @@ pub(crate) struct MusicTrackingDeps {
 }
 
 pub(super) type CoverUrlCacheKey = (Uuid, u64, String);
+pub(super) type StreamHeadersCacheKey = (Uuid, String);
+pub(super) type StreamHeadersCacheEntry = (HashMap<String, String>, std::time::Instant);
 
 pub struct MusicOnlineService {
     pub(super) sources: Arc<SourceCrudService<MusicSourceSpec>>,
@@ -65,6 +69,8 @@ pub struct MusicOnlineService {
     pub(super) rate_limiters: RateLimiterMap,
     pub(super) cover_resolve_sem: Arc<tokio::sync::Semaphore>,
     pub(super) cover_url_cache: Arc<Mutex<HashMap<CoverUrlCacheKey, String>>>,
+    pub(super) stream_headers_cache:
+        Arc<Mutex<HashMap<StreamHeadersCacheKey, StreamHeadersCacheEntry>>>,
     pub(super) tracking: Option<MusicTrackingDeps>,
     pub(super) op_timeout: Duration,
     pub(super) track_info_timeout: Duration,
@@ -85,9 +91,72 @@ impl MusicOnlineService {
             rate_limiters: Arc::new(Mutex::new(HashMap::new())),
             cover_resolve_sem: Arc::new(tokio::sync::Semaphore::new(COVER_RESOLVE_MAX_CONCURRENCY)),
             cover_url_cache: Arc::new(Mutex::new(HashMap::new())),
+            stream_headers_cache: Arc::new(Mutex::new(HashMap::new())),
             tracking: None,
             op_timeout: SEARCH_PER_SOURCE_TIMEOUT,
             track_info_timeout: TRACK_INFO_OP_TIMEOUT,
+        }
+    }
+
+    pub(super) fn record_stream_headers(
+        &self,
+        source_id: Uuid,
+        stream_url: &str,
+        headers: &HashMap<String, String>,
+    ) {
+        if headers.is_empty() {
+            return;
+        }
+        let mut sanitized = HashMap::new();
+        for (k, v) in headers {
+            let kt = k.trim();
+            if kt.is_empty()
+                || kt.eq_ignore_ascii_case("range")
+                || xmedia_source::http::is_forbidden_custom_header(kt)
+            {
+                continue;
+            }
+            sanitized.retain(|ek: &String, _| !ek.eq_ignore_ascii_case(kt));
+            sanitized.insert(kt.to_string(), v.clone());
+        }
+        if sanitized.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut guard = self
+            .stream_headers_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= STREAM_HEADERS_CACHE_MAX_ENTRIES {
+            guard.retain(|_, (_, exp)| *exp > now);
+            if guard.len() >= STREAM_HEADERS_CACHE_MAX_ENTRIES {
+                guard.clear();
+            }
+        }
+        guard.insert(
+            (source_id, stream_url.trim().to_string()),
+            (sanitized, now + STREAM_HEADERS_CACHE_TTL),
+        );
+    }
+
+    pub(super) fn lookup_stream_headers(
+        &self,
+        source_id: Uuid,
+        stream_url: &str,
+    ) -> Option<HashMap<String, String>> {
+        let now = std::time::Instant::now();
+        let key = (source_id, stream_url.trim().to_string());
+        let mut guard = self
+            .stream_headers_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        match guard.get(&key) {
+            Some((hdrs, exp)) if *exp > now => Some(hdrs.clone()),
+            Some(_) => {
+                guard.remove(&key);
+                None
+            }
+            None => None,
         }
     }
 

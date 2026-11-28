@@ -125,6 +125,7 @@ function navigateTo(target: RouteLocationRaw, domain?: MediaKind): void {
 }
 
 function onSelectItem(item: MediaItemVM): void {
+  if (!item.to) return
   navigateTo(item.to, item.ref.domain)
 }
 

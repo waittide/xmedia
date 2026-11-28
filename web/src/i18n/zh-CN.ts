@@ -306,6 +306,9 @@ export default {
     homeMoreBtn: '更多',
     homeDiscoveryChip: '推荐首页',
     openResolvedUrlToast: '已识别插件链接：{name}',
+    loginSourceBtn: '登录源站',
+    loginNamedSourceBtn: '登录「{name}」',
+    emptyLoginHint: '部分源站需登录账号后才会返回搜索或分类结果。',
   },
   pagination: {
     navLabel: '分页导航',

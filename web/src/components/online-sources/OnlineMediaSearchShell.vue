@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useSlots, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RouteLocationRaw } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import {
   LuAlertCircle,
   LuArrowDownWideNarrow,
@@ -12,6 +12,7 @@ import {
   LuChevronUp,
   LuCompass,
   LuGlobe,
+  LuKeyRound,
   LuRefreshCw,
   LuSearch,
   LuSettings2,
@@ -47,6 +48,8 @@ import {
   type UseOnlineItemStatesReturn,
 } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
+import { createDomainSourceApi } from './createDomainSourceApi'
+import OnlineSourceLoginModal from './OnlineSourceLoginModal.vue'
 import type { OnlineDomain, OnlineSourceSummaryDto, PluginFilterFieldDto } from './types'
 import type {
   OnlineBrowseCategory,
@@ -160,6 +163,41 @@ const authStore = useAuthStore()
 const sourcesExpanded = ref(false)
 const categoriesExpanded = ref(false)
 const filtersPanelOpen = ref(false)
+const loginTargetSource = ref<OnlineSourceSummaryDto | null>(null)
+
+const domainCrudApi = computed(() => createDomainSourceApi(props.domain))
+
+const authCapableActiveSources = computed<OnlineSourceSummaryDto[]>(() => {
+  const candidates =
+    props.selectedSourceIds.length > 0
+      ? props.enabledSources.filter((s) => props.selectedSourceIds.includes(s.id))
+      : props.enabledSources
+  return candidates.filter((s) => Boolean(s.auth))
+})
+
+const primaryAuthSource = computed<OnlineSourceSummaryDto | null>(
+  () => authCapableActiveSources.value[0] ?? null,
+)
+
+function openSourceLogin(src?: OnlineSourceSummaryDto | null): void {
+  const target = src ?? primaryAuthSource.value
+  if (!target) return
+  loginTargetSource.value = target
+}
+
+function findSourceById(sourceId: string): OnlineSourceSummaryDto | null {
+  return props.enabledSources.find((s) => s.id === sourceId && Boolean(s.auth)) ?? null
+}
+
+function handleLoginModalUpdated(updated: OnlineSourceSummaryDto): void {
+  loginTargetSource.value = updated
+  emit('retry-init')
+  if (props.hasSearched) {
+    emit('retry-search')
+  } else if (props.showBrowseView) {
+    emit('retry-browse')
+  }
+}
 
 function filterSelectOptions(field: PluginFilterFieldDto): SelectOption[] {
   return [
@@ -760,25 +798,47 @@ function handleKeywordClear(): void {
             {{ formatSourceSearchError(err) }}
           </span>
         </div>
-        <MdButton
-          v-if="hasFatalSearchError"
-          variant="tonal"
-          :icon="LuRefreshCw"
-          @click="emit('retry-search')"
-        >
-          {{ t('remote.retryBtn') }}
-        </MdButton>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <MdButton
+            v-if="findSourceById(err.source_id)"
+            size="sm"
+            variant="tonal"
+            :icon="LuKeyRound"
+            @click="openSourceLogin(findSourceById(err.source_id))"
+          >
+            {{ t('onlineSearch.loginSourceBtn') }}
+          </MdButton>
+          <MdButton
+            v-if="hasFatalSearchError"
+            variant="tonal"
+            :icon="LuRefreshCw"
+            @click="emit('retry-search')"
+          >
+            {{ t('remote.retryBtn') }}
+          </MdButton>
+        </div>
       </div>
     </div>
 
     <!-- Browse Error Banner (hides empty state) -->
-    <MediaErrorState
-      v-if="showBrowseView && browseError"
-      compact
-      :message="browseError"
-      :retrying="browsing"
-      @retry="emit('retry-browse')"
-    />
+    <div v-if="showBrowseView && browseError" class="space-y-2">
+      <MediaErrorState
+        compact
+        :message="browseError"
+        :retrying="browsing"
+        @retry="emit('retry-browse')"
+      />
+      <div v-if="primaryAuthSource" class="flex justify-center">
+        <MdButton
+          size="sm"
+          variant="tonal"
+          :icon="LuKeyRound"
+          @click="openSourceLogin(primaryAuthSource)"
+        >
+          {{ t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name }) }}
+        </MdButton>
+      </div>
+    </div>
 
     <!-- Empty Enabled Sources Guidance (T2-F13-01: includes 来源/source, hidden on error) -->
     <MdEmptyState
@@ -812,12 +872,48 @@ function handleKeywordClear(): void {
       compact
       :icon="LuSearch"
       :title="noSearchResultsTitle"
-    />
+      :description="primaryAuthSource ? t('onlineSearch.emptyLoginHint') : undefined"
+    >
+      <template v-if="primaryAuthSource" #action>
+        <MdButton
+          variant="tonal"
+          :icon="LuKeyRound"
+          @click="openSourceLogin(primaryAuthSource)"
+        >
+          {{
+            authCapableActiveSources.length === 1
+              ? t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name })
+              : t('onlineSearch.loginSourceBtn')
+          }}
+        </MdButton>
+      </template>
+    </MdEmptyState>
 
     <!-- Idle State (when q is empty and source has no explore items) -->
     <template v-else-if="showIdleState">
       <slot name="idle">
-        <MdEmptyState compact :icon="domainIcon" :title="resolvedIdleHint" />
+        <MdEmptyState
+          compact
+          :icon="domainIcon"
+          :title="resolvedIdleHint"
+          :description="
+            showBrowseView && primaryAuthSource ? t('onlineSearch.emptyLoginHint') : undefined
+          "
+        >
+          <template v-if="primaryAuthSource" #action>
+            <MdButton
+              variant="tonal"
+              :icon="LuKeyRound"
+              @click="openSourceLogin(primaryAuthSource)"
+            >
+              {{
+                authCapableActiveSources.length === 1
+                  ? t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name })
+                  : t('onlineSearch.loginSourceBtn')
+              }}
+            </MdButton>
+          </template>
+        </MdEmptyState>
       </slot>
     </template>
 
@@ -883,7 +979,7 @@ function handleKeywordClear(): void {
           class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
         >
           <component
-            :is="item.to ? 'RouterLink' : 'button'"
+            :is="item.to ? RouterLink : 'button'"
             v-for="(item, idx) in sec.items"
             :key="`list-${sec.id}-${itemKey(item, idx)}`"
             :to="item.to || undefined"
@@ -986,5 +1082,16 @@ function handleKeywordClear(): void {
         @load-more="emit('load-more')"
       />
     </template>
+
+    <OnlineSourceLoginModal
+      :open="loginTargetSource !== null"
+      :domain-label="t(`app.domains.${domain}`)"
+      :source="loginTargetSource"
+      :run-plugin-auth="domainCrudApi.runPluginAuth"
+      :update-plugin-settings="domainCrudApi.updatePluginSettings"
+      :build-proxy-image-url="domainCrudApi.buildProxyImageUrl"
+      @close="loginTargetSource = null"
+      @updated="handleLoginModalUpdated"
+    />
   </div>
 </template>

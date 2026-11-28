@@ -457,30 +457,28 @@ async function initContractAuth(src: S): Promise<void> {
           : 'cookie'
   activeAuthTab.value = defaultTab
 
-  if (src.auth.has_profile) {
-    loadingStatus.value = true
-    try {
-      const res = await props.runPluginAuth(sourceId, { action: 'status' })
-      if (
-        currentSession !== sessionSeq ||
-        seq !== statusSeq ||
-        !props.open ||
-        props.source?.id !== sourceId
-      ) {
-        return
-      }
-      if (res.profile) {
-        authProfile.value = res.profile
-      }
-      if (!sameCookieHosts(src.cookie_hosts, res.source.cookie_hosts)) {
-        emit('updated', res.source)
-      }
-    } catch {
-      // ignore initial profile check error
-    } finally {
-      if (currentSession === sessionSeq && seq === statusSeq) {
-        loadingStatus.value = false
-      }
+  loadingStatus.value = true
+  try {
+    const res = await props.runPluginAuth(sourceId, { action: 'status' })
+    if (
+      currentSession !== sessionSeq ||
+      seq !== statusSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
+    if (res.profile) {
+      authProfile.value = res.profile
+    }
+    if (!sameCookieHosts(src.cookie_hosts, res.source.cookie_hosts)) {
+      emit('updated', res.source)
+    }
+  } catch {
+    // ignore initial profile check error
+  } finally {
+    if (currentSession === sessionSeq && seq === statusSeq) {
+      loadingStatus.value = false
     }
   }
 
@@ -1051,7 +1049,11 @@ watch(
           </div>
 
           <button
-            v-if="source.auth?.has_logout"
+            v-if="
+              source.auth?.has_logout ||
+              authProfile?.logged_in ||
+              (source.cookie_hosts && source.cookie_hosts.length > 0)
+            "
             type="button"
             :disabled="loggingOut"
             class="md-btn md-btn-tonal md-state shrink-0"

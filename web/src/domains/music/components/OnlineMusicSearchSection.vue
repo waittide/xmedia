@@ -17,7 +17,7 @@ import {
 } from '../onlineApi'
 import { onlineTrackToTrackedRef } from '../onlineTrackRef'
 import { buildOnlineTrackKey, usePlayerStore } from '../player'
-import { itemRoute, type MediaItemVM } from '@/sources'
+import { type MediaItemVM } from '@/sources'
 import OnlineTrackTable from './OnlineTrackTable.vue'
 
 const props = withDefaults(
@@ -129,7 +129,6 @@ const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummar
             source: tr.source_name || undefined,
             sourceKind: 'online',
           },
-          to: itemRoute(ref),
         }
       },
     },
@@ -157,9 +156,14 @@ function handleTriggerExplore(): void {
 
 function handleSelectHomeTrack(vm: MediaItemVM): void {
   if (vm.ref.scope !== 'online') return
-  const { sourceId, ref: trackId } = vm.ref
+  const { sourceId, ref: trackRef } = vm.ref
   const idx = displayTracks.value.findIndex(
-    (tr) => tr.source_id === sourceId && tr.track_id === trackId,
+    (tr) =>
+      tr.source_id === sourceId &&
+      (tr.track_id === trackRef ||
+        tr.play_url === trackRef ||
+        tr.detail_url === trackRef ||
+        buildOnlineTrackKey(tr) === `${sourceId}:${trackRef}`),
   )
   if (idx >= 0) {
     playerStore.playOnlineTracks(displayTracks.value, idx)
