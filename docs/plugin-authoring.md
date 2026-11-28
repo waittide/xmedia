@@ -1,15 +1,13 @@
-# XMedia Plugin v2 开发指南
+# XMedia 插件开发指南
 
-本文档面向插件作者与自动化开发 Agent，说明 XMedia 双轨插件体系中的 **Plugin v2 JavaScript 模块** 规范、内置运行时能力、契约化认证协议以及本地 CLI 调试流程。完整类型声明请参考 `docs/plugin-sdk.d.ts`。
+本文档面向插件作者与自动化开发 Agent，说明 XMedia 统一的 **JavaScript 模块插件（`export default definePlugin({ ... })`）** 规范、内置运行时能力、契约化认证协议以及本地 CLI 调试流程。完整类型声明请参考 `docs/plugin-sdk.d.ts`。
 
 ## 1. 架构与隔离模型
 
-XMedia 同时兼容两类插件格式：
+XMedia 仅支持标准 **Plugin v2 (`.js` / `.mjs`)** 格式（不接受 JSON 规则配置）：
 
-1. **Plugin v2 (`.js` / `.mjs`)**：标准 ES2023 模块（`export default definePlugin({ ... })`），运行于受限的 QuickJS 沙箱，适用于官方接口签名、加密请求、扫码/短信验证码登录与多档音质或画质协商。
-2. **传统 JSON 规则 (`.json`)**：声明式 CSS / XPath / JSONPath 规则对象或数组，适合静态站点抓取。
-
-所有插件及其运行时状态（Cookie、键值存储、配置项、登录态）在服务端严格按用户隔离存储于 `user_plugins` 表，不同用户之间不共享任何插件定义或账号凭证。
+- **标准 ES2023 模块**：以 `export default definePlugin({ ... })` 导出插件清单与异步生命周期方法，运行于受限的 QuickJS 沙箱（完整支持 `async` / `await` 与 `Promise` 微任务），内置 `ctx.http`、`ctx.html`、`ctx.crypto`、`ctx.cookies`、`ctx.storage` 与 `ctx.settings`，适用于静态页面解析、接口签名、加密请求、扫码/短信验证码登录及多档音质/画质协商。
+- **用户级严格隔离**：所有插件定义及其运行时状态（Cookie、键值存储、配置项、登录态）在服务端严格按用户隔离存储于 `user_plugins` 表，不同用户之间不共享任何插件代码或账号凭证。
 
 ## 2. 最小插件结构
 

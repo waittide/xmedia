@@ -389,7 +389,7 @@ export interface ComicSearchItem {
 export interface ComicDetailResult extends ComicSearchItem {
   tocUrl?: string;
   status?: string;
-  readingDirection?: "ltr" | "rtl" | "vertical";
+  readingDirection?: "ltr" | "rtl" | "vertical" | "webtoon";
 }
 
 export interface ComicChapterItem {
@@ -402,6 +402,7 @@ export interface ComicChapterItem {
 export interface ComicPluginDefinition<S extends Record<string, any> = Record<string, any>>
   extends BasePluginManifest<S> {
   domain: "comic";
+  readingDirection?: "ltr" | "rtl" | "vertical" | "webtoon";
   search(
     ctx: PluginContext<S>,
     params: { keyword: string; page: number }

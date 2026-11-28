@@ -88,7 +88,7 @@
 | **音乐 (`music`)** | 基于 Lofty 提取 FLAC、MP3、M4A、OGG、OPUS、WAV 标签、内嵌封面与 ReplayGain；支持 SYLT 与多编码 LRC 歌词解析；支持 FFmpeg 流式转码、HTTP Range 分段传输与 OpenSubsonic 1.16.1 接口。 |
 | **视频 (`video`)** | 基于 FFprobe 探测多音轨、内封字幕与章节信息；支持直通流式播放与 fMP4 智能重封装或按需转码；自动将 SRT / ASS 字幕转换为 WebVTT；兼容 Jellyfin 客户端协议。 |
 | **多用户与权限** | 共享资源池（Pool）与个人媒体库绑定隔离；各用户阅读进度、播放记录、收藏书架、热力图统计与界面偏好完全独立；支持 Cookie、Bearer JWT、HTTP Basic、API Key 与 Subsonic 令牌认证。 |
-| **在线源引擎 (`source`)** | 内置统一规则解析引擎（CSS 选择器、JSONPath、正则替换、Mustache 模板与沙箱化 QuickJS 脚本），具备并发限流与私有地址 SSRF 防护。 |
+| **在线插件引擎 (`source`)** | 内置标准 ES2023 模块插件引擎（`definePlugin` QuickJS 沙箱、HTML/CSS 选择器、加密哈希、契约化登录认证与声明式配置），具备并发限流与私有地址 SSRF 防护。 |
 | **个性化与多端体验** | 基于 Material Design 3 动态色彩生成算法；支持自定义主题种子色、界面字体（跟随系统原生字体、本机已安装字体枚举、自定义字体上传）及导航文字标签开关。 |
 
 ---
@@ -102,7 +102,7 @@ xmedia/
 ├── crates/
 │   ├── xmedia-formats/ # 纯粹底层容器格式读写（EPUB/OPF/NCX、CBZ/ComicInfo、音频标签、NFO）
 │   ├── xmedia-core/    # 核心领域模型：多方式鉴权、媒体库与资源池、在线条目、活动统计、字体与流式基础设施
-│   ├── xmedia-source/  # 通用在线源规则引擎：HTTP/SSRF 防护、CSS/JSONPath 解析、QuickJS 沙箱与并发调度
+│   ├── xmedia-source/  # 通用在线插件引擎：Plugin v2 QuickJS 沙箱、HTTP/SSRF 防护、CSS 选择器与并发调度
 │   ├── xmedia-book/    # 书籍域：EPUB/PDF/TXT 解析、书架与阅读进度持久化、REST API 与 OPDS 1.2 / 2.0
 │   ├── xmedia-comic/   # 漫画域：系列扫描器、页面流缓存、阅读进度追踪、REST API 与 OPDS PSE 1.1
 │   ├── xmedia-music/   # 音乐域：无损音频元数据、混合歌词解析器、FFmpeg 音频管道与 OpenSubsonic 1.16.1
