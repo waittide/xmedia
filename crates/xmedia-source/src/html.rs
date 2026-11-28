@@ -1,6 +1,12 @@
+use std::collections::HashSet;
+
 use scraper::{ElementRef, Html, Selector};
 
 use crate::http::resolve_relative_url;
+
+pub const MAX_HTML_INPUT_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_SELECTOR_CHAIN_SEGMENTS: usize = 16;
+pub const MAX_SELECTOR_CANDIDATE_NODES: usize = 16_384;
 
 fn strip_css_prefix(rule: &str) -> &str {
     if rule
@@ -16,20 +22,68 @@ fn strip_css_prefix(rule: &str) -> &str {
 
 /// Evaluates a CSS/HTML selector rule against `html_str`, returning outer HTML strings for matched elements.
 pub fn select_list(html_str: &str, rule: &str) -> Vec<String> {
+    select_list_bounded(html_str, rule, || false).unwrap_or_default()
+}
+
+/// Bounded variant of [`select_list`] enforcing input size, chain depth, node deduplication, and abort checks.
+pub fn select_list_bounded<F>(
+    html_str: &str,
+    rule: &str,
+    should_abort: F,
+) -> Result<Vec<String>, String>
+where
+    F: Fn() -> bool,
+{
+    if html_str.len() > MAX_HTML_INPUT_BYTES {
+        return Err(format!(
+            "ctx.html 输入 HTML 超过体积上限 ({MAX_HTML_INPUT_BYTES} bytes)"
+        ));
+    }
+    if should_abort() {
+        return Err("ctx.html 已中断：超过操作超时或已取消".into());
+    }
     let clean = strip_css_prefix(rule);
     if clean.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let doc = Html::parse_fragment(html_str);
-    let elements = select_elements_chained(&doc, clean);
-    elements.into_iter().map(|el| el.html()).collect()
+    let elements = select_elements_chained_bounded(&doc, clean, &should_abort)?;
+    let mut out = Vec::with_capacity(elements.len());
+    for (idx, el) in elements.into_iter().enumerate() {
+        if idx % 128 == 0 && should_abort() {
+            return Err("ctx.html 已中断：超过操作超时或已取消".into());
+        }
+        out.push(el.html());
+    }
+    Ok(out)
 }
 
 /// Evaluates a CSS/HTML selector rule with optional `@attr` / `@text` / `@html` extraction against `html_str`.
 pub fn select_text(html_str: &str, rule: &str, base_url: &str) -> String {
+    select_text_bounded(html_str, rule, base_url, || false).unwrap_or_default()
+}
+
+/// Bounded variant of [`select_text`] enforcing input size, chain depth, node deduplication, and abort checks.
+pub fn select_text_bounded<F>(
+    html_str: &str,
+    rule: &str,
+    base_url: &str,
+    should_abort: F,
+) -> Result<String, String>
+where
+    F: Fn() -> bool,
+{
+    if html_str.len() > MAX_HTML_INPUT_BYTES {
+        return Err(format!(
+            "ctx.html 输入 HTML 超过体积上限 ({MAX_HTML_INPUT_BYTES} bytes)"
+        ));
+    }
+    if should_abort() {
+        return Err("ctx.html 已中断：超过操作超时或已取消".into());
+    }
     let clean = strip_css_prefix(rule);
     if clean.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
     let doc = Html::parse_fragment(html_str);
 
@@ -49,22 +103,29 @@ pub fn select_text(html_str: &str, rule: &str, base_url: &str) -> String {
         doc.root_element()
             .children()
             .filter_map(ElementRef::wrap)
+            .take(MAX_SELECTOR_CANDIDATE_NODES)
             .collect()
     } else {
-        select_elements_chained(&doc, selector_part)
+        select_elements_chained_bounded(&doc, selector_part, &should_abort)?
     };
 
     if elements.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
 
-    let values: Vec<String> = elements
-        .into_iter()
-        .filter_map(|el| extract_attr_from_element(el, attr_part, base_url))
-        .filter(|s| !s.is_empty())
-        .collect();
+    let mut values = Vec::with_capacity(elements.len());
+    for (idx, el) in elements.into_iter().enumerate() {
+        if idx % 128 == 0 && should_abort() {
+            return Err("ctx.html 已中断：超过操作超时或已取消".into());
+        }
+        if let Some(val) = extract_attr_from_element(el, attr_part, base_url)
+            && !val.is_empty()
+        {
+            values.push(val);
+        }
+    }
 
-    values.join("\n")
+    Ok(values.join("\n"))
 }
 
 fn is_attr_extractor(s: &str) -> bool {
@@ -137,31 +198,70 @@ fn extract_attr_from_element(el: ElementRef<'_>, attr: &str, base_url: &str) -> 
     }
 }
 
-fn select_elements_chained<'a>(doc: &'a Html, chain: &str) -> Vec<ElementRef<'a>> {
+fn select_elements_chained_bounded<'a, F>(
+    doc: &'a Html,
+    chain: &str,
+    should_abort: &F,
+) -> Result<Vec<ElementRef<'a>>, String>
+where
+    F: Fn() -> bool,
+{
     let segments: Vec<&str> = chain
         .split('@')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
     if segments.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
+    }
+    if segments.len() > MAX_SELECTOR_CHAIN_SEGMENTS {
+        return Err(format!(
+            "ctx.html 链式选择器段数超过上限 ({MAX_SELECTOR_CHAIN_SEGMENTS})"
+        ));
     }
 
     let mut current: Vec<ElementRef<'a>> = vec![doc.root_element()];
+    let mut iter_ticks: usize = 0;
 
     for seg in segments {
+        if should_abort() {
+            return Err("ctx.html 已中断：超过操作超时或已取消".into());
+        }
         let mut next = Vec::new();
+        let mut seen = HashSet::new();
         let (css_expr, index_filter) = parse_html_segment(seg);
         if css_expr == "__children__" {
             for parent in &current {
                 for child in parent.children().filter_map(ElementRef::wrap) {
-                    next.push(child);
+                    iter_ticks = iter_ticks.wrapping_add(1);
+                    if iter_ticks.is_multiple_of(128) && should_abort() {
+                        return Err("ctx.html 已中断：超过操作超时或已取消".into());
+                    }
+                    if seen.insert(child.id()) {
+                        if next.len() >= MAX_SELECTOR_CANDIDATE_NODES {
+                            return Err(format!(
+                                "ctx.html 匹配节点数超过上限 ({MAX_SELECTOR_CANDIDATE_NODES})"
+                            ));
+                        }
+                        next.push(child);
+                    }
                 }
             }
         } else if let Ok(selector) = Selector::parse(&css_expr) {
             for parent in &current {
                 for matched in parent.select(&selector) {
-                    next.push(matched);
+                    iter_ticks = iter_ticks.wrapping_add(1);
+                    if iter_ticks.is_multiple_of(128) && should_abort() {
+                        return Err("ctx.html 已中断：超过操作超时或已取消".into());
+                    }
+                    if seen.insert(matched.id()) {
+                        if next.len() >= MAX_SELECTOR_CANDIDATE_NODES {
+                            return Err(format!(
+                                "ctx.html 匹配节点数超过上限 ({MAX_SELECTOR_CANDIDATE_NODES})"
+                            ));
+                        }
+                        next.push(matched);
+                    }
                 }
             }
         }
@@ -171,7 +271,7 @@ fn select_elements_chained<'a>(doc: &'a Html, chain: &str) -> Vec<ElementRef<'a>
         }
     }
 
-    current
+    Ok(current)
 }
 
 #[derive(Debug, Clone)]
@@ -349,5 +449,36 @@ mod tests {
             select_text(&list[1], "a@href", "https://example.com"),
             "https://example.com/book/2"
         );
+    }
+
+    #[test]
+    fn deeply_nested_chained_selectors_deduplicate_nodes_and_enforce_caps() {
+        let depth = 40usize;
+        let mut nested = String::new();
+        for _ in 0..depth {
+            nested.push_str("<div>");
+        }
+        nested.push_str("<span class=\"leaf\">ok</span>");
+        for _ in 0..depth {
+            nested.push_str("</div>");
+        }
+
+        // 16 chained `div` steps on 40 nested divs used to blow up combinatorially (C(40, 16) > 6e10);
+        // with per-step NodeId deduplication it runs in O(K * depth) and yields unique leaf descendants.
+        let rule_16 = vec!["div"; MAX_SELECTOR_CHAIN_SEGMENTS].join("@");
+        let matched = select_list_bounded(&nested, &rule_16, || false).expect("bounded 16 steps");
+        assert_eq!(matched.len(), depth - MAX_SELECTOR_CHAIN_SEGMENTS + 1);
+        let rule_15 = vec!["div"; MAX_SELECTOR_CHAIN_SEGMENTS - 1].join("@");
+        assert_eq!(
+            select_text_bounded(&nested, &format!("{rule_15}@.leaf@text"), "", || false).unwrap(),
+            "ok"
+        );
+
+        // Exceeding MAX_SELECTOR_CHAIN_SEGMENTS is rejected cleanly.
+        let rule_over = vec!["div"; MAX_SELECTOR_CHAIN_SEGMENTS + 1].join("@");
+        assert!(select_list_bounded(&nested, &rule_over, || false).is_err());
+
+        // Abort callback stops execution immediately.
+        assert!(select_list_bounded(&nested, "div", || true).is_err());
     }
 }

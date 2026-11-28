@@ -179,27 +179,71 @@ fn normalize_filter_fields(filters: &mut Vec<PluginFilterFieldDto>) {
     });
 }
 
-static MANIFEST_CACHE: std::sync::LazyLock<
-    Mutex<HashMap<String, Result<PluginV2Manifest, String>>>,
-> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+pub const MAX_JS_PLUGIN_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_MANIFEST_CACHE_ENTRIES: usize = 512;
+const MAX_CONCURRENT_MANIFEST_INSPECTIONS: usize = 8;
+
+static MANIFEST_CACHE: std::sync::LazyLock<Mutex<HashMap<[u8; 32], PluginV2Manifest>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static MANIFEST_INSPECT_SEMAPHORE: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_MANIFEST_INSPECTIONS));
+
+fn manifest_digest(trimmed_js: &str) -> [u8; 32] {
+    Sha256::digest(trimmed_js.as_bytes()).into()
+}
+
+fn validate_plugin_source_size(trimmed_js: &str) -> Result<(), String> {
+    if trimmed_js.len() > MAX_JS_PLUGIN_SOURCE_BYTES {
+        return Err(format!(
+            "插件脚本体积超过上限 ({} > {MAX_JS_PLUGIN_SOURCE_BYTES} bytes)",
+            trimmed_js.len()
+        ));
+    }
+    Ok(())
+}
 
 /// Evaluates a Plugin v2 JS file inside an isolated, zero-network QuickJS sandbox (3s timeout)
 /// to extract and validate its [`PluginV2Manifest`].
 pub fn inspect_js_plugin_manifest(js_code: &str) -> Result<PluginV2Manifest, String> {
-    let key = js_code.trim().to_string();
+    let trimmed = js_code.trim();
+    validate_plugin_source_size(trimmed)?;
+    let digest = manifest_digest(trimmed);
     {
         let guard = MANIFEST_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = guard.get(&key) {
-            return cached.clone();
+        if let Some(cached) = guard.get(&digest) {
+            return Ok(cached.clone());
         }
     }
-    let res = inspect_js_plugin_manifest_uncached(&key);
+    let manifest = inspect_js_plugin_manifest_uncached(trimmed)?;
     let mut guard = MANIFEST_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.len() >= 256 {
+    if guard.len() >= MAX_MANIFEST_CACHE_ENTRIES {
         guard.clear();
     }
-    guard.insert(key, res.clone());
-    res
+    guard.insert(digest, manifest.clone());
+    Ok(manifest)
+}
+
+/// Async counterpart of [`inspect_js_plugin_manifest`]: returns cached manifests synchronously,
+/// and offloads uncached QuickJS evaluations onto a bounded blocking worker pool.
+pub async fn inspect_js_plugin_manifest_async(js_code: &str) -> Result<PluginV2Manifest, String> {
+    let trimmed = js_code.trim();
+    validate_plugin_source_size(trimmed)?;
+    let digest = manifest_digest(trimmed);
+    {
+        let guard = MANIFEST_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = guard.get(&digest) {
+            return Ok(cached.clone());
+        }
+    }
+    let _permit = MANIFEST_INSPECT_SEMAPHORE
+        .acquire()
+        .await
+        .map_err(|_| "插件解析并发信号量已关闭".to_string())?;
+    let owned = trimmed.to_string();
+    tokio::task::spawn_blocking(move || inspect_js_plugin_manifest(&owned))
+        .await
+        .map_err(|e| format!("插件清单解析线程异常: {e}"))?
 }
 
 fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest, String> {

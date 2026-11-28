@@ -12,7 +12,7 @@ use crate::crypto::{
     AesRequest, HmacOptions, RsaEncryptRequest, aes_decrypt, aes_encrypt, hash_digest, hmac_digest,
     random_bytes_encoded, rsa_encrypt,
 };
-use crate::html::{select_list, select_text};
+use crate::html::{select_list_bounded, select_text_bounded};
 use crate::http::{HttpFetchResult, LegadoHttpClient};
 use crate::model::ExecutionDiagnostics;
 use crate::proxy::DEFAULT_IMAGE_PROXY_MAX_BYTES;
@@ -357,10 +357,33 @@ pub(super) fn install_native_bridges(
 
     // 5. HTML CSS selector helpers (`ctx.html`)
     {
+        let op_dl = b.op_deadline_ms.clone();
+        let eval_dl = eval_deadline_ms.clone();
+        let cancel = b.cancel_flag.clone();
         let f = Function::new(
             ctx.clone(),
-            |content: String, rule: String, base_url: Option<String>| -> String {
-                select_text(&content, &rule, base_url.as_deref().unwrap_or(""))
+            move |ctx_js: Ctx<'_>,
+                  content: String,
+                  rule: String,
+                  base_url: Option<String>|
+                  -> rquickjs::Result<String> {
+                let should_abort = || {
+                    if cancel.load(Ordering::Relaxed) {
+                        return true;
+                    }
+                    let now = now_mono_ms();
+                    let dl = op_dl
+                        .load(Ordering::Relaxed)
+                        .min(eval_dl.load(Ordering::Relaxed));
+                    now >= dl
+                };
+                select_text_bounded(
+                    &content,
+                    &rule,
+                    base_url.as_deref().unwrap_or(""),
+                    should_abort,
+                )
+                .map_err(|e| Exception::throw_message(&ctx_js, &e))
             },
         )
         .map_err(|e| e.to_string())?;
@@ -370,10 +393,27 @@ pub(super) fn install_native_bridges(
     }
 
     {
-        let f = Function::new(ctx.clone(), |content: String, rule: String| -> String {
-            let list = select_list(&content, &rule);
-            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
-        })
+        let op_dl = b.op_deadline_ms.clone();
+        let eval_dl = eval_deadline_ms.clone();
+        let cancel = b.cancel_flag.clone();
+        let f = Function::new(
+            ctx.clone(),
+            move |ctx_js: Ctx<'_>, content: String, rule: String| -> rquickjs::Result<String> {
+                let should_abort = || {
+                    if cancel.load(Ordering::Relaxed) {
+                        return true;
+                    }
+                    let now = now_mono_ms();
+                    let dl = op_dl
+                        .load(Ordering::Relaxed)
+                        .min(eval_dl.load(Ordering::Relaxed));
+                    now >= dl
+                };
+                let list = select_list_bounded(&content, &rule, should_abort)
+                    .map_err(|e| Exception::throw_message(&ctx_js, &e))?;
+                Ok(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
+            },
+        )
         .map_err(|e| e.to_string())?;
         globals
             .set("__x_select_list", f)

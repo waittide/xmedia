@@ -30,8 +30,9 @@ use super::repo_market::{
 use super::service::{SourceCrudService, SourceSpecAdapter};
 use crate::http::HttpClientConfig;
 use crate::plugin_v2::{
-    PluginAuthActionRequest, PluginAuthActionResponseDto, PluginResolvedUrlDto,
-    UpdatePluginSettingsRequest, inspect_js_plugin_manifest, is_js_plugin_source,
+    MAX_JS_PLUGIN_SOURCE_BYTES, PluginAuthActionRequest, PluginAuthActionResponseDto,
+    PluginResolvedUrlDto, UpdatePluginSettingsRequest, inspect_js_plugin_manifest,
+    inspect_js_plugin_manifest_async, is_js_plugin_source,
 };
 
 /// Maximum request body accepted by `/plugins/import` (`32 MiB`).
@@ -126,6 +127,14 @@ pub trait PluginDomainHandler: Send + Sync {
     fn http_config(&self) -> HttpClientConfig {
         HttpClientConfig::default()
     }
+
+    async fn install_repo_plugins(
+        &self,
+        actor: &User,
+        raw_sources: &[String],
+    ) -> DomainResult<ImportSourcesReportDto> {
+        self.import_plugins(actor, raw_sources).await
+    }
 }
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -202,6 +211,16 @@ impl<Spec: SourceSpecAdapter> PluginDomainHandler for CrudPluginDomainHandler<Sp
         raw_sources: &[String],
     ) -> DomainResult<ImportSourcesReportDto> {
         self.crud.import_sources_list(actor, raw_sources).await
+    }
+
+    async fn install_repo_plugins(
+        &self,
+        actor: &User,
+        raw_sources: &[String],
+    ) -> DomainResult<ImportSourcesReportDto> {
+        self.crud
+            .install_repo_sources_list(actor, raw_sources)
+            .await
     }
 
     async fn update_plugin(
@@ -337,6 +356,43 @@ impl PluginRegistry {
             }
         }
         Err(DomainError::NotFound(format!("未找到插件 {id}")))
+    }
+
+    pub async fn resolve_target_domain_async(
+        &self,
+        explicit: Option<MediaKind>,
+        raw_source: Option<&str>,
+    ) -> DomainResult<&Arc<dyn PluginDomainHandler>> {
+        if let Some(domain) = explicit {
+            return self.get_domain(domain);
+        }
+        if let Some(raw) = raw_source {
+            let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
+            if trimmed.is_empty() {
+                return Err(DomainError::Validation("插件内容不能为空".into()));
+            }
+            if trimmed.len() > MAX_JS_PLUGIN_SOURCE_BYTES {
+                return Err(DomainError::Validation(format!(
+                    "插件脚本体积超过上限 ({MAX_JS_PLUGIN_SOURCE_BYTES} bytes)"
+                )));
+            }
+            if !is_js_plugin_source(trimmed) {
+                return Err(DomainError::Validation(
+                    "仅支持标准 JS 模块插件（export default definePlugin({ ... })），不支持 JSON 规则"
+                        .into(),
+                ));
+            }
+            let manifest = inspect_js_plugin_manifest_async(trimmed)
+                .await
+                .map_err(DomainError::Validation)?;
+            return self.get_domain(manifest.domain);
+        }
+        if self.ordered_domains.len() == 1 {
+            return self.get_domain(self.ordered_domains[0]);
+        }
+        Err(DomainError::Validation(
+            "请指定插件所属领域 domain (book / comic / music / video)".into(),
+        ))
     }
 
     pub fn resolve_target_domain(
@@ -483,7 +539,9 @@ async fn create_plugin(
         return Err(DomainError::Validation("单条创建仅支持提交 1 个插件模块".into()).into());
     }
     let raw = list.remove(0);
-    let handler = registry.resolve_target_domain(domain, Some(&raw))?;
+    let handler = registry
+        .resolve_target_domain_async(domain, Some(&raw))
+        .await?;
     Ok(Json(handler.create_or_upsert_plugin(&user, &raw).await?))
 }
 
@@ -506,7 +564,8 @@ async fn import_plugins(
     let mut all_sources = Vec::with_capacity(sources.len());
     for (idx, raw) in sources.iter().enumerate() {
         let handler = registry
-            .resolve_target_domain(None, Some(raw))
+            .resolve_target_domain_async(None, Some(raw))
+            .await
             .map_err(|e| {
                 if sources.len() == 1 {
                     e
@@ -717,9 +776,11 @@ async fn install_repo_plugins(
     let mut sources = Vec::with_capacity(downloaded.len());
 
     for (explicit_domain, raw_js) in downloaded {
-        let handler = registry.resolve_target_domain(explicit_domain, Some(&raw_js))?;
+        let handler = registry
+            .resolve_target_domain_async(explicit_domain, Some(&raw_js))
+            .await?;
         let rep = handler
-            .import_plugins(&user, std::slice::from_ref(&raw_js))
+            .install_repo_plugins(&user, std::slice::from_ref(&raw_js))
             .await?;
         imported_count += rep.imported_count;
         updated_count += rep.updated_count;

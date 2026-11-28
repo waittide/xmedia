@@ -137,7 +137,7 @@ pub struct InstallRepoPluginsRequest {
     pub items: Vec<InstallRepoPluginItem>,
 }
 
-/// Compares dotted numeric / SemVer strings (e.g. `"2.1.0"` > `"2.0.0"`, `"26.10.10"` > `"26.10.9"`).
+/// Compares dotted numeric / SemVer strings (including pre-release ordering like `1.0.0 > 1.0.0-beta.1`).
 pub fn is_newer_version(remote: &str, installed: &str) -> bool {
     let clean_r = remote.trim().trim_start_matches(['v', 'V']);
     let clean_i = installed.trim().trim_start_matches(['v', 'V']);
@@ -145,25 +145,8 @@ pub fn is_newer_version(remote: &str, installed: &str) -> bool {
         return false;
     }
 
-    let split_main = |s: &str| -> (Vec<u64>, bool) {
-        let core = s.split(['-', '+']).next().unwrap_or(s);
-        let mut nums = Vec::new();
-        for seg in core.split('.') {
-            if let Ok(n) = seg.trim().parse::<u64>() {
-                nums.push(n);
-            } else {
-                return (Vec::new(), false);
-            }
-        }
-        if !nums.is_empty() {
-            (nums, true)
-        } else {
-            (Vec::new(), false)
-        }
-    };
-
-    let (r_nums, r_ok) = split_main(clean_r);
-    let (i_nums, i_ok) = split_main(clean_i);
+    let (r_nums, r_pre, r_ok) = parse_semver_parts(clean_r);
+    let (i_nums, i_pre, i_ok) = parse_semver_parts(clean_i);
     if r_ok && i_ok {
         let max_len = r_nums.len().max(i_nums.len());
         for idx in 0..max_len {
@@ -173,10 +156,53 @@ pub fn is_newer_version(remote: &str, installed: &str) -> bool {
                 return rv > iv;
             }
         }
-        return false;
+        return match (r_pre, i_pre) {
+            (None, Some(_)) => true,
+            (Some(_), None) => false,
+            (None, None) => false,
+            (Some(rp), Some(ip)) => compare_prerelease(rp, ip) == std::cmp::Ordering::Greater,
+        };
     }
 
     clean_r != clean_i
+}
+
+fn parse_semver_parts(s: &str) -> (Vec<u64>, Option<&str>, bool) {
+    let without_build = s.split('+').next().unwrap_or(s);
+    let (core, prerelease) = match without_build.split_once('-') {
+        Some((c, pre)) => (c, (!pre.trim().is_empty()).then_some(pre.trim())),
+        None => (without_build, None),
+    };
+    let mut nums = Vec::new();
+    for seg in core.split('.') {
+        if let Ok(n) = seg.trim().parse::<u64>() {
+            nums.push(n);
+        } else {
+            return (Vec::new(), None, false);
+        }
+    }
+    if !nums.is_empty() {
+        (nums, prerelease, true)
+    } else {
+        (Vec::new(), None, false)
+    }
+}
+
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    let a_parts: Vec<&str> = a.split('.').collect();
+    let b_parts: Vec<&str> = b.split('.').collect();
+    for (ap, bp) in a_parts.iter().zip(b_parts.iter()) {
+        let ord = match (ap.parse::<u64>(), bp.parse::<u64>()) {
+            (Ok(an), Ok(bn)) => an.cmp(&bn),
+            (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+            (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+            (Err(_), Err(_)) => ap.cmp(bp),
+        };
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a_parts.len().cmp(&b_parts.len())
 }
 
 async fn read_bounded_bytes(

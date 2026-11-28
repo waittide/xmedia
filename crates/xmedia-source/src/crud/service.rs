@@ -23,11 +23,13 @@ use crate::concurrency::{AsyncLockMap, weak_lock};
 use crate::http::{HttpClientConfig, has_origin_affinity};
 use crate::model::SourceRuntimeState;
 use crate::plugin_v2::{
-    PluginAuthActionRequest, PluginAuthActionResponseDto, PluginResolvedUrlDto, PluginV2Manifest,
-    PluginV2Runner, flatten_setting_leaf_fields, inspect_js_plugin_manifest, is_js_plugin_source,
+    MAX_JS_PLUGIN_SOURCE_BYTES, PluginAuthActionRequest, PluginAuthActionResponseDto,
+    PluginResolvedUrlDto, PluginV2Manifest, PluginV2Runner, flatten_setting_leaf_fields,
+    inspect_js_plugin_manifest, inspect_js_plugin_manifest_async, is_js_plugin_source,
 };
 
 /// Adapter connecting a domain-specific Plugin v2 specification to [`SourceCrudService`].
+#[async_trait]
 pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
     /// Media domain to which this plugin specification belongs.
     const MEDIA_KIND: MediaKind;
@@ -42,11 +44,17 @@ pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
 
     fn js_code(&self) -> &str;
 
-    /// Parses and validates a single Plugin v2 JS module string.
-    fn parse_single(raw_source: &str) -> Result<Self, String> {
+    /// Validates pre-conditions on `raw_source` and returns the trimmed JS module body.
+    fn validate_raw_js(raw_source: &str) -> Result<&str, String> {
         let trimmed = raw_source.trim().trim_start_matches('\u{feff}').trim();
         if trimmed.is_empty() {
             return Err(format!("{}内容不能为空", Self::ENTITY_LABEL));
+        }
+        if trimmed.len() > MAX_JS_PLUGIN_SOURCE_BYTES {
+            return Err(format!(
+                "{}脚本体积超过上限 ({MAX_JS_PLUGIN_SOURCE_BYTES} bytes)",
+                Self::ENTITY_LABEL
+            ));
         }
         if !is_js_plugin_source(trimmed) {
             return Err(format!(
@@ -54,6 +62,12 @@ pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
                 Self::ENTITY_LABEL
             ));
         }
+        Ok(trimmed)
+    }
+
+    /// Parses and validates a single Plugin v2 JS module string.
+    fn parse_single(raw_source: &str) -> Result<Self, String> {
+        let trimmed = Self::validate_raw_js(raw_source)?;
         let manifest = inspect_js_plugin_manifest(trimmed)?;
         if manifest.domain != Self::MEDIA_KIND {
             return Err(format!(
@@ -63,6 +77,20 @@ pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
             ));
         }
         Self::from_v2_manifest(manifest, trimmed.to_string())
+    }
+
+    /// Async counterpart of [`Self::parse_single`] offloading uncached QuickJS evaluation off Tokio worker threads.
+    async fn parse_single_async(raw_source: &str) -> Result<Self, String> {
+        let trimmed = Self::validate_raw_js(raw_source)?.to_string();
+        let manifest = inspect_js_plugin_manifest_async(&trimmed).await?;
+        if manifest.domain != Self::MEDIA_KIND {
+            return Err(format!(
+                "插件声明领域 '{}' 与目标领域 '{}' 不匹配",
+                manifest.domain.as_str(),
+                Self::MEDIA_KIND.as_str()
+            ));
+        }
+        Self::from_v2_manifest(manifest, trimmed)
     }
 
     fn source_name(&self) -> &str {
@@ -223,8 +251,15 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         Ok(rec)
     }
 
+    async fn warm_manifest_cache(records: &[SourceRecord]) {
+        for rec in records {
+            let _ = inspect_js_plugin_manifest_async(&rec.raw_source).await;
+        }
+    }
+
     pub async fn get_source(&self, actor: &User, id: Uuid) -> DomainResult<SourceSummaryDto> {
         let rec = self.load_owned_source(actor, id).await?;
+        let _ = inspect_js_plugin_manifest_async(&rec.raw_source).await;
         Ok(Self::record_to_summary(&rec))
     }
 
@@ -232,6 +267,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         actor.ensure_active()?;
         let mut rows = self.repo.list_by_user(actor.id.0).await?;
         rows.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.name.cmp(&b.name)));
+        Self::warm_manifest_cache(&rows).await;
         Ok(rows.iter().map(Self::record_to_summary).collect())
     }
 
@@ -276,10 +312,12 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         raw_source: &str,
     ) -> DomainResult<SourceSummaryDto> {
         actor.ensure_active()?;
-        let spec = Spec::parse_single(raw_source).map_err(DomainError::Validation)?;
+        let spec = Spec::parse_single_async(raw_source)
+            .await
+            .map_err(DomainError::Validation)?;
         let clean = spec.js_code().to_string();
         let mut report = self
-            .import_parsed_batch(actor.id.0, vec![(spec, clean)])
+            .import_parsed_batch(actor.id.0, vec![(spec, clean)], false)
             .await?;
         report
             .sources
@@ -301,6 +339,27 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         actor: &User,
         raw_sources: &[String],
     ) -> DomainResult<ImportSourcesReportDto> {
+        self.import_sources_list_inner(actor, raw_sources, false)
+            .await
+    }
+
+    /// Marketplace install/upgrade entrypoint: matches by `plugin_id` (or normalized URL+name)
+    /// while preserving user-customized `enabled`, `weight`, and non-empty `group_name`.
+    pub async fn install_repo_sources_list(
+        &self,
+        actor: &User,
+        raw_sources: &[String],
+    ) -> DomainResult<ImportSourcesReportDto> {
+        self.import_sources_list_inner(actor, raw_sources, true)
+            .await
+    }
+
+    async fn import_sources_list_inner(
+        &self,
+        actor: &User,
+        raw_sources: &[String],
+        preserve_user_overrides: bool,
+    ) -> DomainResult<ImportSourcesReportDto> {
         actor.ensure_active()?;
         if raw_sources.is_empty() {
             return Err(DomainError::Validation(format!(
@@ -310,7 +369,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         }
         let mut parsed_batch = Vec::with_capacity(raw_sources.len());
         for (idx, raw) in raw_sources.iter().enumerate() {
-            let spec = Spec::parse_single(raw).map_err(|e| {
+            let spec = Spec::parse_single_async(raw).await.map_err(|e| {
                 if raw_sources.len() == 1 {
                     DomainError::Validation(e)
                 } else {
@@ -320,20 +379,30 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             let clean = spec.js_code().to_string();
             parsed_batch.push((spec, clean));
         }
-        self.import_parsed_batch(actor.id.0, parsed_batch).await
+        self.import_parsed_batch(actor.id.0, parsed_batch, preserve_user_overrides)
+            .await
     }
 
     async fn import_parsed_batch(
         &self,
         user_id: Uuid,
         parsed_batch: Vec<(Spec, String)>,
+        preserve_user_overrides: bool,
     ) -> DomainResult<ImportSourcesReportDto> {
         let user_lock = self.user_import_lock(user_id);
         let _import_guard = user_lock.lock().await;
         let existing_all = self.repo.list_by_user(user_id).await?;
-        let mut existing_by_key: HashMap<(String, String), SourceRecord> = existing_all
+        Self::warm_manifest_cache(&existing_all).await;
+
+        let norm_url = |u: &str| u.trim().trim_end_matches('/').to_ascii_lowercase();
+        let mut pool: Vec<(Option<PluginV2Manifest>, SourceRecord)> = existing_all
             .into_iter()
-            .map(|m| ((m.source_url.clone(), m.name.clone()), m))
+            .map(|rec| {
+                let old_manifest = Spec::parse_single(&rec.raw_source)
+                    .ok()
+                    .map(|s| s.manifest().clone());
+                (old_manifest, rec)
+            })
             .collect();
 
         let mut imported_count = 0usize;
@@ -343,23 +412,57 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let now = Timestamp::now();
 
         for (src, item_raw) in parsed_batch {
+            let incoming_manifest = src.manifest().clone();
             let name = src.source_name().trim().to_string();
             let group_name = src.group_name().unwrap_or_default().trim().to_string();
             let effective_url = src.effective_source_url().to_string();
             let enabled = src.enabled();
             let weight = src.weight();
-            let key = (effective_url.clone(), name.clone());
+            let incoming_pid = {
+                let raw_pid = incoming_manifest.id.trim().to_ascii_lowercase();
+                (!raw_pid.is_empty()).then_some(raw_pid)
+            };
+            let incoming_norm_url = norm_url(&effective_url);
 
-            if let Some(existing_rec) = existing_by_key.remove(&key) {
+            let matched_idx = pool
+                .iter()
+                .position(|(old_m, _)| {
+                    incoming_pid.is_some()
+                        && old_m
+                            .as_ref()
+                            .map(|m| m.id.trim().to_ascii_lowercase())
+                            .filter(|s| !s.is_empty())
+                            == incoming_pid
+                })
+                .or_else(|| {
+                    pool.iter().position(|(_, rec)| {
+                        norm_url(&rec.source_url) == incoming_norm_url && rec.name.trim() == name
+                    })
+                });
+
+            if let Some(pool_idx) = matched_idx {
+                let (_, existing_rec) = pool[pool_idx].clone();
                 let id = existing_rec.id;
                 let lock = self.state_lock_for(id);
                 let _guard = lock.lock().await;
+
+                let (next_enabled, next_weight, next_group) = if preserve_user_overrides {
+                    let preserved_group = if existing_rec.group_name.trim().is_empty() {
+                        group_name.clone()
+                    } else {
+                        existing_rec.group_name.clone()
+                    };
+                    (existing_rec.enabled, existing_rec.weight, preserved_group)
+                } else {
+                    (enabled, weight, group_name.clone())
+                };
+
                 let patch = SourceMetadataUpdate {
-                    name: existing_rec.name.clone(),
-                    source_url: existing_rec.source_url.clone(),
-                    group_name: group_name.clone(),
-                    enabled,
-                    weight,
+                    name: name.clone(),
+                    source_url: effective_url.clone(),
+                    group_name: next_group,
+                    enabled: next_enabled,
+                    weight: next_weight,
                     raw_source: item_raw.clone(),
                     updated_at: now,
                 };
@@ -372,7 +475,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
                         out_by_id.insert(rec.id, out.len());
                         out.push(summary);
                     }
-                    existing_by_key.insert(key, rec);
+                    pool[pool_idx] = (Some(incoming_manifest), rec);
                     continue;
                 }
             }
@@ -397,7 +500,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             imported_count += 1;
             out_by_id.insert(rec.id, out.len());
             out.push(Self::record_to_summary(&rec));
-            existing_by_key.insert(key, rec);
+            pool.push((Some(incoming_manifest), rec));
         }
 
         Ok(ImportSourcesReportDto {
@@ -415,7 +518,9 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
     ) -> DomainResult<SourceSummaryDto> {
         actor.ensure_active()?;
         let parsed_raw = if let Some(raw) = input.content {
-            let spec = Spec::parse_single(&raw).map_err(DomainError::Validation)?;
+            let spec = Spec::parse_single_async(&raw)
+                .await
+                .map_err(DomainError::Validation)?;
             let clean = spec.js_code().to_string();
             Some((spec, clean))
         } else {
@@ -598,7 +703,9 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
     ) -> DomainResult<PluginAuthActionResponseDto> {
         let rec = self.load_owned_source(actor, id).await?;
         let js_code = rec.raw_source.clone();
-        let manifest = inspect_js_plugin_manifest(&js_code).map_err(DomainError::Validation)?;
+        let manifest = inspect_js_plugin_manifest_async(&js_code)
+            .await
+            .map_err(DomainError::Validation)?;
         let prev_state = rec.runtime_state.clone();
         let base_state = prev_state.clone();
         let is_logout = matches!(req, PluginAuthActionRequest::Logout);
@@ -670,7 +777,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
 
         let mut parsed_candidates = Vec::new();
         for rec in candidates {
-            let Ok(spec) = Spec::parse_single(&rec.raw_source) else {
+            let Ok(spec) = Spec::parse_single_async(&rec.raw_source).await else {
                 continue;
             };
             let manifest = spec.manifest().clone();
@@ -736,7 +843,9 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         kind: &str,
         http_config: &HttpClientConfig,
     ) -> DomainResult<(String, HashMap<String, String>, bool)> {
-        let spec = Spec::parse_single(&rec.raw_source).map_err(DomainError::Validation)?;
+        let spec = Spec::parse_single_async(&rec.raw_source)
+            .await
+            .map_err(DomainError::Validation)?;
         let manifest = spec.manifest().clone();
         if !manifest.has_media_modifier {
             let headers =
@@ -783,7 +892,8 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         submitted: HashMap<String, serde_json::Value>,
     ) -> DomainResult<SourceSummaryDto> {
         let rec = self.load_owned_source(actor, id).await?;
-        let meta = Spec::parse_single(&rec.raw_source)
+        let meta = Spec::parse_single_async(&rec.raw_source)
+            .await
             .map_err(DomainError::Validation)?
             .summary_meta();
         let base_state = rec.runtime_state.clone();

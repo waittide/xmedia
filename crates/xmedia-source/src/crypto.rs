@@ -26,6 +26,7 @@ use sha2::Sha256;
 const MAX_CRYPTO_INPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RANDOM_BYTES: usize = 4096;
 const MAX_RAW_RSA_MODULUS_BYTES: usize = 1024;
+const MAX_RAW_RSA_EXPONENT_BYTES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ByteEncoding {
@@ -598,18 +599,28 @@ mod big_modpow {
         if mod_stripped.len() > super::MAX_RAW_RSA_MODULUS_BYTES {
             return Err("RSA 模数超过长度上限".into());
         }
+        let base_stripped = match base.iter().position(|&b| b != 0) {
+            Some(idx) => &base[idx..],
+            None => &[],
+        };
+        if base_stripped.len() > super::MAX_RAW_RSA_MODULUS_BYTES {
+            return Err("RSA 无填充明文超过长度上限".into());
+        }
         let out_len = mod_stripped.len();
         let m = from_be_bytes(mod_stripped);
         let mut result = vec![1u32];
         if cmp(&result, &m) != std::cmp::Ordering::Less {
             result = rem(&result, &m);
         }
-        let mut b = rem(&from_be_bytes(base), &m);
+        let mut b = rem(&from_be_bytes(base_stripped), &m);
 
         let exp_stripped = match exp.iter().position(|&x| x != 0) {
             Some(idx) => &exp[idx..],
             None => return Ok(to_be_bytes_padded(&result, out_len)),
         };
+        if exp_stripped.len() > super::MAX_RAW_RSA_EXPONENT_BYTES {
+            return Err("RSA 无填充指数超过长度上限".into());
+        }
 
         for &byte in exp_stripped.iter().rev() {
             for bit_idx in 0..8 {
@@ -801,5 +812,33 @@ mod tests {
         })
         .unwrap();
         assert_eq!(raw_rsa, "1a");
+
+        // Guard: oversized raw RSA exponent or plaintext is rejected immediately
+        let oversized_exp = "ff".repeat(MAX_RAW_RSA_EXPONENT_BYTES + 1);
+        assert!(
+            rsa_encrypt(RsaEncryptRequest {
+                modulus_hex: Some("0021".into()),
+                exponent_hex: Some(oversized_exp),
+                data: "05".into(),
+                padding: Some("none".into()),
+                input_encoding: Some("hex".into()),
+                output_encoding: Some("hex".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        let oversized_plain = "aa".repeat(MAX_RAW_RSA_MODULUS_BYTES + 1);
+        assert!(
+            rsa_encrypt(RsaEncryptRequest {
+                modulus_hex: Some("0021".into()),
+                exponent_hex: Some("03".into()),
+                data: oversized_plain,
+                padding: Some("none".into()),
+                input_encoding: Some("hex".into()),
+                output_encoding: Some("hex".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
     }
 }

@@ -564,9 +564,47 @@ export default definePlugin({
         Some("OAuthReader")
     );
 
-    // Version comparator
+    // Version comparator (including SemVer pre-release ordering)
     assert!(is_newer_version("2.1.0", "2.0.0"));
     assert!(is_newer_version("26.10.10", "26.10.9"));
+    assert!(is_newer_version("1.0.0", "1.0.0-beta.1"));
+    assert!(is_newer_version("1.0.0-beta.2", "1.0.0-beta.1"));
+    assert!(!is_newer_version("1.0.0-beta.1", "1.0.0"));
     assert!(!is_newer_version("2.0.0", "2.0.0"));
     assert!(!is_newer_version("1.9.9", "2.0.0"));
+}
+
+#[tokio::test]
+async fn manifest_cache_rejects_oversized_js_and_offloads_async_inspection() {
+    let oversized = format!(
+        "export default definePlugin({{ id: 'big', name: 'Big', domain: 'book', baseUrl: 'https://a.com', search() {{ return []; }} }}); // {}",
+        "x".repeat(super::MAX_JS_PLUGIN_SOURCE_BYTES + 16)
+    );
+    assert!(super::inspect_js_plugin_manifest(&oversized).is_err());
+    assert!(
+        super::inspect_js_plugin_manifest_async(&oversized)
+            .await
+            .is_err()
+    );
+
+    let valid = r#"
+    export default definePlugin({
+        id: "book.async.inspect",
+        name: "Async Inspect Test",
+        version: "1.0.0",
+        domain: "book",
+        baseUrl: "https://async-inspect.example.com",
+        search() { return []; },
+        getToc() { return []; },
+        getChapterContent() { return ""; }
+    });
+    "#;
+    let m1 = super::inspect_js_plugin_manifest_async(valid)
+        .await
+        .expect("async manifest inspection");
+    let m2 = super::inspect_js_plugin_manifest_async(valid)
+        .await
+        .expect("cached async manifest inspection");
+    assert_eq!(m1.id, "book.async.inspect");
+    assert_eq!(m2.id, "book.async.inspect");
 }

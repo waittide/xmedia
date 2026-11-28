@@ -4,8 +4,8 @@ pub mod schema;
 mod tests;
 
 pub use runtime::{
-    PluginV2AuthExecResult, PluginV2Runner, build_effective_settings, inspect_js_plugin_manifest,
-    is_js_plugin_source,
+    MAX_JS_PLUGIN_SOURCE_BYTES, PluginV2AuthExecResult, PluginV2Runner, build_effective_settings,
+    inspect_js_plugin_manifest, inspect_js_plugin_manifest_async, is_js_plugin_source,
 };
 pub use schema::{
     PluginAuthActionRequest, PluginAuthActionResponseDto, PluginAuthCapsDto,

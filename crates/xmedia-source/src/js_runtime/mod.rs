@@ -242,7 +242,19 @@ impl JsExecutionContext {
                     var parts = [];
                     for (var i = 0; i < args.length; i++) {{
                         var a = args[i];
-                        parts.push(a == null ? String(a) : (typeof a === 'object' ? JSON.stringify(a) : String(a)));
+                        if (a == null) {{
+                            parts.push(String(a));
+                        }} else if (a instanceof Error) {{
+                            parts.push(a.stack ? String(a.stack) : ((a.name || 'Error') + ': ' + (a.message || '')));
+                        }} else if (typeof a === 'object') {{
+                            try {{
+                                parts.push(JSON.stringify(a));
+                            }} catch (_err) {{
+                                parts.push(Object.prototype.toString.call(a));
+                            }}
+                        }} else {{
+                            parts.push(String(a));
+                        }}
                     }}
                     return parts.join(' ');
                 }}
