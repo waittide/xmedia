@@ -347,7 +347,7 @@ function formatElapsed(task: ToolTaskEntry): string {
   >
     <template #subheader>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="no-scrollbar -m-1 max-w-full overflow-x-auto p-1">
+        <div class="no-scrollbar -m-1 max-w-full overflow-x-auto overflow-y-hidden p-1">
           <MdSegmentedButton
             v-model="statusFilter"
             :options="[

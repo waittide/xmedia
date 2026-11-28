@@ -493,7 +493,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
     <!-- Scrollable Heatmap Viewport -->
     <div
       ref="scrollWrapRef"
-      class="relative overflow-x-auto pb-2"
+      class="relative overflow-x-auto overflow-y-hidden pb-2"
       @scroll.passive="handleCellLeave"
     >
       <div class="inline-flex min-w-full items-start gap-2.5 pt-1">

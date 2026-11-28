@@ -357,7 +357,7 @@ function formatScanStatus(lib: CoreLibraryDto): string {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div
         v-if="!lockedDomain"
-        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto py-0.5"
+        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
       >
         <MdChip
           variant="filter"

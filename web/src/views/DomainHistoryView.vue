@@ -315,7 +315,7 @@ watch(activityFlushRevision, () => {
           <div
             role="group"
             :aria-label="t('history.periodSelector')"
-            class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:flex-initial"
+            class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-initial"
           >
             <MdChip
               variant="filter"

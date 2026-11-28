@@ -105,7 +105,7 @@ watch(
     <!-- Quick anchor chips across enabled domains -->
     <div
       v-if="!domain && enabledDomains.length > 1"
-      class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto py-0.5"
+      class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
     >
       <MdChip
         v-for="kind in enabledDomains"

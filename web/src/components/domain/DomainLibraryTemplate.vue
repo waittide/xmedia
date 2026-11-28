@@ -275,7 +275,7 @@ defineExpose({
         </div>
 
         <div
-          class="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:gap-2"
+          class="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto overflow-y-hidden sm:flex-wrap sm:gap-2"
         >
           <slot name="header-leading" />
           <MdButton
@@ -359,7 +359,7 @@ defineExpose({
 
         <div
           v-if="showScopeBar || $slots['toolbar-chips'] || hasFilterSheet"
-          class="no-scrollbar min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:flex sm:flex-wrap sm:gap-2 sm:overflow-visible sm:py-0"
+          class="no-scrollbar min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex sm:flex-wrap sm:gap-2 sm:overflow-visible sm:py-0"
           :class="isMobileSearchExpanded ? 'hidden sm:flex' : 'flex'"
         >
           <div v-if="showScopeBar" class="inline-flex shrink-0 sm:hidden">

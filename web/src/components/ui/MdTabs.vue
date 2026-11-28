@@ -82,7 +82,7 @@ function onKeydown(ev: KeyboardEvent, currentIndex: number): void {
     role="tablist"
     :aria-label="ariaLabel"
     class="relative flex items-end border-b border-outline-variant"
-    :class="scrollable ? 'no-scrollbar overflow-x-auto' : ''"
+    :class="scrollable ? 'no-scrollbar overflow-x-auto overflow-y-hidden' : ''"
   >
     <button
       v-for="(tab, idx) in tabs"

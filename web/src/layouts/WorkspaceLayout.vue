@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
       >
         <nav
           :aria-label="t('nav.navigation')"
-          class="no-scrollbar flex items-end gap-1 overflow-x-auto border-b border-outline-variant px-4 md:px-6"
+          class="no-scrollbar flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b border-outline-variant px-4 md:px-6"
         >
           <button
             v-for="tab in domainSubTabs"

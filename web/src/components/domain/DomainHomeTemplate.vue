@@ -319,7 +319,7 @@ function itemKey(item: MediaItemVM, idx: number): string {
           </MdButton>
         </div>
 
-        <div class="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
+        <div class="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden px-1 py-1 pb-2">
           <div
             v-for="(item, idx) in continueItems"
             :key="itemKey(item, idx)"

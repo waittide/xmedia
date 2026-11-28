@@ -98,7 +98,7 @@ const domainTabItems = computed<{ value: MediaKind; label: string; icon: Compone
 
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-[210px_minmax(0,1fr)]">
         <!-- Left Settings Category Rail -->
-        <nav class="no-scrollbar -m-1 flex gap-1 overflow-x-auto p-1 lg:flex-col lg:overflow-visible">
+        <nav class="no-scrollbar -m-1 flex gap-1 overflow-x-auto overflow-y-hidden p-1 lg:flex-col lg:overflow-visible">
           <button
             type="button"
             class="md-state text-label-large flex h-10 shrink-0 cursor-pointer items-center gap-2.5 rounded-corner-full px-4 text-left"

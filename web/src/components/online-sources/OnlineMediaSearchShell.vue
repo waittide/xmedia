@@ -532,7 +532,7 @@ function handleKeywordClear(): void {
       v-else-if="enabledSources.length > 0"
       role="group"
       :aria-label="allSourcesLabel"
-      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
+      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
     >
       <MdChip
         class="shrink-0"
@@ -705,7 +705,7 @@ function handleKeywordClear(): void {
       v-if="showBrowseView && browseCategories.length > 0"
       role="group"
       :aria-label="categoriesAriaLabel"
-      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
+      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
     >
       <MdChip
         class="shrink-0"
@@ -853,7 +853,7 @@ function handleKeywordClear(): void {
         <!-- Style 1: Banner Hero Cards -->
         <div
           v-if="sec.style === 'banner'"
-          class="no-scrollbar grid snap-x snap-mandatory auto-cols-[88%] grid-flow-col gap-3 overflow-x-auto pb-1 sm:auto-cols-[48%] lg:auto-cols-[32%]"
+          class="no-scrollbar grid snap-x snap-mandatory auto-cols-[88%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[48%] lg:auto-cols-[32%]"
         >
           <div
             v-for="(item, idx) in sec.items"
@@ -916,7 +916,7 @@ function handleKeywordClear(): void {
         <!-- Style 3: Horizontal Scroller (default) -->
         <div
           v-else
-          class="no-scrollbar flex flex-nowrap gap-3 overflow-x-auto pb-1"
+          class="no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1"
         >
           <div
             v-for="(item, idx) in sec.items"

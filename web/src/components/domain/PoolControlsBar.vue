@@ -29,7 +29,7 @@ const { t } = useI18n()
     <div
       role="group"
       :aria-label="t('pool.allLibraries')"
-      class="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5"
+      class="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
     >
       <MdChip
         variant="filter"

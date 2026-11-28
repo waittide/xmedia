@@ -191,7 +191,7 @@ watch(
       <div
         role="group"
         :aria-label="t('settings.navLabel')"
-        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto py-0.5"
+        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
       >
         <MdChip
           v-for="item in tabs"

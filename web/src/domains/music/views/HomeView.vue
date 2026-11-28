@@ -308,7 +308,7 @@ function handleFileInputChange(ev: Event): void {
             </MdButton>
           </div>
 
-          <div class="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
+          <div class="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden px-1 py-1 pb-2">
             <div
               v-for="(item, idx) in favoritesShelf.items.value"
               :key="`fav-${idx}-${item.ref.scope === 'local' ? item.ref.id : item.ref.ref}`"
