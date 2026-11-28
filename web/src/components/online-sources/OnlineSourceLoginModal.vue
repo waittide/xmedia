@@ -87,7 +87,10 @@ const cookieSubmitting = ref(false)
 const settingsDraft = reactive<Record<string, unknown>>({})
 const savingSettings = ref(false)
 
-let authSeq = 0
+let sessionSeq = 0
+let statusSeq = 0
+let qrSeq = 0
+let actionSeq = 0
 
 const hasContractAuth = computed(
   () => Boolean(props.runPluginAuth && isContractAuthSupported(props.source?.auth)),
@@ -229,7 +232,10 @@ function hydrateSettingsFromSource(src: S): void {
 }
 
 function resetEditorState(): void {
-  authSeq += 1
+  sessionSeq += 1
+  statusSeq += 1
+  qrSeq += 1
+  actionSeq += 1
   stopQrPoll()
   stopOtpCountdown()
 
@@ -274,12 +280,20 @@ function startQrPollingLoop(sourceId: string): void {
     }
     if (qrPollInFlight || !props.runPluginAuth) return
     qrPollInFlight = true
-    const currentSeq = authSeq
+    const currentQrSeq = qrSeq
+    const currentSession = sessionSeq
     const key = qrKey.value
     void props
       .runPluginAuth(sourceId, { action: 'qr_poll', key })
       .then((res) => {
-        if (currentSeq !== authSeq || !props.open || props.source?.id !== sourceId) return
+        if (
+          currentSession !== sessionSeq ||
+          currentQrSeq !== qrSeq ||
+          !props.open ||
+          props.source?.id !== sourceId
+        ) {
+          return
+        }
         const st = (res.status ?? '').toLowerCase()
         if (res.message) qrMessage.value = res.message
         if (st === 'scanned') {
@@ -314,19 +328,27 @@ async function startQrLogin(): Promise<void> {
   if (!src || !props.runPluginAuth || !src.auth?.qr_code || qrLoading.value) return
   stopQrPoll()
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++qrSeq
   qrLoading.value = true
   qrMessage.value = ''
   try {
     const res = await props.runPluginAuth(sourceId, { action: 'qr_create' })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (
+      currentSession !== sessionSeq ||
+      seq !== qrSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
     qrKey.value = res.qr_key ?? ''
     qrUrl.value = res.qr_url ?? ''
     qrImage.value = res.qr_image ?? ''
     qrMessage.value = res.message ?? ''
     if (res.ok && (qrUrl.value || qrImage.value)) {
       qrStatus.value = 'waiting'
-      if (qrKey.value) {
+      if (qrKey.value && activeAuthTab.value === 'qr') {
         startQrPollingLoop(sourceId)
       }
     } else {
@@ -336,20 +358,36 @@ async function startQrLogin(): Promise<void> {
       }
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (
+      currentSession !== sessionSeq ||
+      seq !== qrSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
     qrStatus.value = 'failed'
     qrMessage.value = extractApiError(err)
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === qrSeq) {
       qrLoading.value = false
     }
   }
 }
 
+function sameCookieHosts(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
 async function initContractAuth(src: S): Promise<void> {
   if (!props.runPluginAuth || !src.auth) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++statusSeq
 
   const defaultTab: ContractAuthTab = src.auth.qr_code
     ? 'qr'
@@ -364,22 +402,32 @@ async function initContractAuth(src: S): Promise<void> {
     loadingStatus.value = true
     try {
       const res = await props.runPluginAuth(sourceId, { action: 'status' })
-      if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+      if (
+        currentSession !== sessionSeq ||
+        seq !== statusSeq ||
+        !props.open ||
+        props.source?.id !== sourceId
+      ) {
+        return
+      }
       if (res.profile) {
         authProfile.value = res.profile
       }
-      emit('updated', res.source)
+      if (!sameCookieHosts(src.cookie_hosts, res.source.cookie_hosts)) {
+        emit('updated', res.source)
+      }
     } catch {
       // ignore initial profile check error
     } finally {
-      if (seq === authSeq) {
+      if (currentSession === sessionSeq && seq === statusSeq) {
         loadingStatus.value = false
       }
     }
   }
 
   if (
-    seq === authSeq &&
+    currentSession === sessionSeq &&
+    seq === statusSeq &&
     props.open &&
     props.source?.id === sourceId &&
     src.auth.qr_code &&
@@ -412,7 +460,8 @@ async function handleSendOtp(): Promise<void> {
   const phone = otpPhone.value.trim()
   if (!src || !props.runPluginAuth || !phone || otpSending.value || otpCooldown.value > 0) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
   otpSending.value = true
   try {
     const res = await props.runPluginAuth(sourceId, {
@@ -420,7 +469,7 @@ async function handleSendOtp(): Promise<void> {
       country_code: otpCountryCode.value.trim() || '86',
       phone,
     })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     if (res.ok) {
       startOtpCountdown(res.cooldown_secs ?? 60)
       snackbar.show({
@@ -433,10 +482,10 @@ async function handleSendOtp(): Promise<void> {
       })
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === actionSeq) {
       otpSending.value = false
     }
   }
@@ -448,7 +497,8 @@ async function handleVerifyOtp(): Promise<void> {
   const code = otpCode.value.trim()
   if (!src || !props.runPluginAuth || !phone || !code || otpVerifying.value) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
   otpVerifying.value = true
   try {
     const res = await props.runPluginAuth(sourceId, {
@@ -457,7 +507,9 @@ async function handleVerifyOtp(): Promise<void> {
       phone,
       code,
     })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    statusSeq += 1
+    loadingStatus.value = false
     emit('updated', res.source)
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
@@ -472,10 +524,10 @@ async function handleVerifyOtp(): Promise<void> {
       })
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === actionSeq) {
       otpVerifying.value = false
     }
   }
@@ -487,7 +539,8 @@ async function handlePasswordLogin(): Promise<void> {
   const password = pwdPassword.value
   if (!src || !props.runPluginAuth || !username || !password || pwdSubmitting.value) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
   pwdSubmitting.value = true
   try {
     const res = await props.runPluginAuth(sourceId, {
@@ -495,7 +548,9 @@ async function handlePasswordLogin(): Promise<void> {
       username,
       password,
     })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    statusSeq += 1
+    loadingStatus.value = false
     emit('updated', res.source)
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
@@ -510,10 +565,10 @@ async function handlePasswordLogin(): Promise<void> {
       })
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === actionSeq) {
       pwdSubmitting.value = false
     }
   }
@@ -524,14 +579,17 @@ async function handleCookieLogin(): Promise<void> {
   const cookie = cookieInput.value.trim()
   if (!src || !props.runPluginAuth || !cookie || cookieSubmitting.value) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
   cookieSubmitting.value = true
   try {
     const res = await props.runPluginAuth(sourceId, {
       action: 'cookie_login',
       cookie,
     })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    statusSeq += 1
+    loadingStatus.value = false
     emit('updated', res.source)
     if (res.ok) {
       if (res.profile) authProfile.value = res.profile
@@ -546,10 +604,10 @@ async function handleCookieLogin(): Promise<void> {
       })
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === actionSeq) {
       cookieSubmitting.value = false
     }
   }
@@ -559,11 +617,14 @@ async function handleContractLogout(): Promise<void> {
   const src = props.source
   if (!src || !props.runPluginAuth || loggingOut.value) return
   const sourceId = src.id
-  const seq = ++authSeq
+  const currentSession = sessionSeq
+  const seq = ++actionSeq
   loggingOut.value = true
   try {
     const res = await props.runPluginAuth(sourceId, { action: 'logout' })
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    statusSeq += 1
+    loadingStatus.value = false
     authProfile.value = res.profile ?? { logged_in: false }
     emit('updated', res.source)
     snackbar.show({
@@ -573,10 +634,10 @@ async function handleContractLogout(): Promise<void> {
       void startQrLogin()
     }
   } catch (err) {
-    if (seq !== authSeq || !props.open || props.source?.id !== sourceId) return
+    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
-    if (seq === authSeq) {
+    if (currentSession === sessionSeq && seq === actionSeq) {
       loggingOut.value = false
     }
   }
@@ -606,8 +667,10 @@ async function handleSaveSettings(): Promise<void> {
 }
 
 watch(
-  () => [props.open, props.source?.id] as const,
-  ([isOpen, srcId]) => {
+  [() => props.open, () => props.source?.id],
+  ([isOpen, srcId], prev) => {
+    const [prevOpen, prevId] = prev ?? [false, undefined]
+    if (isOpen === prevOpen && srcId === prevId) return
     resetEditorState()
     if (!isOpen || !srcId || !props.source) return
     hydrateSettingsFromSource(props.source)

@@ -1726,18 +1726,104 @@ function buildTier2Cases() {
       id: 'T2-F12-04',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser (Admin): Login/Variables modal submits credentials and populates cookie_hosts',
+      title: 'Browser (Admin): Login/Config modal checks status once without DB write loop, switches to Cookie tab, and populates cookie_hosts',
       async run(ctx) {
+        await clearDomainSources(ctx.admin, 'book');
         await clearDomainSources(ctx.admin, 'comic');
+        const multiAuthBook = `export default definePlugin({
+          id: 't2.book.multiauth',
+          name: 'MultiAuth Book Source',
+          version: '1.0.0',
+          domain: 'book',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/edge/book`)},
+          enabled: true,
+          auth: {
+            password: {
+              login(ctx, { username, password }) {
+                const res = ctx.http.post(${JSON.stringify(`${ctx.mockBaseUrl}/edge/auth/login`)}, {
+                  json: { username, password },
+                });
+                return { ok: res.ok, profile: { loggedIn: res.ok, nickname: username } };
+              },
+            },
+            cookie: {
+              hint: 'Paste SID cookie',
+            },
+            getProfile(ctx) {
+              const ck = ctx.cookies.get(${JSON.stringify(`${ctx.mockBaseUrl}/edge/book`)});
+              return { loggedIn: ck.includes('SID='), nickname: ck ? 'BookReader' : undefined };
+            },
+            logout(ctx) {
+              ctx.cookies.clear();
+              return { ok: true };
+            },
+          },
+          search() { return []; },
+          getToc() { return []; },
+          getChapterContent() { return ''; },
+        });`;
+        const bookImp = await importSources(ctx.admin, 'book', multiAuthBook);
+        const bookSrc = bookImp.sources[0];
+        const beforeUpdatedAt = bookSrc.updated_at;
+
         const edges = buildEdgeMockSources(ctx.mockBaseUrl);
         await importSources(ctx.admin, 'comic', edges.cookieGated);
+
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/book/settings?tab=sources',
         );
         try {
+          let authPostCount = 0;
+          cdp.on('Network.requestWillBeSent', (params) => {
+            if (params.request?.method === 'POST' && String(params.request.url || '').includes('/auth')) {
+              authPostCount += 1;
+            }
+          });
+
+          await cdp.waitForFn(`document.body.innerText.includes('MultiAuth Book Source')`, {
+            timeoutMs: 10000,
+          });
+          await clickButtonMatching(cdp, [/登录|配置|login|settings/i], { rootSelector: 'main' });
+          await cdp.waitForSelector('[role="dialog"]', { visible: true });
+
+          // Wait 450ms to verify status check completes cleanly once with zero infinite loop or DB write
+          await new Promise((r) => setTimeout(r, 450));
+          assert.equal(authPostCount, 1, `Expected exactly 1 initial status check, got ${authPostCount}`);
+          const afterStatusDto = (
+            await ctx.admin.failLoudlyRequest('GET', `/api/v1/plugins/${bookSrc.id}`, { expectedStatus: 200 })
+          ).json;
+          assert.equal(
+            afterStatusDto.updated_at,
+            beforeUpdatedAt,
+            'Read-only status check must not write DB or advance updated_at',
+          );
+
+          // Click Cookie tab and verify it switches cleanly and stays on Cookie form
+          await clickButtonMatching(cdp, [/cookie/i], { rootSelector: '[role="dialog"] [role="tablist"]' });
+          await cdp.waitForSelector('[role="dialog"] [data-contract-auth-cookie] textarea', {
+            visible: true,
+            timeoutMs: 5000,
+          });
+          await new Promise((r) => setTimeout(r, 300));
+          const stillOnCookie = await cdp.evalJs(
+            `Boolean(document.querySelector('[role="dialog"] [data-contract-auth-cookie] textarea'))`,
+          );
+          assert.equal(stillOnCookie, true, 'Cookie tab must stay active after switching');
+          await cdp.type('[role="dialog"] [data-contract-auth-cookie] textarea', 'SID=book_cookie_99');
+          await clickButtonMatching(cdp, [/保存|提交|save|cookie/i], {
+            rootSelector: '[role="dialog"] [data-contract-auth-cookie]',
+          });
+          await cdp.waitForFn(
+            `Boolean(document.querySelector('[data-contract-auth-profile]'))`,
+            { timeoutMs: 8000, label: 'Cookie login succeeded and profile banner appeared' },
+          );
+          await cdp.pressKey('Escape');
+
+          // Also verify Comic password login flow updates Cookie(1) badge in advanced list
+          await cdp.goto(`${ctx.baseUrl}/comic/settings?tab=sources&advanced=1`);
           await cdp.waitForFn(`document.body.innerText.includes('Edge Cookie Gated Comic')`, {
             timeoutMs: 10000,
           });

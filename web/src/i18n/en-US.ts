@@ -455,7 +455,7 @@ export default {
     advancedModeLabel: 'Advanced',
     onlineSourcesHeading: 'Installed Plugins',
     addSourceBtn: 'Add',
-    onlineSourcesEmptyBasic: 'Add personal plugins from a subscription URL or local .js / .json file.',
+    onlineSourcesEmptyBasic: 'Add personal plugins from a subscription URL or local .js / .mjs file.',
     sourceHealthOk: 'Healthy',
     sourceHealthFailing: 'Failing',
     sourceHealthUntested: 'Untested',

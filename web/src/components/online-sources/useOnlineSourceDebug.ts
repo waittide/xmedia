@@ -48,7 +48,7 @@ export function useOnlineSourceDebug<
   }
 
   watch(
-    () => [options.open.value, options.source.value?.id] as const,
+    [() => options.open.value, () => options.source.value?.id],
     ([isOpen, srcId], prev) => {
       if (!isOpen || !options.source.value) {
         abortActiveRun()

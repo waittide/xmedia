@@ -455,7 +455,7 @@ export default {
     advancedModeLabel: '高级模式',
     onlineSourcesHeading: '已安装插件',
     addSourceBtn: '添加',
-    onlineSourcesEmptyBasic: '通过订阅链接或本地 .js / .json 文件添加个人插件（各用户独立隔离）。',
+    onlineSourcesEmptyBasic: '通过订阅链接或本地 .js / .mjs 文件添加个人插件（各用户独立隔离）。',
     sourceHealthOk: '正常',
     sourceHealthFailing: '异常',
     sourceHealthUntested: '未检测',

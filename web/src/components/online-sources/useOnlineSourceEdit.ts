@@ -91,8 +91,10 @@ export function useOnlineSourceEdit<S extends OnlineSourceSummaryDto>(
   }
 
   watch(
-    () => [options.open.value, options.source.value?.id] as const,
-    ([isOpen, srcId]) => {
+    [() => options.open.value, () => options.source.value?.id],
+    ([isOpen, srcId], prev) => {
+      const [prevOpen, prevId] = prev ?? [false, undefined]
+      if (isOpen === prevOpen && srcId === prevId) return
       if (!isOpen || !srcId) {
         resetState()
         return
