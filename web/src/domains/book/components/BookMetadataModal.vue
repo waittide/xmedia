@@ -34,7 +34,7 @@ const formPublishedAt = ref('')
 const formDescription = ref('')
 
 watch(
-  () => [props.open, props.book?.id] as const,
+  [() => props.open, () => props.book?.id],
   ([isOpen]) => {
     if (!isOpen || !props.book) return
     errorMsg.value = ''

@@ -25,9 +25,10 @@ const shelfDescInput = ref('')
 const savingShelf = ref(false)
 
 watch(
-  () => [props.open, props.editingShelf] as const,
-  ([isOpen, target]) => {
+  [() => props.open, () => props.editingShelf?.shelf.id],
+  ([isOpen]) => {
     if (!isOpen) return
+    const target = props.editingShelf
     shelfNameInput.value = target?.shelf.name ?? ''
     shelfDescInput.value = target?.shelf.description ?? ''
   },

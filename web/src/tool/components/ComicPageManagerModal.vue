@@ -161,7 +161,7 @@ async function loadPages(options?: { preserveReport?: boolean }): Promise<void> 
 }
 
 watch(
-  () => [props.open, props.entry?.rel_path],
+  [() => props.open, () => props.entry?.root_id, () => props.entry?.rel_path],
   ([isOpen]) => {
     if (isOpen && props.entry) {
       void loadPages()

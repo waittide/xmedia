@@ -39,9 +39,10 @@ const { pendingPosterFile, previewPosterUrl, clearPendingPoster, selectPosterFil
   usePosterUploadPreview(() => props.show?.poster_key)
 
 watch(
-  () => [props.open, props.show] as const,
-  ([isOpen, s]) => {
+  [() => props.open, () => props.show?.id],
+  ([isOpen]) => {
     clearPendingPoster()
+    const s = props.show
     if (isOpen && s) {
       title.value = s.title
       summary.value = s.summary

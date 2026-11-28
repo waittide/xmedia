@@ -104,12 +104,12 @@ const hasCustomOverrides = computed(() =>
 )
 
 watch(
-  () => [props.open, props.provider?.id, props.settings] as const,
-  ([isOpen, id, s]) => {
+  [() => props.open, () => props.provider?.id, () => props.settings === null],
+  ([isOpen, id]) => {
     if (!isOpen || !id) return
     errorMsg.value = null
     secretInput.value = ''
-    const cfg: ProviderConfigOverrideDto | undefined = s?.provider_configs?.[id]
+    const cfg: ProviderConfigOverrideDto | undefined = props.settings?.provider_configs?.[id]
     enabled.value = props.provider?.enabled ?? cfg?.enabled ?? !isAdultProvider.value
     httpProxy.value = cfg?.http_proxy ?? ''
     locale.value = cfg?.locale ?? ''

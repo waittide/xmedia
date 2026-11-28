@@ -110,9 +110,15 @@ function extractDefaultName(raw: string): string {
 }
 
 watch(
-  () => [props.open, props.editingSource, props.defaultProtocol, props.lockedProtocol] as const,
-  ([isOpen, src, defProto, lockedProto]) => {
+  [
+    () => props.open,
+    () => props.editingSource?.id,
+    () => props.defaultProtocol,
+    () => props.lockedProtocol,
+  ],
+  ([isOpen, , defProto, lockedProto]) => {
     if (!isOpen) return
+    const src = props.editingSource
     errorMsg.value = ''
     testResult.value = null
     if (src) {

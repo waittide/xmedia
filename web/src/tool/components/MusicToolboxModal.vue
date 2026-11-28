@@ -103,7 +103,12 @@ const startTrackStr = ref('1')
 let musicLoadSeq = 0
 
 watch(
-  () => [props.open, props.entries.length, primaryEntry.value?.rel_path],
+  [
+    () => props.open,
+    () => props.entries.length,
+    () => primaryEntry.value?.root_id,
+    () => primaryEntry.value?.rel_path,
+  ],
   async ([isOpen]) => {
     const seq = ++musicLoadSeq
     if (!isOpen) return

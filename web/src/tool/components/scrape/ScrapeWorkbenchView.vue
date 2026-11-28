@@ -61,7 +61,21 @@ const autoSearchOnSwitch = ref(true)
 const autoSearchTrigger = ref(0)
 const candidatePreview = ref<CandidatePreviewState | null>(null)
 let lastEntryKey = ''
-let saveSeq = 0
+let artworkSeq = 0
+let polishSeq = 0
+let localSaveSeq = 0
+let applySaveSeq = 0
+
+function invalidateEntryAsyncOps(): void {
+  artworkSeq += 1
+  polishSeq += 1
+  localSaveSeq += 1
+  applySaveSeq += 1
+  uploadingArtwork.value = false
+  polishingBook.value = false
+  savingLocal.value = false
+  saving.value = false
+}
 
 const isMobileViewport = ref(typeof window !== 'undefined' ? window.innerWidth < 600 : false)
 const showCompactQueueDropdown = computed(() => sidebarCollapsed.value || isMobileViewport.value)
@@ -123,6 +137,7 @@ watch(
   (key) => {
     if (!key) {
       lastEntryKey = ''
+      invalidateEntryAsyncOps()
       candidatePreview.value = null
       localEditMode.value = false
       errorMsg.value = null
@@ -133,6 +148,7 @@ watch(
     }
     if (key === lastEntryKey) return
     lastEntryKey = key
+    invalidateEntryAsyncOps()
     errorMsg.value = null
     candidatePreview.value = null
     localEditMode.value = false
@@ -230,7 +246,7 @@ async function handleLocalArtworkPicked(ev: Event): Promise<void> {
   const file = input.files?.[0]
   input.value = ''
   if (!file || !detail.value) return
-  const seq = ++saveSeq
+  const seq = ++artworkSeq
   const startKey = entryCompositeKey(detail.value.entry)
   uploadingArtwork.value = true
   errorMsg.value = null
@@ -242,18 +258,18 @@ async function handleLocalArtworkPicked(ev: Event): Promise<void> {
       pendingUploadSlot.value,
       detail.value.entry.media_kind,
     )
-    if (seq !== saveSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
+    if (seq !== artworkSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
       return
     }
     lastEntryKey = entryCompositeKey(updated.entry)
     await scrapeStore.handleDetailUpdated(updated, true)
     snackbar.show(t('tool.inspector.coverUpdated'))
   } catch (err) {
-    if (seq === saveSeq) {
+    if (seq === artworkSeq) {
       errorMsg.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
-    if (seq === saveSeq) {
+    if (seq === artworkSeq) {
       uploadingArtwork.value = false
     }
   }
@@ -261,7 +277,7 @@ async function handleLocalArtworkPicked(ev: Event): Promise<void> {
 
 async function handlePolishLocalBook(): Promise<void> {
   if (polishingBook.value || !detail.value || detail.value.entry.media_kind !== 'book') return
-  const seq = ++saveSeq
+  const seq = ++polishSeq
   const startKey = entryCompositeKey(detail.value.entry)
   polishingBook.value = true
   errorMsg.value = null
@@ -270,7 +286,7 @@ async function handlePolishLocalBook(): Promise<void> {
       detail.value.entry.root_id,
       detail.value.entry.rel_path,
     )
-    if (seq !== saveSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
+    if (seq !== polishSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
       return
     }
     lastEntryKey = entryCompositeKey(report.detail.entry)
@@ -285,11 +301,11 @@ async function handlePolishLocalBook(): Promise<void> {
       }),
     )
   } catch (err) {
-    if (seq === saveSeq) {
+    if (seq === polishSeq) {
       errorMsg.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
-    if (seq === saveSeq) {
+    if (seq === polishSeq) {
       polishingBook.value = false
     }
   }
@@ -297,7 +313,7 @@ async function handlePolishLocalBook(): Promise<void> {
 
 async function saveLocalEdit(organizeAfterSave = false, advanceNext = false): Promise<void> {
   if (!detail.value || !canSaveMetadata.value || savingLocal.value) return
-  const seq = ++saveSeq
+  const seq = ++localSaveSeq
   const startKey = entryCompositeKey(detail.value.entry)
   savingLocal.value = true
   errorMsg.value = null
@@ -310,7 +326,11 @@ async function saveLocalEdit(organizeAfterSave = false, advanceNext = false): Pr
       envelope,
       organizeAfterSave,
     })
-    if (seq !== saveSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
+    if (
+      seq !== localSaveSeq ||
+      !detail.value ||
+      entryCompositeKey(detail.value.entry) !== startKey
+    ) {
       return
     }
     lastEntryKey = entryCompositeKey(updated.entry)
@@ -328,11 +348,11 @@ async function saveLocalEdit(organizeAfterSave = false, advanceNext = false): Pr
       await scrapeStore.stepInspectingFile(1)
     }
   } catch (err) {
-    if (seq === saveSeq) {
+    if (seq === localSaveSeq) {
       errorMsg.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
-    if (seq === saveSeq) {
+    if (seq === localSaveSeq) {
       savingLocal.value = false
     }
   }
@@ -383,7 +403,7 @@ async function handleApplyAndSave(
   opts?: CandidateApplyOptions,
 ): Promise<void> {
   if (!detail.value || !canSaveMetadata.value || saving.value) return
-  const seq = ++saveSeq
+  const seq = ++applySaveSeq
   const startKey = entryCompositeKey(detail.value.entry)
   saving.value = true
   errorMsg.value = null
@@ -406,7 +426,11 @@ async function handleApplyAndSave(
     applyForm.pendingCoverUrl.value = null
     applyForm.pendingBackdropUrl.value = null
 
-    if (seq !== saveSeq || !detail.value || entryCompositeKey(detail.value.entry) !== startKey) {
+    if (
+      seq !== applySaveSeq ||
+      !detail.value ||
+      entryCompositeKey(detail.value.entry) !== startKey
+    ) {
       return
     }
     lastEntryKey = entryCompositeKey(updated.entry)
@@ -424,11 +448,11 @@ async function handleApplyAndSave(
       await scrapeStore.stepInspectingFile(1)
     }
   } catch (err) {
-    if (seq === saveSeq) {
+    if (seq === applySaveSeq) {
       errorMsg.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
-    if (seq === saveSeq) {
+    if (seq === applySaveSeq) {
       saving.value = false
     }
   }
@@ -486,7 +510,7 @@ onMounted(() => {
   })
 })
 onBeforeUnmount(() => {
-  saveSeq += 1
+  invalidateEntryAsyncOps()
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', handleResize)
   inspectorStore.registerWorkbenchGuard(null)

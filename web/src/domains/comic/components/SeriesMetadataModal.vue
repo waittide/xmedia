@@ -37,8 +37,9 @@ const showAdvanced = ref(false)
 const saving = ref(false)
 
 watch(
-  () => [props.open, props.series] as const,
-  ([isOpen, s]) => {
+  [() => props.open, () => props.series?.id],
+  ([isOpen]) => {
+    const s = props.series
     if (isOpen && s) {
       title.value = s.title
       altTitles.value = s.alt_titles.join(', ')

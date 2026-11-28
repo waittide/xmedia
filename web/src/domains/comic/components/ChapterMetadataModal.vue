@@ -27,8 +27,9 @@ const summary = ref('')
 const saving = ref(false)
 
 watch(
-  () => [props.open, props.chapter] as const,
-  ([isOpen, ch]) => {
+  [() => props.open, () => props.chapter?.id],
+  ([isOpen]) => {
+    const ch = props.chapter
     if (isOpen && ch) {
       kind.value = ch.kind
       number.value = String(ch.number)

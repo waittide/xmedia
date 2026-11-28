@@ -72,7 +72,7 @@ function onCompactViewportChange(ev: MediaQueryListEvent): void {
 }
 
 watch(
-  () => [authStore.isAuthenticated, authStore.user?.id] as const,
+  [() => authStore.isAuthenticated, () => authStore.user?.id],
   ([isAuth]) => {
     if (isAuth) {
       void backgroundDownloads.refreshAll()
@@ -82,7 +82,7 @@ watch(
 )
 
 watch(
-  () => [route.path, domainStore.activeDomain] as const,
+  [() => route.path, () => domainStore.activeDomain],
   () => {
     if (mainScrollRef.value) {
       mainScrollRef.value.scrollTop = 0

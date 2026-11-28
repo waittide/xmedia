@@ -141,7 +141,12 @@ async function loadVideoContext(): Promise<void> {
 }
 
 watch(
-  () => [props.open, props.entries.length, primaryEntry.value?.rel_path],
+  [
+    () => props.open,
+    () => props.entries.length,
+    () => primaryEntry.value?.root_id,
+    () => primaryEntry.value?.rel_path,
+  ],
   ([isOpen]) => {
     if (!isOpen) {
       videoLoadSeq += 1

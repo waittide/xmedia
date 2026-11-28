@@ -355,7 +355,7 @@ export function useBookEditorDocument(opts: UseBookEditorDocumentOptions) {
   }
 
   watch(
-    () => [opts.open.value, opts.entry.value?.rel_path] as const,
+    [() => opts.open.value, () => opts.entry.value?.root_id, () => opts.entry.value?.rel_path],
     ([isOpen]) => {
       if (isOpen && opts.entry.value) {
         opts.deleteSourceTxt.value = false
