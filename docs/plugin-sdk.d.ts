@@ -123,7 +123,7 @@ export interface PluginSettingOption {
   value: string;
 }
 
-export interface PluginSettingField {
+export interface PluginLeafSettingField {
   key: string;
   label: string;
   type: "select" | "switch" | "text" | "password";
@@ -133,9 +133,63 @@ export interface PluginSettingField {
   placeholder?: string;
 }
 
+export interface PluginGroupSettingField {
+  key?: string;
+  label: string;
+  type: "group";
+  description?: string;
+  footer?: string;
+  items: PluginLeafSettingField[];
+}
+
+export type PluginSettingField = PluginLeafSettingField | PluginGroupSettingField;
+
+export interface PluginFilterField {
+  key: string;
+  label: string;
+  type: "select" | "sort" | "check";
+  options?: PluginSettingOption[];
+  canAscend?: boolean;
+  canExclude?: boolean;
+  default?: string | boolean | null;
+}
+
 export interface PluginExploreCategory {
   title: string;
   id: string;
+}
+
+export interface PluginHomeSection<T> {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  style?: "banner" | "scroller" | "list";
+  moreCategoryId?: string;
+  items: T[];
+}
+
+export interface PluginResolvedUrl {
+  kind: "item" | "chapter" | "track" | "episode";
+  itemUrl?: string;
+  bookUrl?: string;
+  comicUrl?: string;
+  detailUrl?: string;
+  itemId?: string;
+  trackId?: string;
+  vodId?: string;
+  tocUrl?: string;
+  chapterUrl?: string;
+  playUrl?: string;
+  title?: string;
+  subtitle?: string;
+  author?: string;
+  artist?: string;
+  coverUrl?: string;
+}
+
+export interface PluginMediaRequestModification {
+  url?: string;
+  headers?: Record<string, string>;
 }
 
 export interface PluginProfile {
@@ -166,15 +220,63 @@ export interface PluginOtpSendResult {
   message?: string;
 }
 
+export interface PluginPasswordCaptchaResult {
+  captchaId: string;
+  captchaImage: string;
+  message?: string;
+}
+
 export interface PluginLoginVerifyResult {
   ok?: boolean;
   message?: string;
   profile?: PluginProfile;
 }
 
+export interface PluginOAuthSpec<S extends Record<string, any> = Record<string, any>> {
+  authUrl: string;
+  tokenUrl?: string;
+  clientId: string;
+  clientSecret?: string;
+  scope?: string;
+  pkce?: boolean;
+  extraParams?: Record<string, string>;
+  buildAuthUrl?(
+    ctx: PluginContext<S>,
+    params: {
+      state: string;
+      redirectUri: string;
+      codeChallenge?: string;
+      codeChallengeMethod?: string;
+    }
+  ): string | { url: string; state?: string } | Promise<string | { url: string; state?: string }>;
+  exchange(
+    ctx: PluginContext<S>,
+    params: {
+      code: string;
+      state: string;
+      redirectUri: string;
+      codeVerifier?: string;
+      tokenUrl?: string;
+      clientId: string;
+      clientSecret?: string;
+    }
+  ): PluginLoginVerifyResult | Promise<PluginLoginVerifyResult>;
+}
+
+export type PluginAuthRefreshScope =
+  | "all"
+  | "home"
+  | "explore"
+  | "search"
+  | "detail"
+  | "toc"
+  | "content"
+  | "stream";
+
 export interface PluginAuthSpec<S extends Record<string, any> = Record<string, any>> {
   description?: string;
   cookieHint?: string;
+  refreshes?: Array<PluginAuthRefreshScope | string>;
   qrCode?: {
     create(ctx: PluginContext<S>): PluginQrCreateResult | Promise<PluginQrCreateResult>;
     poll(
@@ -195,14 +297,28 @@ export interface PluginAuthSpec<S extends Record<string, any> = Record<string, a
   password?:
     | ((
         ctx: PluginContext<S>,
-        params: { username: string; password: string }
+        params: {
+          username: string;
+          password: string;
+          captchaId?: string;
+          captchaCode?: string;
+        }
       ) => PluginLoginVerifyResult | Promise<PluginLoginVerifyResult>)
     | {
+        getCaptcha?(
+          ctx: PluginContext<S>
+        ): PluginPasswordCaptchaResult | Promise<PluginPasswordCaptchaResult>;
         login(
           ctx: PluginContext<S>,
-          params: { username: string; password: string }
+          params: {
+            username: string;
+            password: string;
+            captchaId?: string;
+            captchaCode?: string;
+          }
         ): PluginLoginVerifyResult | Promise<PluginLoginVerifyResult>;
       };
+  oauth?: PluginOAuthSpec<S>;
   cookie?:
     | boolean
     | {
@@ -229,10 +345,26 @@ export interface BasePluginManifest<S extends Record<string, any> = Record<strin
   headers?: Record<string, string>;
   mediaHeaders?: Record<string, string>;
   exploreCategories?: PluginExploreCategory[];
+  filters?: PluginFilterField[];
   settings?: PluginSettingField[];
   auth?: PluginAuthSpec<S>;
   enabled?: boolean;
   weight?: number;
+  resolveUrl?(
+    ctx: PluginContext<S>,
+    params: { url: string }
+  ): PluginResolvedUrl | null | Promise<PluginResolvedUrl | null>;
+  modifyMediaRequest?(
+    ctx: PluginContext<S>,
+    params: {
+      url: string;
+      kind: "image" | "cover" | "audio" | "video" | "subtitle" | string;
+    }
+  ):
+    | PluginMediaRequestModification
+    | null
+    | void
+    | Promise<PluginMediaRequestModification | null | void>;
 }
 
 // Music Domain Contracts
@@ -290,15 +422,28 @@ export interface MusicPluginDefinition<S extends Record<string, any> = Record<st
   qualities?: string[];
   search(
     ctx: PluginContext<S>,
-    params: { keyword: string; page: number; limit: number }
-  ): MusicTrackResult[] | { tracks: MusicTrackResult[] } | Promise<MusicTrackResult[] | { tracks: MusicTrackResult[] }>;
+    params: { keyword: string; page: number; limit: number; filters?: Record<string, any> }
+  ):
+    | MusicTrackResult[]
+    | { tracks: MusicTrackResult[] }
+    | Promise<MusicTrackResult[] | { tracks: MusicTrackResult[] }>;
   explore?(
     ctx: PluginContext<S>,
     params: { categoryId: string; page: number; limit: number }
   ):
     | MusicTrackResult[]
     | { tracks: MusicTrackResult[]; categories?: PluginExploreCategory[] }
-    | Promise<MusicTrackResult[] | { tracks: MusicTrackResult[]; categories?: PluginExploreCategory[] }>;
+    | Promise<
+        MusicTrackResult[] | { tracks: MusicTrackResult[]; categories?: PluginExploreCategory[] }
+      >;
+  getHome?(
+    ctx: PluginContext<S>
+  ):
+    | PluginHomeSection<MusicTrackResult>[]
+    | { sections: PluginHomeSection<MusicTrackResult>[] }
+    | Promise<
+        PluginHomeSection<MusicTrackResult>[] | { sections: PluginHomeSection<MusicTrackResult>[] }
+      >;
   getTrackInfo?(
     ctx: PluginContext<S>,
     params: { id: string; trackId: string; detailUrl?: string | null; track: MusicTrackInput }
@@ -353,8 +498,23 @@ export interface BookPluginDefinition<S extends Record<string, any> = Record<str
   domain: "book";
   search(
     ctx: PluginContext<S>,
-    params: { keyword: string; page: number }
+    params: { keyword: string; page: number; filters?: Record<string, any> }
   ): BookSearchItem[] | Promise<BookSearchItem[]>;
+  explore?(
+    ctx: PluginContext<S>,
+    params: { categoryId: string; page: number }
+  ):
+    | BookSearchItem[]
+    | { books: BookSearchItem[]; categories?: PluginExploreCategory[] }
+    | Promise<BookSearchItem[] | { books: BookSearchItem[]; categories?: PluginExploreCategory[] }>;
+  getHome?(
+    ctx: PluginContext<S>
+  ):
+    | PluginHomeSection<BookSearchItem>[]
+    | { sections: PluginHomeSection<BookSearchItem>[] }
+    | Promise<
+        PluginHomeSection<BookSearchItem>[] | { sections: PluginHomeSection<BookSearchItem>[] }
+      >;
   getBookInfo?(
     ctx: PluginContext<S>,
     params: { bookUrl: string; book: Record<string, any> }
@@ -370,7 +530,10 @@ export interface BookPluginDefinition<S extends Record<string, any> = Record<str
       book: Record<string, any>;
       chapter: { index: number; title: string; url: string };
     }
-  ): string | { title?: string; content: string; rawHtml?: string } | Promise<string | { title?: string; content: string; rawHtml?: string }>;
+  ):
+    | string
+    | { title?: string; content: string; rawHtml?: string }
+    | Promise<string | { title?: string; content: string; rawHtml?: string }>;
 }
 
 // Comic Domain Contracts
@@ -405,12 +568,20 @@ export interface ComicPluginDefinition<S extends Record<string, any> = Record<st
   readingDirection?: "ltr" | "rtl" | "vertical" | "webtoon";
   search(
     ctx: PluginContext<S>,
-    params: { keyword: string; page: number }
+    params: { keyword: string; page: number; filters?: Record<string, any> }
   ): ComicSearchItem[] | Promise<ComicSearchItem[]>;
   explore?(
     ctx: PluginContext<S>,
     params: { categoryId: string; page: number }
   ): ComicSearchItem[] | Promise<ComicSearchItem[]>;
+  getHome?(
+    ctx: PluginContext<S>
+  ):
+    | PluginHomeSection<ComicSearchItem>[]
+    | { sections: PluginHomeSection<ComicSearchItem>[] }
+    | Promise<
+        PluginHomeSection<ComicSearchItem>[] | { sections: PluginHomeSection<ComicSearchItem>[] }
+      >;
   getDetail?(
     ctx: PluginContext<S>,
     params: { comicUrl: string; comic: Record<string, any> }
@@ -474,9 +645,9 @@ export interface VideoPluginDefinition<S extends Record<string, any> = Record<st
   extends BasePluginManifest<S> {
   domain: "video";
   getCategories?(ctx: PluginContext<S>): VideoCategoryItem[] | Promise<VideoCategoryItem[]>;
-  search(
+  search?(
     ctx: PluginContext<S>,
-    params: { keyword: string; page: number }
+    params: { keyword: string; page: number; filters?: Record<string, any> }
   ): VideoSearchItem[] | Promise<VideoSearchItem[]>;
   browse?(
     ctx: PluginContext<S>,
@@ -485,6 +656,14 @@ export interface VideoPluginDefinition<S extends Record<string, any> = Record<st
     | VideoSearchItem[]
     | { items: VideoSearchItem[]; total?: number; pageCount?: number }
     | Promise<VideoSearchItem[] | { items: VideoSearchItem[]; total?: number; pageCount?: number }>;
+  getHome?(
+    ctx: PluginContext<S>
+  ):
+    | PluginHomeSection<VideoSearchItem>[]
+    | { sections: PluginHomeSection<VideoSearchItem>[] }
+    | Promise<
+        PluginHomeSection<VideoSearchItem>[] | { sections: PluginHomeSection<VideoSearchItem>[] }
+      >;
   getDetail(
     ctx: PluginContext<S>,
     params: { vodId?: string | null; detailUrl?: string | null }
