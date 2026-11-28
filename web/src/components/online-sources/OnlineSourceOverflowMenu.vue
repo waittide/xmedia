@@ -72,13 +72,9 @@ const { t } = useI18n()
 
       <MdMenuItem
         :icon="LuDownload"
-        :label="
-          source.format === 'js_module'
-            ? t('onlineSources.menu.exportJs')
-            : t('onlineSources.menu.export')
-        "
+        :label="t('onlineSources.menu.exportJs')"
         :href="exportUrl"
-        :download="`${source.name}.${source.format === 'js_module' ? 'js' : 'json'}`"
+        :download="`${source.name}.js`"
       />
 
       <div class="my-1.5 border-t border-on-surface/8" />

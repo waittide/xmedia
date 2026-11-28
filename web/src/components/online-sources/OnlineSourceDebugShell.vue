@@ -73,7 +73,7 @@ const { t } = useI18n()
 const totalDiagnosticsCount = computed(() => {
   if (!props.report) return 0
   const d = props.report.diagnostics
-  return d.logs.length + d.toasts.length + d.browser_urls.length
+  return d.logs.length + d.toasts.length
 })
 
 const modeTabs = computed<MdTabItem<M>[]>(() =>
@@ -370,8 +370,7 @@ const resultMdTabs = computed<MdTabItem<Tab>[]>(() =>
             <div
               v-if="
                 step.diagnostics.logs.length > 0 ||
-                step.diagnostics.toasts.length > 0 ||
-                step.diagnostics.browser_urls.length > 0
+                step.diagnostics.toasts.length > 0
               "
               class="text-label-small mt-2.5 space-y-1.5 rounded-corner-md bg-surface-container-low p-3 font-mono"
             >
@@ -388,13 +387,6 @@ const resultMdTabs = computed<MdTabItem<Tab>[]>(() =>
                 class="whitespace-pre-wrap break-all text-on-surface-variant"
               >
                 [log] {{ log }}
-              </div>
-              <div
-                v-for="(hint, hi) in step.diagnostics.browser_urls"
-                :key="`url-${hi}`"
-                class="break-all text-tertiary"
-              >
-                [browser] {{ hint.title || 'redirect' }}: {{ hint.url }}
               </div>
             </div>
           </div>

@@ -118,10 +118,10 @@ function statusDotTitle(src: OnlineSourceSummaryDto): string {
             {{ source.name }}
           </span>
           <span
-            v-if="source.format === 'js_module'"
+            v-if="source.version"
             class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 font-mono text-on-primary-container"
           >
-            {{ source.version ? `JS v${source.version}` : 'JS' }}
+            v{{ source.version }}
           </span>
           <span
             v-if="source.group_name"

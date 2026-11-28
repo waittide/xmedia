@@ -1,70 +1,41 @@
-<script setup lang="ts" generic="T extends string">
-import { computed } from 'vue'
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import {
   LuCheckCircle2,
-  LuCode2,
   LuCopy,
   LuFlaskConical,
   LuLoader2,
   LuSave,
   LuXCircle,
 } from 'vue-icons-plus/lu'
-import {
-  MdButton,
-  MdDialog,
-  MdSwitch,
-  MdTabs,
-  MdTextField,
-  type MdTabItem,
-} from '@/components/ui'
-import type { EditTabItem, JsModuleEditState } from './useOnlineSourceEdit'
+import { MdButton, MdDialog, MdSwitch, MdTextField } from '@/components/ui'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
   title: string
   subtitle?: string
   domainLabel: string
-  tabs: EditTabItem<T>[]
-  activeTab: T
-  jsonTabId: T
   loading: boolean
   saving: boolean
   loadError: string | null
-  jsonText: string
-  jsonValidation: { valid: boolean; error: string | null }
-  jsModule?: JsModuleEditState
+  codeText: string
+  groupName: string
+  weight: string
+  enabled: boolean
+  codeValidation: { valid: boolean; error: string | null }
 }>()
 
 const emit = defineEmits<{
   close: []
-  'switch-tab': [tab: T]
-  'update:jsonText': [value: string]
-  'mark-json-dirty': []
-  'format-json': []
-  'copy-json': []
+  'update:codeText': [value: string]
+  'update:groupName': [value: string]
+  'update:weight': [value: string]
+  'update:enabled': [value: boolean]
+  'copy-code': []
   save: [openDebugAfter: boolean]
 }>()
 
 const { t } = useI18n()
-
-const mdTabs = computed<MdTabItem[]>(() =>
-  props.tabs.map((tab) => ({
-    value: tab.id,
-    label: tab.label,
-    icon: tab.icon,
-    badge: tab.activeDot ? '•' : undefined,
-  })),
-)
-
-function handleTabUpdate(next: string): void {
-  emit('switch-tab', next as T)
-}
-
-function handleJsonInput(val: string): void {
-  emit('update:jsonText', val)
-  emit('mark-json-dirty')
-}
 </script>
 
 <template>
@@ -76,14 +47,6 @@ function handleJsonInput(val: string): void {
     @close="emit('close')"
   >
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
-      <MdTabs
-        v-if="!jsModule?.active"
-        :model-value="activeTab"
-        :tabs="mdTabs"
-        variant="secondary"
-        @update:model-value="handleTabUpdate"
-      />
-
       <div
         v-if="loading"
         class="text-body-medium flex items-center justify-center gap-2 py-20 text-on-surface-variant"
@@ -100,29 +63,31 @@ function handleJsonInput(val: string): void {
         {{ loadError }}
       </div>
 
-      <div v-else-if="jsModule?.active" class="flex flex-col gap-4 pt-1">
+      <div v-else class="flex flex-col gap-4 pt-1">
         <section class="flex flex-col gap-3.5 rounded-corner-lg bg-surface-container p-4 sm:p-5">
           <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <MdTextField
-              :model-value="jsModule.groupName"
+              :model-value="groupName"
+              name="group_name"
               size="sm"
               :label="t('onlineSources.edit.groupLabel')"
               :placeholder="t('onlineSources.edit.groupPlaceholder')"
-              @update:model-value="jsModule.setGroupName($event)"
+              @update:model-value="emit('update:groupName', $event)"
             />
             <MdTextField
-              :model-value="jsModule.weight"
+              :model-value="weight"
+              name="weight"
               size="sm"
               type="number"
               :label="t('onlineSources.edit.weightLabel')"
-              @update:model-value="jsModule.setWeight($event)"
+              @update:model-value="emit('update:weight', $event)"
             />
           </div>
           <div class="flex items-center gap-4 pt-1">
             <MdSwitch
-              :model-value="jsModule.enabled"
+              :model-value="enabled"
               :label="t('onlineSources.edit.enabledSwitch')"
-              @update:model-value="jsModule.setEnabled($event)"
+              @update:model-value="emit('update:enabled', $event)"
             />
           </div>
         </section>
@@ -134,83 +99,26 @@ function handleJsonInput(val: string): void {
                 {{ t('onlineSources.edit.jsTitle') }}
               </span>
               <span
-                v-if="jsonValidation.valid"
+                v-if="codeValidation.valid"
                 class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-0.5 text-on-success-container"
               >
                 <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
                 <span>ES Module</span>
-              </span>
-            </div>
-
-            <div class="flex items-center gap-2">
-              <MdButton
-                variant="outlined"
-                :icon="LuCopy"
-                @click="emit('copy-json')"
-              >
-                {{ t('onlineSources.edit.copyJsonBtn') }}
-              </MdButton>
-            </div>
-          </div>
-
-          <p
-            v-if="!jsonValidation.valid && jsonValidation.error"
-            role="alert"
-            class="text-body-small text-error"
-          >
-            {{ jsonValidation.error }}
-          </p>
-
-          <MdTextField
-            :model-value="jsonText"
-            multiline
-            :rows="22"
-            :aria-label="t('onlineSources.edit.jsTitle')"
-            :error="!jsonValidation.valid"
-            class="font-mono"
-            @update:model-value="handleJsonInput"
-          />
-        </section>
-      </div>
-
-      <div v-else class="flex flex-col gap-4 pt-1">
-        <section
-          v-if="activeTab === jsonTabId"
-          class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-4"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="text-title-small text-on-surface">
-                {{ t('onlineSources.edit.jsonTitle') }}
-              </span>
-              <span
-                v-if="jsonValidation.valid"
-                class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-0.5 text-on-success-container"
-              >
-                <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{{ t('onlineSources.edit.jsonValid') }}</span>
               </span>
               <span
                 v-else
                 class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-error-container px-2.5 py-0.5 text-on-error-container"
               >
                 <LuXCircle class="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{{ t('onlineSources.edit.jsonInvalid') }}</span>
+                <span>Invalid</span>
               </span>
             </div>
 
             <div class="flex items-center gap-2">
               <MdButton
-                variant="tonal"
-                :icon="LuCode2"
-                @click="emit('format-json')"
-              >
-                {{ t('onlineSources.edit.formatJsonBtn') }}
-              </MdButton>
-              <MdButton
                 variant="outlined"
                 :icon="LuCopy"
-                @click="emit('copy-json')"
+                @click="emit('copy-code')"
               >
                 {{ t('onlineSources.edit.copyJsonBtn') }}
               </MdButton>
@@ -218,49 +126,55 @@ function handleJsonInput(val: string): void {
           </div>
 
           <p
-            v-if="!jsonValidation.valid && jsonValidation.error"
+            v-if="!codeValidation.valid && codeValidation.error"
             role="alert"
             class="text-body-small text-error"
           >
-            {{ jsonValidation.error }}
+            {{ codeValidation.error }}
           </p>
 
           <MdTextField
-            :model-value="jsonText"
+            :model-value="codeText"
             multiline
             :rows="22"
-            :aria-label="t('onlineSources.edit.jsonTitle')"
-            :error="!jsonValidation.valid"
-            class="font-mono"
-            @update:model-value="handleJsonInput"
+            :aria-label="t('onlineSources.edit.jsTitle')"
+            input-class="font-mono text-xs leading-relaxed"
+            @update:model-value="emit('update:codeText', $event)"
           />
         </section>
-
-        <slot v-else />
       </div>
     </div>
 
     <template #footer>
-      <MdButton variant="text" :disabled="props.saving" @click="emit('close')">
-        {{ t('common.cancel') }}
-      </MdButton>
-      <MdButton
-        variant="tonal"
-        :icon="LuFlaskConical"
-        :disabled="props.loading || props.saving || Boolean(props.loadError) || !props.jsonValidation.valid"
-        @click="emit('save', true)"
-      >
-        {{ t('onlineSources.edit.saveAndDebugBtn') }}
-      </MdButton>
-      <MdButton
-        variant="filled"
-        :icon="LuSave"
-        :loading="props.saving"
-        :disabled="props.loading || props.saving || Boolean(props.loadError) || !props.jsonValidation.valid"
-        @click="emit('save', false)"
-      >
-        {{ props.saving ? t('onlineSources.edit.savingBtn') : t('onlineSources.edit.saveBtn') }}
-      </MdButton>
+      <div class="flex w-full flex-wrap items-center justify-end gap-2">
+        <MdButton
+          variant="text"
+          :disabled="saving"
+          @click="emit('close')"
+        >
+          {{ t('common.cancel') }}
+        </MdButton>
+
+        <MdButton
+          variant="tonal"
+          :icon="LuFlaskConical"
+          :loading="saving"
+          :disabled="loading || Boolean(loadError) || !codeValidation.valid"
+          @click="emit('save', true)"
+        >
+          {{ t('onlineSources.edit.saveAndDebugBtn') }}
+        </MdButton>
+
+        <MdButton
+          variant="filled"
+          :icon="LuSave"
+          :loading="saving"
+          :disabled="loading || Boolean(loadError) || !codeValidation.valid"
+          @click="emit('save', false)"
+        >
+          {{ saving ? t('onlineSources.edit.savingBtn') : t('onlineSources.edit.saveBtn') }}
+        </MdButton>
+      </div>
     </template>
   </MdDialog>
 </template>

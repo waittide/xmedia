@@ -6,12 +6,8 @@ import {
   type BaseSourceTestReportDto,
   type BatchSourcesPayload,
   type BatchSourcesReportDto,
-  type BrowserRedirectHint,
   type ExecutionDiagnostics,
   type ImportSourcesReportDto,
-  type LoginActionResponseDto as SharedLoginActionResponseDto,
-  type LoginUiItem,
-  type LoginUiStyle,
   type OnlineSourceManagerAdapter,
   type OnlineSourceSummaryDto,
   type SourceDebugStepDto,
@@ -20,13 +16,7 @@ import { createDomainOnlineItemsApi, type OnlineItemDomain } from '@/sources'
 import type { BookSummaryDto } from './types'
 
 export { isSafeHttpUrl }
-export type {
-  BrowserRedirectHint,
-  ExecutionDiagnostics,
-  LoginUiItem,
-  LoginUiStyle,
-  SourceDebugStepDto,
-}
+export type { ExecutionDiagnostics, SourceDebugStepDto }
 
 export interface TrackedChapterMetaDto {
   index: number
@@ -62,7 +52,6 @@ export type BookSourceSummaryDto = OnlineSourceSummaryDto
 export type ImportBookSourcesReportDto = ImportSourcesReportDto<BookSourceSummaryDto>
 export type BatchBookSourcesPayload = BatchSourcesPayload
 export type BatchBookSourcesReportDto = BatchSourcesReportDto
-export type LoginActionResponseDto = SharedLoginActionResponseDto<BookSourceSummaryDto>
 
 export type SourceTestMode = 'full' | 'search' | 'book_info' | 'toc' | 'content'
 

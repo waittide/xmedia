@@ -6,8 +6,7 @@ import {
   LuCheckCircle2,
   LuChevronDown,
   LuClipboardPaste,
-  LuDownload,
-  LuFileJson,
+  LuFileCode,
   LuFolder,
   LuListChecks,
   LuLoader2,
@@ -53,7 +52,6 @@ const emit = defineEmits<{
   'invert-select': []
   'batch-enable': [enabled: boolean]
   'batch-set-group': []
-  'batch-export': []
   'batch-delete': []
 }>()
 
@@ -125,7 +123,8 @@ function triggerFileImport(): void {
         <input
           ref="fileInputRef"
           type="file"
-          accept=".json,.js,.mjs,application/json,text/javascript"
+          multiple
+          accept=".js,.mjs,text/javascript"
           :aria-label="t('onlineSources.toolbar.importJsonFileOption')"
           class="hidden"
           @change="emit('file-selected', $event)"
@@ -165,7 +164,7 @@ function triggerFileImport(): void {
           />
 
           <MdMenuItem
-            :icon="LuFileJson"
+            :icon="LuFileCode"
             :label="t('onlineSources.toolbar.importJsonFileOption')"
             :title="t('onlineSources.toolbar.uploadFileTitle', { domain: domainLabel })"
             @select="triggerFileImport"
@@ -304,16 +303,6 @@ function triggerFileImport(): void {
         >
           <LuFolder class="h-4 w-4 text-primary" />
           <span>{{ t('onlineSources.toolbar.groupBtn') }}</span>
-        </button>
-
-        <button
-          type="button"
-          :disabled="selectedCount === 0 || batchBusy"
-          class="md-btn md-state bg-surface-container-lowest px-4 text-on-surface disabled:opacity-45"
-          @click="emit('batch-export')"
-        >
-          <LuDownload class="h-4 w-4" />
-          <span>{{ t('onlineSources.toolbar.exportBtn') }}</span>
         </button>
 
         <button

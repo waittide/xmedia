@@ -222,7 +222,7 @@ async function handleImportFromUrl(): Promise<void> {
       mode: 'cors',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      headers: { Accept: 'application/json, text/plain, */*' },
+      headers: { Accept: 'text/javascript, text/plain, */*' },
       signal: controller.signal,
     })
     if (!res.ok) {
@@ -323,10 +323,10 @@ function switchToAdvanced(): void {
               {{ src.name }}
             </span>
             <span
-              v-if="src.format === 'js_module'"
+              v-if="src.version"
               class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 font-mono text-on-primary-container"
             >
-              {{ src.version ? `JS v${src.version}` : 'JS' }}
+              v{{ src.version }}
             </span>
             <span
               class="text-label-small inline-flex shrink-0 items-center gap-1.5 rounded-corner-full px-2 py-0.5"
@@ -380,11 +380,8 @@ function switchToAdvanced(): void {
     :open="loginModalSource !== null"
     :domain-label="domainLabel"
     :source="loginModalSource"
-    :get-source-variable="adapter.getSourceVariable"
-    :run-login-action="adapter.runLoginAction"
     :run-plugin-auth="adapter.runPluginAuth"
     :update-plugin-settings="adapter.updatePluginSettings"
-    :update-source="adapter.updateSource"
     :build-proxy-image-url="adapter.buildProxyImageUrl"
     @close="loginModalSource = null"
     @updated="handleSourceUpdated"
@@ -394,7 +391,7 @@ function switchToAdvanced(): void {
   <input
     ref="fileInputRef"
     type="file"
-    accept=".json,.js,.mjs,application/json,text/javascript"
+    accept=".js,.mjs,text/javascript"
     class="hidden"
     @change="handleFileSelected"
   />

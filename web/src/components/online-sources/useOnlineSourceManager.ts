@@ -415,41 +415,6 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     }
   }
 
-  async function handleBatchExport(): Promise<void> {
-    const ids = Array.from(selectedIds.value)
-    if (ids.length === 0 || batchBusy.value) return
-    batchBusy.value = true
-    try {
-      const exported = await adapterProp.value.exportSourcesBatch(ids)
-      const blob = new Blob([exported.content], {
-        type: exported.mimeType,
-      })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      try {
-        link.href = url
-        link.download = `${adapterProp.value.exportFilePrefix}-${exported.count}.${exported.extension}`
-        document.body.appendChild(link)
-        link.click()
-      } finally {
-        link.remove()
-        setTimeout(() => {
-          URL.revokeObjectURL(url)
-        }, 1000)
-      }
-      snackbar.show({
-        message: t('onlineSources.messages.batchExported', {
-          count: exported.count,
-          domain: domainLabel.value,
-        }),
-      })
-    } catch (err) {
-      snackbar.show({ message: extractApiError(err), tone: 'error' })
-    } finally {
-      batchBusy.value = false
-    }
-  }
-
   async function handleBatchDelete(): Promise<void> {
     const ids = Array.from(selectedIds.value)
     if (ids.length === 0 || batchBusy.value) return
@@ -507,16 +472,40 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
 
   async function handleFileSelected(ev: Event): Promise<void> {
     const input = ev.target as HTMLInputElement
-    const file = input.files?.[0]
+    const files = Array.from(input.files ?? [])
     input.value = ''
-    if (!file) return
+    if (files.length === 0) return
+    if (files.length === 1) {
+      try {
+        const text = await files[0]!.text()
+        importJsonText.value = text
+        showImportBox.value = true
+        await handleImportSubmit()
+      } catch (err) {
+        importError.value = extractApiError(err)
+      }
+      return
+    }
+    importing.value = true
+    importError.value = null
     try {
-      const text = await file.text()
-      importJsonText.value = text
-      showImportBox.value = true
-      await handleImportSubmit()
+      const contents = await Promise.all(files.map((f) => f.text()))
+      const report = await adapterProp.value.importSources(contents)
+      snackbar.show({
+        message: t('onlineSources.messages.importSuccess', {
+          domain: domainLabel.value,
+          imported: report.imported_count,
+          updated: report.updated_count,
+        }),
+      })
+      importJsonText.value = ''
+      showImportBox.value = false
+      onRefresh()
     } catch (err) {
       importError.value = extractApiError(err)
+      showImportBox.value = true
+    } finally {
+      importing.value = false
     }
   }
 
@@ -660,7 +649,6 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     handleDragEnd,
     handleBatchEnable,
     handleBatchSetGroup,
-    handleBatchExport,
     handleBatchDelete,
     handleFileSelected,
     handleImportSubmit,

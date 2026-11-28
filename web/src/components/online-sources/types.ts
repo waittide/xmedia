@@ -1,7 +1,6 @@
 import type { MediaKind } from '@/types/api'
 
 export type OnlineDomain = MediaKind
-export type PluginFormat = 'json_rule' | 'js_module'
 
 export interface PluginAuthCapsDto {
   qr_code: boolean
@@ -61,42 +60,14 @@ export interface PluginAuthActionResponseDto<S = OnlineSourceSummaryDto> {
   source: S
 }
 
-export interface BatchExportPayload {
-  content: string
-  extension: 'json' | 'js'
-  mimeType: string
-  count: number
-}
-
-export interface LoginUiStyle {
-  layout_flex_grow?: number | null
-  layout_flex_basis_percent?: number | null
-}
-
-export interface LoginUiItem {
-  name: string
-  /** Supported controls: `text` | `password` | `button` | `image` (`img`) | `qrcode` */
-  type: string
-  action?: string | null
-  url?: string | null
-  style?: LoginUiStyle | null
-}
-
-export interface BrowserRedirectHint {
-  url: string
-  title: string
-}
-
 export interface ExecutionDiagnostics {
   toasts: string[]
   logs: string[]
-  browser_urls: BrowserRedirectHint[]
 }
 
 export interface OnlineSourceSummaryDto {
   id: string
   domain?: OnlineDomain
-  format?: PluginFormat
   version?: string | null
   name: string
   source_url: string
@@ -105,15 +76,9 @@ export interface OnlineSourceSummaryDto {
   check_keyword: string | null
   enabled: boolean
   weight: number
-  source_type: number
-  has_login_url: boolean
-  login_ui: LoginUiItem[]
-  login_info: Record<string, string>
   auth?: PluginAuthCapsDto | null
   settings_schema?: PluginSettingFieldDto[]
   settings_values?: Record<string, unknown>
-  has_variable: boolean
-  variable_preview: string
   cookie_hosts: string[]
   last_test_ok: boolean | null
   last_test_msg: string | null
@@ -134,9 +99,7 @@ export function isContractAuthSupported(auth?: PluginAuthCapsDto | null): boolea
 
 export function hasSourceAuthOrSettings(src: OnlineSourceSummaryDto): boolean {
   return Boolean(
-    src.has_login_url ||
-      src.login_ui.length > 0 ||
-      isContractAuthSupported(src.auth) ||
+    isContractAuthSupported(src.auth) ||
       (src.settings_schema && src.settings_schema.length > 0),
   )
 }
@@ -151,8 +114,7 @@ export interface UpdateSourcePatch {
   enabled?: boolean
   weight?: number
   group_name?: string
-  raw_json?: string
-  variable?: string
+  content?: string
 }
 
 export type BatchSourcesPayload =
@@ -161,12 +123,6 @@ export type BatchSourcesPayload =
 
 export interface BatchSourcesReportDto {
   affected_count: number
-}
-
-export interface LoginActionResponseDto<S = OnlineSourceSummaryDto> {
-  result: string
-  diagnostics: ExecutionDiagnostics
-  source: S
 }
 
 export interface SourceDebugStepDto {
@@ -198,21 +154,13 @@ export interface OnlineSourceManagerAdapter<
   exportFilePrefix: string
   searchRoutePath: string
   listSources: () => Promise<S[]>
-  importSources: (rawJson: string) => Promise<ImportSourcesReportDto<S>>
+  importSources: (rawSource: string | string[]) => Promise<ImportSourcesReportDto<S>>
   reorderSources: (orderedIds: string[]) => Promise<S[]>
   batchSources: (payload: BatchSourcesPayload) => Promise<BatchSourcesReportDto>
-  exportSourcesBatch: (ids: string[]) => Promise<BatchExportPayload>
   updateSource: (id: string, patch: UpdateSourcePatch) => Promise<S>
   deleteSource: (id: string) => Promise<void>
   exportSourceUrl: (id: string) => string
-  fetchSourceJson: (id: string) => Promise<Record<string, unknown>>
   fetchSourceRaw: (id: string) => Promise<string>
-  getSourceVariable: (id: string) => Promise<{ variable: string }>
-  runLoginAction: (
-    id: string,
-    loginInfo: Record<string, string>,
-    action?: string,
-  ) => Promise<LoginActionResponseDto<S>>
   runPluginAuth: (
     id: string,
     payload: PluginAuthActionPayload,

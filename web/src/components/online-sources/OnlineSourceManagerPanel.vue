@@ -62,7 +62,6 @@ const {
   handleDragEnd,
   handleBatchEnable,
   handleBatchSetGroup,
-  handleBatchExport,
   handleBatchDelete,
   handleFileSelected,
   handleImportSubmit,
@@ -128,7 +127,6 @@ function closeDebugSheet(): void {
       @invert-select="invertSelectFiltered"
       @batch-enable="handleBatchEnable"
       @batch-set-group="handleBatchSetGroup"
-      @batch-export="handleBatchExport"
       @batch-delete="handleBatchDelete"
     />
 
@@ -206,11 +204,8 @@ function closeDebugSheet(): void {
       :open="loginModalSource !== null"
       :domain-label="domainLabel"
       :source="loginModalSource"
-      :get-source-variable="adapter.getSourceVariable"
-      :run-login-action="adapter.runLoginAction"
       :run-plugin-auth="adapter.runPluginAuth"
       :update-plugin-settings="adapter.updatePluginSettings"
-      :update-source="adapter.updateSource"
       :build-proxy-image-url="adapter.buildProxyImageUrl"
       @close="loginModalSource = null"
       @updated="handleSourceUpdated"

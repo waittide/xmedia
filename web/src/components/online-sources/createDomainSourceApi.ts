@@ -2,11 +2,9 @@ import { requestJson, requestText, withAuthToken } from '@/api/client'
 import {
   isSafeDataImageUrl,
   isSafeHttpUrl,
-  type BatchExportPayload,
   type BatchSourcesPayload,
   type BatchSourcesReportDto,
   type ImportSourcesReportDto,
-  type LoginActionResponseDto,
   type OnlineDomain,
   type OnlineSourceSummaryDto,
   type PluginAuthActionPayload,
@@ -45,21 +43,13 @@ export function buildDomainProxyImageUrl(
 
 export interface DomainSourceCrudApi<S extends OnlineSourceSummaryDto = OnlineSourceSummaryDto> {
   listSources: () => Promise<S[]>
-  importSources: (rawJson: string) => Promise<ImportSourcesReportDto<S>>
+  importSources: (rawSource: string | string[]) => Promise<ImportSourcesReportDto<S>>
   reorderSources: (orderedIds: string[]) => Promise<S[]>
   batchSources: (payload: BatchSourcesPayload) => Promise<BatchSourcesReportDto>
-  exportSourcesBatch: (ids: string[]) => Promise<BatchExportPayload>
   updateSource: (id: string, patch: UpdateSourcePatch) => Promise<S>
   deleteSource: (id: string) => Promise<void>
   exportSourceUrl: (id: string) => string
-  fetchSourceJson: (id: string) => Promise<Record<string, unknown>>
   fetchSourceRaw: (id: string) => Promise<string>
-  getSourceVariable: (id: string) => Promise<{ variable: string }>
-  runLoginAction: (
-    id: string,
-    loginInfo: Record<string, string>,
-    action?: string,
-  ) => Promise<LoginActionResponseDto<S>>
   runPluginAuth: (
     id: string,
     payload: PluginAuthActionPayload,
@@ -80,10 +70,14 @@ export function createDomainSourceApi<S extends OnlineSourceSummaryDto = OnlineS
   return {
     listSources: (): Promise<S[]> => requestJson(`${base}?${domainQuery}`),
 
-    importSources: (rawJson: string): Promise<ImportSourcesReportDto<S>> =>
+    importSources: (rawSource: string | string[]): Promise<ImportSourcesReportDto<S>> =>
       requestJson(`${base}/import?${domainQuery}`, {
         method: 'POST',
-        body: JSON.stringify({ domain, raw_json: rawJson }),
+        body: JSON.stringify(
+          Array.isArray(rawSource)
+            ? { domain, sources: rawSource }
+            : { domain, content: rawSource },
+        ),
       }),
 
     reorderSources: (orderedIds: string[]): Promise<S[]> =>
@@ -97,33 +91,6 @@ export function createDomainSourceApi<S extends OnlineSourceSummaryDto = OnlineS
         method: 'POST',
         body: JSON.stringify({ domain, ...payload }),
       }),
-
-    exportSourcesBatch: async (ids: string[]): Promise<BatchExportPayload> => {
-      const raw = await requestText(`${base}/export-batch?${domainQuery}`, {
-        method: 'POST',
-        body: JSON.stringify({ domain, ids }),
-      })
-      const trimmed = raw.trim()
-      if (trimmed.startsWith('[')) {
-        try {
-          const parsed = JSON.parse(trimmed) as unknown[]
-          return {
-            content: JSON.stringify(parsed, null, 2),
-            extension: 'json',
-            mimeType: 'application/json;charset=utf-8',
-            count: Array.isArray(parsed) ? parsed.length : ids.length,
-          }
-        } catch {
-          // fall through to raw download
-        }
-      }
-      return {
-        content: raw,
-        extension: 'js',
-        mimeType: 'application/javascript;charset=utf-8',
-        count: ids.length,
-      }
-    },
 
     updateSource: (id: string, patch: UpdateSourcePatch): Promise<S> =>
       requestJson(`${base}/${encodeURIComponent(id)}`, {
@@ -139,24 +106,8 @@ export function createDomainSourceApi<S extends OnlineSourceSummaryDto = OnlineS
     exportSourceUrl: (id: string): string =>
       withAuthToken(`/api/v1${base}/${encodeURIComponent(id)}/export`),
 
-    fetchSourceJson: (id: string): Promise<Record<string, unknown>> =>
-      requestJson(`${base}/${encodeURIComponent(id)}/export`),
-
     fetchSourceRaw: (id: string): Promise<string> =>
       requestText(`${base}/${encodeURIComponent(id)}/export`),
-
-    getSourceVariable: (id: string): Promise<{ variable: string }> =>
-      requestJson(`${base}/${encodeURIComponent(id)}/variable`),
-
-    runLoginAction: (
-      id: string,
-      loginInfo: Record<string, string>,
-      action?: string,
-    ): Promise<LoginActionResponseDto<S>> =>
-      requestJson(`${base}/${encodeURIComponent(id)}/login-action`, {
-        method: 'POST',
-        body: JSON.stringify({ login_info: loginInfo, action: action ?? null }),
-      }),
 
     runPluginAuth: (
       id: string,
