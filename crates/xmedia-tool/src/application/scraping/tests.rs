@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use super::mapping::{
     compute_scrape_confidence, fallback_metadata_from_candidate, filter_scraped_metadata_by_groups,
 };
+use super::search::select_best_provider_candidate;
 use crate::domain::media::{VideoFileMeta, VideoMetaPatch};
 use crate::domain::scraper::{
     AggregateScrapeResponse, MergedScrapedResult, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind,
@@ -164,4 +165,45 @@ fn apply_video_locked_fields_strips_locked_metadata_and_cover() {
     assert_eq!(meta.genres, vec!["Action".to_string()]);
     assert_eq!(meta.year, Some(2025));
     assert!(!apply_cover);
+}
+
+#[test]
+fn select_best_provider_candidate_disambiguates_homonyms_by_year_and_author() {
+    let query = ScrapeQuery {
+        target: Some(ScrapeTargetKind::Movie),
+        keyword: "沙丘".into(),
+        year: Some(1984),
+        artist_or_author: Some("大卫·林奇".into()),
+        ..Default::default()
+    };
+    let candidates = vec![
+        ScrapeCandidate {
+            provider_id: "tmdb".into(),
+            provider_name: "TMDB".into(),
+            external_id: "movie:438631".into(),
+            target: ScrapeTargetKind::Movie,
+            title: "沙丘".into(),
+            subtitle: Some("丹尼斯·维伦纽瓦".into()),
+            year: Some(2021),
+            summary: None,
+            cover_url: None,
+            synced_lyrics: None,
+            plain_lyrics: None,
+        },
+        ScrapeCandidate {
+            provider_id: "tmdb".into(),
+            provider_name: "TMDB".into(),
+            external_id: "movie:841".into(),
+            target: ScrapeTargetKind::Movie,
+            title: "沙丘".into(),
+            subtitle: Some("大卫·林奇".into()),
+            year: Some(1984),
+            summary: None,
+            cover_url: None,
+            synced_lyrics: None,
+            plain_lyrics: None,
+        },
+    ];
+    let picked = select_best_provider_candidate(&candidates, &query).unwrap();
+    assert_eq!(picked.external_id, "movie:841");
 }

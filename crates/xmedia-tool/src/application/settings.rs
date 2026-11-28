@@ -121,6 +121,16 @@ impl ToolSettingsService {
                 "inbox directory cannot overlap xmedia-tool data directory".into(),
             ));
         }
+        if !self.cli_root_prefixes.is_empty()
+            && !self
+                .cli_root_prefixes
+                .iter()
+                .any(|allowed| inbox_dir.starts_with(allowed))
+        {
+            return Err(DomainError::Forbidden(
+                "inbox directory must reside inside configured CLI --root prefixes".into(),
+            ));
+        }
         for r in roots {
             if (target_root_id == Some(r.id) || paths_overlap(&inbox_dir, &r.path))
                 && paths_overlap(&inbox_dir, &r.path)
@@ -236,7 +246,15 @@ impl ToolSettingsService {
         if let Some(prio) = input.scraper_priorities.take() {
             settings.scraper_priorities = prio;
         }
-        if let Some(cfgs) = input.provider_configs.take() {
+        if let Some(mut cfgs) = input.provider_configs.take() {
+            for (prov_id, cfg) in &mut cfgs {
+                let prev_proxy = settings
+                    .provider_configs
+                    .get(prov_id)
+                    .and_then(|p| p.http_proxy.as_deref());
+                cfg.http_proxy =
+                    preserve_masked_proxy_credentials(cfg.http_proxy.take(), prev_proxy);
+            }
             settings.set_provider_overrides(cfgs);
         }
         if let Some(loc) = input.default_scrape_locale.take()
@@ -249,6 +267,11 @@ impl ToolSettingsService {
         }
         if let Some(mut inbox) = input.inbox.take() {
             let clean_path = trim_non_empty_opt(inbox.inbox_path);
+            if self.roots_locked && clean_path != settings.inbox.inbox_path {
+                return Err(DomainError::Forbidden(
+                    "inbox directory is locked by CLI configuration".into(),
+                ));
+            }
             if let Some(ref raw_inbox) = clean_path {
                 self.validate_inbox_directory(raw_inbox, &settings.roots, inbox.target_root_id)?;
             }
@@ -286,7 +309,8 @@ fn apply_credentials_update(creds: &mut ProviderCredentials, input: &mut UpdateS
         }
     }
     if let Some(proxy) = input.http_proxy.take() {
-        creds.http_proxy = trim_non_empty_opt(Some(proxy));
+        creds.http_proxy =
+            preserve_masked_proxy_credentials(Some(proxy), creds.http_proxy.as_deref());
     }
     if let Some(enable_adult) = input.enable_adult_scrapers {
         creds.enable_adult_scrapers = enable_adult;
@@ -355,6 +379,43 @@ fn to_public_settings(s: ToolSettings) -> PublicSettingsDto {
         xmedia_webhook_notify_on_scrape: s.xmedia_webhook.notify_on_scrape,
         xmedia_webhook_notify_on_inbox: s.xmedia_webhook.notify_on_inbox,
     }
+}
+
+fn is_masked_credential_placeholder(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower == "***" || lower == "%2a%2a%2a"
+}
+
+fn preserve_masked_proxy_credentials(
+    incoming: Option<String>,
+    existing: Option<&str>,
+) -> Option<String> {
+    let clean = trim_non_empty_opt(incoming)?;
+    let Ok(mut parsed_new) = reqwest::Url::parse(&clean) else {
+        return Some(clean);
+    };
+    let user_masked = is_masked_credential_placeholder(parsed_new.username());
+    let pass_masked = parsed_new
+        .password()
+        .is_some_and(is_masked_credential_placeholder);
+    if !user_masked && !pass_masked {
+        return Some(clean);
+    }
+    if let Some(prev_raw) = existing
+        && let Ok(parsed_old) = reqwest::Url::parse(prev_raw.trim())
+        && parsed_old.scheme() == parsed_new.scheme()
+        && parsed_old.host_str() == parsed_new.host_str()
+        && parsed_old.port_or_known_default() == parsed_new.port_or_known_default()
+    {
+        if user_masked {
+            let _ = parsed_new.set_username(parsed_old.username());
+        }
+        if pass_masked {
+            let _ = parsed_new.set_password(parsed_old.password());
+        }
+        return Some(parsed_new.to_string());
+    }
+    Some(clean)
 }
 
 fn mask_proxy_url(raw: Option<&str>) -> Option<String> {

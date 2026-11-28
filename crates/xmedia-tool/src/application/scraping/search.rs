@@ -22,6 +22,7 @@ use crate::domain::scraper::{
     AggregateScrapeResponse, FieldSourceBadge, ProviderBriefDto, ProviderStatusDto,
     ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
     is_compatible_secondary_source, merge_scraped_by_priority, promote_exact_match_anchor,
+    score_candidate_relevance,
 };
 use crate::domain::workspace::RootId;
 
@@ -264,7 +265,7 @@ impl ScraperCatalogService {
         let mut detail_set = JoinSet::new();
 
         for (order_idx, items) in per_provider.iter().enumerate() {
-            let Some(top_cand) = items.first().cloned() else {
+            let Some(top_cand) = select_best_provider_candidate(items, &query) else {
                 continue;
             };
             let provider = Arc::clone(&selected[order_idx]);
@@ -428,6 +429,66 @@ impl ScraperCatalogService {
         );
         Ok(detail)
     }
+}
+
+pub(super) fn select_best_provider_candidate(
+    items: &[ScrapeCandidate],
+    query: &ScrapeQuery,
+) -> Option<ScrapeCandidate> {
+    if items.is_empty() {
+        return None;
+    }
+    if items.len() == 1 || query.keyword.trim().is_empty() {
+        return items.first().cloned();
+    }
+    let author_hint = query
+        .artist_or_author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let series_hint = query
+        .album_or_series
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+
+    items
+        .iter()
+        .take(5)
+        .enumerate()
+        .max_by_key(|(idx, cand)| {
+            let mut score = score_candidate_relevance(
+                &query.keyword,
+                query.year,
+                &cand.title,
+                cand.subtitle.as_deref(),
+                cand.year,
+                0,
+            );
+            let sub_lower = cand
+                .subtitle
+                .as_deref()
+                .map(str::to_lowercase)
+                .unwrap_or_default();
+            if let Some(ref want_author) = author_hint
+                && !sub_lower.is_empty()
+                && sub_lower.contains(want_author)
+            {
+                score += 240;
+            }
+            if let Some(ref want_series) = series_hint
+                && !sub_lower.is_empty()
+                && sub_lower.contains(want_series)
+            {
+                score += 140;
+            }
+            // Small rank tie-breaker favoring provider's native ordering when relevance ties
+            score -= (*idx as i32) * 15;
+            score
+        })
+        .map(|(_, cand)| cand.clone())
 }
 
 fn interleave_provider_candidates(per_provider: &[Vec<ScrapeCandidate>]) -> Vec<ScrapeCandidate> {

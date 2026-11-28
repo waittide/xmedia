@@ -1,7 +1,7 @@
 mod artwork;
 mod filename;
 mod inspector;
-mod nfo;
+pub(crate) mod nfo;
 
 pub use inspector::VideoNfoInspector;
 

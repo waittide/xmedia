@@ -155,8 +155,14 @@ impl MediaInspectorPort for EpubBookInspector {
             archive
                 .by_name(&parsed.opf_path)
                 .map_err(|_| DomainError::Validation("OPF missing".into()))?
+                .take(8 * 1024 * 1024 + 1)
                 .read_to_end(&mut opf_bytes)
                 .map_err(|e| DomainError::Storage(format!("read OPF error: {e}")))?;
+            if opf_bytes.len() > 8 * 1024 * 1024 {
+                return Err(DomainError::Validation(
+                    "OPF exceeds maximum size limit".into(),
+                ));
+            }
             drop(archive);
 
             let opf_str = String::from_utf8_lossy(&opf_bytes);
@@ -215,13 +221,19 @@ async fn read_book_artwork(path: &Path) -> DomainResult<Option<BinaryPayload>> {
                     .map_err(|e| DomainError::Storage(format!("failed reading epub: {e}")))?;
                 let mut archive = ZipArchive::new(BufReader::new(src_file))
                     .map_err(|e| DomainError::Validation(format!("invalid epub: {e}")))?;
-                let mut entry = archive
+                let entry = archive
                     .by_name(&cover_entry)
                     .map_err(|e| DomainError::Storage(format!("cover missing: {e}")))?;
                 let mut buf = Vec::new();
                 entry
+                    .take(32 * 1024 * 1024 + 1)
                     .read_to_end(&mut buf)
                     .map_err(|e| DomainError::Storage(format!("cover read error: {e}")))?;
+                if buf.len() > 32 * 1024 * 1024 {
+                    return Err(DomainError::Validation(
+                        "cover image exceeds size limit".into(),
+                    ));
+                }
                 let mime = sniff_image_mime(&buf).to_string();
                 return Ok(Some(BinaryPayload {
                     bytes: buf,
@@ -387,8 +399,12 @@ async fn write_book_artwork(path: &Path, bytes: &[u8], mime_type: &str) -> Domai
             archive
                 .by_name(&parsed.opf_path)
                 .map_err(|_| DomainError::Validation("OPF missing".into()))?
+                .take(8 * 1024 * 1024 + 1)
                 .read_to_end(&mut opf_bytes)
                 .map_err(|e| DomainError::Storage(format!("read OPF error: {e}")))?;
+            if opf_bytes.len() > 8 * 1024 * 1024 {
+                return Err(DomainError::Validation("OPF exceeds maximum size limit".into()));
+            }
             drop(archive);
 
             let mut opf_str = String::from_utf8_lossy(&opf_bytes).into_owned();

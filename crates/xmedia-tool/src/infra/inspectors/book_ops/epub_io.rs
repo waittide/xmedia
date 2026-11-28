@@ -73,16 +73,29 @@ pub(crate) fn read_zip_bytes<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
     entry_path: &str,
 ) -> Option<Vec<u8>> {
+    const MAX_EPUB_IO_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
     if let Ok(mut f) = archive.by_name(entry_path) {
         let mut buf = Vec::new();
-        f.read_to_end(&mut buf).ok()?;
+        f.by_ref()
+            .take(MAX_EPUB_IO_ENTRY_BYTES + 1)
+            .read_to_end(&mut buf)
+            .ok()?;
+        if (buf.len() as u64) > MAX_EPUB_IO_ENTRY_BYTES {
+            return None;
+        }
         return Some(buf);
     }
     if entry_path.contains('%') {
         let decoded = percent_decode_path(entry_path);
         if let Ok(mut f) = archive.by_name(&decoded) {
             let mut buf = Vec::new();
-            f.read_to_end(&mut buf).ok()?;
+            f.by_ref()
+                .take(MAX_EPUB_IO_ENTRY_BYTES + 1)
+                .read_to_end(&mut buf)
+                .ok()?;
+            if (buf.len() as u64) > MAX_EPUB_IO_ENTRY_BYTES {
+                return None;
+            }
             return Some(buf);
         }
     }

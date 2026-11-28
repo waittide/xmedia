@@ -119,7 +119,8 @@ pub fn rewrite_epub_entries_stream<R: Read + Seek, W: Write + Seek>(
         .map_err(|e| FormatError::Io(format!("epub finish error: {e}")))
 }
 
-/// Atomically rewrites an EPUB file on disk via a sibling temporary file.
+/// Atomically rewrites an EPUB file on disk via a sibling temporary file with `.xmedia-bak`
+/// rollback protection and post-write ZipArchive verification.
 pub fn rewrite_epub_file_entries(
     epub_path: &Path,
     replacements: Vec<(String, Vec<u8>)>,
@@ -130,7 +131,9 @@ pub fn rewrite_epub_file_entries(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("book.epub");
-    let staging = parent.join(format!(".{stem}.{}.tmp", Uuid::now_v7().simple()));
+    let nonce = Uuid::now_v7().simple();
+    let staging = parent.join(format!(".{stem}.{nonce}.tmp"));
+    let bak_path = parent.join(format!(".{stem}.{nonce}.xmedia-bak"));
 
     let write_res = (|| -> FormatResult<()> {
         let src_file = File::open(epub_path)?;
@@ -145,6 +148,14 @@ pub fn rewrite_epub_file_entries(
             .into_inner()
             .map_err(|e| FormatError::Io(format!("epub flush error: {e}")))?;
         inner.sync_all()?;
+
+        let verify_file = File::open(&staging)?;
+        let mut verify_zip = ZipArchive::new(BufReader::new(verify_file)).map_err(|e| {
+            FormatError::Validation(format!("staged epub failed post-write verification: {e}"))
+        })?;
+        verify_zip.by_name("mimetype").map_err(|e| {
+            FormatError::Validation(format!("staged epub missing mimetype entry: {e}"))
+        })?;
         Ok(())
     })();
 
@@ -152,12 +163,28 @@ pub fn rewrite_epub_file_entries(
         let _ = std::fs::remove_file(&staging);
         return Err(err);
     }
+
+    if let Ok(meta) = std::fs::metadata(epub_path) {
+        let _ = std::fs::set_permissions(&staging, meta.permissions());
+    }
+
+    let had_bak = epub_path.is_file() && std::fs::copy(epub_path, &bak_path).is_ok();
+
     if let Err(err) = std::fs::rename(&staging, epub_path) {
         let _ = std::fs::remove_file(&staging);
+        if had_bak && !epub_path.exists() {
+            let _ = std::fs::rename(&bak_path, epub_path);
+        } else if had_bak {
+            let _ = std::fs::remove_file(&bak_path);
+        }
         return Err(FormatError::Io(format!(
             "failed committing staged epub '{}': {err}",
             epub_path.display()
         )));
+    }
+
+    if had_bak {
+        let _ = std::fs::remove_file(&bak_path);
     }
     Ok(())
 }

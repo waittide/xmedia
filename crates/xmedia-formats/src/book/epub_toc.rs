@@ -5,7 +5,7 @@ use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
 
 use super::BookTocEntry;
-use crate::common::{normalize_zip_path, xml_attr_value};
+use crate::common::{append_xml_ref, normalize_zip_path, xml_attr_value};
 
 fn decode_xml_text(raw: &str) -> String {
     unescape(raw)
@@ -16,7 +16,6 @@ fn decode_xml_text(raw: &str) -> String {
 pub fn parse_ncx_toc(ncx_xml: &[u8], ncx_dir: &Path) -> Vec<BookTocEntry> {
     let xml_str = String::from_utf8_lossy(ncx_xml);
     let mut reader = Reader::from_str(&xml_str);
-    reader.config_mut().trim_text(true);
     let mut items = Vec::new();
     let mut depth: u8 = 0;
     let mut in_text = false;
@@ -58,6 +57,12 @@ pub fn parse_ncx_toc(ncx_xml: &[u8], ncx_dir: &Path) -> Vec<BookTocEntry> {
             }
             Ok(Event::Text(ref t)) if in_text => {
                 current_title.push_str(&decode_xml_text(t));
+            }
+            Ok(Event::GeneralRef(ref r)) if in_text => {
+                append_xml_ref(&mut current_title, r);
+            }
+            Ok(Event::CData(ref c)) if in_text => {
+                current_title.push_str(c.as_ref());
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
                 "text" | "content" => {
@@ -106,7 +111,6 @@ fn is_toc_nav(e: &BytesStart<'_>) -> bool {
 pub fn parse_nav_xhtml_toc(nav_xml: &[u8], nav_dir: &Path) -> Vec<BookTocEntry> {
     let xml_str = String::from_utf8_lossy(nav_xml);
     let mut reader = Reader::from_str(&xml_str);
-    reader.config_mut().trim_text(true);
 
     let mut preferred_toc: Vec<BookTocEntry> = Vec::new();
     let mut fallback_toc: Vec<BookTocEntry> = Vec::new();
@@ -146,6 +150,12 @@ pub fn parse_nav_xhtml_toc(nav_xml: &[u8], nav_dir: &Path) -> Vec<BookTocEntry> 
             },
             Ok(Event::Text(ref t)) if active_href.is_some() || active_span_heading => {
                 active_text.push_str(&decode_xml_text(t));
+            }
+            Ok(Event::GeneralRef(ref r)) if active_href.is_some() || active_span_heading => {
+                append_xml_ref(&mut active_text, r);
+            }
+            Ok(Event::CData(ref c)) if active_href.is_some() || active_span_heading => {
+                active_text.push_str(c.as_ref());
             }
             Ok(Event::End(ref e)) => match e.local_name().as_ref() {
                 "a" if nav_depth > 0 => {
@@ -209,5 +219,29 @@ pub fn parse_nav_xhtml_toc(nav_xml: &[u8], nav_dir: &Path) -> Vec<BookTocEntry> 
         preferred_toc
     } else {
         fallback_toc
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ncx_and_nav_toc_preserve_xml_general_entities_and_char_refs() {
+        let ncx = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <ncx><navMap>
+          <navPoint id="n1"><navLabel><text>Part 1 &amp; 2 &#x2014; Intro</text></navLabel><content src="c1.xhtml"/></navPoint>
+        </navMap></ncx>"#;
+        let ncx_entries = parse_ncx_toc(ncx, Path::new("OEBPS"));
+        assert_eq!(ncx_entries.len(), 1);
+        assert_eq!(ncx_entries[0].title, "Part 1 & 2 — Intro");
+
+        let nav = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <html><body><nav epub:type="toc"><ol>
+          <li><a href="c1.xhtml">Q&amp;A &#8212; &quot;Prologue&quot;</a></li>
+        </ol></nav></body></html>"#;
+        let nav_entries = parse_nav_xhtml_toc(nav, Path::new("OEBPS"));
+        assert_eq!(nav_entries.len(), 1);
+        assert_eq!(nav_entries[0].title, "Q&A — \"Prologue\"");
     }
 }

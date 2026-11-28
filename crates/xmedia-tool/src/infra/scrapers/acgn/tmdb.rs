@@ -167,15 +167,32 @@ fn parse_year(date_opt: Option<&str>) -> Option<i32> {
         .filter(|&y| y > 1880)
 }
 
-/// Parses `"209867:S1E3"` -> `("209867", Some((1, 3)))` or `"209867"` -> `("209867", None)`.
+/// Parses `"tv:209867:S1E3"` / `"209867:S1E3"` -> `("209867", Some((1, 3)))` or `"movie:603"` / `"603"` -> `("603", None)`.
+#[cfg(test)]
 pub(crate) fn parse_tmdb_external_id(raw: &str) -> (&str, Option<(u32, u32)>) {
-    if let Some((base, se_part)) = raw.trim().split_once(":S")
+    let (_, base, se) = parse_tmdb_namespaced_id(raw, ScrapeTargetKind::Movie);
+    (base, se)
+}
+
+pub(crate) fn parse_tmdb_namespaced_id(
+    raw: &str,
+    default_target: ScrapeTargetKind,
+) -> (ScrapeTargetKind, &str, Option<(u32, u32)>) {
+    let trimmed = raw.trim();
+    let (resolved_target, body) = if let Some(rest) = trimmed.strip_prefix("tv:") {
+        (ScrapeTargetKind::TvShow, rest.trim())
+    } else if let Some(rest) = trimmed.strip_prefix("movie:") {
+        (ScrapeTargetKind::Movie, rest.trim())
+    } else {
+        (default_target, trimmed)
+    };
+    if let Some((base, se_part)) = body.split_once(":S")
         && let Some((s_str, e_str)) = se_part.split_once('E')
         && let (Ok(s), Ok(e)) = (s_str.parse::<u32>(), e_str.parse::<u32>())
     {
-        return (base, Some((s, e)));
+        return (ScrapeTargetKind::TvShow, base, Some((s, e)));
     }
-    (raw.trim(), None)
+    (resolved_target, body, None)
 }
 
 pub(crate) fn map_tmdb_hit_to_candidate(
@@ -199,8 +216,9 @@ pub(crate) fn map_tmdb_hit_to_candidate(
     }
 
     let external_id = match (target, season_ep) {
-        (ScrapeTargetKind::TvShow, Some((s, e))) => format!("{}:S{s}E{e}", hit.id),
-        _ => hit.id.to_string(),
+        (ScrapeTargetKind::TvShow, Some((s, e))) => format!("tv:{}:S{s}E{e}", hit.id),
+        (ScrapeTargetKind::TvShow, None) => format!("tv:{}", hit.id),
+        _ => format!("movie:{}", hit.id),
     };
     let date_str = hit
         .release_date
@@ -324,6 +342,17 @@ pub(crate) fn map_tmdb_detail(
         parse_year(pub_date.as_deref())
     };
 
+    let mut external_ids = std::collections::BTreeMap::new();
+    external_ids.insert("tmdb".to_string(), detail.id.to_string());
+    external_ids.insert(
+        "tmdb_media".to_string(),
+        if target == ScrapeTargetKind::TvShow {
+            format!("tv:{}", detail.id)
+        } else {
+            format!("movie:{}", detail.id)
+        },
+    );
+
     ScrapedMetadata {
         provider_id: "tmdb".to_string(),
         external_id: detail.id.to_string(),
@@ -350,6 +379,7 @@ pub(crate) fn map_tmdb_detail(
         genres,
         cover_url: poster_url(detail.poster_path.as_deref()),
         backdrop_url: backdrop_url(detail.backdrop_path.as_deref()),
+        external_ids,
         ..Default::default()
     }
 }
@@ -473,14 +503,14 @@ impl ScraperProviderPort for TmdbProvider {
             .filter(|k| !k.trim().is_empty())
             .ok_or_else(|| DomainError::Validation("TMDB API Key is not configured".into()))?;
         let client = build_http_client(creds)?;
-        let (base_id, season_ep) = parse_tmdb_external_id(external_id);
+        let (effective_target, base_id, season_ep) = parse_tmdb_namespaced_id(external_id, target);
         if base_id.is_empty() || !base_id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(DomainError::Validation(format!(
                 "invalid TMDB item id '{base_id}'"
             )));
         }
 
-        let url = if target == ScrapeTargetKind::TvShow {
+        let url = if effective_target == ScrapeTargetKind::TvShow {
             format!("https://api.themoviedb.org/3/tv/{base_id}")
         } else {
             format!("https://api.themoviedb.org/3/movie/{base_id}")
@@ -505,7 +535,7 @@ impl ScraperProviderPort for TmdbProvider {
         let mut season_body: Option<TmdbSeasonBody> = None;
         let mut ep_body: Option<TmdbEpisodeBody> = None;
 
-        if target == ScrapeTargetKind::TvShow {
+        if effective_target == ScrapeTargetKind::TvShow {
             let s = season_ep.map(|(s, _)| s).unwrap_or(1);
             let season_url = format!("https://api.themoviedb.org/3/tv/{base_id}/season/{s}");
             if let Ok(s_resp) = attach_tmdb_auth(client.get(&season_url), api_key)
@@ -540,6 +570,11 @@ impl ScraperProviderPort for TmdbProvider {
             }
         }
 
-        Ok(map_tmdb_detail(detail, target, season_body, ep_body))
+        Ok(map_tmdb_detail(
+            detail,
+            effective_target,
+            season_body,
+            ep_body,
+        ))
     }
 }

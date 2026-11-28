@@ -1,12 +1,94 @@
-use std::io::Write;
+use std::io::{BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
+use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
+use zip::ZipArchive;
 
 use crate::domain::workspace::SHARED_DIR_SIDECAR_FILES;
+
+/// RAII rollback guard holding a sibling `.xmedia-bak` snapshot of an existing file.
+/// Automatically restores `target` if dropped before `commit()` is called.
+pub struct FileRollbackGuard {
+    target: PathBuf,
+    bak_path: PathBuf,
+    active: bool,
+}
+
+impl FileRollbackGuard {
+    pub fn stage(target: &Path) -> DomainResult<Option<Self>> {
+        if !target.is_file() {
+            return Ok(None);
+        }
+        let parent = target.parent().ok_or_else(|| {
+            DomainError::Storage(format!("target path '{}' has no parent", target.display()))
+        })?;
+        let fname = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("media");
+        let bak_path = parent.join(format!(".{fname}.{}.xmedia-bak", Uuid::now_v7().simple()));
+        std::fs::copy(target, &bak_path).map_err(|e| {
+            DomainError::Storage(format!(
+                "failed creating rollback backup for '{}': {e}",
+                target.display()
+            ))
+        })?;
+        if let Ok(bak_file) = std::fs::File::open(&bak_path) {
+            let _ = bak_file.sync_all();
+        }
+        Ok(Some(Self {
+            target: target.to_path_buf(),
+            bak_path,
+            active: true,
+        }))
+    }
+
+    pub fn commit(mut self) {
+        self.active = false;
+        let _ = std::fs::remove_file(&self.bak_path);
+    }
+}
+
+impl Drop for FileRollbackGuard {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if self.bak_path.is_file() {
+            let _ = std::fs::rename(&self.bak_path, &self.target);
+        }
+    }
+}
+
+fn verify_staged_media_integrity(target: &Path, staging: &Path) -> DomainResult<()> {
+    let ext = target
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if matches!(ext.as_str(), "epub" | "cbz" | "zip") {
+        let f = std::fs::File::open(staging).map_err(|e| {
+            DomainError::Storage(format!("failed opening staged archive for verify: {e}"))
+        })?;
+        let archive = ZipArchive::new(BufReader::new(f)).map_err(|e| {
+            DomainError::Validation(format!(
+                "staged archive '{}' failed post-write integrity check: {e}",
+                target.display()
+            ))
+        })?;
+        if archive.is_empty() {
+            return Err(DomainError::Validation(format!(
+                "staged archive '{}' is unexpectedly empty",
+                target.display()
+            )));
+        }
+    }
+    Ok(())
+}
 
 fn apply_target_permissions(target: &Path, staging: &Path) {
     if let Ok(meta) = std::fs::metadata(target) {
@@ -119,14 +201,19 @@ where
     let reopened = std::fs::File::open(tmp.path())
         .map_err(|e| DomainError::Storage(format!("failed reopening staging file: {e}")))?;
     let _ = reopened.sync_all();
+    verify_staged_media_integrity(target, tmp.path())?;
     apply_target_permissions(target, tmp.path());
 
+    let rollback = FileRollbackGuard::stage(target)?;
     tmp.persist(target).map_err(|e| {
         DomainError::Storage(format!(
             "failed atomically replacing '{}': {e}",
             target.display()
         ))
     })?;
+    if let Some(guard) = rollback {
+        guard.commit();
+    }
     Ok(())
 }
 
@@ -157,14 +244,19 @@ where
     let reopened = std::fs::File::open(tmp.path())
         .map_err(|e| DomainError::Storage(format!("failed reopening staging file: {e}")))?;
     let _ = reopened.sync_all();
+    verify_staged_media_integrity(target, tmp.path())?;
     apply_target_permissions(target, tmp.path());
 
+    let rollback = FileRollbackGuard::stage(target)?;
     tmp.persist(target).map_err(|e| {
         DomainError::Storage(format!(
             "failed atomically replacing '{}': {e}",
             target.display()
         ))
     })?;
+    if let Some(guard) = rollback {
+        guard.commit();
+    }
     Ok(())
 }
 
@@ -300,5 +392,33 @@ pub fn cleanup_empty_parent_dirs(start_dir: &Path, stop_at_root: &Path) {
         } else {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rollback_guard_restores_original_file_on_drop_and_rejects_corrupt_cbz() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("chapter.txt");
+        std::fs::write(&target, b"original-bytes").unwrap();
+
+        {
+            let _guard = FileRollbackGuard::stage(&target).unwrap();
+            std::fs::write(&target, b"corrupted-partial").unwrap();
+            // dropped without commit() -> restores original-bytes
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), b"original-bytes");
+
+        let cbz = tmp.path().join("broken.cbz");
+        std::fs::write(&cbz, b"keep-me").unwrap();
+        let err = atomic_write_via_temp(&cbz, |staging| {
+            std::fs::write(staging, b"not-a-valid-zip").unwrap();
+            Ok(())
+        });
+        assert!(err.is_err());
+        assert_eq!(std::fs::read(&cbz).unwrap(), b"keep-me");
     }
 }

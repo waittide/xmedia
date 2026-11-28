@@ -69,7 +69,7 @@ fn file_meta_to_nfo_meta(meta: &VideoFileMeta) -> VideoNfoMeta {
     }
 }
 
-pub(super) fn parse_nfo_into(xml_bytes: &[u8], meta: &mut VideoFileMeta) {
+pub(crate) fn parse_nfo_into(xml_bytes: &[u8], meta: &mut VideoFileMeta) {
     let mut nfo = VideoNfoMeta::default();
     if !fmt_parse_nfo(xml_bytes, &mut nfo) {
         return;

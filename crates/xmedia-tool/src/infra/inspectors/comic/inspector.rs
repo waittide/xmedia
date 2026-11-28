@@ -127,13 +127,27 @@ pub(crate) fn read_comic_meta(path: &Path) -> DomainResult<ComicFileMeta> {
         if is_image_entry(&name) {
             page_count += 1;
         } else if lower == "comicinfo.xml" || lower.ends_with("/comicinfo.xml") {
+            const MAX_COMIC_XML_BYTES: u64 = 4 * 1024 * 1024;
             let mut buf = Vec::new();
-            if entry.read_to_end(&mut buf).is_ok() {
+            if entry
+                .by_ref()
+                .take(MAX_COMIC_XML_BYTES + 1)
+                .read_to_end(&mut buf)
+                .is_ok()
+                && (buf.len() as u64) <= MAX_COMIC_XML_BYTES
+            {
                 comic_info_bytes = Some(buf);
             }
         } else if ext == "epub" && opf_bytes.is_none() && lower.ends_with(".opf") {
+            const MAX_COMIC_OPF_BYTES: u64 = 4 * 1024 * 1024;
             let mut buf = Vec::new();
-            if entry.read_to_end(&mut buf).is_ok() {
+            if entry
+                .by_ref()
+                .take(MAX_COMIC_OPF_BYTES + 1)
+                .read_to_end(&mut buf)
+                .is_ok()
+                && (buf.len() as u64) <= MAX_COMIC_OPF_BYTES
+            {
                 opf_bytes = Some(buf);
             }
         }
@@ -184,7 +198,13 @@ fn rewrite_zip_with_replacements(
         let mut preserved_mimetype = false;
         if let Ok(mut mt_entry) = src_archive.by_name("mimetype") {
             let mut mt_bytes = Vec::new();
-            if mt_entry.read_to_end(&mut mt_bytes).is_ok() {
+            if mt_entry
+                .by_ref()
+                .take(257)
+                .read_to_end(&mut mt_bytes)
+                .is_ok()
+                && mt_bytes.len() <= 256
+            {
                 let stored =
                     SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
                 writer

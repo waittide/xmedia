@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use quick_xml::Reader;
 use quick_xml::escape::escape;
 use quick_xml::events::Event;
-use regex::Regex;
+use regex::{NoExpand, Regex};
 
 use super::ParsedBookMeta;
 use crate::common::{append_xml_ref, format_clean_float, xml_attr_value, xml_escape_clean};
@@ -458,7 +458,7 @@ pub fn replace_opf_metadata_block(
 
     block.push_str(&format!("  </{prefix}metadata>"));
     RE_OPF_METADATA_BLOCK
-        .replace(original_opf, block.as_str())
+        .replace(original_opf, NoExpand(block.as_str()))
         .into_owned()
 }
 
@@ -518,18 +518,44 @@ pub fn update_manifest_cover_item(
             if !matched_by_id && !matched_by_href {
                 return tag.to_string();
             }
-            let updated =
-                RE_MANIFEST_HREF.replace(tag, format!("href=\"{}\"", escape(new_href)).as_str());
+            let href_attr = format!("href=\"{}\"", escape(new_href));
+            let updated = RE_MANIFEST_HREF.replace(tag, NoExpand(href_attr.as_str()));
             if RE_MANIFEST_MIME.is_match(&updated) {
+                let mime_attr = format!("media-type=\"{}\"", escape(new_mime));
                 RE_MANIFEST_MIME
-                    .replace(
-                        &updated,
-                        format!("media-type=\"{}\"", escape(new_mime)).as_str(),
-                    )
+                    .replace(&updated, NoExpand(mime_attr.as_str()))
                     .into_owned()
             } else {
                 updated.into_owned()
             }
         })
         .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_opf_metadata_and_manifest_preserve_dollar_signs_without_regex_expansion() {
+        let meta = ParsedBookMeta {
+            title: "Price $100 & $1 Edition ${raw}".into(),
+            description: Some("Save $0 or $20 today".into()),
+            ..Default::default()
+        };
+        let rendered = render_sidecar_opf(&meta);
+        assert!(rendered.contains("Price $100 &amp; $1 Edition ${raw}"));
+        assert!(rendered.contains("Save $0 or $20 today"));
+
+        let manifest =
+            r#"<manifest><item id="cov" href="old.jpg" media-type="image/jpeg"/></manifest>"#;
+        let updated = update_manifest_cover_item(
+            manifest,
+            Some("cov"),
+            "old.jpg",
+            "Images/$1_cover.webp",
+            "image/webp",
+        );
+        assert!(updated.contains("href=\"Images/$1_cover.webp\""));
+    }
 }

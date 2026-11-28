@@ -224,13 +224,61 @@ fn archive_video_jellyfin(input: JellyfinArchiveInput) -> DomainResult<()> {
         }
     } else {
         let tvshow_nfo_path = show_dir.join("tvshow.nfo");
-        if !only_fill_missing || !tvshow_nfo_path.is_file() {
-            let prev_tvshow = std::fs::read(&tvshow_nfo_path)
-                .ok()
-                .or(existing_show_nfo_bytes);
+        let prev_tvshow = std::fs::read(&tvshow_nfo_path)
+            .ok()
+            .or(existing_show_nfo_bytes);
+        if !only_fill_missing {
             let show_plot = scraped.show_summary.as_deref().or(meta.summary.as_deref());
             let tvshow_xml =
                 render_tvshow_nfo_xml_preserving(&meta, show_plot, prev_tvshow.as_deref());
+            atomic_write_bytes(&tvshow_nfo_path, tvshow_xml.as_bytes())?;
+        } else if let Some(ref prev_bytes) = prev_tvshow {
+            let mut merged_show = crate::domain::media::VideoFileMeta::default();
+            crate::infra::inspectors::video::nfo::parse_nfo_into(prev_bytes, &mut merged_show);
+            if merged_show.show_title.is_none() && !merged_show.title.trim().is_empty() {
+                merged_show.show_title = Some(merged_show.title.clone());
+            }
+            if merged_show.show_title.is_none() {
+                merged_show.show_title = meta.show_title.clone();
+            }
+            if merged_show.original_title.is_none() {
+                merged_show.original_title = meta.original_title.clone();
+            }
+            if merged_show.year.is_none() {
+                merged_show.year = meta.year;
+            }
+            if merged_show.rating.is_none() {
+                merged_show.rating = meta.rating;
+            }
+            if merged_show.studio.is_none() {
+                merged_show.studio = meta.studio.clone();
+            }
+            if merged_show.genres.is_empty() {
+                merged_show.genres = meta.genres.clone();
+            }
+            if merged_show.tags.is_empty() {
+                merged_show.tags = meta.tags.clone();
+            }
+            if merged_show.actors.is_empty() {
+                merged_show.actors = meta.actors.clone();
+            }
+            if merged_show.tmdb_id.is_none() {
+                merged_show.tmdb_id = meta.tmdb_id.clone();
+            }
+            if merged_show.bangumi_id.is_none() {
+                merged_show.bangumi_id = meta.bangumi_id.clone();
+            }
+            let effective_plot = merged_show
+                .summary
+                .as_deref()
+                .or(scraped.show_summary.as_deref())
+                .or(meta.summary.as_deref());
+            let tvshow_xml =
+                render_tvshow_nfo_xml_preserving(&merged_show, effective_plot, Some(prev_bytes));
+            atomic_write_bytes(&tvshow_nfo_path, tvshow_xml.as_bytes())?;
+        } else {
+            let show_plot = scraped.show_summary.as_deref().or(meta.summary.as_deref());
+            let tvshow_xml = render_tvshow_nfo_xml_preserving(&meta, show_plot, None);
             atomic_write_bytes(&tvshow_nfo_path, tvshow_xml.as_bytes())?;
         }
 

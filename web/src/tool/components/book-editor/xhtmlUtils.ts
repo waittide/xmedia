@@ -110,6 +110,7 @@ const ALLOWED_ATTRS = new Set([
   'class',
   'id',
   'href',
+  'xlink:href',
   'src',
   'alt',
   'title',
@@ -124,6 +125,27 @@ const ALLOWED_ATTRS = new Set([
   'rowspan',
   'width',
   'height',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'd',
+  'points',
+  'fill',
+  'stroke',
+  'stroke-width',
+  'transform',
+  'opacity',
+  'role',
+  'aria-label',
+  'aria-hidden',
   'viewBox',
   'preserveAspectRatio',
   'xmlns',
@@ -199,7 +221,9 @@ export function serializeNodeToValidXhtml(node: Node, topLevel = false): string 
     }
     if (tag === 'image' && (lowerName === 'href' || lowerName === 'xlink:href')) {
       const target = origEpubHref || attr.value
-      if (isSafeSerializableUri(target, true)) pushAttr('href', target)
+      if (isSafeSerializableUri(target, true)) {
+        pushAttr(lowerName === 'xlink:href' ? 'xlink:href' : 'href', target)
+      }
       continue
     }
 

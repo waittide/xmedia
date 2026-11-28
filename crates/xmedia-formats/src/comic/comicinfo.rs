@@ -251,8 +251,15 @@ pub fn extract_existing_comic_info_bytes(path: &Path) -> Option<Vec<u8>> {
         };
         let lower = name_raw.to_ascii_lowercase();
         if lower == "comicinfo.xml" || lower.ends_with("/comicinfo.xml") {
+            const MAX_COMICINFO_XML_BYTES: u64 = 4 * 1024 * 1024;
             let mut buf = Vec::new();
-            if entry.read_to_end(&mut buf).is_ok() {
+            if entry
+                .by_ref()
+                .take(MAX_COMICINFO_XML_BYTES + 1)
+                .read_to_end(&mut buf)
+                .is_ok()
+                && (buf.len() as u64) <= MAX_COMICINFO_XML_BYTES
+            {
                 return Some(buf);
             }
         }
