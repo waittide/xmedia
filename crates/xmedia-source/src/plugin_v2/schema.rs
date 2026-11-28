@@ -4,7 +4,13 @@ use serde::{Deserialize, Serialize};
 use xmedia_core::domain::library::MediaKind;
 
 use crate::crud::SourceSummaryDto;
-use crate::model::{ExecutionDiagnostics, default_true};
+use crate::http::{is_forbidden_custom_header, lookup_cookie_in_jar};
+use crate::model::{ConcurrentRateSpec, ExecutionDiagnostics, parse_concurrent_rate};
+use crate::proxy::strip_cross_origin_headers;
+
+fn default_true() -> bool {
+    true
+}
 
 fn default_country_code() -> String {
     "86".to_string()
@@ -87,6 +93,8 @@ pub struct PluginV2Manifest {
     pub check_keyword: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading_direction: Option<String>,
     #[serde(default)]
     pub headers: HashMap<String, String>,
     #[serde(default)]
@@ -197,4 +205,50 @@ pub struct PluginAuthActionResponseDto<S = SourceSummaryDto> {
 #[serde(default)]
 pub struct UpdatePluginSettingsRequest {
     pub values: HashMap<String, serde_json::Value>,
+}
+
+impl PluginV2Manifest {
+    pub fn parse_rate_limit(&self) -> Option<ConcurrentRateSpec> {
+        parse_concurrent_rate(self.rate_limit.as_deref())
+    }
+
+    pub fn default_test_keyword<'a>(&'a self, fallback: &'a str) -> &'a str {
+        self.check_keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback)
+    }
+
+    /// Builds sanitized media/image headers for `target_url`, merging `headers` + `media_headers`
+    /// (`media_headers` takes precedence), stripping forbidden/`Range`/cross-origin headers, and
+    /// attaching matching cookie-jar entries.
+    pub fn build_media_headers_with_cookies(
+        &self,
+        cookies: &HashMap<String, String>,
+        target_url: &str,
+    ) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        for map in [&self.headers, &self.media_headers] {
+            for (k, v) in map {
+                let k_trim = k.trim();
+                if k_trim.is_empty()
+                    || k_trim.eq_ignore_ascii_case("range")
+                    || is_forbidden_custom_header(k_trim)
+                {
+                    continue;
+                }
+                out.retain(|existing: &String, _| !existing.eq_ignore_ascii_case(k_trim));
+                out.insert(k_trim.to_string(), v.clone());
+            }
+        }
+        strip_cross_origin_headers(&mut out, &self.base_url, target_url);
+        if !out.keys().any(|k| k.eq_ignore_ascii_case("cookie")) {
+            let ck = lookup_cookie_in_jar(cookies, target_url);
+            if !ck.is_empty() {
+                out.insert("Cookie".to_string(), ck);
+            }
+        }
+        out
+    }
 }

@@ -150,13 +150,11 @@ pub(crate) struct UserPluginModel {
     #[index]
     pub media_kind: String,
 
-    pub format: String,
     pub name: String,
     pub source_url: String,
     pub group_name: String,
     pub enabled: bool,
     pub weight: i64,
-    pub source_type: i64,
 
     #[column(type = text)]
     pub raw_source: String,

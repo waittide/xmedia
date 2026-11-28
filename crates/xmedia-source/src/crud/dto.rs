@@ -5,17 +5,15 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use xmedia_core::domain::library::MediaKind;
 
-use crate::model::{ExecutionDiagnostics, LoginUiItem, PluginFormat};
+use crate::model::ExecutionDiagnostics;
 use crate::plugin_v2::{PluginAuthCapsDto, PluginSettingFieldDto};
 
 pub const MASKED_SECRET_PLACEHOLDER: &str = "••••••••";
-pub const VARIABLE_PREVIEW_MAX_CHARS: usize = 240;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceSummaryDto {
     pub id: Uuid,
     pub domain: MediaKind,
-    pub format: PluginFormat,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -25,18 +23,12 @@ pub struct SourceSummaryDto {
     pub check_keyword: Option<String>,
     pub enabled: bool,
     pub weight: i64,
-    pub source_type: i64,
-    pub has_login_url: bool,
-    pub login_ui: Vec<LoginUiItem>,
-    pub login_info: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<PluginAuthCapsDto>,
     #[serde(default)]
     pub settings_schema: Vec<PluginSettingFieldDto>,
     #[serde(default)]
     pub settings_values: HashMap<String, serde_json::Value>,
-    pub has_variable: bool,
-    pub variable_preview: String,
     pub cookie_hosts: Vec<String>,
     pub last_test_ok: Option<bool>,
     pub last_test_msg: Option<String>,
@@ -56,9 +48,8 @@ pub struct UpdateSourceInput {
     pub enabled: Option<bool>,
     pub weight: Option<i64>,
     pub group_name: Option<String>,
-    #[serde(alias = "content")]
-    pub raw_json: Option<String>,
-    pub variable: Option<String>,
+    #[serde(alias = "raw_json", alias = "raw_source")]
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -90,12 +81,13 @@ pub struct ListPluginsQuery {
     pub domain: Option<MediaKind>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
 pub struct ImportSourcesRequest {
-    #[serde(default)]
     pub domain: Option<MediaKind>,
-    #[serde(alias = "content")]
-    pub raw_json: String,
+    #[serde(alias = "raw_json", alias = "raw_source")]
+    pub content: Option<String>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -103,32 +95,6 @@ pub struct ReorderSourcesRequest {
     #[serde(default)]
     pub domain: Option<MediaKind>,
     pub ordered_ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ExportSourcesBatchRequest {
-    #[serde(default)]
-    pub domain: Option<MediaKind>,
-    pub ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct LoginActionRequest {
-    #[serde(default)]
-    pub login_info: HashMap<String, String>,
-    pub action: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LoginActionResponseDto<S = SourceSummaryDto> {
-    pub result: String,
-    pub diagnostics: ExecutionDiagnostics,
-    pub source: S,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SourceVariableResponse {
-    pub variable: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,7 +127,6 @@ pub struct SourceTestReportDto<M, P = serde_json::Value> {
 pub fn merge_diagnostics(acc: &mut ExecutionDiagnostics, d: &ExecutionDiagnostics) {
     acc.logs.extend(d.logs.iter().cloned());
     acc.toasts.extend(d.toasts.iter().cloned());
-    acc.browser_urls.extend(d.browser_urls.iter().cloned());
 }
 
 pub fn summarize_steps_outcome(steps: &[SourceTestStepDto]) -> (bool, Option<String>) {

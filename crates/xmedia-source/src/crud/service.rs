@@ -1,11 +1,9 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use jiff::Timestamp;
-use serde::de::DeserializeOwned;
 use uuid::Uuid;
 use xmedia_core::application::online_items::{OnlineSourceDirectory, OnlineSourceInfo};
 use xmedia_core::domain::error::{DomainError, DomainResult};
@@ -14,99 +12,94 @@ use xmedia_core::domain::user::{User, UserId};
 
 use super::dto::{
     BatchSourceAction, BatchSourcesInput, BatchSourcesReportDto, ImportSourcesReportDto,
-    LoginActionResponseDto, MASKED_SECRET_PLACEHOLDER, SourceSummaryDto, UpdateSourceInput,
+    MASKED_SECRET_PLACEHOLDER, SourceSummaryDto, UpdateSourceInput,
 };
 use super::helpers::{
     ParsedSourceSummaryMeta, SourceRecordSnapshot, build_source_summary, compute_reorder_targets,
-    dedup_preserve_order_uuids, format_export_batch_json, merge_login_info_preserving_masked,
-    merge_runtime_state_with_base, parse_json_batch, sync_raw_json_fields,
+    dedup_preserve_order_uuids, merge_runtime_state_with_base,
 };
 use super::repository::{SourceMetadataUpdate, SourceRecord, SourceRepository};
 use crate::concurrency::{AsyncLockMap, weak_lock};
 use crate::http::HttpClientConfig;
-use crate::model::{PluginFormat, SourceCallError, SourceCallOutput, SourceRuntimeState};
+use crate::model::SourceRuntimeState;
 use crate::plugin_v2::{
     PluginAuthActionRequest, PluginAuthActionResponseDto, PluginV2Manifest, PluginV2Runner,
     inspect_js_plugin_manifest, is_js_plugin_source,
 };
 
-/// Adapter connecting a domain-specific plugin specification (`LegadoBookSource`, `ComicSourceSpec`,
-/// `MusicSourceSpec`, `VideoSourceSpec`) to [`SourceCrudService`].
-pub trait SourceSpecAdapter: DeserializeOwned + Send + Sync + 'static {
+/// Adapter connecting a domain-specific Plugin v2 specification to [`SourceCrudService`].
+pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
     /// Media domain to which this plugin specification belongs.
     const MEDIA_KIND: MediaKind;
 
     /// Human-readable label used in validation & not-found messages (e.g. `"书籍插件"`, `"音乐插件"`).
     const ENTITY_LABEL: &'static str;
 
-    /// JSON property key storing the group name inside `raw_json` for rule-mode plugins.
-    const JSON_GROUP_KEY: &'static str;
-
-    /// Returns `true` when a deserialized entry is empty/blank and should be skipped during batch import.
-    fn is_blank(&self) -> bool {
-        self.source_name().trim().is_empty() && self.effective_source_url().trim().is_empty()
-    }
-
-    /// Parses a single JSON object or array into validated `(Spec, raw_json)` pairs.
-    fn parse_batch(raw_json: &str) -> Result<Vec<(Self, String)>, String> {
-        let empty_hint = format!("未解析到有效的{}", Self::ENTITY_LABEL);
-        parse_json_batch(raw_json, Self::ENTITY_LABEL, &empty_hint, Self::is_blank)
-    }
-
     /// Constructs a domain `Spec` from a validated Plugin v2 JS manifest and source code.
-    fn from_v2_manifest(_manifest: PluginV2Manifest, _js_code: String) -> Result<Self, String> {
-        Err(format!(
-            "当前{}暂未启用 JS 模块插件适配",
-            Self::ENTITY_LABEL
-        ))
-    }
+    fn from_v2_manifest(manifest: PluginV2Manifest, js_code: String) -> Result<Self, String>;
 
-    /// Parses a single plugin record (`raw_source` may be a Plugin v2 JS module or a JSON rule object).
+    fn manifest(&self) -> &PluginV2Manifest;
+
+    fn js_code(&self) -> &str;
+
+    /// Parses and validates a single Plugin v2 JS module string.
     fn parse_single(raw_source: &str) -> Result<Self, String> {
-        if is_js_plugin_source(raw_source) {
-            let manifest = inspect_js_plugin_manifest(raw_source)?;
-            if manifest.domain != Self::MEDIA_KIND {
-                return Err(format!(
-                    "插件声明领域 '{}' 与目标领域 '{}' 不匹配",
-                    manifest.domain.as_str(),
-                    Self::MEDIA_KIND.as_str()
-                ));
-            }
-            return Self::from_v2_manifest(manifest, raw_source.to_string());
+        let trimmed = raw_source.trim().trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
+            return Err(format!("{}内容不能为空", Self::ENTITY_LABEL));
         }
-        serde_json::from_str::<Self>(raw_source)
-            .map_err(|e| format!("{} JSON 无效: {e}", Self::ENTITY_LABEL))
+        if !is_js_plugin_source(trimmed) {
+            return Err(format!(
+                "{}仅支持标准 JS 模块插件（export default definePlugin({{ ... }})），不支持 JSON 规则",
+                Self::ENTITY_LABEL
+            ));
+        }
+        let manifest = inspect_js_plugin_manifest(trimmed)?;
+        if manifest.domain != Self::MEDIA_KIND {
+            return Err(format!(
+                "插件声明领域 '{}' 与目标领域 '{}' 不匹配",
+                manifest.domain.as_str(),
+                Self::MEDIA_KIND.as_str()
+            ));
+        }
+        Self::from_v2_manifest(manifest, trimmed.to_string())
     }
 
-    /// Parses either a JSON rule batch or a JS module plugin into `(Spec, raw_source, PluginFormat)` tuples.
-    fn parse_plugin_batch(raw_source: &str) -> Result<Vec<(Self, String, PluginFormat)>, String> {
-        if is_js_plugin_source(raw_source) {
-            let spec = Self::parse_single(raw_source)?;
-            return Ok(vec![(
-                spec,
-                raw_source.trim().to_string(),
-                PluginFormat::JsModule,
-            )]);
-        }
-        Self::parse_batch(raw_source).map(|items| {
-            items
-                .into_iter()
-                .map(|(spec, raw)| (spec, raw, PluginFormat::JsonRule))
-                .collect()
-        })
+    fn source_name(&self) -> &str {
+        &self.manifest().name
     }
 
-    fn source_name(&self) -> &str;
-    fn effective_source_url(&self) -> Cow<'_, str>;
-    fn group_name(&self) -> Option<&str>;
-    fn enabled(&self) -> bool;
-    fn weight(&self) -> i64;
-    fn source_type_code(&self) -> i64;
-    fn summary_meta(&self) -> ParsedSourceSummaryMeta;
+    fn effective_source_url(&self) -> &str {
+        self.manifest().base_url.trim()
+    }
+
+    fn group_name(&self) -> Option<&str> {
+        let g = self.manifest().group.trim();
+        (!g.is_empty()).then_some(g)
+    }
+
+    fn enabled(&self) -> bool {
+        self.manifest().enabled
+    }
+
+    fn weight(&self) -> i64 {
+        self.manifest().weight
+    }
+
+    fn summary_meta(&self) -> ParsedSourceSummaryMeta {
+        let m = self.manifest();
+        ParsedSourceSummaryMeta {
+            version: Some(m.version.clone()),
+            comment: m.description.clone(),
+            check_keyword: m.check_keyword.clone(),
+            auth: Some(m.auth.clone()),
+            settings_schema: m.settings.clone(),
+        }
+    }
 }
 
 /// Generic per-user isolated plugin CRUD, import/export, weight reorder, runtime-state merge, and
-/// login-action application service reusable across all media domains.
+/// contract-auth service reusable across all media domains.
 pub struct SourceCrudService<Spec: SourceSpecAdapter> {
     repo: Arc<dyn SourceRepository>,
     user_import_locks: AsyncLockMap<Uuid>,
@@ -155,7 +148,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
     }
 
     pub fn record_to_summary(rec: &SourceRecord) -> SourceSummaryDto {
-        let meta = Spec::parse_single(&rec.raw_json)
+        let meta = Spec::parse_single(&rec.raw_source)
             .ok()
             .map(|spec| spec.summary_meta())
             .unwrap_or_default();
@@ -164,13 +157,11 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             SourceRecordSnapshot {
                 id: rec.id,
                 domain: Spec::MEDIA_KIND,
-                format: rec.format,
                 name: &rec.name,
                 source_url: &rec.source_url,
                 group_name: &rec.group_name,
                 enabled: rec.enabled,
                 weight: rec.weight,
-                source_type: rec.source_type,
                 runtime_state: &rec.runtime_state,
                 last_test_ok: rec.last_test_ok,
                 last_test_msg: rec.last_test_msg.as_deref(),
@@ -237,27 +228,16 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         Ok(rows.iter().map(Self::record_to_summary).collect())
     }
 
-    pub async fn get_source_variable(&self, actor: &User, id: Uuid) -> DomainResult<String> {
-        let rec = self.load_owned_source(actor, id).await?;
-        Ok(rec.runtime_state.variable)
-    }
-
     pub async fn persist_runtime_state_with_base(
         &self,
         id: Uuid,
         base_state: &SourceRuntimeState,
         new_state: SourceRuntimeState,
-        allow_login_info_override: bool,
     ) -> DomainResult<()> {
         let lock = self.state_lock_for(id);
         let _guard = lock.lock().await;
         let current = self.repo.find_by_id(id).await?.map(|r| r.runtime_state);
-        let merged = merge_runtime_state_with_base(
-            base_state,
-            current,
-            new_state,
-            allow_login_info_override,
-        );
+        let merged = merge_runtime_state_with_base(base_state, current, new_state);
         self.repo
             .update_runtime_state(id, merged, Timestamp::now())
             .await
@@ -276,21 +256,18 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             .await
     }
 
-    /// Creates or upserts a single plugin owned by `actor`.
+    /// Creates or upserts a single JS module plugin owned by `actor`.
     pub async fn create_or_upsert_source(
         &self,
         actor: &User,
         raw_source: &str,
     ) -> DomainResult<SourceSummaryDto> {
         actor.ensure_active()?;
-        let parsed = Spec::parse_plugin_batch(raw_source).map_err(DomainError::Validation)?;
-        if parsed.len() != 1 {
-            return Err(DomainError::Validation(format!(
-                "单条创建仅支持提交 1 条{}",
-                Spec::ENTITY_LABEL
-            )));
-        }
-        let mut report = self.import_parsed_batch(actor.id.0, parsed).await?;
+        let spec = Spec::parse_single(raw_source).map_err(DomainError::Validation)?;
+        let clean = spec.js_code().to_string();
+        let mut report = self
+            .import_parsed_batch(actor.id.0, vec![(spec, clean)])
+            .await?;
         report
             .sources
             .pop()
@@ -302,15 +279,41 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         actor: &User,
         raw_source: &str,
     ) -> DomainResult<ImportSourcesReportDto> {
+        self.import_sources_list(actor, &[raw_source.to_string()])
+            .await
+    }
+
+    pub async fn import_sources_list(
+        &self,
+        actor: &User,
+        raw_sources: &[String],
+    ) -> DomainResult<ImportSourcesReportDto> {
         actor.ensure_active()?;
-        let parsed_batch = Spec::parse_plugin_batch(raw_source).map_err(DomainError::Validation)?;
+        if raw_sources.is_empty() {
+            return Err(DomainError::Validation(format!(
+                "未提供要导入的{}",
+                Spec::ENTITY_LABEL
+            )));
+        }
+        let mut parsed_batch = Vec::with_capacity(raw_sources.len());
+        for (idx, raw) in raw_sources.iter().enumerate() {
+            let spec = Spec::parse_single(raw).map_err(|e| {
+                if raw_sources.len() == 1 {
+                    DomainError::Validation(e)
+                } else {
+                    DomainError::Validation(format!("第 {} 个插件校验失败: {e}", idx + 1))
+                }
+            })?;
+            let clean = spec.js_code().to_string();
+            parsed_batch.push((spec, clean));
+        }
         self.import_parsed_batch(actor.id.0, parsed_batch).await
     }
 
     async fn import_parsed_batch(
         &self,
         user_id: Uuid,
-        parsed_batch: Vec<(Spec, String, PluginFormat)>,
+        parsed_batch: Vec<(Spec, String)>,
     ) -> DomainResult<ImportSourcesReportDto> {
         let user_lock = self.user_import_lock(user_id);
         let _import_guard = user_lock.lock().await;
@@ -326,13 +329,12 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let mut out: Vec<SourceSummaryDto> = Vec::with_capacity(parsed_batch.len());
         let now = Timestamp::now();
 
-        for (src, item_raw, format) in parsed_batch {
+        for (src, item_raw) in parsed_batch {
             let name = src.source_name().trim().to_string();
             let group_name = src.group_name().unwrap_or_default().trim().to_string();
-            let effective_url = src.effective_source_url().into_owned();
+            let effective_url = src.effective_source_url().to_string();
             let enabled = src.enabled();
             let weight = src.weight();
-            let source_type = src.source_type_code();
             let key = (effective_url.clone(), name.clone());
 
             if let Some(existing_rec) = existing_by_key.remove(&key) {
@@ -340,15 +342,12 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
                 let lock = self.state_lock_for(id);
                 let _guard = lock.lock().await;
                 let patch = SourceMetadataUpdate {
-                    format,
                     name: existing_rec.name.clone(),
                     source_url: existing_rec.source_url.clone(),
                     group_name: group_name.clone(),
                     enabled,
                     weight,
-                    source_type,
-                    raw_json: item_raw.clone(),
-                    variable: None,
+                    raw_source: item_raw.clone(),
                     updated_at: now,
                 };
                 if let Some(rec) = self.repo.update_metadata_if_exists(id, patch).await? {
@@ -365,21 +364,17 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
                 }
             }
 
-            let mut rt = SourceRuntimeState::default();
-            rt.ensure_android_id(&format!("{user_id}:{effective_url}"));
             let rec = SourceRecord {
                 id: Uuid::now_v7(),
                 user_id,
                 domain: Spec::MEDIA_KIND,
-                format,
                 name,
                 source_url: effective_url,
                 group_name,
                 enabled,
                 weight,
-                source_type,
-                raw_json: item_raw,
-                runtime_state: rt,
+                raw_source: item_raw,
+                runtime_state: SourceRuntimeState::default(),
                 last_test_ok: None,
                 last_test_msg: None,
                 created_at: now,
@@ -406,16 +401,10 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         input: UpdateSourceInput,
     ) -> DomainResult<SourceSummaryDto> {
         actor.ensure_active()?;
-        let parsed_raw = if let Some(raw) = input.raw_json {
-            let mut batch = Spec::parse_plugin_batch(&raw).map_err(DomainError::Validation)?;
-            if batch.len() != 1 {
-                return Err(DomainError::Validation(format!(
-                    "编辑单条{}时仅支持提交 1 条{}",
-                    Spec::ENTITY_LABEL,
-                    Spec::ENTITY_LABEL
-                )));
-            }
-            Some(batch.remove(0))
+        let parsed_raw = if let Some(raw) = input.content {
+            let spec = Spec::parse_single(&raw).map_err(DomainError::Validation)?;
+            let clean = spec.js_code().to_string();
+            Some((spec, clean))
         } else {
             None
         };
@@ -425,15 +414,13 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let mut rec = self.load_owned_source(actor, id).await?;
         let now = Timestamp::now();
 
-        if let Some((parsed, clean_raw, format)) = parsed_raw {
-            rec.format = format;
+        if let Some((parsed, clean_raw)) = parsed_raw {
             rec.name = parsed.source_name().trim().to_string();
-            rec.source_url = parsed.effective_source_url().into_owned();
+            rec.source_url = parsed.effective_source_url().to_string();
             rec.group_name = parsed.group_name().unwrap_or_default().trim().to_string();
             rec.enabled = parsed.enabled();
             rec.weight = parsed.weight();
-            rec.source_type = parsed.source_type_code();
-            rec.raw_json = clean_raw;
+            rec.raw_source = clean_raw;
         }
         if let Some(en) = input.enabled {
             rec.enabled = en;
@@ -444,28 +431,14 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         if let Some(ref g) = input.group_name {
             rec.group_name = g.trim().to_string();
         }
-        if rec.format == PluginFormat::JsonRule
-            && (input.enabled.is_some() || input.weight.is_some() || input.group_name.is_some())
-        {
-            rec.raw_json = sync_raw_json_fields(
-                &rec.raw_json,
-                input.enabled,
-                input.weight,
-                input.group_name.as_deref(),
-                Spec::JSON_GROUP_KEY,
-            );
-        }
 
         let patch = SourceMetadataUpdate {
-            format: rec.format,
             name: rec.name,
             source_url: rec.source_url,
             group_name: rec.group_name,
             enabled: rec.enabled,
             weight: rec.weight,
-            source_type: rec.source_type,
-            raw_json: rec.raw_json,
-            variable: input.variable,
+            raw_source: rec.raw_source,
             updated_at: now,
         };
         let updated = self
@@ -588,78 +561,9 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         Ok(BatchSourcesReportDto { affected_count })
     }
 
-    pub async fn export_source(
-        &self,
-        actor: &User,
-        id: Uuid,
-    ) -> DomainResult<(String, PluginFormat)> {
+    pub async fn export_source(&self, actor: &User, id: Uuid) -> DomainResult<String> {
         let rec = self.load_owned_source(actor, id).await?;
-        Ok((rec.raw_json, rec.format))
-    }
-
-    pub async fn export_source_json(&self, actor: &User, id: Uuid) -> DomainResult<String> {
-        let (raw, _) = self.export_source(actor, id).await?;
-        Ok(raw)
-    }
-
-    pub async fn export_sources_batch_json(
-        &self,
-        actor: &User,
-        ids: Vec<Uuid>,
-    ) -> DomainResult<String> {
-        let (raw, _) = self.export_sources_batch(actor, ids).await?;
-        Ok(raw)
-    }
-
-    pub async fn export_sources_batch(
-        &self,
-        actor: &User,
-        ids: Vec<Uuid>,
-    ) -> DomainResult<(String, PluginFormat)> {
-        actor.ensure_active()?;
-        if ids.is_empty() {
-            return Err(DomainError::Validation(format!(
-                "请至少选择一条{}",
-                Spec::ENTITY_LABEL
-            )));
-        }
-        let all = self.repo.list_by_user(actor.id.0).await?;
-        let unique_ids = dedup_preserve_order_uuids(ids);
-        let matched: Vec<&SourceRecord> = unique_ids
-            .iter()
-            .filter_map(|id| all.iter().find(|r| &r.id == id))
-            .collect();
-        if matched.is_empty() {
-            return Err(DomainError::NotFound(format!(
-                "未找到可导出的{}",
-                Spec::ENTITY_LABEL
-            )));
-        }
-        let js_count = matched
-            .iter()
-            .filter(|r| r.format == PluginFormat::JsModule || is_js_plugin_source(&r.raw_json))
-            .count();
-        if js_count > 0 {
-            if matched.len() == 1 {
-                return Ok((matched[0].raw_json.clone(), PluginFormat::JsModule));
-            }
-            return Err(DomainError::Validation(
-                "JS 模块插件不支持合并为 JSON 数组，请单条导出为 .js 文件".into(),
-            ));
-        }
-
-        let mut by_id: HashMap<Uuid, &str> = matched
-            .iter()
-            .map(|r| (r.id, r.raw_json.as_str()))
-            .collect();
-        let json = format_export_batch_json(&unique_ids, &mut by_id).map_err(|msg| {
-            if msg.contains("未找到") {
-                DomainError::NotFound(format!("未找到可导出的{}", Spec::ENTITY_LABEL))
-            } else {
-                DomainError::Storage(msg)
-            }
-        })?;
-        Ok((json, PluginFormat::JsonRule))
+        Ok(rec.raw_source)
     }
 
     pub async fn delete_source(&self, actor: &User, id: Uuid) -> DomainResult<()> {
@@ -668,53 +572,6 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let _guard = lock.lock().await;
         let _ = self.load_owned_source(actor, id).await?;
         self.repo.delete(id).await
-    }
-
-    /// Runs a blocking JS login action (`exec_sync`), merges its mutated `SourceRuntimeState`
-    /// atomically against the pre-call base state while preserving masked credentials, and returns
-    /// `LoginActionResponseDto`.
-    pub async fn run_login_action_with<F>(
-        &self,
-        actor: &User,
-        id: Uuid,
-        login_info: HashMap<String, String>,
-        action: Option<String>,
-        exec_sync: F,
-    ) -> DomainResult<LoginActionResponseDto>
-    where
-        F: FnOnce(
-                &Spec,
-                SourceRuntimeState,
-                HashMap<String, String>,
-                Option<&str>,
-            ) -> Result<SourceCallOutput<String>, SourceCallError>
-            + Send
-            + 'static,
-    {
-        let rec = self.load_owned_source(actor, id).await?;
-        let parsed = Spec::parse_single(&rec.raw_json).map_err(DomainError::Validation)?;
-
-        let merged_login =
-            merge_login_info_preserving_masked(&rec.runtime_state.login_info, login_info);
-        let prev_state = rec.runtime_state.clone();
-        let base_state = prev_state.clone();
-
-        let out = tokio::task::spawn_blocking(move || {
-            exec_sync(&parsed, prev_state, merged_login, action.as_deref())
-        })
-        .await
-        .map_err(|e| DomainError::Storage(format!("执行登录脚本线程失败: {e}")))?
-        .map_err(|e| DomainError::Validation(e.message))?;
-
-        self.persist_runtime_state_with_base(id, &base_state, out.state, true)
-            .await?;
-        let refreshed = self.load_owned_source(actor, id).await?;
-
-        Ok(LoginActionResponseDto {
-            result: out.data,
-            diagnostics: out.diagnostics,
-            source: Self::record_to_summary(&refreshed),
-        })
     }
 
     /// Executes a Plugin v2 Contract Auth action (`status`, `qr_create`, `qr_poll`, `otp_send`,
@@ -727,12 +584,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         http_config: HttpClientConfig,
     ) -> DomainResult<PluginAuthActionResponseDto> {
         let rec = self.load_owned_source(actor, id).await?;
-        if rec.format != PluginFormat::JsModule && !is_js_plugin_source(&rec.raw_json) {
-            return Err(DomainError::Validation(
-                "当前插件为传统 JSON 规则格式，请使用 login-action 接口".into(),
-            ));
-        }
-        let js_code = rec.raw_json.clone();
+        let js_code = rec.raw_source.clone();
         let manifest = inspect_js_plugin_manifest(&js_code).map_err(DomainError::Validation)?;
         let prev_state = rec.runtime_state.clone();
         let base_state = prev_state.clone();
@@ -759,7 +611,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
                 .update_runtime_state(id, out.state, Timestamp::now())
                 .await?;
         } else {
-            self.persist_runtime_state_with_base(id, &base_state, out.state, true)
+            self.persist_runtime_state_with_base(id, &base_state, out.state)
                 .await?;
         }
 
@@ -786,7 +638,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         submitted: HashMap<String, serde_json::Value>,
     ) -> DomainResult<SourceSummaryDto> {
         let rec = self.load_owned_source(actor, id).await?;
-        let meta = Spec::parse_single(&rec.raw_json)
+        let meta = Spec::parse_single(&rec.raw_source)
             .map_err(DomainError::Validation)?
             .summary_meta();
         let base_state = rec.runtime_state.clone();
@@ -811,7 +663,7 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             next_state.settings.insert(k, v);
         }
 
-        self.persist_runtime_state_with_base(id, &base_state, next_state, false)
+        self.persist_runtime_state_with_base(id, &base_state, next_state)
             .await?;
         let refreshed = self.load_owned_source(actor, id).await?;
         Ok(Self::record_to_summary(&refreshed))

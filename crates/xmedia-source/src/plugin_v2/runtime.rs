@@ -182,6 +182,7 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                 headers: (p.headers && typeof p.headers === 'object' && !Array.isArray(p.headers)) ? p.headers : {},
                 mediaHeaders: (p.mediaHeaders && typeof p.mediaHeaders === 'object' && !Array.isArray(p.mediaHeaders)) ? p.mediaHeaders : {},
                 qualities: Array.isArray(p.qualities) ? p.qualities.map(String) : [],
+                readingDirection: typeof p.readingDirection === 'string' ? p.readingDirection.trim() : null,
                 exploreCategories: cats,
                 hasSearch: typeof p.search === 'function',
                 hasCategories: typeof p.getCategories === 'function' || cats.length > 0,
@@ -343,6 +344,12 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         description,
         check_keyword,
         rate_limit,
+        reading_direction: obj
+            .get("readingDirection")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string),
         headers,
         media_headers,
         qualities,
@@ -420,7 +427,7 @@ impl PluginV2Runner {
     pub fn call_any_method_sync(
         js_code: &str,
         manifest: &PluginV2Manifest,
-        mut initial_state: SourceRuntimeState,
+        initial_state: SourceRuntimeState,
         http_config: &HttpClientConfig,
         js_timeout: Duration,
         op_timeout: Duration,
@@ -428,7 +435,6 @@ impl PluginV2Runner {
         candidate_paths: &[&[&str]],
         args: &[serde_json::Value],
     ) -> Result<SourceCallOutput<serde_json::Value>, SourceCallError> {
-        initial_state.ensure_android_id(&manifest.base_url);
         let effective_settings =
             build_effective_settings(&manifest.settings, &initial_state.settings);
         let cookies_arc = Arc::new(Mutex::new(initial_state.cookies.clone()));
@@ -453,7 +459,6 @@ impl PluginV2Runner {
             source_url: manifest.base_url.clone(),
             header: header_json,
             enabled_cookie_jar: true,
-            ..Default::default()
         };
         let op_deadline_ms = Arc::new(AtomicU64::new(
             now_mono_ms().saturating_add(op_timeout.as_millis() as u64),
@@ -539,12 +544,11 @@ impl PluginV2Runner {
     pub fn run_auth_action_sync(
         js_code: &str,
         manifest: &PluginV2Manifest,
-        mut initial_state: SourceRuntimeState,
+        initial_state: SourceRuntimeState,
         req: PluginAuthActionRequest,
         http_config: &HttpClientConfig,
         op_timeout: Duration,
     ) -> Result<SourceCallOutput<PluginV2AuthExecResult>, SourceCallError> {
-        initial_state.ensure_android_id(&manifest.base_url);
         let effective_settings =
             build_effective_settings(&manifest.settings, &initial_state.settings);
         let cookies_arc = Arc::new(Mutex::new(initial_state.cookies.clone()));
@@ -569,7 +573,6 @@ impl PluginV2Runner {
             source_url: manifest.base_url.clone(),
             header: header_json,
             enabled_cookie_jar: true,
-            ..Default::default()
         };
         let op_deadline_ms = Arc::new(AtomicU64::new(
             now_mono_ms().saturating_add(op_timeout.as_millis() as u64),
@@ -969,7 +972,6 @@ impl PluginV2Runner {
                     {
                         let mut st = state_arc.lock().unwrap_or_else(|e| e.into_inner());
                         st.cookies.clear();
-                        st.login_info.clear();
                     }
                     Ok(PluginV2AuthExecResult {
                         ok: true,

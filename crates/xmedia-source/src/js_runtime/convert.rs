@@ -2,10 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use rquickjs::context::EvalOptions;
-use rquickjs::{Array, CatchResultExt, Ctx, Function, Object, Value};
+use rquickjs::{CatchResultExt, Ctx, Function, Value};
 
 use crate::model::ExecutionDiagnostics;
-use crate::rule::RuleValue;
 
 pub(super) fn push_diag_log(diag: &Arc<Mutex<ExecutionDiagnostics>>, msg: impl Into<String>) {
     let clean = msg.into();
@@ -54,73 +53,27 @@ pub(super) fn sloppy_eval_options() -> EvalOptions {
     opts
 }
 
-pub(super) fn json_to_js_value<'js>(
-    ctx: &Ctx<'js>,
-    val: &serde_json::Value,
-) -> Result<Value<'js>, String> {
-    match val {
-        serde_json::Value::Null => Ok(Value::new_null(ctx.clone())),
-        serde_json::Value::Bool(b) => Ok(Value::new_bool(ctx.clone(), *b)),
-        serde_json::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                if (i32::MIN as i64..=i32::MAX as i64).contains(&i) {
-                    return Ok(Value::new_int(ctx.clone(), i as i32));
-                }
-                return Ok(Value::new_float(ctx.clone(), i as f64));
-            }
-            if let Some(u) = n.as_u64() {
-                if u <= i32::MAX as u64 {
-                    return Ok(Value::new_int(ctx.clone(), u as i32));
-                }
-                return Ok(Value::new_float(ctx.clone(), u as f64));
-            }
-            Ok(Value::new_float(ctx.clone(), n.as_f64().unwrap_or(0.0)))
-        }
-        serde_json::Value::String(s) => rquickjs::String::from_str(ctx.clone(), s.as_str())
-            .map(Value::from_string)
-            .map_err(|e| format!("转换 JS 字符串失败: {e}")),
-        serde_json::Value::Array(arr) => {
-            let js_arr = Array::new(ctx.clone()).map_err(|e| format!("创建 JS 数组失败: {e}"))?;
-            for (idx, item) in arr.iter().enumerate() {
-                let js_item = json_to_js_value(ctx, item)?;
-                js_arr
-                    .set(idx, js_item)
-                    .map_err(|e| format!("写入 JS 数组元素失败: {e}"))?;
-            }
-            Ok(js_arr.into_value())
-        }
-        serde_json::Value::Object(map) => {
-            let js_obj = Object::new(ctx.clone()).map_err(|e| format!("创建 JS 对象失败: {e}"))?;
-            for (k, v) in map {
-                let js_v = json_to_js_value(ctx, v)?;
-                js_obj
-                    .set(k.as_str(), js_v)
-                    .map_err(|e| format!("写入 JS 对象属性失败: {e}"))?;
-            }
-            Ok(js_obj.into_value())
-        }
-    }
-}
-
-pub(super) fn js_value_to_rule_value<'js>(
+pub(super) fn js_value_to_json_strict<'js>(
     ctx: &Ctx<'js>,
     val: Value<'js>,
-) -> Result<RuleValue, String> {
-    if val.is_undefined() || val.is_null() {
-        return Ok(RuleValue::Text(String::new()));
-    }
-    if let Some(s) = val.as_string() {
-        let rust_str = s.to_string().map_err(|e| e.to_string())?;
-        return Ok(RuleValue::from_raw(rust_str));
+) -> Result<serde_json::Value, String> {
+    if val.is_null() || val.is_undefined() {
+        return Ok(serde_json::Value::Null);
     }
     if let Some(b) = val.as_bool() {
-        return Ok(RuleValue::Text(b.to_string()));
+        return Ok(serde_json::Value::Bool(b));
     }
     if let Some(i) = val.as_int() {
-        return Ok(RuleValue::Text(i.to_string()));
+        return Ok(serde_json::Value::from(i));
     }
     if let Some(f) = val.as_float() {
-        return Ok(RuleValue::Text(f.to_string()));
+        return Ok(serde_json::Number::from_f64(f)
+            .map(serde_json::Value::Number)
+            .unwrap_or(serde_json::Value::Null));
+    }
+    if val.is_string() {
+        let s: String = val.get().map_err(|e| e.to_string())?;
+        return Ok(serde_json::Value::String(s));
     }
 
     let json_obj: rquickjs::Object<'js> = ctx
@@ -136,10 +89,8 @@ pub(super) fn js_value_to_rule_value<'js>(
         .call((val,))
         .catch(ctx)
         .map_err(|e| super::format_caught_js_error("序列化 JS 返回值失败", e))?;
-    if let Some(s) = serialized
-        && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&s)
-    {
-        return Ok(RuleValue::Json(parsed));
+    match serialized {
+        Some(s) => serde_json::from_str(&s).map_err(|e| format!("解析序列化 JSON 失败: {e}")),
+        None => Ok(serde_json::Value::Null),
     }
-    Ok(RuleValue::Text(String::new()))
 }

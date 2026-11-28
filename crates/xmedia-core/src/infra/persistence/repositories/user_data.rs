@@ -551,13 +551,11 @@ impl ToastyUserPluginRepository {
             id: m.id,
             user_id: m.user_id,
             media_kind: MediaKind::parse(&m.media_kind)?,
-            format: m.format,
             name: m.name,
             source_url: m.source_url,
             group_name: m.group_name,
             enabled: m.enabled,
             weight: m.weight,
-            source_type: m.source_type,
             raw_source: m.raw_source,
             runtime_state: m.runtime_state.0,
             last_test_ok: m.last_test_ok,
@@ -633,13 +631,11 @@ impl UserPluginRepository for ToastyUserPluginRepository {
             rec.update()
                 .user_id(row.user_id)
                 .media_kind(row.media_kind.as_str().to_string())
-                .format(row.format.clone())
                 .name(row.name.clone())
                 .source_url(row.source_url.clone())
                 .group_name(row.group_name.clone())
                 .enabled(row.enabled)
                 .weight(row.weight)
-                .source_type(row.source_type)
                 .raw_source(row.raw_source.clone())
                 .runtime_state(toasty::Json(row.runtime_state.clone()))
                 .last_test_ok(row.last_test_ok)
@@ -653,13 +649,11 @@ impl UserPluginRepository for ToastyUserPluginRepository {
                 id: row.id,
                 user_id: row.user_id,
                 media_kind: row.media_kind.as_str().to_string(),
-                format: row.format.clone(),
                 name: row.name.clone(),
                 source_url: row.source_url.clone(),
                 group_name: row.group_name.clone(),
                 enabled: row.enabled,
                 weight: row.weight,
-                source_type: row.source_type,
                 raw_source: row.raw_source.clone(),
                 runtime_state: toasty::Json(row.runtime_state.clone()),
                 last_test_ok: row.last_test_ok,

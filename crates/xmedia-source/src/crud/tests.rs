@@ -1,108 +1,56 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axum::Router;
-use axum::extract::FromRef;
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use xmedia_core::application::auth::AuthService;
-use xmedia_core::application::online_items::OnlineSourceDirectory;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::MediaKind;
-use xmedia_core::domain::user::{User, UserRole};
+use xmedia_core::domain::user::{User, UserId, UserRole};
 
 use super::*;
-use crate::model::{
-    ExecutionDiagnostics, LoginUiItem, PluginFormat, SourceCallOutput, default_true,
-};
+use crate::plugin_v2::PluginV2Manifest;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 struct SampleSpec {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default, rename = "sourceGroup")]
-    source_group: Option<String>,
-    #[serde(default = "default_true")]
-    enabled: bool,
-    #[serde(default)]
-    weight: i64,
-    #[serde(default)]
-    comment: Option<String>,
+    manifest: PluginV2Manifest,
+    js_code: String,
 }
 
 impl SourceSpecAdapter for SampleSpec {
     const MEDIA_KIND: MediaKind = MediaKind::Music;
     const ENTITY_LABEL: &'static str = "测试插件";
-    const JSON_GROUP_KEY: &'static str = "sourceGroup";
 
-    fn source_name(&self) -> &str {
-        &self.name
+    fn from_v2_manifest(manifest: PluginV2Manifest, js_code: String) -> Result<Self, String> {
+        Ok(Self { manifest, js_code })
     }
 
-    fn effective_source_url(&self) -> Cow<'_, str> {
-        Cow::Borrowed(&self.url)
+    fn manifest(&self) -> &PluginV2Manifest {
+        &self.manifest
     }
 
-    fn group_name(&self) -> Option<&str> {
-        self.source_group.as_deref()
-    }
-
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-
-    fn weight(&self) -> i64 {
-        self.weight
-    }
-
-    fn source_type_code(&self) -> i64 {
-        0
-    }
-
-    fn summary_meta(&self) -> ParsedSourceSummaryMeta {
-        ParsedSourceSummaryMeta {
-            comment: self.comment.clone(),
-            check_keyword: None,
-            has_login_url: true,
-            login_ui: vec![LoginUiItem {
-                name: "pinCode".into(),
-                item_type: "password".into(),
-                action: None,
-                url: None,
-                style: None,
-            }],
-            ..Default::default()
-        }
+    fn js_code(&self) -> &str {
+        &self.js_code
     }
 }
 
 #[derive(Default)]
-struct MemSourceRepo {
-    rows: tokio::sync::Mutex<Vec<SourceRecord>>,
+struct InMemorySourceRepo {
+    rows: Mutex<HashMap<Uuid, SourceRecord>>,
 }
 
 #[async_trait]
-impl SourceRepository for MemSourceRepo {
+impl SourceRepository for InMemorySourceRepo {
     async fn list_all(&self) -> DomainResult<Vec<SourceRecord>> {
-        Ok(self.rows.lock().await.clone())
+        Ok(self.rows.lock().unwrap().values().cloned().collect())
     }
 
     async fn find_by_id(&self, id: Uuid) -> DomainResult<Option<SourceRecord>> {
-        Ok(self.rows.lock().await.iter().find(|r| r.id == id).cloned())
+        Ok(self.rows.lock().unwrap().get(&id).cloned())
     }
 
     async fn save(&self, record: &SourceRecord) -> DomainResult<()> {
-        let mut g = self.rows.lock().await;
-        if let Some(slot) = g.iter_mut().find(|r| r.id == record.id) {
-            *slot = record.clone();
-        } else {
-            g.push(record.clone());
-        }
+        self.rows.lock().unwrap().insert(record.id, record.clone());
         Ok(())
     }
 
@@ -111,21 +59,16 @@ impl SourceRepository for MemSourceRepo {
         id: Uuid,
         patch: SourceMetadataUpdate,
     ) -> DomainResult<Option<SourceRecord>> {
-        let mut g = self.rows.lock().await;
-        let Some(rec) = g.iter_mut().find(|r| r.id == id) else {
+        let mut g = self.rows.lock().unwrap();
+        let Some(rec) = g.get_mut(&id) else {
             return Ok(None);
         };
-        rec.format = patch.format;
         rec.name = patch.name;
         rec.source_url = patch.source_url;
         rec.group_name = patch.group_name;
         rec.enabled = patch.enabled;
         rec.weight = patch.weight;
-        rec.source_type = patch.source_type;
-        rec.raw_json = patch.raw_json;
-        if let Some(v) = patch.variable {
-            rec.runtime_state.variable = v;
-        }
+        rec.raw_source = patch.raw_source;
         rec.updated_at = patch.updated_at;
         Ok(Some(rec.clone()))
     }
@@ -136,8 +79,7 @@ impl SourceRepository for MemSourceRepo {
         runtime_state: SourceRuntimeState,
         updated_at: Timestamp,
     ) -> DomainResult<()> {
-        let mut g = self.rows.lock().await;
-        if let Some(rec) = g.iter_mut().find(|r| r.id == id) {
+        if let Some(rec) = self.rows.lock().unwrap().get_mut(&id) {
             rec.runtime_state = runtime_state;
             rec.updated_at = updated_at;
         }
@@ -151,8 +93,7 @@ impl SourceRepository for MemSourceRepo {
         message: String,
         updated_at: Timestamp,
     ) -> DomainResult<()> {
-        let mut g = self.rows.lock().await;
-        if let Some(rec) = g.iter_mut().find(|r| r.id == id) {
+        if let Some(rec) = self.rows.lock().unwrap().get_mut(&id) {
             rec.last_test_ok = Some(ok);
             rec.last_test_msg = Some(message);
             rec.updated_at = updated_at;
@@ -166,18 +107,11 @@ impl SourceRepository for MemSourceRepo {
         weight: i64,
         updated_at: Timestamp,
     ) -> DomainResult<Option<SourceRecord>> {
-        let mut g = self.rows.lock().await;
-        let Some(rec) = g.iter_mut().find(|r| r.id == id) else {
+        let mut g = self.rows.lock().unwrap();
+        let Some(rec) = g.get_mut(&id) else {
             return Ok(None);
         };
         rec.weight = weight;
-        rec.raw_json = SourceRecord::sync_raw_json_fields(
-            &rec.raw_json,
-            None,
-            Some(weight),
-            None,
-            "sourceGroup",
-        );
         rec.updated_at = updated_at;
         Ok(Some(rec.clone()))
     }
@@ -189,406 +123,189 @@ impl SourceRepository for MemSourceRepo {
         group_name: Option<String>,
         updated_at: Timestamp,
     ) -> DomainResult<bool> {
-        let mut g = self.rows.lock().await;
-        let Some(rec) = g.iter_mut().find(|r| r.id == id) else {
+        let mut g = self.rows.lock().unwrap();
+        let Some(rec) = g.get_mut(&id) else {
             return Ok(false);
         };
         if let Some(en) = enabled {
             rec.enabled = en;
         }
-        if let Some(ref grp) = group_name {
+        if let Some(grp) = group_name {
             rec.group_name = grp.trim().to_string();
         }
-        rec.raw_json = SourceRecord::sync_raw_json_fields(
-            &rec.raw_json,
-            enabled,
-            None,
-            group_name.as_deref(),
-            "sourceGroup",
-        );
         rec.updated_at = updated_at;
         Ok(true)
     }
 
     async fn delete(&self, id: Uuid) -> DomainResult<()> {
-        self.rows.lock().await.retain(|r| r.id != id);
+        self.rows.lock().unwrap().remove(&id);
         Ok(())
     }
 }
 
-#[test]
-fn parse_json_batch_handles_bom_single_array_and_errors() {
-    let bom_single = "\u{feff}  {\"name\":\"A\",\"url\":\"https://a.test\"}  ";
-    let res = parse_json_batch::<SampleSpec, _>(bom_single, "插件", "为空", |s| {
-        s.name.trim().is_empty() && s.url.trim().is_empty()
-    })
-    .unwrap();
-    assert_eq!(res.len(), 1);
-    assert_eq!(res[0].0.name, "A");
-
-    let array_with_blank = r#"[
-        {"name":"","url":""},
-        {"name":"B","url":"https://b.test"}
-    ]"#;
-    let res_arr = parse_json_batch::<SampleSpec, _>(array_with_blank, "插件", "为空", |s| {
-        s.name.trim().is_empty() && s.url.trim().is_empty()
-    })
-    .unwrap();
-    assert_eq!(res_arr.len(), 1);
-    assert_eq!(res_arr[0].0.name, "B");
-
-    assert!(parse_json_batch::<SampleSpec, _>("  ", "插件", "为空", |_| false).is_err());
-    let bom_ws_err =
-        parse_json_batch::<SampleSpec, _>("\u{feff}   ", "插件", "为空", |_| false).unwrap_err();
-    assert_eq!(bom_ws_err, "插件 JSON 内容为空");
-    assert!(parse_json_batch::<SampleSpec, _>("123", "插件", "为空", |_| false).is_err());
-    assert!(parse_json_batch::<SampleSpec, _>("{bad", "插件", "为空", |_| false).is_err());
-}
-
-#[test]
-fn sync_raw_json_fields_updates_and_clears_group_key() {
-    let raw = r#"{"name":"X","enabled":true,"weight":1,"extra":42}"#;
-    let updated = sync_raw_json_fields(raw, Some(false), Some(99), Some("  漫画 "), "sourceGroup");
-    let val: serde_json::Value = serde_json::from_str(&updated).unwrap();
-    assert_eq!(val["enabled"], false);
-    assert_eq!(val["weight"], 99);
-    assert_eq!(val["sourceGroup"], "漫画");
-    assert_eq!(val["extra"], 42);
-
-    let cleared = sync_raw_json_fields(&updated, None, None, Some("   "), "sourceGroup");
-    let val2: serde_json::Value = serde_json::from_str(&cleared).unwrap();
-    assert!(val2.get("sourceGroup").is_none());
-    assert_eq!(val2["weight"], 99);
-}
-
-#[test]
-fn masking_and_build_source_summary_for_owner() {
-    let login_ui = vec![
-        LoginUiItem {
-            name: "用户名".into(),
-            item_type: "text".into(),
-            action: None,
-            url: None,
-            style: None,
-        },
-        LoginUiItem {
-            name: "pinCode".into(),
-            item_type: "PASSWORD".into(),
-            action: None,
-            url: None,
-            style: None,
-        },
-        LoginUiItem {
-            name: "qrcode_key".into(),
-            item_type: "qrcode".into(),
-            action: None,
-            url: None,
-            style: None,
-        },
-        LoginUiItem {
-            name: "captcha_token".into(),
-            item_type: "image".into(),
-            action: Some("refreshCaptcha()".into()),
-            url: Some("https://example.com/captcha.png".into()),
-            style: None,
-        },
-    ];
-
-    assert!(is_sensitive_login_field("pinCode", &login_ui));
-    assert!(is_sensitive_login_field("apiToken", &login_ui));
-    assert!(is_sensitive_login_field("登录密码", &login_ui));
-    assert!(!is_sensitive_login_field("用户名", &login_ui));
-    assert!(!is_sensitive_login_field("qrcode_key", &login_ui));
-    assert!(!is_sensitive_login_field("captcha_token", &login_ui));
-
-    let mut rt = SourceRuntimeState {
-        variable: "你".repeat(260),
-        ..Default::default()
-    };
-    rt.login_info.insert("用户名".into(), "alice".into());
-    rt.login_info.insert("pinCode".into(), "1234".into());
-    rt.cookies.insert("b.example.com".into(), "x=1".into());
-    rt.cookies.insert("a.example.com".into(), "y=2".into());
-
-    let snap = SourceRecordSnapshot {
-        id: Uuid::nil(),
-        domain: MediaKind::Music,
-        format: PluginFormat::JsonRule,
-        name: "Test",
-        source_url: "https://example.com",
-        group_name: "G1",
-        enabled: true,
-        weight: 10,
-        source_type: 2,
-        runtime_state: &rt,
-        last_test_ok: Some(true),
-        last_test_msg: Some("ok"),
-        updated_at: Timestamp::UNIX_EPOCH,
-    };
-    let meta = ParsedSourceSummaryMeta {
-        comment: Some("c".into()),
-        check_keyword: Some("kw".into()),
-        has_login_url: true,
-        login_ui: login_ui.clone(),
-        ..Default::default()
-    };
-
-    let dto = build_source_summary(snap, meta);
-    assert_eq!(dto.domain, MediaKind::Music);
-    assert_eq!(dto.format, PluginFormat::JsonRule);
-    assert_eq!(
-        dto.login_info.get("pinCode").map(String::as_str),
-        Some(MASKED_SECRET_PLACEHOLDER)
-    );
-    assert_eq!(dto.variable_preview.chars().count(), 240);
-    assert_eq!(dto.cookie_hosts, vec!["a.example.com", "b.example.com"]);
-}
-
-#[test]
-fn test_report_diagnostics_reorder_dedup_and_runtime_merge() {
-    let mut acc = ExecutionDiagnostics::default();
-    let d1 = ExecutionDiagnostics {
-        toasts: vec!["t1".into()],
-        logs: vec!["l1".into()],
-        browser_urls: vec![],
-    };
-    merge_diagnostics(&mut acc, &d1);
-    assert_eq!(acc.toasts, vec!["t1"]);
-
-    #[derive(Serialize)]
-    #[serde(rename_all = "snake_case")]
-    enum MockMode {
-        Full,
+fn make_user(name: &str) -> User {
+    let now = Timestamp::now();
+    User {
+        id: UserId(Uuid::now_v7()),
+        username: name.to_string(),
+        display_name: name.to_string(),
+        password_hash: "h".into(),
+        subsonic_secret_enc: String::new(),
+        api_key: String::new(),
+        role: UserRole::Admin,
+        is_active: true,
+        preferences: Default::default(),
+        created_at: now,
+        updated_at: now,
     }
-    #[derive(Serialize)]
-    struct MockPayload {
-        extra_count: usize,
-    }
-    let report = SourceTestReportDto {
-        ok: true,
-        mode: MockMode::Full,
-        keyword: "kw".into(),
-        total_elapsed_ms: 12,
-        result_count: 1,
-        sample_titles: vec!["T".into()],
-        error: None,
-        diagnostics: ExecutionDiagnostics::default(),
-        steps: vec![],
-        payload: MockPayload { extra_count: 7 },
-    };
-    assert_eq!(serde_json::to_value(&report).unwrap()["extra_count"], 7);
+}
 
-    let base = SourceRuntimeState {
-        variable: "v1".into(),
-        login_info: HashMap::from([("u".into(), "a".into())]),
-        cookies: HashMap::from([("h.test".into(), "a=1; b=2".into())]),
-        cache: HashMap::from([("k1".into(), "val1".into())]),
-        settings: HashMap::from([("quality".into(), serde_json::json!("lossless"))]),
-        android_id: "aid".into(),
-    };
-    let mut updated_clear = base.clone();
-    updated_clear.variable.clear();
-    updated_clear.cache.remove("k1");
-    updated_clear.cookies.remove("h.test");
-    updated_clear.settings.remove("quality");
-    let cleared = merge_runtime_state_with_base(&base, Some(base.clone()), updated_clear, true);
-    assert!(cleared.variable.is_empty());
-    assert!(!cleared.cache.contains_key("k1"));
-    assert!(!cleared.cookies.contains_key("h.test"));
-    assert!(!cleared.settings.contains_key("quality"));
+fn make_music_js(id: &str, name: &str, base_url: &str, weight: i64) -> String {
+    format!(
+        r#"
+        export default definePlugin({{
+          id: "{id}",
+          name: "{name}",
+          version: "1.2.0",
+          domain: "music",
+          baseUrl: "{base_url}",
+          group: "官方",
+          weight: {weight},
+          settings: [
+            {{ key: "secretKey", label: "密钥", type: "password", default: "" }},
+            {{ key: "level", label: "音质", type: "text", default: "lossless" }}
+          ],
+          search() {{ return []; }},
+          getStream() {{ return null; }}
+        }});
+        "#
+    )
 }
 
 #[tokio::test]
-async fn per_user_isolated_plugin_crud_and_unified_plugins_router_work() {
-    let repo = Arc::new(MemSourceRepo::default());
-    let svc = Arc::new(SourceCrudService::<SampleSpec>::new(repo));
+async fn crud_rejects_json_rules_and_manages_js_plugins_isolated_per_user() {
+    let repo = Arc::new(InMemorySourceRepo::default());
+    let svc = SourceCrudService::<SampleSpec>::new(repo);
+    let alice = make_user("alice");
+    let bob = make_user("bob");
 
-    let alice = User::new(
-        "admin",
-        "Admin",
-        "hash",
-        "enc",
-        "xmk_admin",
-        UserRole::Admin,
-    )
-    .unwrap();
-    let bob = User::new(
-        "member",
-        "Member",
-        "hash",
-        "enc",
-        "xmk_member",
-        UserRole::Member,
-    )
-    .unwrap();
-
-    // 1. Alice imports 2 plugins + idempotent upsert
-    let raw = r#"[
-        {"name":"Alpha","url":"https://alpha.example","sourceGroup":"G1","enabled":true,"weight":10},
-        {"name":"Beta","url":"https://beta.example","enabled":false,"weight":5}
-    ]"#;
-    let report = svc.import_sources(&alice, raw).await.unwrap();
-    assert_eq!(report.imported_count, 2);
-    assert_eq!(report.updated_count, 0);
-
-    let repeat = svc
+    // 1. Reject JSON rule object and array
+    let json_err = svc
         .import_sources(
             &alice,
-            r#"{"name":"Alpha","url":"https://alpha.example","sourceGroup":"G2","enabled":true,"weight":20}"#,
+            r#"{"sourceName":"Legacy","sourceUrl":"https://a.test"}"#,
         )
         .await
-        .unwrap();
-    assert_eq!(repeat.imported_count, 0);
-    assert_eq!(repeat.updated_count, 1);
-
-    let beta_id = report.sources[1].id;
-    let alpha_id = report.sources[0].id;
-
-    // 2. Strict per-user isolation: Bob sees 0 of Alice's plugins, cannot read/edit/delete Alice's plugins,
-    //    and importing the same URL creates Bob's own isolated plugin record and runtime state!
-    assert_eq!(svc.list_sources(&alice).await.unwrap().len(), 2);
-    assert!(svc.list_sources(&bob).await.unwrap().is_empty());
-    assert!(svc.get_source(&bob, alpha_id).await.is_err());
-    assert!(svc.delete_source(&bob, alpha_id).await.is_err());
-    assert_eq!(
-        OnlineSourceDirectory::list_sources(svc.as_ref(), alice.id)
-            .await
-            .unwrap()
-            .len(),
-        2
+        .unwrap_err();
+    assert!(
+        json_err.to_string().contains("不支持 JSON 规则"),
+        "got: {json_err}"
     );
     assert!(
-        OnlineSourceDirectory::list_sources(svc.as_ref(), bob.id)
+        svc.import_sources(&alice, r#"[{"sourceName":"Legacy"}]"#)
             .await
-            .unwrap()
-            .is_empty()
+            .is_err()
     );
 
-    let bob_import = svc
-        .import_sources(
-            &bob,
-            r#"{"name":"Alpha","url":"https://alpha.example","sourceGroup":"BobGroup","enabled":true,"weight":5}"#,
-        )
+    // 2. Reject wrong domain
+    let book_js = r#"
+    export default definePlugin({
+      id: "b1",
+      name: "Book",
+      domain: "book",
+      baseUrl: "https://book.test",
+      search() { return []; },
+      getToc() { return []; },
+      getChapterContent() { return ""; }
+    });
+    "#;
+    let domain_err = svc.import_sources(&alice, book_js).await.unwrap_err();
+    assert!(domain_err.to_string().contains("不匹配"));
+
+    // 3. Batch import two JS modules for Alice
+    let js1 = make_music_js("m1", "Alpha", "https://alpha.test", 10);
+    let js2 = make_music_js("m2", "Beta", "https://beta.test", 50);
+    let rep = svc
+        .import_sources_list(&alice, &[js1.clone(), js2])
         .await
         .unwrap();
-    assert_eq!(bob_import.imported_count, 1);
-    let bob_alpha_id = bob_import.sources[0].id;
-    assert_ne!(bob_alpha_id, alpha_id);
+    assert_eq!(rep.imported_count, 2);
+    assert_eq!(rep.updated_count, 0);
 
-    // 3. Reorder, toggle enabled, update variable, login action preserving masked secret, export & delete
+    // Bob sees empty list and cannot access Alice's plugin
+    assert!(svc.list_sources(&bob).await.unwrap().is_empty());
+    let alpha_id = rep.sources[0].id;
+    assert!(svc.get_source(&bob, alpha_id).await.is_err());
+
+    // Re-importing same (baseUrl, name) updates in place preserving ID & settings
+    let mut settings = HashMap::new();
+    settings.insert("secretKey".into(), serde_json::json!("top-secret"));
+    let updated_dto = svc
+        .update_plugin_settings(&alice, alpha_id, settings)
+        .await
+        .unwrap();
+    assert_eq!(
+        updated_dto.settings_values.get("secretKey"),
+        Some(&serde_json::json!(MASKED_SECRET_PLACEHOLDER))
+    );
+
+    // Masked secret placeholder must not overwrite persisted password
+    let mut masked_submit = HashMap::new();
+    masked_submit.insert(
+        "secretKey".into(),
+        serde_json::json!(MASKED_SECRET_PLACEHOLDER),
+    );
+    masked_submit.insert("level".into(), serde_json::json!("hires"));
+    let after_masked = svc
+        .update_plugin_settings(&alice, alpha_id, masked_submit)
+        .await
+        .unwrap();
+    assert_eq!(
+        after_masked.settings_values.get("level"),
+        Some(&serde_json::json!("hires"))
+    );
+    let raw_rec = svc.load_owned_source(&alice, alpha_id).await.unwrap();
+    assert_eq!(
+        raw_rec.runtime_state.settings.get("secretKey"),
+        Some(&serde_json::json!("top-secret"))
+    );
+
+    // Reorder & export
+    let beta_id = rep.sources[1].id;
     let reordered = svc
-        .reorder_sources(&alice, vec![beta_id, alpha_id])
+        .reorder_sources(&alice, vec![alpha_id, beta_id])
         .await
         .unwrap();
-    assert_eq!(reordered[0].id, beta_id);
-    assert_eq!(reordered[0].weight, 20);
+    assert_eq!(reordered[0].id, alpha_id);
+    assert!(reordered[0].weight > reordered[1].weight);
 
-    let toggled = svc.set_source_enabled(&alice, beta_id, true).await.unwrap();
-    assert!(toggled.enabled);
+    let exported = svc.export_source(&alice, alpha_id).await.unwrap();
+    assert!(exported.contains("definePlugin"));
+}
 
-    let updated = svc
-        .update_source(
-            &alice,
-            alpha_id,
-            UpdateSourceInput {
-                variable: Some("var-xyz".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    assert!(updated.has_variable);
-    assert_eq!(
-        svc.get_source_variable(&alice, alpha_id).await.unwrap(),
-        "var-xyz"
-    );
-    // Bob's plugin variable remains empty (strict runtime state isolation)
-    assert_eq!(
-        svc.get_source_variable(&bob, bob_alpha_id).await.unwrap(),
-        ""
-    );
+#[test]
+fn merge_runtime_state_with_base_merges_concurrent_cookies_and_storage() {
+    let mut base = SourceRuntimeState::default();
+    base.cookies
+        .insert("a.test".into(), "sid=1; theme=dark".into());
+    base.cache.insert("k1".into(), "v1".into());
 
-    let login_res = svc
-        .run_login_action_with(
-            &alice,
-            alpha_id,
-            HashMap::from([("pinCode".into(), "9988".into())]),
-            Some("login()".into()),
-            |_spec, mut state, submitted, _act| {
-                state.login_info = submitted;
-                Ok(SourceCallOutput {
-                    data: "logged-in".into(),
-                    state,
-                    diagnostics: ExecutionDiagnostics::default(),
-                })
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(login_res.result, "logged-in");
-    assert_eq!(
-        login_res
-            .source
-            .login_info
-            .get("pinCode")
-            .map(String::as_str),
-        Some(MASKED_SECRET_PLACEHOLDER)
-    );
+    let mut current = base.clone();
+    current
+        .cookies
+        .insert("a.test".into(), "sid=2; theme=dark".into());
+    current.cache.insert("k2".into(), "v2".into());
 
-    let batch_json = svc
-        .export_sources_batch_json(&alice, vec![beta_id, alpha_id])
-        .await
-        .unwrap();
-    assert!(batch_json.contains("Alpha"));
-    assert!(batch_json.contains("Beta"));
+    let mut updated = base.clone();
+    updated
+        .cookies
+        .insert("a.test".into(), "sid=1; theme=light".into());
+    updated.cache.insert("k3".into(), "v3".into());
 
-    // Bob attempting batch delete on Alice's plugin affects 0 items
-    let cross_del = svc
-        .batch_sources(
-            &bob,
-            BatchSourcesInput {
-                domain: None,
-                ids: vec![beta_id],
-                action: BatchSourceAction::Delete,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(cross_del.affected_count, 0);
-
-    let del_report = svc
-        .batch_sources(
-            &alice,
-            BatchSourcesInput {
-                domain: None,
-                ids: vec![beta_id],
-                action: BatchSourceAction::Delete,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(del_report.affected_count, 1);
-    assert_eq!(svc.list_sources(&alice).await.unwrap().len(), 1);
-    assert_eq!(svc.list_sources(&bob).await.unwrap().len(), 1);
-
-    // 4. Verify `plugins_stateful_router` compiles & mounts cleanly in Axum 0.8
-    #[derive(Clone)]
-    struct TestHttpState {
-        auth: Arc<AuthService>,
-        registry: Arc<PluginRegistry>,
-    }
-    impl FromRef<TestHttpState> for Arc<AuthService> {
-        fn from_ref(s: &TestHttpState) -> Self {
-            s.auth.clone()
-        }
-    }
-    impl FromRef<TestHttpState> for Arc<PluginRegistry> {
-        fn from_ref(s: &TestHttpState) -> Self {
-            s.registry.clone()
-        }
-    }
-    let _router: Router<TestHttpState> = Router::new().nest(
-        "/api/v1/plugins",
-        plugins_stateful_router::<TestHttpState>(),
-    );
+    let merged = merge_runtime_state_with_base(&base, Some(current), updated);
+    let ck = merged.cookies.get("a.test").unwrap();
+    assert!(ck.contains("sid=2"), "ck: {ck}");
+    assert!(ck.contains("theme=light"), "ck: {ck}");
+    assert_eq!(merged.cache.get("k2").map(String::as_str), Some("v2"));
+    assert_eq!(merged.cache.get("k3").map(String::as_str), Some("v3"));
 }

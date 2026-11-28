@@ -14,17 +14,24 @@ fn strip_css_prefix(rule: &str) -> &str {
     }
 }
 
-pub(super) fn eval_html_list(html_str: &str, rule: &str) -> Vec<String> {
-    let doc = Html::parse_fragment(html_str);
+/// Evaluates a CSS/HTML selector rule against `html_str`, returning outer HTML strings for matched elements.
+pub fn select_list(html_str: &str, rule: &str) -> Vec<String> {
     let clean = strip_css_prefix(rule);
-
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let doc = Html::parse_fragment(html_str);
     let elements = select_elements_chained(&doc, clean);
     elements.into_iter().map(|el| el.html()).collect()
 }
 
-pub(super) fn eval_html_single(html_str: &str, rule: &str, base_url: &str) -> String {
-    let doc = Html::parse_fragment(html_str);
+/// Evaluates a CSS/HTML selector rule with optional `@attr` / `@text` / `@html` extraction against `html_str`.
+pub fn select_text(html_str: &str, rule: &str, base_url: &str) -> String {
     let clean = strip_css_prefix(rule);
+    if clean.is_empty() {
+        return String::new();
+    }
+    let doc = Html::parse_fragment(html_str);
 
     let (selector_part, attr_part) = if let Some((left, right)) = clean.rsplit_once('@') {
         if is_attr_extractor(right.trim()) {
@@ -144,7 +151,7 @@ fn select_elements_chained<'a>(doc: &'a Html, chain: &str) -> Vec<ElementRef<'a>
 
     for seg in segments {
         let mut next = Vec::new();
-        let (css_expr, index_filter) = parse_legado_html_segment(seg);
+        let (css_expr, index_filter) = parse_html_segment(seg);
         if css_expr == "__children__" {
             for parent in &current {
                 for child in parent.children().filter_map(ElementRef::wrap) {
@@ -175,9 +182,7 @@ enum IndexFilter {
     Slice(Option<isize>, Option<isize>),
 }
 
-/// Translates Legado shorthand (`class.item.0`, `tag.a.-1`, `id.content`, `children`, `div.list[0:5]`, `tr[!0]`)
-/// into a standard CSS selector plus optional index filter.
-fn parse_legado_html_segment(seg: &str) -> (String, IndexFilter) {
+fn parse_html_segment(seg: &str) -> (String, IndexFilter) {
     let mut s = seg.trim();
     let mut filter = IndexFilter::None;
 
@@ -322,5 +327,27 @@ fn apply_index_filter<T>(items: Vec<T>, filter: IndexFilter) -> Vec<T> {
                 .filter_map(|(i, v)| (i >= s && i < e).then_some(v))
                 .collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_list_and_text_extract_css_and_relative_urls() {
+        let html = r#"
+        <ul class="items">
+          <li><a href="/book/1"><span class="title">Alpha</span></a></li>
+          <li><a href="/book/2"><span class="title">Beta</span></a></li>
+        </ul>
+        "#;
+        let list = select_list(html, "ul.items li");
+        assert_eq!(list.len(), 2);
+        assert_eq!(select_text(&list[0], ".title@text", ""), "Alpha");
+        assert_eq!(
+            select_text(&list[1], "a@href", "https://example.com"),
+            "https://example.com/book/2"
+        );
     }
 }

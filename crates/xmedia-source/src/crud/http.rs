@@ -9,7 +9,7 @@ use axum::extract::{DefaultBodyLimit, FromRef, Path, Query, State};
 use axum::http::header::{CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use uuid::Uuid;
 use xmedia_core::application::auth::AuthService;
@@ -19,36 +19,29 @@ use xmedia_core::domain::user::User;
 use xmedia_core::http::{ApiResult, WebAuth};
 
 use super::dto::{
-    BatchSourcesInput, BatchSourcesReportDto, ExportSourcesBatchRequest, ImportSourcesReportDto,
-    ImportSourcesRequest, ListPluginsQuery, LoginActionRequest, LoginActionResponseDto,
-    ReorderSourcesRequest, SourceSummaryDto, SourceVariableResponse, UpdateSourceInput,
+    BatchSourcesInput, BatchSourcesReportDto, ImportSourcesReportDto, ImportSourcesRequest,
+    ListPluginsQuery, ReorderSourcesRequest, SourceSummaryDto, UpdateSourceInput,
 };
 use super::service::{SourceCrudService, SourceSpecAdapter};
 use crate::http::HttpClientConfig;
-use crate::model::PluginFormat;
 use crate::plugin_v2::{
     PluginAuthActionRequest, PluginAuthActionResponseDto, UpdatePluginSettingsRequest,
+    inspect_js_plugin_manifest, is_js_plugin_source,
 };
 
 /// Maximum request body accepted by `/plugins/import` (`32 MiB`).
 pub const SOURCE_IMPORT_BODY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 
-/// Builds a `200 OK` HTTP response containing raw UTF-8 plugin source with `nosniff`.
-pub fn into_raw_plugin_export_response(raw: String, format: PluginFormat) -> Response {
+/// Builds a `200 OK` HTTP response containing UTF-8 JavaScript plugin source with `nosniff`.
+pub fn into_raw_plugin_export_response(raw: String) -> Response {
     let mut resp = Response::new(Body::from(raw));
-    let content_type = match format {
-        PluginFormat::JsonRule => "application/json; charset=utf-8",
-        PluginFormat::JsModule => "application/javascript; charset=utf-8",
-    };
-    resp.headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    resp.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/javascript; charset=utf-8"),
+    );
     resp.headers_mut()
         .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     resp
-}
-
-pub fn into_raw_json_export_response(raw_json: String) -> Response {
-    into_raw_plugin_export_response(raw_json, PluginFormat::JsonRule)
 }
 
 /// Per-domain plugin adapter registered into [`PluginRegistry`].
@@ -71,7 +64,7 @@ pub trait PluginDomainHandler: Send + Sync {
     async fn import_plugins(
         &self,
         actor: &User,
-        raw_source: &str,
+        raw_sources: &[String],
     ) -> DomainResult<ImportSourcesReportDto>;
 
     async fn update_plugin(
@@ -95,22 +88,7 @@ pub trait PluginDomainHandler: Send + Sync {
         input: BatchSourcesInput,
     ) -> DomainResult<BatchSourcesReportDto>;
 
-    async fn get_plugin_variable(&self, actor: &User, id: Uuid) -> DomainResult<String>;
-
-    async fn export_plugin(&self, actor: &User, id: Uuid) -> DomainResult<(String, PluginFormat)>;
-
-    async fn export_plugins_batch(
-        &self,
-        actor: &User,
-        ids: Vec<Uuid>,
-    ) -> DomainResult<(String, PluginFormat)>;
-
-    async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        req: LoginActionRequest,
-    ) -> DomainResult<LoginActionResponseDto>;
+    async fn export_plugin(&self, actor: &User, id: Uuid) -> DomainResult<String>;
 
     async fn run_auth_action(
         &self,
@@ -135,53 +113,42 @@ pub trait PluginDomainHandler: Send + Sync {
 }
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-type LoginHandlerFn = dyn Fn(User, Uuid, LoginActionRequest) -> BoxFuture<'static, DomainResult<LoginActionResponseDto>>
-    + Send
-    + Sync;
 type TestHandlerFn = dyn Fn(User, Uuid, serde_json::Value) -> BoxFuture<'static, DomainResult<serde_json::Value>>
     + Send
     + Sync;
 
 /// Zero-boilerplate [`PluginDomainHandler`] backed by [`SourceCrudService<Spec>`] plus
-/// domain-specific `login_action` and `test` closures.
+/// a domain-specific `test` closure.
 pub struct CrudPluginDomainHandler<Spec: SourceSpecAdapter> {
     crud: Arc<SourceCrudService<Spec>>,
     http_config: HttpClientConfig,
-    login_fn: Box<LoginHandlerFn>,
     test_fn: Box<TestHandlerFn>,
 }
 
 impl<Spec: SourceSpecAdapter> CrudPluginDomainHandler<Spec> {
-    pub fn into_arc<L, LFut, T, TFut>(
+    pub fn into_arc<T, TFut>(
         crud: Arc<SourceCrudService<Spec>>,
-        login_fn: L,
         test_fn: T,
     ) -> Arc<dyn PluginDomainHandler>
     where
-        L: Fn(User, Uuid, LoginActionRequest) -> LFut + Send + Sync + 'static,
-        LFut: Future<Output = DomainResult<LoginActionResponseDto>> + Send + 'static,
         T: Fn(User, Uuid, serde_json::Value) -> TFut + Send + Sync + 'static,
         TFut: Future<Output = DomainResult<serde_json::Value>> + Send + 'static,
     {
-        Self::into_arc_with_http_config(crud, HttpClientConfig::default(), login_fn, test_fn)
+        Self::into_arc_with_http_config(crud, HttpClientConfig::default(), test_fn)
     }
 
-    pub fn into_arc_with_http_config<L, LFut, T, TFut>(
+    pub fn into_arc_with_http_config<T, TFut>(
         crud: Arc<SourceCrudService<Spec>>,
         http_config: HttpClientConfig,
-        login_fn: L,
         test_fn: T,
     ) -> Arc<dyn PluginDomainHandler>
     where
-        L: Fn(User, Uuid, LoginActionRequest) -> LFut + Send + Sync + 'static,
-        LFut: Future<Output = DomainResult<LoginActionResponseDto>> + Send + 'static,
         T: Fn(User, Uuid, serde_json::Value) -> TFut + Send + Sync + 'static,
         TFut: Future<Output = DomainResult<serde_json::Value>> + Send + 'static,
     {
         Arc::new(Self {
             crud,
             http_config,
-            login_fn: Box::new(move |u, id, req| Box::pin(login_fn(u, id, req))),
             test_fn: Box::new(move |u, id, payload| Box::pin(test_fn(u, id, payload))),
         })
     }
@@ -216,9 +183,9 @@ impl<Spec: SourceSpecAdapter> PluginDomainHandler for CrudPluginDomainHandler<Sp
     async fn import_plugins(
         &self,
         actor: &User,
-        raw_source: &str,
+        raw_sources: &[String],
     ) -> DomainResult<ImportSourcesReportDto> {
-        self.crud.import_sources(actor, raw_source).await
+        self.crud.import_sources_list(actor, raw_sources).await
     }
 
     async fn update_plugin(
@@ -250,29 +217,8 @@ impl<Spec: SourceSpecAdapter> PluginDomainHandler for CrudPluginDomainHandler<Sp
         self.crud.batch_sources(actor, input).await
     }
 
-    async fn get_plugin_variable(&self, actor: &User, id: Uuid) -> DomainResult<String> {
-        self.crud.get_source_variable(actor, id).await
-    }
-
-    async fn export_plugin(&self, actor: &User, id: Uuid) -> DomainResult<(String, PluginFormat)> {
+    async fn export_plugin(&self, actor: &User, id: Uuid) -> DomainResult<String> {
         self.crud.export_source(actor, id).await
-    }
-
-    async fn export_plugins_batch(
-        &self,
-        actor: &User,
-        ids: Vec<Uuid>,
-    ) -> DomainResult<(String, PluginFormat)> {
-        self.crud.export_sources_batch(actor, ids).await
-    }
-
-    async fn run_login_action(
-        &self,
-        actor: &User,
-        id: Uuid,
-        req: LoginActionRequest,
-    ) -> DomainResult<LoginActionResponseDto> {
-        (self.login_fn)(actor.clone(), id, req).await
     }
 
     async fn run_auth_action(
@@ -365,10 +311,19 @@ impl PluginRegistry {
         if let Some(domain) = explicit {
             return self.get_domain(domain);
         }
-        if let Some(raw) = raw_source
-            && let Some(inferred) = infer_plugin_domain(raw)
-        {
-            return self.get_domain(inferred);
+        if let Some(raw) = raw_source {
+            let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
+            if trimmed.is_empty() {
+                return Err(DomainError::Validation("插件内容不能为空".into()));
+            }
+            if !is_js_plugin_source(trimmed) {
+                return Err(DomainError::Validation(
+                    "仅支持标准 JS 模块插件（export default definePlugin({ ... })），不支持 JSON 规则"
+                        .into(),
+                ));
+            }
+            let manifest = inspect_js_plugin_manifest(trimmed).map_err(DomainError::Validation)?;
+            return self.get_domain(manifest.domain);
         }
         if self.ordered_domains.len() == 1 {
             return self.get_domain(self.ordered_domains[0]);
@@ -379,75 +334,13 @@ impl PluginRegistry {
     }
 }
 
-/// Infers `MediaKind` from a JSON rule payload or JS v2 plugin source when `domain` is omitted.
+/// Infers `MediaKind` from a Plugin v2 JS module source.
 pub fn infer_plugin_domain(raw: &str) -> Option<MediaKind> {
     let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
-    if trimmed.is_empty() {
+    if !is_js_plugin_source(trimmed) {
         return None;
     }
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-        let sample = match &val {
-            serde_json::Value::Object(_) => Some(&val),
-            serde_json::Value::Array(arr) => arr.iter().find(|v| v.is_object()),
-            _ => None,
-        }?;
-        let obj = sample.as_object()?;
-        if let Some(d) = obj.get("domain").and_then(|v| v.as_str())
-            && let Ok(kind) = MediaKind::parse(d.trim())
-        {
-            return Some(kind);
-        }
-        if obj.contains_key("bookSourceUrl")
-            || obj.contains_key("bookSourceName")
-            || obj.contains_key("ruleBookInfo")
-            || obj.contains_key("ruleToc")
-        {
-            return Some(MediaKind::Book);
-        }
-        if obj.contains_key("comicSourceUrl")
-            || obj.contains_key("comicSourceName")
-            || obj.contains_key("ruleComicDetail")
-            || obj.contains_key("rulePages")
-        {
-            return Some(MediaKind::Comic);
-        }
-        if obj.contains_key("musicSourceUrl")
-            || obj.contains_key("musicSourceName")
-            || obj.contains_key("ruleTrack")
-            || obj.contains_key("ruleStream")
-            || obj.contains_key("qualities")
-        {
-            return Some(MediaKind::Music);
-        }
-        if obj.contains_key("videoSourceUrl")
-            || obj.contains_key("videoSourceName")
-            || obj.contains_key("apiUrl")
-            || obj.contains_key("cmsType")
-            || obj.contains_key("rulePlay")
-            || obj.contains_key("ruleEpisodes")
-        {
-            return Some(MediaKind::Video);
-        }
-        return None;
-    }
-
-    for kind in [
-        MediaKind::Book,
-        MediaKind::Comic,
-        MediaKind::Music,
-        MediaKind::Video,
-    ] {
-        let needle_single = format!("'{}'", kind.as_str());
-        let needle_double = format!("\"{}\"", kind.as_str());
-        for line in trimmed.lines().take(60) {
-            if line.contains("domain")
-                && (line.contains(&needle_single) || line.contains(&needle_double))
-            {
-                return Some(kind);
-            }
-        }
-    }
-    None
+    inspect_js_plugin_manifest(trimmed).ok().map(|m| m.domain)
 }
 
 #[derive(Clone)]
@@ -485,7 +378,6 @@ where
         .route("/", get(list_plugins).post(create_plugin))
         .route("/reorder", post(reorder_plugins))
         .route("/batch", post(batch_plugins))
-        .route("/export-batch", post(export_plugins_batch))
         .route(
             "/import",
             post(import_plugins).layer(DefaultBodyLimit::max(SOURCE_IMPORT_BODY_LIMIT_BYTES)),
@@ -494,11 +386,9 @@ where
             "/{id}",
             get(get_plugin).patch(update_plugin).delete(delete_plugin),
         )
-        .route("/{id}/variable", get(get_plugin_variable))
         .route("/{id}/export", get(export_plugin))
-        .route("/{id}/login-action", post(run_plugin_login_action))
         .route("/{id}/auth", post(run_plugin_auth_action))
-        .route("/{id}/settings", axum::routing::put(update_plugin_settings))
+        .route("/{id}/settings", put(update_plugin_settings))
         .route("/{id}/test", post(test_plugin))
 }
 
@@ -531,19 +421,30 @@ async fn get_plugin(
     Ok(Json(handler.get_plugin(&user, id).await?))
 }
 
+fn extract_import_sources(req: ImportSourcesRequest) -> DomainResult<Vec<String>> {
+    if !req.sources.is_empty() {
+        return Ok(req.sources);
+    }
+    if let Some(content) = req.content {
+        return Ok(vec![content]);
+    }
+    Err(DomainError::Validation("插件内容不能为空".into()))
+}
+
 async fn create_plugin(
     State(registry): State<Arc<PluginRegistry>>,
     WebAuth(user): WebAuth,
     Query(query): Query<ListPluginsQuery>,
     Json(req): Json<ImportSourcesRequest>,
 ) -> ApiResult<Json<SourceSummaryDto>> {
-    let handler =
-        registry.resolve_target_domain(req.domain.or(query.domain), Some(&req.raw_json))?;
-    Ok(Json(
-        handler
-            .create_or_upsert_plugin(&user, &req.raw_json)
-            .await?,
-    ))
+    let domain = req.domain.or(query.domain);
+    let mut list = extract_import_sources(req)?;
+    if list.len() != 1 {
+        return Err(DomainError::Validation("单条创建仅支持提交 1 个插件模块".into()).into());
+    }
+    let raw = list.remove(0);
+    let handler = registry.resolve_target_domain(domain, Some(&raw))?;
+    Ok(Json(handler.create_or_upsert_plugin(&user, &raw).await?))
 }
 
 async fn import_plugins(
@@ -552,9 +453,39 @@ async fn import_plugins(
     Query(query): Query<ListPluginsQuery>,
     Json(req): Json<ImportSourcesRequest>,
 ) -> ApiResult<Json<ImportSourcesReportDto>> {
-    let handler =
-        registry.resolve_target_domain(req.domain.or(query.domain), Some(&req.raw_json))?;
-    Ok(Json(handler.import_plugins(&user, &req.raw_json).await?))
+    let explicit_domain = req.domain.or(query.domain);
+    let sources = extract_import_sources(req)?;
+    if let Some(domain) = explicit_domain {
+        let handler = registry.get_domain(domain)?;
+        return Ok(Json(handler.import_plugins(&user, &sources).await?));
+    }
+
+    user.ensure_active()?;
+    let mut imported_count = 0usize;
+    let mut updated_count = 0usize;
+    let mut all_sources = Vec::with_capacity(sources.len());
+    for (idx, raw) in sources.iter().enumerate() {
+        let handler = registry
+            .resolve_target_domain(None, Some(raw))
+            .map_err(|e| {
+                if sources.len() == 1 {
+                    e
+                } else {
+                    DomainError::Validation(format!("第 {} 个插件校验失败: {e}", idx + 1))
+                }
+            })?;
+        let rep = handler
+            .import_plugins(&user, std::slice::from_ref(raw))
+            .await?;
+        imported_count += rep.imported_count;
+        updated_count += rep.updated_count;
+        all_sources.extend(rep.sources);
+    }
+    Ok(Json(ImportSourcesReportDto {
+        imported_count,
+        updated_count,
+        sources: all_sources,
+    }))
 }
 
 async fn reorder_plugins(
@@ -605,39 +536,6 @@ async fn batch_plugins(
     }))
 }
 
-async fn export_plugins_batch(
-    State(registry): State<Arc<PluginRegistry>>,
-    WebAuth(user): WebAuth,
-    Query(query): Query<ListPluginsQuery>,
-    Json(req): Json<ExportSourcesBatchRequest>,
-) -> ApiResult<Response> {
-    if let Some(domain) = req.domain.or(query.domain) {
-        let handler = registry.get_domain(domain)?;
-        let (raw, format) = handler.export_plugins_batch(&user, req.ids).await?;
-        return Ok(into_raw_plugin_export_response(raw, format));
-    }
-    user.ensure_active()?;
-    if req.ids.is_empty() {
-        return Err(DomainError::Validation("请至少选择一条插件".into()).into());
-    }
-    if let Some(&first_id) = req.ids.first() {
-        let handler = registry.resolve_owned_handler(&user, first_id).await?;
-        let (raw, format) = handler.export_plugins_batch(&user, req.ids).await?;
-        return Ok(into_raw_plugin_export_response(raw, format));
-    }
-    Err(DomainError::NotFound("未找到可导出的插件".into()).into())
-}
-
-async fn get_plugin_variable(
-    State(registry): State<Arc<PluginRegistry>>,
-    WebAuth(user): WebAuth,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Json<SourceVariableResponse>> {
-    let handler = registry.resolve_owned_handler(&user, id).await?;
-    let variable = handler.get_plugin_variable(&user, id).await?;
-    Ok(Json(SourceVariableResponse { variable }))
-}
-
 async fn update_plugin(
     State(registry): State<Arc<PluginRegistry>>,
     WebAuth(user): WebAuth,
@@ -664,18 +562,8 @@ async fn export_plugin(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
     let handler = registry.resolve_owned_handler(&user, id).await?;
-    let (raw, format) = handler.export_plugin(&user, id).await?;
-    Ok(into_raw_plugin_export_response(raw, format))
-}
-
-async fn run_plugin_login_action(
-    State(registry): State<Arc<PluginRegistry>>,
-    WebAuth(user): WebAuth,
-    Path(id): Path<Uuid>,
-    Json(req): Json<LoginActionRequest>,
-) -> ApiResult<Json<LoginActionResponseDto>> {
-    let handler = registry.resolve_owned_handler(&user, id).await?;
-    Ok(Json(handler.run_login_action(&user, id, req).await?))
+    let raw = handler.export_plugin(&user, id).await?;
+    Ok(into_raw_plugin_export_response(raw))
 }
 
 async fn run_plugin_auth_action(
