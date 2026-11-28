@@ -156,6 +156,11 @@ function updatePosition(): void {
   }
 }
 
+function shouldAutoFocusFilterInput(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true
+  return !window.matchMedia('(pointer: coarse)').matches
+}
+
 async function openMenu(): Promise<void> {
   if (props.disabled) return
   open.value = true
@@ -166,7 +171,7 @@ async function openMenu(): Promise<void> {
   updatePosition()
   await nextTick()
   updatePosition()
-  if (showSearchBox.value) {
+  if (showSearchBox.value && shouldAutoFocusFilterInput()) {
     searchInputRef.value?.focus()
   }
 }
@@ -241,7 +246,7 @@ function onMenuKeydown(ev: KeyboardEvent): void {
   }
 }
 
-function handleOutsideMouseDown(ev: MouseEvent): void {
+function handleOutsidePointerDown(ev: PointerEvent): void {
   if (!open.value) return
   const target = ev.target as Node
   if (triggerRef.value?.contains(target) || menuRef.value?.contains(target)) {
@@ -260,13 +265,13 @@ watch(filteredOptions, () => {
 })
 
 function bindGlobalListeners(): void {
-  document.addEventListener('mousedown', handleOutsideMouseDown)
+  document.addEventListener('pointerdown', handleOutsidePointerDown)
   window.addEventListener('resize', handleViewportChange)
   window.addEventListener('scroll', handleViewportChange, true)
 }
 
 function unbindGlobalListeners(): void {
-  document.removeEventListener('mousedown', handleOutsideMouseDown)
+  document.removeEventListener('pointerdown', handleOutsidePointerDown)
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportChange, true)
 }

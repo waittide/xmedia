@@ -43,6 +43,11 @@ const trackRef = ref<HTMLDivElement | null>(null)
 const dragging = ref(false)
 const draftValue = ref(props.modelValue)
 const activePointerId = ref<number | null>(null)
+let pendingTouchGesture: {
+  pointerId: number
+  startX: number
+  startY: number
+} | null = null
 
 const safeMax = computed(() => (props.max > props.min ? props.max : props.min + 1))
 
@@ -97,6 +102,16 @@ function onPointerDown(ev: PointerEvent): void {
   if (ev.button !== 0 && ev.pointerType === 'mouse') return
   const el = trackRef.value
   if (!el) return
+
+  if (ev.pointerType !== 'mouse') {
+    pendingTouchGesture = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+    }
+    return
+  }
+
   ev.preventDefault()
   el.focus()
   activePointerId.value = ev.pointerId
@@ -115,7 +130,33 @@ function onPointerDown(ev: PointerEvent): void {
 }
 
 function onPointerMove(ev: PointerEvent): void {
-  if (!dragging.value || props.disabled || activePointerId.value !== ev.pointerId) return
+  if (props.disabled) return
+
+  if (pendingTouchGesture && pendingTouchGesture.pointerId === ev.pointerId) {
+    const dx = Math.abs(ev.clientX - pendingTouchGesture.startX)
+    const dy = Math.abs(ev.clientY - pendingTouchGesture.startY)
+    if (dy > 8 && dy > dx) {
+      pendingTouchGesture = null
+      return
+    }
+    if (dx > 6 && dx >= dy) {
+      pendingTouchGesture = null
+      const el = trackRef.value
+      if (el) {
+        try {
+          el.setPointerCapture(ev.pointerId)
+        } catch {
+          // ignore pointer capture failures
+        }
+      }
+      activePointerId.value = ev.pointerId
+      dragging.value = true
+    } else {
+      return
+    }
+  }
+
+  if (!dragging.value || activePointerId.value !== ev.pointerId) return
   const next = computeValueFromClientX(ev.clientX)
   draftValue.value = next
   emit('preview', next)
@@ -125,6 +166,24 @@ function onPointerMove(ev: PointerEvent): void {
 }
 
 function finishDrag(ev: PointerEvent, shouldCommit: boolean): void {
+  if (pendingTouchGesture && pendingTouchGesture.pointerId === ev.pointerId) {
+    const start = pendingTouchGesture
+    pendingTouchGesture = null
+    if (
+      shouldCommit &&
+      !props.disabled &&
+      Math.abs(ev.clientX - start.startX) <= 8 &&
+      Math.abs(ev.clientY - start.startY) <= 8
+    ) {
+      const tappedVal = computeValueFromClientX(ev.clientX)
+      draftValue.value = tappedVal
+      emit('update:modelValue', tappedVal)
+      emit('commit', tappedVal)
+      emit('change', tappedVal)
+    }
+    return
+  }
+
   if (!dragging.value || activePointerId.value !== ev.pointerId) return
   const finalVal = shouldCommit ? computeValueFromClientX(ev.clientX) : draftValue.value
   const el = trackRef.value
@@ -186,7 +245,7 @@ function onKeydown(ev: KeyboardEvent): void {
     :aria-valuenow="Math.round(effectiveValue * 100) / 100"
     :aria-valuetext="ariaValueText"
     :aria-disabled="disabled ? 'true' : undefined"
-    class="group md-touch-target relative flex h-8 w-full touch-none items-center select-none focus-visible:outline-none"
+    class="group md-touch-target relative flex h-8 w-full touch-pan-y items-center select-none focus-visible:outline-none"
     :class="disabled ? 'pointer-events-none opacity-38' : 'cursor-pointer'"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"

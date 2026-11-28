@@ -198,7 +198,7 @@ function onMenuKeydown(ev: KeyboardEvent): void {
   }
 }
 
-function handleOutsideMouseDown(ev: MouseEvent): void {
+function handleOutsidePointerDown(ev: PointerEvent): void {
   if (!isOpen.value) return
   const target = ev.target as Node
   if (
@@ -216,13 +216,13 @@ function handleViewportChange(): void {
 }
 
 function bindListeners(): void {
-  document.addEventListener('mousedown', handleOutsideMouseDown)
+  document.addEventListener('pointerdown', handleOutsidePointerDown)
   window.addEventListener('resize', handleViewportChange)
   window.addEventListener('scroll', handleViewportChange, true)
 }
 
 function unbindListeners(): void {
-  document.removeEventListener('mousedown', handleOutsideMouseDown)
+  document.removeEventListener('pointerdown', handleOutsidePointerDown)
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportChange, true)
 }

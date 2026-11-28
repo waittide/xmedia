@@ -56,6 +56,24 @@ escapeStack.register(
   () => emit('close'),
 )
 
+let backdropPressedOnSelf = false
+
+function onBackdropPointerDown(ev: PointerEvent): void {
+  backdropPressedOnSelf = ev.target === ev.currentTarget
+}
+
+function onBackdropClick(ev: MouseEvent): void {
+  if (
+    backdropPressedOnSelf &&
+    ev.target === ev.currentTarget &&
+    !props.fullscreen &&
+    props.closeOnBackdrop
+  ) {
+    emit('close')
+  }
+  backdropPressedOnSelf = false
+}
+
 const resolvedWidthClass = computed(() => {
   if (props.fullscreen) return ''
   if (props.maxWidth) return props.maxWidth
@@ -78,7 +96,8 @@ const resolvedWidthClass = computed(() => {
         v-if="open"
         class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-scrim/32"
         :class="fullscreen ? 'p-0' : 'p-4'"
-        @mousedown.self="!fullscreen && closeOnBackdrop && emit('close')"
+        @pointerdown="onBackdropPointerDown"
+        @click="onBackdropClick"
       >
         <Transition name="md-dialog" appear @before-leave="stripAriaModalOnLeave">
           <div
@@ -93,7 +112,7 @@ const resolvedWidthClass = computed(() => {
               fullscreen
                 ? 'h-dvh max-h-none max-w-none rounded-corner-none bg-surface shadow-none'
                 : [
-                    'max-h-[90vh] rounded-corner-xl bg-surface-container-high shadow-elevation-3',
+                    'max-h-[90vh] rounded-corner-xl bg-surface-container-high shadow-elevation-3 supports-[height:100dvh]:max-h-[min(90dvh,calc(100dvh-var(--safe-area-top)-var(--safe-area-bottom)-1.5rem))]',
                     resolvedWidthClass,
                   ]
             "

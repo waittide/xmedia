@@ -149,7 +149,10 @@ async function openMenu(): Promise<void> {
   updatePosition()
   await nextTick()
   updatePosition()
-  if (showSearchBox.value) {
+  if (
+    showSearchBox.value &&
+    (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches)
+  ) {
     searchInputRef.value?.focus()
   }
 }
@@ -222,7 +225,7 @@ function clearAll(): void {
   emit('change', [])
 }
 
-function handleOutsideMouseDown(ev: MouseEvent): void {
+function handleOutsidePointerDown(ev: PointerEvent): void {
   if (!open.value) return
   const target = ev.target as Node
   if (triggerRef.value?.contains(target) || menuRef.value?.contains(target)) {
@@ -253,13 +256,13 @@ watch(renderedOptions, () => {
 })
 
 function bindGlobalListeners(): void {
-  document.addEventListener('mousedown', handleOutsideMouseDown)
+  document.addEventListener('pointerdown', handleOutsidePointerDown)
   window.addEventListener('resize', handleViewportChange)
   window.addEventListener('scroll', handleViewportChange, true)
 }
 
 function unbindGlobalListeners(): void {
-  document.removeEventListener('mousedown', handleOutsideMouseDown)
+  document.removeEventListener('pointerdown', handleOutsidePointerDown)
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportChange, true)
 }
