@@ -234,10 +234,16 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         base_state: &SourceRuntimeState,
         new_state: SourceRuntimeState,
     ) -> DomainResult<()> {
+        if &new_state == base_state {
+            return Ok(());
+        }
         let lock = self.state_lock_for(id);
         let _guard = lock.lock().await;
         let current = self.repo.find_by_id(id).await?.map(|r| r.runtime_state);
-        let merged = merge_runtime_state_with_base(base_state, current, new_state);
+        let merged = merge_runtime_state_with_base(base_state, current.clone(), new_state);
+        if current.as_ref() == Some(&merged) {
+            return Ok(());
+        }
         self.repo
             .update_runtime_state(id, merged, Timestamp::now())
             .await
@@ -607,9 +613,12 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         if is_logout {
             let lock = self.state_lock_for(id);
             let _guard = lock.lock().await;
-            self.repo
-                .update_runtime_state(id, out.state, Timestamp::now())
-                .await?;
+            let current = self.repo.find_by_id(id).await?.map(|r| r.runtime_state);
+            if current.as_ref() != Some(&out.state) {
+                self.repo
+                    .update_runtime_state(id, out.state, Timestamp::now())
+                    .await?;
+            }
         } else {
             self.persist_runtime_state_with_base(id, &base_state, out.state)
                 .await?;

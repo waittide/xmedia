@@ -281,6 +281,62 @@ async fn crud_rejects_json_rules_and_manages_js_plugins_isolated_per_user() {
 
     let exported = svc.export_source(&alice, alpha_id).await.unwrap();
     assert!(exported.contains("definePlugin"));
+
+    // Read-only auth status check must not write DB or bump updated_at
+    let auth_js = r#"
+    export default definePlugin({
+        id: 'm.auth.status',
+        name: 'Auth Status Check',
+        version: '1.0.0',
+        domain: 'music',
+        baseUrl: 'https://auth.music.test',
+        auth: {
+            cookie: true,
+            getProfile(ctx) {
+                const ck = ctx.cookies.get('https://auth.music.test');
+                return { loggedIn: ck.includes('SID='), nickname: ck ? 'Alice' : undefined };
+            }
+        },
+        search() { return []; }
+    });
+    "#;
+    let auth_src = svc.create_or_upsert_source(&alice, auth_js).await.unwrap();
+    let before_status = svc.load_owned_source(&alice, auth_src.id).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let status_res = svc
+        .run_plugin_auth(
+            &alice,
+            auth_src.id,
+            crate::plugin_v2::PluginAuthActionRequest::Status,
+            crate::http::HttpClientConfig::default(),
+        )
+        .await
+        .unwrap();
+    assert!(status_res.ok);
+    assert!(!status_res.profile.unwrap().logged_in);
+    let after_status = svc.load_owned_source(&alice, auth_src.id).await.unwrap();
+    assert_eq!(
+        before_status.updated_at, after_status.updated_at,
+        "read-only status check must not write DB or advance updated_at"
+    );
+
+    // Cookie login mutates cookies and DOES persist + advance updated_at
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let login_res = svc
+        .run_plugin_auth(
+            &alice,
+            auth_src.id,
+            crate::plugin_v2::PluginAuthActionRequest::CookieLogin {
+                cookie: "SID=ok123".into(),
+            },
+            crate::http::HttpClientConfig::default(),
+        )
+        .await
+        .unwrap();
+    assert!(login_res.ok);
+    assert_eq!(login_res.source.cookie_hosts, vec!["auth.music.test"]);
+    let after_login = svc.load_owned_source(&alice, auth_src.id).await.unwrap();
+    assert!(after_login.updated_at > before_status.updated_at);
 }
 
 #[test]
