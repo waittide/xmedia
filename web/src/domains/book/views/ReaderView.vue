@@ -5,6 +5,7 @@ import {
   LuBookmark,
   LuChevronLeft,
   LuChevronRight,
+  LuImage,
   LuList,
   LuMaximize2,
   LuMoveHorizontal,
@@ -27,14 +28,21 @@ import {
   type SegmentedOption,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
+import {
+  hasActiveOverlayFocus,
+  isEditableInputElement,
+  useHeldTurnGate,
+} from '@/composables/usePageFocusOwnership'
 import { api } from '@/domains/book/api'
 import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDialog.vue'
 import BookBookmarksSheet from '@/domains/book/components/reader/BookBookmarksSheet.vue'
+import BookIllustrationsSheet from '@/domains/book/components/reader/BookIllustrationsSheet.vue'
 import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { onlineBookApi, type AggregatedSearchItemDto } from '@/domains/book/onlineApi'
+import type { EpubIllustrationItem } from '@/domains/book/readers/EpubReader.vue'
 import type { PdfFitMode, PdfReaderState } from '@/domains/book/readers/PdfReader.vue'
 import {
   isTextChapterBookFormat,
@@ -66,6 +74,10 @@ interface PagedReaderHandle extends BasicReaderHandle {
   nextPage: () => Promise<void>
 }
 
+interface EpubReaderHandle extends PagedReaderHandle {
+  listIllustrations: (tocItems: TocItem[]) => Promise<EpubIllustrationItem[]>
+}
+
 interface PdfReaderHandle extends PagedReaderHandle {
   goToPage: (page: number) => Promise<void>
   zoomIn: () => Promise<void>
@@ -77,7 +89,7 @@ interface TrackedReaderHandle extends BasicReaderHandle {
   reload: () => Promise<void>
 }
 
-type ReaderSheet = 'toc' | 'bookmarks' | 'typography' | null
+type ReaderSheet = 'toc' | 'bookmarks' | 'illustrations' | 'typography' | null
 
 const { t } = useI18n()
 const route = useRoute()
@@ -86,11 +98,15 @@ const authStore = useAuthStore()
 const preferencesStore = usePreferencesStore()
 const snackbarStore = useSnackbarStore()
 const readerAppearance = useReaderAppearance()
+const pdfTurnGate = useHeldTurnGate(100)
 
 const bookId = computed(() => String(route.params.id ?? ''))
 const book = ref<BookSummaryDto | null>(null)
 const toc = ref<TocItem[]>([])
 const bookmarks = ref<Bookmark[]>([])
+const illustrations = ref<EpubIllustrationItem[]>([])
+const illustrationsLoading = ref(false)
+const highestUnlockedChapterIndex = ref(0)
 const initialLocation = ref<ReadingLocation | null>(null)
 const currentLocation = ref<ReadingLocation | null>(null)
 const loading = ref(true)
@@ -110,17 +126,24 @@ const pdfState = ref<PdfReaderState>({
 const pdfPageInput = ref('1')
 
 const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(null)
-const epubRef = ref<PagedReaderHandle | null>(null)
+const epubRef = ref<EpubReaderHandle | null>(null)
 const txtRef = ref<BasicReaderHandle | null>(null)
 const pdfRef = ref<PdfReaderHandle | null>(null)
 const trackedRef = ref<TrackedReaderHandle | null>(null)
 
 const isPdf = computed(() => Boolean(book.value && !book.value.online_tracking && book.value.format === 'pdf'))
-const isPaginatedEpub = computed(
-  () =>
-    Boolean(book.value && !book.value.online_tracking && book.value.format === 'epub') &&
-    preferencesStore.reader.flow === 'paginated',
+const isLocalEpub = computed(() =>
+  Boolean(book.value && !book.value.online_tracking && book.value.format === 'epub'),
 )
+const isPaginatedEpub = computed(
+  () => isLocalEpub.value && preferencesStore.reader.flow === 'paginated',
+)
+
+const ambientProgressWidth = computed(() => {
+  const raw = currentLocation.value?.progress_percent ?? 0
+  if (!Number.isFinite(raw) || raw <= 0) return '0%'
+  return `${Math.min(100, Math.max(0.5, raw))}%`
+})
 
 const centerTapMode = computed<ImmersiveTapMode>(() =>
   isPdf.value || isPaginatedEpub.value ? 'center-zone' : 'full-stage',
@@ -138,13 +161,20 @@ const progressSubtitle = computed(() => {
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'toc') return `${t('reader.toc')} (${toc.value.length})`
   if (activeSheet.value === 'bookmarks') return `${t('reader.bookmarks')} (${bookmarks.value.length})`
+  if (activeSheet.value === 'illustrations') {
+    return illustrations.value.length > 0
+      ? `${t('reader.illustrations')} (${illustrations.value.length})`
+      : t('reader.illustrations')
+  }
   if (activeSheet.value === 'typography') return t('reader.typography')
   return ''
 })
 
-const sheetSubtitle = computed(() =>
-  activeSheet.value === 'typography' ? t('reader.typographySubtitle') : '',
-)
+const sheetSubtitle = computed(() => {
+  if (activeSheet.value === 'typography') return t('reader.typographySubtitle')
+  if (activeSheet.value === 'illustrations') return t('reader.illustrationsSubtitle')
+  return ''
+})
 
 const pdfFitOptions = computed<SegmentedOption<'width' | 'page'>[]>(() => [
   { value: 'width', label: t('reader.fitWidth'), icon: LuMoveHorizontal },
@@ -210,6 +240,9 @@ async function loadBook(id: string): Promise<void> {
   book.value = null
   toc.value = []
   bookmarks.value = []
+  illustrations.value = []
+  illustrationsLoading.value = false
+  highestUnlockedChapterIndex.value = 0
   initialLocation.value = null
   currentLocation.value = null
   activeSheet.value = null
@@ -249,6 +282,10 @@ async function loadBook(id: string): Promise<void> {
       initialLocation.value = progress?.location ?? b.progress ?? null
     }
     currentLocation.value = initialLocation.value
+    const initChapter = initialLocation.value?.chapter_index
+    if (typeof initChapter === 'number' && Number.isFinite(initChapter) && initChapter > 0) {
+      highestUnlockedChapterIndex.value = initChapter
+    }
   } catch (err) {
     if (disposed || seq !== loadSeq) return
     loadError.value = err instanceof Error ? err.message : String(err)
@@ -259,27 +296,60 @@ async function loadBook(id: string): Promise<void> {
   }
 }
 
+async function ensureIllustrationsLoaded(): Promise<void> {
+  if (!isLocalEpub.value || illustrationsLoading.value || illustrations.value.length > 0) return
+  if (!epubRef.value) return
+  const targetBookId = bookId.value
+  illustrationsLoading.value = true
+  try {
+    const extracted = await epubRef.value.listIllustrations(toc.value)
+    if (!disposed && bookId.value === targetBookId) {
+      illustrations.value = extracted
+    }
+  } finally {
+    if (!disposed && bookId.value === targetBookId) {
+      illustrationsLoading.value = false
+    }
+  }
+}
+
+watch(activeSheet, (sheet) => {
+  if (sheet === 'illustrations') {
+    void ensureIllustrationsLoaded()
+  }
+})
+
+watch(switchSourceOpen, (open, wasOpen) => {
+  if (!open && wasOpen) {
+    immersiveRef.value?.reclaimFocus('overlay-close')
+  }
+})
+
 function toggleSheet(sheet: Exclude<ReaderSheet, null>): void {
   activeSheet.value = activeSheet.value === sheet ? null : sheet
 }
 
 function handleReaderKeydown(ev: KeyboardEvent): void {
-  const target = ev.target
-  const isTyping =
-    target instanceof HTMLElement &&
-    (target.tagName === 'INPUT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.tagName === 'SELECT' ||
-      target.isContentEditable)
-
-  if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return
-  if (document.querySelector('[aria-modal="true"]')) return
-  if (ev.key.toLowerCase() === 'b') {
+  if (isEditableInputElement(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return
+  if (switchSourceOpen.value || hasActiveOverlayFocus()) return
+  const lower = ev.key.toLowerCase()
+  if (lower === 'b') {
     ev.preventDefault()
     toggleSheet('bookmarks')
-  } else if (ev.key.toLowerCase() === 't') {
+  } else if (lower === 't') {
     ev.preventDefault()
     toggleSheet('toc')
+  } else if (lower === 'g' && isLocalEpub.value) {
+    ev.preventDefault()
+    toggleSheet('illustrations')
+  } else if (isPdf.value && activeSheet.value === null) {
+    if (ev.key === 'PageUp' || (ev.key === ' ' && ev.shiftKey)) {
+      ev.preventDefault()
+      pdfTurnGate.runTurn(ev, () => pdfRef.value?.prevPage())
+    } else if (ev.key === 'PageDown' || (ev.key === ' ' && !ev.shiftKey)) {
+      ev.preventDefault()
+      pdfTurnGate.runTurn(ev, () => pdfRef.value?.nextPage())
+    }
   }
 }
 
@@ -334,6 +404,13 @@ function handlePdfFitChange(mode: PdfFitMode): void {
 function handleProgressUpdate(payload: PendingProgressPayload): void {
   const currentId = bookId.value
   if (!currentId) return
+  if (
+    typeof payload.chapter_index === 'number' &&
+    Number.isFinite(payload.chapter_index) &&
+    payload.chapter_index > highestUnlockedChapterIndex.value
+  ) {
+    highestUnlockedChapterIndex.value = payload.chapter_index
+  }
   currentLocation.value = {
     progress_percent: payload.progress_percent,
     locator: payload.locator,
@@ -523,6 +600,17 @@ onBeforeUnmount(() => {
       />
 
       <MdIconButton
+        v-if="isLocalEpub"
+        size="sm"
+        variant="standard"
+        :selected="activeSheet === 'illustrations'"
+        :icon="LuImage"
+        :aria-label="t('reader.illustrations')"
+        :tooltip="t('reader.illustrations')"
+        @click="toggleSheet('illustrations')"
+      />
+
+      <MdIconButton
         v-if="!isPdf"
         size="sm"
         variant="standard"
@@ -577,6 +665,7 @@ onBeforeUnmount(() => {
         :hud-visible="hudVisible"
         @progress="handleProgressUpdate"
         @toggle-hud="immersiveRef?.toggleHud()"
+        @reclaim-focus="immersiveRef?.reclaimFocus('iframe-escape')"
       />
       <TxtReader
         v-else-if="isTextChapterBookFormat(book.format)"
@@ -699,6 +788,14 @@ onBeforeUnmount(() => {
         @remove="handleRemoveBookmark"
       />
 
+      <BookIllustrationsSheet
+        v-else-if="activeSheet === 'illustrations'"
+        :items="illustrations"
+        :loading="illustrationsLoading"
+        :max-unlocked-chapter-index="highestUnlockedChapterIndex"
+        @select="jumpToTarget"
+      />
+
       <BookTypographySheet
         v-else-if="activeSheet === 'typography'"
         :show-flow-mode="Boolean(book && book.format === 'epub' && !book.online_tracking)"
@@ -706,6 +803,17 @@ onBeforeUnmount(() => {
     </template>
 
     <template #overlay>
+      <div
+        v-if="book && !loading && !loadError && !hudVisible"
+        aria-hidden="true"
+        class="pointer-events-none fixed right-0 bottom-0 left-0 z-10 h-0.5 bg-on-surface/8"
+      >
+        <div
+          class="h-full bg-primary/55 transition-[width] duration-300 ease-standard"
+          :style="{ width: ambientProgressWidth }"
+        />
+      </div>
+
       <BookSourceSwitchDialog
         v-if="book?.online_tracking"
         :open="switchSourceOpen"

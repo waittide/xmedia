@@ -12,6 +12,10 @@ import { useI18n } from 'vue-i18n'
 import { LuArrowLeft } from 'vue-icons-plus/lu'
 import { MdButton, MdSheet, type MdSheetSize } from '@/components/ui'
 import { useEscapeStack } from '@/composables/useEscapeStack'
+import {
+  usePageFocusOwnership,
+  type PageFocusClaimCause,
+} from '@/composables/usePageFocusOwnership'
 
 export type ImmersiveTapMode = 'center-zone' | 'full-stage' | 'disabled'
 
@@ -104,6 +108,14 @@ const isHudVisible = computed(() =>
   isControlledHud.value ? Boolean(props.hudVisible) : internalHudVisible.value,
 )
 const isSheetOpen = computed(() => Boolean(props.activeSheet))
+
+const { reclaimFocus: reclaimStageFocus } = usePageFocusOwnership(stageRef, {
+  isBlocked: () => isSheetOpen.value,
+})
+
+function reclaimFocus(cause: PageFocusClaimCause = 'manual'): void {
+  reclaimStageFocus(cause)
+}
 
 const resolvedBackLabel = computed(() => props.backLabel || t('common.back'))
 
@@ -279,11 +291,21 @@ function handleBackClick(): void {
 
 watch(
   [isHudVisible, isHudLocked, () => props.autoHide, () => props.autoHideDelayMs],
-  ([visible, locked, auto]) => {
+  ([visible, locked, auto], prev) => {
     if (visible && auto && !locked) {
       scheduleAutoHide()
     } else {
       clearHideTimer()
+    }
+    const wasVisible = prev?.[0]
+    if (!visible && wasVisible && typeof document !== 'undefined') {
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        (headerRef.value?.contains(active) || footerRef.value?.contains(active))
+      ) {
+        reclaimStageFocus('hud-hide')
+      }
     }
   },
   { immediate: true },
@@ -324,13 +346,15 @@ defineExpose({
   resetHudTimer,
   showOsd,
   closeSheet,
+  reclaimFocus,
 })
 </script>
 
 <template>
   <div
     ref="stageRef"
-    class="relative flex h-dvh w-screen flex-col overflow-hidden select-none"
+    tabindex="-1"
+    class="relative flex h-dvh w-screen flex-col overflow-hidden outline-none select-none"
     :class="[
       darkScheme ? 'md-scheme-dark' : '',
       resolvedStageBgClass,

@@ -28,6 +28,10 @@ import {
   MdSelect,
   type SelectOption,
 } from '@/components/ui'
+import {
+  isEditableInputElement,
+  useHeldTurnGate,
+} from '@/composables/usePageFocusOwnership'
 import { formatTime } from '@/utils/format'
 import type {
   VideoElementBindings,
@@ -136,6 +140,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const seekGate = useHeldTurnGate(110)
 
 const shellRootRef = ref<HTMLElement | null>(null)
 const internalVideoEl = ref<HTMLVideoElement | null>(null)
@@ -282,13 +287,6 @@ function handlePickEpisode(id: string): void {
   emit('select-episode', id)
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  )
-}
-
 function isPopupOpen(target: EventTarget | null): boolean {
   if (typeof document !== 'undefined' && document.querySelector('[role="listbox"], [aria-modal="true"]')) {
     return true
@@ -299,10 +297,10 @@ function isPopupOpen(target: EventTarget | null): boolean {
 
 function onKeydown(ev: KeyboardEvent): void {
   if (activeSheet.value !== null) return
-  if (isEditableTarget(ev.target) || isPopupOpen(ev.target)) return
+  if (isEditableInputElement(ev.target) || isPopupOpen(ev.target)) return
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
 
-  if (ev.code === 'Space') {
+  if (ev.code === 'Space' && !ev.repeat) {
     ev.preventDefault()
     emit('toggle-play')
     showOsd(
@@ -312,14 +310,18 @@ function onKeydown(ev: KeyboardEvent): void {
     immersiveRef.value?.showHud()
   } else if (ev.code === 'ArrowRight') {
     ev.preventDefault()
-    emit('seek-delta', 10)
-    showOsd(t('player.seekForward', { secs: 10 }), LuFastForward)
-    immersiveRef.value?.showHud()
+    seekGate.runTurn(ev, () => {
+      emit('seek-delta', 10)
+      showOsd(t('player.seekForward', { secs: 10 }), LuFastForward)
+      immersiveRef.value?.showHud()
+    })
   } else if (ev.code === 'ArrowLeft') {
     ev.preventDefault()
-    emit('seek-delta', -10)
-    showOsd(t('player.seekBackward', { secs: 10 }), LuRewind)
-    immersiveRef.value?.showHud()
+    seekGate.runTurn(ev, () => {
+      emit('seek-delta', -10)
+      showOsd(t('player.seekBackward', { secs: 10 }), LuRewind)
+      immersiveRef.value?.showHud()
+    })
   } else if (ev.code === 'ArrowUp') {
     ev.preventDefault()
     emit('adjust-volume', 0.05)

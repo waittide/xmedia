@@ -17,6 +17,12 @@ import {
   MdTextField,
   type MdTabItem,
 } from '@/components/ui'
+import {
+  hasActiveOverlayFocus,
+  isEditableInputElement,
+  resolveDirectionalTurn,
+  useHeldTurnGate,
+} from '@/composables/usePageFocusOwnership'
 import ComicReaderChaptersSheet from '@/domains/comic/components/reader/ComicReaderChaptersSheet.vue'
 import ComicReaderSettingsSheet from '@/domains/comic/components/reader/ComicReaderSettingsSheet.vue'
 import ComicReaderStage from '@/domains/comic/components/reader/ComicReaderStage.vue'
@@ -88,6 +94,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const snackbar = useSnackbarStore()
+const turnGate = useHeldTurnGate(95)
 
 const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(null)
 const stageRef = ref<InstanceType<typeof ComicReaderStage> | null>(null)
@@ -285,37 +292,31 @@ function onScrubberValue(targetPage: number): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  const target = e.target
-  if (
-    target instanceof HTMLElement &&
-    (target.tagName === 'INPUT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.tagName === 'SELECT' ||
-      target.isContentEditable)
-  ) {
+  if (isEditableInputElement(e.target)) return
+  if (e.key === 'Escape') return
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  if (activeSheet.value !== null || hasActiveOverlayFocus()) return
+
+  const dir = resolveDirectionalTurn(e, isRtl.value)
+  if (dir) {
+    e.preventDefault()
+    turnGate.runTurn(e, () => {
+      if (dir === 'next') advanceForward()
+      else stepBackward()
+    })
     return
   }
 
-  if (e.key === 'Escape') return
-  if (e.metaKey || e.ctrlKey || e.altKey) return
-  if (activeSheet.value !== null) return
-  if (target instanceof HTMLElement && target.closest('[aria-modal="true"]')) return
-
-  if (e.key === ' ') {
+  if (e.key === 'ArrowDown' && props.readerMode === 'webtoon') {
     e.preventDefault()
-    advanceForward()
-  } else if (e.key === 'ArrowLeft') {
-    e.preventDefault()
-    if (isRtl.value) advanceForward()
-    else stepBackward()
-  } else if (e.key === 'ArrowRight') {
-    e.preventDefault()
-    if (isRtl.value) stepBackward()
-    else advanceForward()
-  } else if (e.key === 'ArrowDown' && props.readerMode === 'webtoon') {
-    getWebtoonContainer()?.scrollBy({ top: 320, behavior: preferredComicScrollBehavior() })
+    turnGate.runTurn(e, () => {
+      getWebtoonContainer()?.scrollBy({ top: 320, behavior: preferredComicScrollBehavior() })
+    })
   } else if (e.key === 'ArrowUp' && props.readerMode === 'webtoon') {
-    getWebtoonContainer()?.scrollBy({ top: -320, behavior: preferredComicScrollBehavior() })
+    e.preventDefault()
+    turnGate.runTurn(e, () => {
+      getWebtoonContainer()?.scrollBy({ top: -320, behavior: preferredComicScrollBehavior() })
+    })
   } else if (e.key === '+' || e.key === '=') {
     e.preventDefault()
     adjustZoom(10)

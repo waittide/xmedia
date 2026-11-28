@@ -5,11 +5,26 @@ import { LuChevronLeft, LuChevronRight } from 'vue-icons-plus/lu'
 import { getActiveAuthHeader } from '@/api/appHost'
 import { MediaErrorState } from '@/components/domain'
 import { MdCircularProgress, MdIconButton } from '@/components/ui'
+import {
+  hasActiveOverlayFocus,
+  isEditableInputElement,
+  resolveDirectionalTurn,
+  useHeldTurnGate,
+} from '@/composables/usePageFocusOwnership'
 import { api } from '@/domains/book/api'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
-import type { ReadingLocation } from '@/domains/book/types'
+import type { ReadingLocation, TocItem } from '@/domains/book/types'
 import { usePreferencesStore } from '@/stores/preferences'
+
+export interface EpubIllustrationItem {
+  id: string
+  src: string
+  alt: string
+  chapterIndex: number
+  chapterTitle: string
+  sectionHref: string
+}
 import {
   buildUploadedFontFaceCss,
   ensureCustomFontsLoaded,
@@ -45,17 +60,21 @@ const emit = defineEmits<{
     },
   ]
   'toggle-hud': []
+  'reclaim-focus': []
 }>()
 
 const { t } = useI18n()
 const preferencesStore = usePreferencesStore()
 const appearance = useReaderAppearance()
+const turnGate = useHeldTurnGate(110)
 
 const mountEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const errorMsg = ref('')
 
 let book: Book | null = null
+let cachedIllustrations: EpubIllustrationItem[] | null = null
+let cachedIllustrationsPromise: Promise<EpubIllustrationItem[]> | null = null
 let rendition: Rendition | null = null
 let locationsReady = false
 let lastKnownCfi = ''
@@ -72,9 +91,25 @@ interface EpubLocationsWithCache {
   save?: () => string
 }
 
+interface EpubSpineSectionLike {
+  index?: number
+  href?: string
+  url?: string
+  canonical?: string
+}
+
+interface EpubArchiveLike {
+  getText?: (url: string) => Promise<string>
+  createUrl?: (url: string, options: { base64: boolean }) => Promise<string>
+}
+
 interface EpubBookWithSpine extends Book {
+  archive?: EpubArchiveLike
+  path?: {
+    resolve?: (path: string, absolute?: boolean) => string
+  }
   spine?: {
-    spineItems?: unknown[]
+    spineItems?: EpubSpineSectionLike[]
     length?: number
   }
 }
@@ -289,6 +324,7 @@ function handleRenditionClick(...args: unknown[]): void {
   } else {
     emit('toggle-hud')
   }
+  emit('reclaim-focus')
 }
 
 function handleRenditionTouchStart(...args: unknown[]): void {
@@ -371,6 +407,7 @@ async function mountRendition(target?: string): Promise<void> {
   }
 
   localRendition.on('relocated', handleRelocated)
+  emit('reclaim-focus')
 }
 
 async function navigateTo(hrefOrCfi: string): Promise<void> {
@@ -391,31 +428,50 @@ async function nextPage(): Promise<void> {
   await rendition?.next()
 }
 
-function isEditableEventTarget(target: EventTarget | null): boolean {
-  if (!target || typeof target !== 'object') return false
-  const el = target as { tagName?: string; isContentEditable?: boolean }
-  const tag = el.tagName?.toUpperCase()
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable)
+function isDocumentRtl(): boolean {
+  const pkgDir = (
+    book as { packaging?: { metadata?: { direction?: string } } } | null
+  )?.packaging?.metadata?.direction
+  return pkgDir === 'rtl'
 }
 
 function handleKeydown(ev: KeyboardEvent): void {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-  if (isEditableEventTarget(ev.target)) return
-  if (document.querySelector('[aria-modal="true"]')) return
-  if (ev.key === 'ArrowLeft') {
-    ev.preventDefault()
-    void prevPage()
-  } else if (ev.key === 'ArrowRight') {
-    ev.preventDefault()
-    void nextPage()
-  }
+  if (isEditableInputElement(ev.target)) return
+  if (hasActiveOverlayFocus()) return
+  if (preferencesStore.reader.flow !== 'paginated') return
+
+  const dir = resolveDirectionalTurn(ev, isDocumentRtl())
+  if (!dir) return
+  ev.preventDefault()
+  turnGate.runTurn(ev, () => (dir === 'prev' ? prevPage() : nextPage()))
 }
 
+const FORWARDED_IFRAME_KEYS = new Set(['Escape', 'b', 'B', 't', 'T', 'g', 'G'])
+
 function handleRenditionKeydown(...args: unknown[]): void {
-  const ev = args[0]
-  if (ev && typeof ev === 'object' && 'key' in ev) {
-    handleKeydown(ev as KeyboardEvent)
+  const raw = args[0]
+  if (!raw || typeof raw !== 'object' || !('key' in raw)) return
+  const ev = raw as KeyboardEvent
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+  if (isEditableInputElement(ev.target)) return
+
+  if (FORWARDED_IFRAME_KEYS.has(ev.key) && typeof window !== 'undefined') {
+    ev.preventDefault()
+    emit('reclaim-focus')
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: ev.key,
+        code: ev.code,
+        shiftKey: ev.shiftKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    return
   }
+
+  handleKeydown(ev)
 }
 
 interface EpubRelocatedLocation {
@@ -504,6 +560,8 @@ async function loadEpub(): Promise<void> {
   fetchAbortController = controller
   loading.value = true
   errorMsg.value = ''
+  cachedIllustrations = null
+  cachedIllustrationsPromise = null
   try {
     const resp = await fetch(api.fileUrl(props.bookId), {
       credentials: 'include',
@@ -608,7 +666,159 @@ async function loadEpub(): Promise<void> {
   }
 }
 
-defineExpose({ navigateTo, prevPage, nextPage })
+function normalizeEpubHref(href: string): string {
+  return href
+    .split('#')[0]!
+    .replace(/^\/+/, '')
+    .replace(/^OEBPS\//i, '')
+    .trim()
+}
+
+function buildTocTitleLookup(items: TocItem[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const item of items) {
+    const clean = normalizeEpubHref(item.href || '')
+    if (clean && item.title?.trim() && !map.has(clean)) {
+      map.set(clean, item.title.trim())
+    }
+  }
+  return map
+}
+
+async function readArchiveText(
+  activeBook: EpubBookWithSpine,
+  candidates: string[],
+): Promise<string | null> {
+  if (!activeBook.archive?.getText) return null
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    try {
+      const text = await activeBook.archive.getText(candidate)
+      if (typeof text === 'string' && text.length > 0) return text
+    } catch {
+      // try next path representation
+    }
+  }
+  return null
+}
+
+async function createArchiveImageUrl(
+  activeBook: EpubBookWithSpine,
+  archivePath: string,
+): Promise<string | null> {
+  if (!activeBook.archive?.createUrl) return null
+  const normalized = archivePath.startsWith('/') ? archivePath : `/${archivePath}`
+  const candidates = [normalized, normalized.slice(1)]
+  for (const candidate of candidates) {
+    try {
+      const url = await activeBook.archive.createUrl(candidate, { base64: false })
+      if (url) return url
+    } catch {
+      // try alternate archive path form
+    }
+  }
+  return null
+}
+
+async function listIllustrations(tocItems: TocItem[] = []): Promise<EpubIllustrationItem[]> {
+  if (cachedIllustrations) return cachedIllustrations
+  if (cachedIllustrationsPromise) return cachedIllustrationsPromise
+  const activeBook = book as EpubBookWithSpine | null
+  if (!activeBook?.archive) return []
+
+  cachedIllustrationsPromise = (async () => {
+    const spineItems = activeBook.spine?.spineItems ?? []
+    const titleLookup = buildTocTitleLookup(tocItems)
+    const results: EpubIllustrationItem[] = []
+    const seenInChapter = new Set<string>()
+    const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null
+    if (!parser) return results
+
+    for (let i = 0; i < spineItems.length; i += 1) {
+      if (unmounted || book !== activeBook) break
+      const sec = spineItems[i]
+      if (!sec?.href) continue
+      const chapterIndex = typeof sec.index === 'number' ? sec.index : i
+      const resolvedUrl =
+        sec.url || sec.canonical || activeBook.path?.resolve?.(sec.href, true) || `/${sec.href}`
+      const cleanHref = normalizeEpubHref(sec.href)
+      const chapterTitle =
+        titleLookup.get(cleanHref) ||
+        titleLookup.get(normalizeEpubHref(resolvedUrl)) ||
+        t('reader.chapterTitleFallback', { index: chapterIndex + 1 })
+
+      const xhtml = await readArchiveText(activeBook, [
+        resolvedUrl,
+        resolvedUrl.replace(/^\/+/, ''),
+        `/${sec.href.replace(/^\/+/, '')}`,
+        sec.href,
+      ])
+      if (!xhtml) continue
+
+      let doc = parser.parseFromString(xhtml, 'application/xhtml+xml')
+      if (doc.querySelector('parsererror')) {
+        doc = parser.parseFromString(xhtml, 'text/html')
+      }
+
+      const basePath = resolvedUrl.startsWith('/') ? resolvedUrl : `/${resolvedUrl}`
+      const nodes = Array.from(doc.querySelectorAll('img, image'))
+      for (const node of nodes) {
+        const rawSrc =
+          node.getAttribute('src') ||
+          node.getAttribute('href') ||
+          node.getAttribute('xlink:href') ||
+          ''
+        const trimmed = rawSrc.trim()
+        if (!trimmed || trimmed.startsWith('data:') || /^https?:/i.test(trimmed)) continue
+
+        const widthAttr = Number.parseInt(node.getAttribute('width') || '', 10)
+        const heightAttr = Number.parseInt(node.getAttribute('height') || '', 10)
+        if (
+          (Number.isFinite(widthAttr) && widthAttr > 0 && widthAttr < 48) ||
+          (Number.isFinite(heightAttr) && heightAttr > 0 && heightAttr < 48)
+        ) {
+          continue
+        }
+
+        let resolvedImgPath = ''
+        try {
+          resolvedImgPath = decodeURIComponent(
+            new URL(trimmed, `https://epub.local${basePath}`).pathname,
+          )
+        } catch {
+          continue
+        }
+        const dedupeKey = `${chapterIndex}:${resolvedImgPath}`
+        if (seenInChapter.has(dedupeKey)) continue
+        seenInChapter.add(dedupeKey)
+
+        const blobUrl = await createArchiveImageUrl(activeBook, resolvedImgPath)
+        if (!blobUrl) continue
+
+        const alt = (node.getAttribute('alt') || node.getAttribute('aria-label') || '').trim()
+        results.push({
+          id: `${chapterIndex}:${results.length}:${resolvedImgPath}`,
+          src: blobUrl,
+          alt,
+          chapterIndex,
+          chapterTitle,
+          sectionHref: sec.href,
+        })
+      }
+    }
+
+    if (!unmounted && book === activeBook) {
+      cachedIllustrations = results
+    }
+    return results
+  })().finally(() => {
+    cachedIllustrationsPromise = null
+  })
+
+  return cachedIllustrationsPromise
+}
+
+defineExpose({ navigateTo, prevPage, nextPage, listIllustrations })
 
 onMounted(() => {
   unmounted = false
