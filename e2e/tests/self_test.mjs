@@ -373,7 +373,8 @@ export async function runSelfTests({ silent = false } = {}) {
       assert.equal(musics.all.length, 2);
       assert.equal(videos.all.length, 2);
       assert.equal(books.all.length, 1);
-      assert.ok(edges.postEcho.searchUrl.includes('/edge/post-echo'));
+      assert.ok(comics.mangadex.includes('definePlugin'));
+      assert.ok(edges.postEcho.includes('/edge/post-echo'));
 
       const freePort = await allocateFreePort();
       assert.ok(freePort > 0 && freePort <= 65535);

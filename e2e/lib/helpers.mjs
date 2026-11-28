@@ -153,23 +153,39 @@ export async function getMockRequests(mockBaseUrl, limit = 200) {
 }
 
 export async function importSources(client, domain, payload) {
-  const rawJson = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  let body;
+  if (Array.isArray(payload)) {
+    body = {
+      domain,
+      sources: payload.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))),
+    };
+  } else if (typeof payload === 'string') {
+    body = { domain, content: payload };
+  } else {
+    body = { domain, content: JSON.stringify(payload) };
+  }
   const res = await client.failLoudlyRequest(
     'POST',
     `/api/v1/plugins/import?domain=${encodeURIComponent(domain)}`,
     {
-      body: { domain, raw_json: rawJson },
+      body,
       expectedStatus: 200,
     },
   );
   return res.json;
 }
 
-export async function importSource(client, domain, sourceObj) {
-  const imported = await importSources(client, domain, sourceObj);
+export async function importSource(client, domain, sourceSpec) {
+  const imported = await importSources(client, domain, sourceSpec);
   const list = imported?.sources || [];
   assert.ok(list.length >= 1, `Expected imported source in response for ${domain}`);
-  const targetName = typeof sourceObj === 'object' ? (sourceObj.sourceName || sourceObj.name) : null;
+  let targetName = null;
+  if (typeof sourceSpec === 'object' && sourceSpec !== null) {
+    targetName = sourceSpec.name || null;
+  } else if (typeof sourceSpec === 'string') {
+    const m = sourceSpec.match(/name\s*:\s*['"]([^'"]+)['"]/);
+    if (m) targetName = m[1];
+  }
   return (targetName && list.find((s) => s.name === targetName)) || list[0];
 }
 
@@ -282,7 +298,8 @@ export async function clickButtonMatching(cdp, patterns, { rootSelector = 'body'
   const patStrings = patterns.map((p) => (p instanceof RegExp ? p.source : String(p)));
   await cdp.waitForFn(
     `(() => {
-      const root = document.querySelector(${JSON.stringify(rootSelector)}) || document;
+      const root = ${JSON.stringify(rootSelector)} === 'body' ? (document.body || document) : document.querySelector(${JSON.stringify(rootSelector)});
+      if (!root) return false;
       const regs = ${JSON.stringify(patStrings)}.map((s) => new RegExp(s, 'i'));
       const isVisible = (el) => {
         const st = getComputedStyle(el);

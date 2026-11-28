@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildEdgeMockSources,
+  buildLiveV2SourcePacks,
   buildMockBookSources,
   buildMockComicSources,
   buildMockMusicSources,
@@ -583,7 +584,7 @@ export async function runTier4(context = {}) {
           await clickButtonByText(cdp, ['粘贴', 'Paste'], { timeoutMs: 8000 });
 
           await cdp.waitForSelector('textarea', { visible: true, timeoutMs: 8000 });
-          await cdp.type('textarea', JSON.stringify(edgeMocks.cookieGated));
+          await cdp.type('textarea', edgeMocks.cookieGated);
           await clickButtonByText(cdp, ['确认导入', '导入', '提交', 'Import', 'Submit'], { timeoutMs: 8000 });
 
           await cdp.waitForFn(
@@ -591,7 +592,7 @@ export async function runTier4(context = {}) {
             { timeoutMs: 10000, label: 'Imported source card appeared in UI' },
           );
 
-          // Trigger login action via UI or API & verify cookie_hosts + debug flow
+          // Trigger contract auth login via API & verify cookie_hosts + debug flow
           const srcs = (
             await admin.failLoudlyRequest('GET', '/api/v1/plugins?domain=comic', { expectedStatus: 200 })
           ).json;
@@ -600,12 +601,13 @@ export async function runTier4(context = {}) {
 
           const loginResp = await admin.failLoudlyRequest(
             'POST',
-            `/api/v1/plugins/${gated.id}/login-action`,
+            `/api/v1/plugins/${gated.id}/auth`,
             {
-              body: { action: 'login', login_info: { username: 'alice', password: 'secret' } },
+              body: { action: 'password_login', username: 'alice', password: 'secret' },
               expectedStatus: 200,
             },
           );
+          assert.equal(loginResp.json?.ok, true);
           assert.ok((loginResp.json?.source?.cookie_hosts || []).length >= 1);
 
           // Run full test debugger via API + reload UI to verify green status indicator
@@ -639,7 +641,7 @@ export async function runTier4(context = {}) {
           });`;
           const v2Imp = await importSources(admin, 'music', jsV2Src);
           const v2Plugin = v2Imp.sources[0];
-          assert.equal(v2Plugin.format, 'js_module');
+          assert.equal(v2Plugin.version, '1.0.0');
 
           await cdp.goto(`${baseUrl}/music/settings?tab=sources`);
           await cdp.waitForFn(
@@ -890,41 +892,30 @@ export async function runTier4(context = {}) {
       },
     );
 
-    // T4-08: Source Pack Manual Import, Upsert Idempotency & Restart Verification
+    // T4-08: Plugin v2 Pack Batch Import, Legacy JSON Rejection, Upsert Idempotency & Restart
     await runCase(
       'T4-08',
       ['core', 'comic', 'music', 'video'],
-      'Source Pack (testdata/online_sources.json) Import, Upsert Idempotency & Restart',
+      'Plugin v2 Pack Import, Legacy JSON 400 Rejection, Upsert Idempotency & Restart',
       async () => {
         const domains = ['comic', 'music', 'video'];
+        const livePacks = buildLiveV2SourcePacks();
         const packMeta = {};
-        const packRaw = {};
+        const packSources = {};
 
         for (const domain of domains) {
-          const packPath = path.join(
-            REPO_ROOT,
-            'crates',
-            `xmedia-${domain}`,
-            'testdata',
-            'online_sources.json',
-          );
+          const sources = livePacks[domain] || [];
+          assert.ok(Array.isArray(sources) && sources.length >= 2, `${domain} pack must contain >= 2 JS plugins`);
+          const joined = sources.join('\n');
           assert.ok(
-            existsSync(packPath),
-            `SUT_FIXTURE_FILE_MISSING: Required fixture file not found at ${packPath}`,
+            !/127\.0\.0\.1|localhost|169\.254\.169\.254|192\.168\.|10\.0\.0\./i.test(joined),
+            `${domain} pack contains private/loopback URL`,
           );
-          const raw = readFileSync(packPath, 'utf8');
-          const parsed = JSON.parse(raw);
-          assert.ok(Array.isArray(parsed) && parsed.length >= 2, `${packPath} must contain >= 2 sources`);
-          const enabledCount = parsed.filter((s) => s.enabled !== false).length;
-          assert.ok(enabledCount >= 2, `${packPath} must have >= 2 enabled sources`);
-
-          const rawText = JSON.stringify(parsed);
-          assert.ok(
-            !/127\.0\.0\.1|localhost|169\.254\.169\.254|192\.168\.|10\.0\.0\./i.test(rawText),
-            `${packPath} contains private/loopback URL`,
-          );
-          packMeta[domain] = parsed;
-          packRaw[domain] = raw;
+          packMeta[domain] = sources.map((code) => {
+            const m = code.match(/name\s*:\s*['"]([^'"]+)['"]/);
+            return { name: m ? m[1] : domain };
+          });
+          packSources[domain] = sources;
         }
 
         let localMgr = null;
@@ -943,14 +934,27 @@ export async function runTier4(context = {}) {
 
           const importedIds = { comic: [], music: [], video: [] };
           for (const domain of domains) {
+            // Legacy JSON array MUST be rejected with 400 validation_error
+            await sAdmin.failLoudlyRequest(
+              'POST',
+              `/api/v1/plugins/import?domain=${domain}`,
+              {
+                body: {
+                  domain,
+                  content: JSON.stringify([{ sourceName: 'Legacy', sourceUrl: 'https://example.com' }]),
+                },
+                expectedStatus: 400,
+              },
+            );
+
             const imp1 = await sAdmin.failLoudlyRequest(
               'POST',
               `/api/v1/plugins/import?domain=${domain}`,
-              { body: { domain, raw_json: packRaw[domain] }, expectedStatus: 200 },
+              { body: { domain, sources: packSources[domain] }, expectedStatus: 200 },
             );
             assert.ok(
               (imp1.json?.sources || []).length >= packMeta[domain].length,
-              `Expected all ${domain} sources imported`,
+              `Expected all ${domain} plugins imported`,
             );
             importedIds[domain] = imp1.json.sources.map((s) => s.id);
 
@@ -958,7 +962,7 @@ export async function runTier4(context = {}) {
             const imp2 = await sAdmin.failLoudlyRequest(
               'POST',
               `/api/v1/plugins/import?domain=${domain}`,
-              { body: { domain, raw_json: packRaw[domain] }, expectedStatus: 200 },
+              { body: { domain, sources: packSources[domain] }, expectedStatus: 200 },
             );
             assert.equal(imp2.json?.imported_count, 0, `${domain} second import must have imported_count: 0`);
           }
@@ -982,7 +986,7 @@ export async function runTier4(context = {}) {
             await browserLogin(cdp, targetUrl, ADMIN_CREDS);
             for (const domain of domains) {
               await cdp.goto(`${targetUrl}/${domain}/settings?tab=sources`);
-              const firstName = packMeta[domain][0].sourceName || packMeta[domain][0].name;
+              const firstName = packMeta[domain][0].name;
               await cdp.waitForFn(
                 `document.body.textContent.includes(${JSON.stringify(firstName)})`,
                 { timeoutMs: 10000, label: `Imported ${domain} source visible in Settings UI` },

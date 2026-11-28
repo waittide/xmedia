@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildLiveV2SourcePacks } from '../fixtures/mock_sources.mjs';
 import { withCdpBrowser } from '../lib/cdp.mjs';
 
 export function isAllowedExternalThumbError(url) {
@@ -220,22 +221,15 @@ export async function runLiveTests(context = {}) {
 
     const { admin, member } = await ensureBootstrapped(baseUrl);
 
-    // Import public test source packs from crates/xmedia-{domain}/testdata/online_sources.json
+    // Import public Plugin v2 source packs across comic, music, video
+    const livePacks = buildLiveV2SourcePacks();
     const seeded = {};
     for (const domain of ['comic', 'music', 'video']) {
-      const fixturePath = path.join(
-        REPO_ROOT,
-        'crates',
-        `xmedia-${domain}`,
-        'testdata',
-        'online_sources.json',
-      );
-      assert.ok(existsSync(fixturePath), `Required source fixture missing: ${fixturePath}`);
-      const rawJson = readFileSync(fixturePath, 'utf8');
-      JSON.parse(rawJson);
+      const sources = livePacks[domain] || [];
+      assert.ok(sources.length >= 1, `Required Plugin v2 pack missing for ${domain}`);
 
       await admin.failLoudlyRequest('POST', `/api/v1/plugins/import?domain=${domain}`, {
-        body: { domain, raw_json: rawJson },
+        body: { domain, sources },
         expectedStatus: 200,
       });
       const listRes = await admin.failLoudlyRequest('GET', `/api/v1/plugins?domain=${domain}`, {

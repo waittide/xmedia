@@ -168,12 +168,10 @@ export async function runTier3(context = {}) {
       ['core', 'music'],
       'Bearer x User x music online/search excludes disabled plugins',
       async () => {
-        const disabledAudius = {
-          ...musicMocks.audius,
-          sourceName: 'Disabled Audius T3',
-          sourceUrl: `${mockUrl}/music/audius-disabled-t3`,
-          enabled: false,
-        };
+        const disabledAudius = musicMocks.audius
+          .replace("name: 'Mock Audius'", "name: 'Disabled Audius T3'")
+          .replace('/music/audius', '/music/audius-disabled-t3')
+          .replace('enabled: true', 'enabled: false');
         const sEnabled = await importSource(member, 'music', musicMocks.gdstudio);
         const sDisabled = await importSource(member, 'music', disabledAudius);
         try {
@@ -654,7 +652,7 @@ export async function runTier3(context = {}) {
     await runCase(
       'T3-13',
       ['core', 'comic'],
-      'Cookie-session login-action x gated comic pages x image-proxy',
+      'Contract auth password_login x gated comic pages x image-proxy',
       async () => {
         const src = await importSource(admin, 'comic', edgeMocks.cookieGated);
         try {
@@ -664,20 +662,21 @@ export async function runTier3(context = {}) {
           });
           assert.ok(
             beforeRes.status >= 400 || (beforeRes.json?.pages || []).length === 0,
-            'Gated pages must fail before login-action',
+            'Gated pages must fail before contract auth login',
           );
 
           const loginRes = await admin.failLoudlyRequest(
             'POST',
-            `/api/v1/plugins/${src.id}/login-action`,
+            `/api/v1/plugins/${src.id}/auth`,
             {
-              body: { action: 'login', login_info: { username: 'alice', password: 'secret' } },
+              body: { action: 'password_login', username: 'alice', password: 'secret' },
               expectedStatus: 200,
             },
           );
+          assert.equal(loginRes.json?.ok, true);
           assert.ok(
             (loginRes.json?.source?.cookie_hosts || []).length >= 1,
-            'Expected cookie_hosts populated after login-action',
+            'Expected cookie_hosts populated after contract auth password_login',
           );
           // Cross-user isolation: member cannot use admin's authenticated plugin
           await member.failLoudlyRequest('POST', '/api/v1/comic/online/pages', {
@@ -710,16 +709,23 @@ export async function runTier3(context = {}) {
       ['comic'],
       'GBK HTML charset decode x CSS shorthand x ## regex cleanup',
       async () => {
-        const gbkComic = {
-          ...edgeMocks.gbkHtml,
-          sourceName: 'GBK Regex T3',
-          sourceUrl: `${mockUrl}/edge/gbk-regex-t3`,
-          ruleSearch: {
-            bookList: 'h1.title',
-            name: '@text##测试##',
-            bookUrl: `@js:${JSON.stringify(`${mockUrl}/comic/xkcd/info.0.json`)}`,
+        const gbkComic = `export default definePlugin({
+          id: 't3.comic.gbk.regex',
+          name: 'GBK Regex T3',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${mockUrl}/edge/gbk-regex-t3`)},
+          enabled: true,
+          search(ctx) {
+            const res = ctx.http.get(${JSON.stringify(`${mockUrl}/edge/gbk-html`)});
+            return ctx.html.selectList(res.text, 'h1.title').map((el) => ({
+              title: ctx.html.selectText(el, '@text').replace(/测试/g, ''),
+              comicUrl: ${JSON.stringify(`${mockUrl}/comic/xkcd/info.0.json`)},
+            }));
           },
-        };
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const src = await importSource(member, 'comic', gbkComic);
         try {
           const res = await member.failLoudlyRequest('POST', '/api/v1/comic/online/search', {
@@ -735,22 +741,41 @@ export async function runTier3(context = {}) {
       },
     );
 
-    // T3-15: QuickJS jsLib x Music Rule x LRC Lyrics
+    // T3-15: Plugin v2 QuickJS helper x Music search & LRC Lyrics
     await runCase(
       'T3-15',
       ['music'],
-      'QuickJS jsLib + <js> rule x Music search & LRC lyrics parsing',
+      'Plugin v2 QuickJS helper x Music search & LRC lyrics parsing',
       async () => {
-        const jsMusic = {
-          ...musicMocks.gdstudio,
-          sourceName: 'QuickJS Music T3',
-          sourceUrl: `${mockUrl}/music/qjs-t3`,
-          jsLib: 'function tagTitle(t) { return "[JS] " + t; }',
-          ruleSearch: {
-            ...musicMocks.gdstudio.ruleSearch,
-            title: '$.name<js>tagTitle(result)</js>',
+        const jsMusic = `function tagTitle(t) { return '[JS] ' + t; }
+        export default definePlugin({
+          id: 't3.music.qjs',
+          name: 'QuickJS Music T3',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${mockUrl}/music/qjs-t3`)},
+          enabled: true,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${mockUrl}/music/gdstudio/api.php`)}, {
+              query: { types: 'search', source: 'netease', name: keyword || '', count: 20, pages: 1 },
+            });
+            return (res.json() || []).map((t) => ({
+              id: String(t.id),
+              title: tagTitle(String(t.name)),
+              artists: Array.isArray(t.artist) ? t.artist : [String(t.artist || '')],
+              lyricId: String(t.lyric_id || t.id),
+              urlId: String(t.url_id || t.id),
+            }));
           },
-        };
+          getStream() { return null; },
+          getLyrics(ctx, { id, lyricId }) {
+            const res = ctx.http.get(${JSON.stringify(`${mockUrl}/music/gdstudio/api.php`)}, {
+              query: { types: 'lyric', source: 'netease', id: lyricId || id },
+            });
+            const d = res.json() || {};
+            return { lyric: d.lyric || '', translatedLyric: d.tlyric || null };
+          },
+        });`;
         const src = await importSource(member, 'music', jsMusic);
         try {
           const searchRes = await member.failLoudlyRequest('POST', '/api/v1/music/online/search', {
@@ -912,17 +937,14 @@ export async function runTier3(context = {}) {
       async () => {
         const src = await importSource(admin, 'comic', edgeMocks.cookieGated);
         try {
-          await admin.failLoudlyRequest('POST', `/api/v1/plugins/${src.id}/login-action`, {
-            body: { action: 'login', login_info: { username: 'alice', password: 'secret' } },
+          await admin.failLoudlyRequest('POST', `/api/v1/plugins/${src.id}/auth`, {
+            body: { action: 'password_login', username: 'alice', password: 'secret' },
             expectedStatus: 200,
           });
 
-          const updatedSpec = {
-            ...edgeMocks.cookieGated,
-            searchUrl: `${mockUrl}/comic/xkcd/info.0.json?v=2`,
-          };
+          const updatedSpec = edgeMocks.cookieGated.replace('/comic/xkcd/info.0.json', '/comic/xkcd/info.0.json?v=2');
           const reimport = await admin.failLoudlyRequest('POST', '/api/v1/plugins/import?domain=comic', {
-            body: { domain: 'comic', raw_json: JSON.stringify(updatedSpec) },
+            body: { domain: 'comic', content: updatedSpec },
             expectedStatus: 200,
           });
           assert.equal(reimport.json?.updated_count, 1);
@@ -934,8 +956,7 @@ export async function runTier3(context = {}) {
           const expRes = await admin.failLoudlyRequest('GET', `/api/v1/plugins/${src.id}/export`, {
             expectedStatus: 200,
           });
-          const expStr = typeof expRes.json === 'string' ? expRes.json : JSON.stringify(expRes.json || expRes.text);
-          assert.ok(expStr.includes('?v=2'), 'Export must reflect updated searchUrl');
+          assert.ok((expRes.text || '').includes('?v=2'), 'Export must reflect updated JS code');
         } finally {
           await deleteSourceSafe(admin, 'comic', src.id);
         }

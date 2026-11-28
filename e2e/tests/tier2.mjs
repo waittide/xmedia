@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {
+  buildAppleCmsV2Plugin,
   buildEdgeMockSources,
   buildMockBookSources,
   buildMockComicSources,
@@ -114,8 +115,6 @@ function buildTier2Cases() {
             ['PATCH', `/api/v1/plugins/${adminPluginId}`, { enabled: false }],
             ['DELETE', `/api/v1/plugins/${adminPluginId}`, undefined],
             ['GET', `/api/v1/plugins/${adminPluginId}/export`, undefined],
-            ['GET', `/api/v1/plugins/${adminPluginId}/variable`, undefined],
-            ['POST', `/api/v1/plugins/${adminPluginId}/login-action`, { login_info: {} }],
             ['POST', `/api/v1/plugins/${adminPluginId}/auth`, { action: 'status' }],
             ['PUT', `/api/v1/plugins/${adminPluginId}/settings`, { values: {} }],
             ['POST', `/api/v1/plugins/${adminPluginId}/test`, { mode: 'search' }],
@@ -361,77 +360,103 @@ function buildTier2Cases() {
       id: 'T2-F03-01',
       feature: 'F3',
       domain: 'core',
-      title: 'Import JSON with UTF-8 BOM, stringified weight/bools, and invalid entry skips/handles cleanly',
+      title: 'Import JS module with UTF-8 BOM and comments succeeds while legacy JSON returns 400',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
-        const validLenient = {
-          sourceName: 'BOM Lenient Source',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/bom-lenient`,
-          enabled: 'true',
-          weight: '50',
-          searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-        };
-        const invalidBlank = { sourceName: '', sourceUrl: '' };
-        const bomPayload = `\ufeff${JSON.stringify([validLenient, invalidBlank])}`;
+        const bomJs = `\ufeff/* leading header comment */\nexport default definePlugin({
+          id: 't2.bom.lenient',
+          name: 'BOM Lenient Source',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/bom-lenient`)},
+          enabled: true,
+          weight: 50,
+          search() { return []; },
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
 
         const res = await ctx.admin.failLoudlyRequest('POST', '/api/v1/plugins/import?domain=comic', {
-          body: { domain: 'comic', raw_json: bomPayload },
-          expectedStatus: [200, 400],
+          body: { domain: 'comic', content: bomJs },
+          expectedStatus: 200,
         });
-        if (res.status === 200) {
-          assert.equal(res.json.imported_count, 1);
-          assert.equal(res.json.sources[0].weight, 50);
-          assert.equal(res.json.sources[0].enabled, true);
-        }
+        assert.equal(res.json.imported_count, 1);
+        assert.equal(res.json.sources[0].weight, 50);
+        assert.equal(res.json.sources[0].enabled, true);
+
+        const legacyRes = await ctx.admin.failLoudlyRequest('POST', '/api/v1/plugins/import?domain=comic', {
+          body: {
+            domain: 'comic',
+            content: JSON.stringify({ sourceName: 'Legacy', sourceUrl: `${ctx.mockBaseUrl}/comic/legacy` }),
+          },
+          expectedStatus: 400,
+        });
+        assert.equal(legacyRes.json?.error?.code, 'validation_error');
       },
     },
     {
       id: 'T2-F03-02',
       feature: 'F3',
       domain: 'core',
-      title: 'Re-importing same (source_url, name) updates searchUrl while preserving cookies & variable',
+      title: 'Re-importing same (source_url, name) updates JS code while preserving cookies & settings',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
-        const edges = buildEdgeMockSources(ctx.mockBaseUrl);
-        const imp1 = await importSources(ctx.admin, 'comic', edges.cookieGated);
+        const makeGatedWithSettings = (queryTag) => `export default definePlugin({
+          id: 't2.reimport.gated',
+          name: 'Edge Cookie Gated Comic',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/edge/gated`)},
+          enabled: true,
+          settings: [{ key: 'custom_var', label: 'Var', type: 'text', default: '' }],
+          auth: {
+            password: {
+              login(ctx, { username, password }) {
+                const res = ctx.http.post(${JSON.stringify(`${ctx.mockBaseUrl}/edge/auth/login`)}, {
+                  json: { username, password },
+                });
+                return { ok: res.ok };
+              },
+            },
+          },
+          search(ctx) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json?${queryTag}`)});
+            const d = res.json() || {};
+            return [{ title: d.title, comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/edge/gated/comic-pages`)} }];
+          },
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
+
+        const imp1 = await importSources(ctx.admin, 'comic', makeGatedWithSettings('v=1'));
         const srcId = imp1.sources[0].id;
-        await ctx.admin.failLoudlyRequest('PATCH', `/api/v1/plugins/${srcId}`, {
-          body: { variable: 'keep-me-var' },
+        await ctx.admin.failLoudlyRequest('PUT', `/api/v1/plugins/${srcId}/settings`, {
+          body: { values: { custom_var: 'keep-me-var' } },
           expectedStatus: 200,
         });
-        await ctx.admin.failLoudlyRequest('POST', `/api/v1/plugins/${srcId}/login-action`, {
-          body: { login_info: { username: 'alice', password: 'secret' } },
+        await ctx.admin.failLoudlyRequest('POST', `/api/v1/plugins/${srcId}/auth`, {
+          body: { action: 'password_login', username: 'alice', password: 'secret' },
           expectedStatus: 200,
         });
 
-        const updatedSpec = {
-          ...edges.cookieGated,
-          searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json?updated=1`,
-        };
-        const imp2 = await importSources(ctx.admin, 'comic', updatedSpec);
+        const imp2 = await importSources(ctx.admin, 'comic', makeGatedWithSettings('updated=1'));
         assert.equal(imp2.updated_count, 1);
         assert.equal(imp2.imported_count, 0);
         assert.equal(imp2.sources[0].id, srcId);
         assert.ok(imp2.sources[0].cookie_hosts.length >= 1, 'cookie_hosts must be preserved on re-import');
-
-        const varRes = await ctx.admin.failLoudlyRequest(
-          'GET',
-          `/api/v1/plugins/${srcId}/variable`,
-          { expectedStatus: 200 },
-        );
-        assert.equal(varRes.json.variable, 'keep-me-var');
+        assert.equal(imp2.sources[0].settings_values.custom_var, 'keep-me-var');
       },
     },
     {
       id: 'T2-F03-03',
       feature: 'F3',
       domain: 'core',
-      title: 'Import with malformed JSON or empty string returns 400 validation_error across all 3 domains',
+      title: 'Import with malformed JS, legacy JSON, or empty string returns 400 validation_error across all 3 domains',
       async run(ctx) {
         for (const domain of ['comic', 'music', 'video']) {
-          for (const bad of ['{bad', '']) {
+          for (const bad of ['{bad', '', '{"sourceName":"Legacy","sourceUrl":"https://example.com"}', 'export default {}']) {
             const res = await ctx.admin.failLoudlyRequest('POST', `/api/v1/plugins/import?domain=${domain}`, {
-              body: { domain, raw_json: bad },
+              body: { domain, content: bad },
               expectedStatus: 400,
             });
             assert.equal(res.json?.error?.code, 'validation_error');
@@ -505,18 +530,21 @@ function buildTier2Cases() {
       id: 'T2-F04-02',
       feature: 'F4',
       domain: 'core',
-      title: 'data: pseudo-URL in rule content resolves safely without external HTTP call',
+      title: 'data: pseudo-URL in plugin getPages resolves safely without external HTTP call',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
         const dataUri = `data:image/png;base64,${MOCK_PNG_BYTES.toString('base64')}`;
-        const src = {
-          sourceName: 'Data URI Source',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/data-uri`,
-          sourceType: 2,
+        const src = `export default definePlugin({
+          id: 't2.comic.datauri',
+          name: 'Data URI Source',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/data-uri`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-          rulePages: { content: dataUri },
-        };
+          search() { return []; },
+          getChapters() { return []; },
+          getPages() { return [${JSON.stringify(dataUri)}]; },
+        });`;
         const imp = await importSources(ctx.member, 'comic', src);
         await resetMockRequests(ctx.mockBaseUrl);
         const pagesRes = await ctx.member.failLoudlyRequest('POST', '/api/v1/comic/online/pages', {
@@ -533,13 +561,36 @@ function buildTier2Cases() {
       id: 'T2-F04-03',
       feature: 'F4',
       domain: 'core',
-      title: 'List reversal prefix (-$.data[*]) reverses extracted list order accurately',
+      title: 'Plugin v2 getChapters reverse ordering returns chapters in reversed order accurately',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const base = buildMockComicSources(ctx.mockBaseUrl).mangadex;
-        base.sourceName = 'Reversed TOC MangaDex';
-        base.sourceUrl = `${ctx.mockBaseUrl}/comic/mangadex-rev`;
-        base.ruleToc.chapterList = '-$.data[*]';
+        const base = `export default definePlugin({
+          id: 't2.comic.mangadex.rev',
+          name: 'Reversed TOC MangaDex',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/mangadex-rev`)},
+          enabled: true,
+          search() { return []; },
+          getDetail(ctx, { comicUrl }) {
+            const res = ctx.http.get(comicUrl);
+            const d = (res.json() || {}).data || {};
+            return {
+              title: (d.attributes && d.attributes.title && d.attributes.title.en) || 'Mock Naruto',
+              comicUrl,
+              tocUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/mangadex/manga/`)} + d.id + '/feed',
+            };
+          },
+          getChapters(ctx, { tocUrl }) {
+            const res = ctx.http.get(tocUrl);
+            const list = ((res.json() || {}).data || []).slice().reverse();
+            return list.map((c) => ({
+              title: 'Ch.' + c.attributes.chapter + ' ' + c.attributes.title,
+              url: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/mangadex/at-home/server/`)} + c.id,
+            }));
+          },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.member, 'comic', base);
         const detail = await ctx.member.failLoudlyRequest('POST', '/api/v1/comic/online/detail', {
           body: {
@@ -557,21 +608,26 @@ function buildTier2Cases() {
       id: 'T2-F04-04',
       feature: 'F4',
       domain: 'core',
-      title: 'Recursive JSONPath ($..name) and unmatched CSS selector return cleanly without panic',
+      title: 'Unmatched ctx.html.selectList CSS selector returns empty array cleanly without panic',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const src = {
-          sourceName: 'Empty Selector Source',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/empty-sel`,
-          sourceType: 2,
+        const src = `export default definePlugin({
+          id: 't2.comic.emptysel',
+          name: 'Empty Selector Source',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/empty-sel`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/comic/webtoon/search?keyword={{key}}`,
-          ruleSearch: {
-            bookList: '.nonexistent-css-class-xyz li',
-            name: '.subj@text',
-            bookUrl: 'a@href',
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon/search`)}, { query: { keyword } });
+            return ctx.html.selectList(res.text, '.nonexistent-css-class-xyz li').map((el) => ({
+              title: ctx.html.selectText(el, '.subj@text'),
+              comicUrl: ctx.html.selectText(el, 'a@href', res.url),
+            }));
           },
-        };
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.member, 'comic', src);
         const res = await ctx.member.failLoudlyRequest('POST', '/api/v1/comic/online/search', {
           body: { keyword: 'test', source_ids: [imp.sources[0].id] },
@@ -584,13 +640,25 @@ function buildTier2Cases() {
       id: 'T2-F04-05',
       feature: 'F4',
       domain: 'core',
-      title: 'concurrentRate "1/500" throttles consecutive requests cleanly without dropping results',
+      title: 'rateLimit "1/500" throttles consecutive requests cleanly without dropping results',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const xkcd = buildMockComicSources(ctx.mockBaseUrl).xkcd;
-        xkcd.sourceName = 'Throttled XKCD';
-        xkcd.sourceUrl = `${ctx.mockBaseUrl}/comic/xkcd-throttled`;
-        xkcd.concurrentRate = '1/500';
+        const xkcd = `export default definePlugin({
+          id: 't2.comic.xkcd.throttled',
+          name: 'Throttled XKCD',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd-throttled`)},
+          rateLimit: '1/500',
+          enabled: true,
+          search(ctx) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)});
+            const d = res.json() || {};
+            return [{ title: d.title, comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)} }];
+          },
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.member, 'comic', xkcd);
         const id = imp.sources[0].id;
 
@@ -637,9 +705,27 @@ function buildTier2Cases() {
       title: 'Comic readingDirection override propagates from source/detail to pages response',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const wt = buildMockComicSources(ctx.mockBaseUrl).webtoon;
-        wt.readingDirection = 'ltr';
-        wt.ruleDetail.readingDirection = 'webtoon';
+        const wt = `export default definePlugin({
+          id: 't2.comic.readingdir',
+          name: 'Mock WEBTOON Override',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon`)},
+          readingDirection: 'ltr',
+          enabled: true,
+          search() { return []; },
+          getDetail(ctx, { comicUrl }) {
+            const res = ctx.http.get(comicUrl);
+            return {
+              title: ctx.html.selectText(res.text, 'h1.subj@text') || 'Tower of Mock',
+              comicUrl,
+              tocUrl: comicUrl,
+              readingDirection: 'webtoon',
+            };
+          },
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.member, 'comic', wt);
         const id = imp.sources[0].id;
         const det = await ctx.member.failLoudlyRequest('POST', '/api/v1/comic/online/detail', {
@@ -840,32 +926,42 @@ function buildTier2Cases() {
       title: 'Music duration normalizes seconds (212), milliseconds (212000), and "03:32" string',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'music');
-        const msSrc = {
-          sourceName: 'Duration Ms Source',
-          sourceUrl: `${ctx.mockBaseUrl}/music/dur-ms`,
+        const msSrc = `export default definePlugin({
+          id: 't2.music.dur.ms',
+          name: 'Duration Ms Source',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/dur-ms`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/music/audius/v1/tracks/search?query={{key}}`,
-          ruleSearch: {
-            trackList: '$.data[*]',
-            trackId: '$.id',
-            title: '$.title',
-            artist: '$.user.name',
-            duration: '<js>212000</js>',
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/search`)}, { query: { query: keyword } });
+            return ((res.json() || {}).data || []).map((t) => ({
+              id: String(t.id),
+              title: String(t.title),
+              artist: t.user.name,
+              durationMs: 212000,
+            }));
           },
-        };
-        const mmssSrc = {
-          sourceName: 'Duration MMSS Source',
-          sourceUrl: `${ctx.mockBaseUrl}/music/dur-mmss`,
+          getStream() { return null; },
+        });`;
+        const mmssSrc = `export default definePlugin({
+          id: 't2.music.dur.mmss',
+          name: 'Duration MMSS Source',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/dur-mmss`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/music/audius/v1/tracks/search?query={{key}}`,
-          ruleSearch: {
-            trackList: '$.data[*]',
-            trackId: '$.id',
-            title: '$.title',
-            artist: '$.user.name',
-            duration: '<js>"03:32"</js>',
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/search`)}, { query: { query: keyword } });
+            return ((res.json() || {}).data || []).map((t) => ({
+              id: String(t.id),
+              title: String(t.title),
+              artist: t.user.name,
+              duration: '03:32',
+            }));
           },
-        };
+          getStream() { return null; },
+        });`;
         const imp = await importSources(ctx.member, 'music', [msSrc, mmssSrc]);
         for (const src of imp.sources) {
           const res = await ctx.member.failLoudlyRequest('POST', '/api/v1/music/online/search', {
@@ -1071,14 +1167,14 @@ function buildTier2Cases() {
         await new Promise((r) => shareOnlySrv.listen(0, '127.0.0.1', r));
         try {
           const port = shareOnlySrv.address().port;
-          const src = {
-            sourceName: 'ShareOnly AppleCMS',
-            sourceUrl: `http://127.0.0.1:${port}`,
-            sourceFormat: 'applecms_v10',
+          const src = buildAppleCmsV2Plugin({
+            id: 't2.video.shareonly',
+            name: 'ShareOnly AppleCMS',
+            baseUrl: `http://127.0.0.1:${port}`,
             apiUrl: `http://127.0.0.1:${port}/vod/`,
             enabled: true,
-            playUrlFilterRegex: '(?i)\\.(m3u8|mp4)(\\?|$)',
-          };
+            playUrlFilterRegex: '\\.(m3u8|mp4)(\\?|$)',
+          });
           const imp = await importSources(ctx.member, 'video', src);
           const det = await ctx.member.failLoudlyRequest('POST', '/api/v1/video/online/detail', {
             body: { source_id: imp.sources[0].id, video_id: '2001' },
@@ -1115,13 +1211,17 @@ function buildTier2Cases() {
         await new Promise((r) => mismatchSrv.listen(0, '127.0.0.1', r));
         try {
           const port = mismatchSrv.address().port;
-          const imp = await importSources(ctx.member, 'video', {
-            sourceName: 'Mismatch AppleCMS',
-            sourceUrl: `http://127.0.0.1:${port}`,
-            sourceFormat: 'applecms_v10',
-            apiUrl: `http://127.0.0.1:${port}/vod/`,
-            enabled: true,
-          });
+          const imp = await importSources(
+            ctx.member,
+            'video',
+            buildAppleCmsV2Plugin({
+              id: 't2.video.mismatch',
+              name: 'Mismatch AppleCMS',
+              baseUrl: `http://127.0.0.1:${port}`,
+              apiUrl: `http://127.0.0.1:${port}/vod/`,
+              enabled: true,
+            }),
+          );
           const det = await ctx.member.failLoudlyRequest('POST', '/api/v1/video/online/detail', {
             body: { source_id: imp.sources[0].id, video_id: '2002' },
             expectedStatus: 200,
@@ -1139,8 +1239,13 @@ function buildTier2Cases() {
       title: 'AppleCMS preferredPlayFrom ["altm3u8", "ikm3u8"] reorders play_groups accordingly',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const ac = buildMockVideoSources(ctx.mockBaseUrl).applecms;
-        ac.preferredPlayFrom = ['altm3u8', 'ikm3u8'];
+        const ac = buildAppleCmsV2Plugin({
+          id: 't2.video.preferred',
+          name: 'Mock AppleCMS Preferred',
+          baseUrl: `${ctx.mockBaseUrl}/video/applecms`,
+          apiUrl: `${ctx.mockBaseUrl}/video/applecms/api.php/provide/vod/`,
+          preferredPlayFrom: ['altm3u8', 'ikm3u8'],
+        });
         const imp = await importSources(ctx.member, 'video', ac);
         const det = await ctx.member.failLoudlyRequest('POST', '/api/v1/video/online/detail', {
           body: { source_id: imp.sources[0].id, video_id: '1001' },
@@ -1323,7 +1428,7 @@ function buildTier2Cases() {
       id: 'T2-F11-05',
       feature: 'F11',
       domain: 'core',
-      title: 'Large 64 KiB custom source variable persists intact across server restart',
+      title: 'Large 64 KiB custom plugin setting persists intact across server restart',
       async run(ctx) {
         if (ctx.externalBaseUrl) {
           throw new Error('T2-F11-05 requires managed SUT to test server restart');
@@ -1338,8 +1443,8 @@ function buildTier2Cases() {
           const { admin } = await bootstrapClients(url1, ctx.ApiClient);
           const mocks = await ensureVideoMocks(admin, ctx.mockBaseUrl);
           const bigVar = 'V'.repeat(64 * 1024);
-          await admin.failLoudlyRequest('PATCH', `/api/v1/plugins/${mocks.applecms.id}`, {
-            body: { variable: bigVar },
+          await admin.failLoudlyRequest('PUT', `/api/v1/plugins/${mocks.applecms.id}/settings`, {
+            body: { values: { custom_note: bigVar } },
             expectedStatus: 200,
           });
 
@@ -1349,12 +1454,12 @@ function buildTier2Cases() {
           const got = (
             await admin2.failLoudlyRequest(
               'GET',
-              `/api/v1/plugins/${mocks.applecms.id}/variable`,
+              `/api/v1/plugins/${mocks.applecms.id}`,
               { expectedStatus: 200 },
             )
           ).json;
-          assert.equal(got.variable.length, 64 * 1024);
-          assert.equal(got.variable, bigVar);
+          assert.equal(got.settings_values.custom_note.length, 64 * 1024);
+          assert.equal(got.settings_values.custom_note, bigVar);
         } finally {
           await mgr.cleanup();
         }
@@ -1531,8 +1636,12 @@ function buildTier2Cases() {
         await clearDomainSources(ctx.admin, 'comic');
         const comics = buildMockComicSources(ctx.mockBaseUrl);
         await importSources(ctx.admin, 'comic', [
-          { ...comics.xkcd, sourceName: 'Alpha Edit Source', sourceUrl: `${ctx.mockBaseUrl}/comic/xkcd#alpha` },
-          { ...comics.xkcd, sourceName: 'Beta Edit Source', sourceUrl: `${ctx.mockBaseUrl}/comic/xkcd#beta` },
+          comics.xkcd
+            .replace("name: 'Mock XKCD'", "name: 'Alpha Edit Source'")
+            .replace('/comic/xkcd', '/comic/xkcd#alpha'),
+          comics.xkcd
+            .replace("name: 'Mock XKCD'", "name: 'Beta Edit Source'")
+            .replace('/comic/xkcd', '/comic/xkcd#beta'),
         ]);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -1649,7 +1758,7 @@ function buildTier2Cases() {
           await clickButtonMatching(cdp, [/登录|提交|确认|submit|login/i], {
             rootSelector: '[role="dialog"]',
           });
-          await cdp.waitForFn(`document.body.innerText.includes('127.0.0.1')`, {
+          await cdp.waitForFn(`document.body.innerText.includes('Cookie(1)')`, {
             timeoutMs: 10000,
             label: 'cookie_hosts updated in UI',
           });
@@ -1663,7 +1772,7 @@ function buildTier2Cases() {
       id: 'T2-F12-05',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Switching locale zh-CN <-> en-US renders zero raw i18n keys and opens Book Rules tab cleanly',
+      title: 'Browser: Switching locale zh-CN <-> en-US renders zero raw i18n keys and opens Book ES Module editor cleanly',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         await clearDomainSources(ctx.admin, 'book');
@@ -1691,7 +1800,7 @@ function buildTier2Cases() {
             })()`);
             assert.equal(rawKeyLeak, null, `Detected untranslated i18n key in ${locale}: ${rawKeyLeak}`);
 
-            // Regression check: editing a Book plugin and switching to the Rules tab must never freeze or throw
+            // Regression check: editing a Book JS plugin loads ES Module editor with zero raw i18n keys
             await cdp.goto(`${ctx.baseUrl}/book/settings?tab=sources&advanced=1`);
             await cdp.waitForFn(`document.body.innerText.includes('Mock Legado Book')`, {
               timeoutMs: 8000,
@@ -1700,22 +1809,19 @@ function buildTier2Cases() {
             await clickButtonMatching(cdp, [/编辑|edit/i]);
             await cdp.waitForSelector('[role="dialog"]', { visible: true, timeoutMs: 8000 });
             await cdp.waitForFn(
-              `Boolean(document.querySelector('[role="dialog"] [role="tablist"]')) && !document.querySelector('[role="dialog"] .animate-spin')`,
-              { timeoutMs: 8000, label: `Book edit sheet loaded in ${locale}` },
-            );
-            await clickButtonMatching(cdp, [/规则|rules/i], {
-              rootSelector: '[role="dialog"] [role="tablist"]',
-            });
-            await cdp.waitForFn(
               `(() => {
                 const dlg = document.querySelector('[role="dialog"]');
-                if (!dlg) return false;
-                const placeholders = [...dlg.querySelectorAll('textarea, input')].map((el) => el.getAttribute('placeholder') || '');
-                return placeholders.some((p) => p.includes('{{key}}') && p.includes('@js'))
-                  && placeholders.some((p) => p.includes('@js') && /列表|list/i.test(p));
+                const ta = dlg?.querySelector('textarea');
+                return Boolean(dlg && ta && !dlg.querySelector('.animate-spin') && ta.value.includes('definePlugin'));
               })()`,
-              { timeoutMs: 8000, label: `Book Rules tab rendered placeholders cleanly in ${locale}` },
+              { timeoutMs: 8000, label: `Book ES Module edit sheet loaded in ${locale}` },
             );
+            const dlgKeyLeak = await cdp.evalJs(`(() => {
+              const txt = document.querySelector('[role="dialog"]')?.innerText || '';
+              const m = txt.match(/\\b(settings|comic|music|video|book|onlineSources)\\.[a-zA-Z0-9_]+\\b/);
+              return m ? m[0] : null;
+            })()`);
+            assert.equal(dlgKeyLeak, null, `Detected untranslated i18n key in dialog (${locale}): ${dlgKeyLeak}`);
             await cdp.pressKey('Escape');
             await cdp.waitForFn(`!document.querySelector('[role="dialog"]')`, {
               timeoutMs: 5000,
@@ -1924,30 +2030,28 @@ function buildTier2Cases() {
       title: 'Browser: Comic reader handles broken image URL (/edge/svg-as-image) without JS crash',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const badImgSrc = {
-          sourceName: 'Broken SVG Page Comic',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/broken-svg`,
-          sourceType: 2,
+        const badImgSrc = `export default definePlugin({
+          id: 't2.comic.brokensvg',
+          name: 'Broken SVG Page Comic',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/broken-svg`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-          ruleSearch: {
-            bookList: '$',
-            name: '$.title',
-            bookUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}`,
+          search(ctx) {
+            const d = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}).json() || {};
+            return [{ title: d.title, comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)} }];
           },
-          ruleDetail: {
-            name: '$.title',
-            tocUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}`,
+          getDetail(ctx) {
+            const d = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}).json() || {};
+            return { title: d.title, comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}, tocUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)} };
           },
-          ruleToc: {
-            chapterList: '$',
-            chapterName: '@js:"Broken Chapter"',
-            chapterUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}`,
+          getChapters() {
+            return [{ title: 'Broken Chapter', url: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)} }];
           },
-          rulePages: {
-            content: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/edge/svg-as-image`)}`,
+          getPages() {
+            return [${JSON.stringify(`${ctx.mockBaseUrl}/edge/svg-as-image`)}];
           },
-        };
+        });`;
         await importSources(ctx.member, 'comic', badImgSrc);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2059,13 +2163,31 @@ function buildTier2Cases() {
       title: 'Browser: Online comic detail with 0 chapters renders empty chapter state cleanly',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
-        const emptyChSrc = buildMockComicSources(ctx.mockBaseUrl).webtoon;
-        emptyChSrc.searchUrl = `${ctx.mockBaseUrl}/comic/webtoon/list?title_no=0`;
-        emptyChSrc.ruleSearch = {
-          bookList: 'h1.subj',
-          name: '@text',
-          bookUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon/list?title_no=0`)}`,
-        };
+        const emptyChSrc = `export default definePlugin({
+          id: 't2.comic.emptywebtoon',
+          name: 'Mock Empty Webtoon',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon`)},
+          enabled: true,
+          search(ctx) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon/list?title_no=0`)});
+            return [{
+              title: ctx.html.selectText(res.text, 'h1.subj@text') || 'Empty Webtoon',
+              comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/webtoon/list?title_no=0`)},
+            }];
+          },
+          getDetail(ctx, { comicUrl }) {
+            const res = ctx.http.get(comicUrl);
+            return {
+              title: ctx.html.selectText(res.text, 'h1.subj@text') || 'Empty Webtoon',
+              comicUrl,
+              tocUrl: comicUrl,
+            };
+          },
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         await importSources(ctx.member, 'comic', emptyChSrc);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2175,8 +2297,27 @@ function buildTier2Cases() {
       title: 'Browser: Track with failing/missing cover falls back cleanly without broken image crash',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'music');
-        const noCover = buildMockMusicSources(ctx.mockBaseUrl).audius;
-        delete noCover.ruleSearch.coverUrl;
+        const noCover = `export default definePlugin({
+          id: 't2.music.nocover',
+          name: 'Mock Audius NoCover',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/audius`)},
+          enabled: true,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/search`)}, { query: { query: keyword || '' } });
+            return ((res.json() || {}).data || []).map((t) => ({
+              id: String(t.id),
+              title: String(t.title),
+              artist: (t.user && t.user.name) || '',
+              durationSecs: t.duration,
+              playUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/`)} + t.id + '/stream',
+            }));
+          },
+          getStream(ctx, { id, playUrl }) {
+            return { url: playUrl || (${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/`)} + id + '/stream') };
+          },
+        });`;
         await importSources(ctx.member, 'music', noCover);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2314,15 +2455,37 @@ function buildTier2Cases() {
       title: 'Browser: PlayerBar renders localized error alert and Retry button when audio-proxy returns 502',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'music');
-        const badAudioSrc = {
-          ...buildMockMusicSources(ctx.mockBaseUrl).gdstudio,
-          sourceName: 'Bad Audio 502 Music',
-          sourceUrl: `${ctx.mockBaseUrl}/music/bad-502`,
-          ruleStream: {
-            requestUrl: `${ctx.mockBaseUrl}/music/gdstudio/api.php?types=url&source=netease&id={{urlId}}&br={{quality}}`,
-            streamUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/edge/error-502`)}`,
+        const badAudioSrc = `export default definePlugin({
+          id: 't2.music.bad502',
+          name: 'Bad Audio 502 Music',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/bad-502`)},
+          enabled: true,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/gdstudio/api.php`)}, {
+              query: { types: 'search', source: 'netease', name: keyword || '', count: 20, pages: 1 },
+            });
+            return (res.json() || []).map((t) => ({
+              id: String(t.id),
+              title: String(t.name),
+              artists: Array.isArray(t.artist) ? t.artist : [String(t.artist || '')],
+              album: t.album || null,
+              urlId: String(t.url_id || t.id),
+              lyricId: String(t.lyric_id || t.id),
+            }));
           },
-        };
+          getStream() {
+            return { url: ${JSON.stringify(`${ctx.mockBaseUrl}/edge/error-502`)}, format: 'mp3' };
+          },
+          getLyrics(ctx, { id, lyricId }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/gdstudio/api.php`)}, {
+              query: { types: 'lyric', source: 'netease', id: lyricId || id },
+            });
+            const d = res.json() || {};
+            return { lyric: d.lyric || '', translatedLyric: d.tlyric || null };
+          },
+        });`;
         await importSources(ctx.member, 'music', badAudioSrc);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2371,15 +2534,29 @@ function buildTier2Cases() {
       title: 'Browser: Clicking PlayerBar Play during in-flight track-info does not issue duplicate track-info',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'music');
-        const slowResolveSrc = {
-          ...buildMockMusicSources(ctx.mockBaseUrl).gdstudio,
-          sourceName: 'Slow Resolve Music',
-          sourceUrl: `${ctx.mockBaseUrl}/music/slow-resolve`,
-          ruleStream: {
-            requestUrl: `${ctx.mockBaseUrl}/edge/delay?ms=650`,
-            streamUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/aud-1/stream`)}`,
+        const slowResolveSrc = `export default definePlugin({
+          id: 't2.music.slowresolve',
+          name: 'Slow Resolve Music',
+          version: '1.0.0',
+          domain: 'music',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/music/slow-resolve`)},
+          enabled: true,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/music/gdstudio/api.php`)}, {
+              query: { types: 'search', source: 'netease', name: keyword || '', count: 20, pages: 1 },
+            });
+            return (res.json() || []).map((t) => ({
+              id: String(t.id),
+              title: String(t.name),
+              artists: Array.isArray(t.artist) ? t.artist : [String(t.artist || '')],
+              urlId: String(t.url_id || t.id),
+            }));
           },
-        };
+          getStream(ctx) {
+            ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/edge/delay?ms=650`)});
+            return { url: ${JSON.stringify(`${ctx.mockBaseUrl}/music/audius/v1/tracks/aud-1/stream`)}, format: 'mp3' };
+          },
+        });`;
         await importSources(ctx.member, 'music', slowResolveSrc);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2453,29 +2630,33 @@ function buildTier2Cases() {
       title: 'Browser: Video returning /edge/malformed-m3u8 shows non-crashing error state in player',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const badM3u8Src = {
-          sourceName: 'Bad M3U8 Source',
-          sourceUrl: `${ctx.mockBaseUrl}/video/bad-m3u8`,
-          sourceFormat: 'rule',
+        const badM3u8Src = `export default definePlugin({
+          id: 't2.video.badm3u8',
+          name: 'Bad M3U8 Source',
+          version: '1.0.0',
+          domain: 'video',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/bad-m3u8`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos?search={{key}}`,
-          ruleSearch: {
-            list: '$.data[*]',
-            vodId: '$.uuid',
-            name: '$.name',
-            detailUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/videos/{{$.uuid}}`,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos`)}, { query: { search: keyword || '' } });
+            return ((res.json() || {}).data || []).map((v) => ({
+              vodId: String(v.uuid),
+              title: String(v.name),
+              detailUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + v.uuid,
+            }));
           },
-          ruleDetail: {
-            name: '$.name',
-            episodes: '$.files[*]',
-            episodeName: '@js:"第1集"',
-            episodeUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/edge/malformed-m3u8`)}`,
+          getDetail(ctx, { vodId, detailUrl }) {
+            const d = ctx.http.get(detailUrl || (${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + vodId)).json() || {};
+            return {
+              id: String(d.uuid || vodId),
+              title: String(d.name || 'Mock Blender Open Movie'),
+              playGroups: [{ name: 'HLS', episodes: [{ name: '第1集', playUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/edge/malformed-m3u8`)} }] }],
+            };
           },
-          rulePlay: {
-            streamUrl: '{{playUrl}}',
-            streamType: 'hls',
+          getPlayInfo(ctx, { playUrl }) {
+            return { streamUrl: playUrl, streamType: 'hls' };
           },
-        };
+        });`;
         await importSources(ctx.member, 'video', badM3u8Src);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2507,23 +2688,30 @@ function buildTier2Cases() {
       title: 'Browser: Video detail with 0 playable groups shows empty/unsupported notice cleanly',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const emptyVidSrc = {
-          sourceName: 'Empty Groups Video',
-          sourceUrl: `${ctx.mockBaseUrl}/video/empty-groups`,
-          sourceFormat: 'rule',
+        const emptyVidSrc = `export default definePlugin({
+          id: 't2.video.emptygroups',
+          name: 'Empty Groups Video',
+          version: '1.0.0',
+          domain: 'video',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/empty-groups`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos?search={{key}}`,
-          ruleSearch: {
-            list: '$.data[*]',
-            vodId: '$.uuid',
-            name: '$.name',
-            detailUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/videos/{{$.uuid}}`,
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos`)}, { query: { search: keyword || '' } });
+            return ((res.json() || {}).data || []).map((v) => ({
+              vodId: String(v.uuid),
+              title: String(v.name),
+              detailUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + v.uuid,
+            }));
           },
-          ruleDetail: {
-            name: '$.name',
-            episodes: '$.nonexistent_episodes[*]',
+          getDetail(ctx, { vodId, detailUrl }) {
+            const d = ctx.http.get(detailUrl || (${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + vodId)).json() || {};
+            return {
+              id: String(d.uuid || vodId),
+              title: String(d.name || 'Mock Blender Open Movie'),
+              playGroups: [],
+            };
           },
-        };
+        });`;
         await importSources(ctx.member, 'video', emptyVidSrc);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
@@ -2652,31 +2840,45 @@ function buildTier2Cases() {
       title: 'Browser: OnlineVideoSearchSection supports category-less rule browse and surfaces [role="alert"] + Retry on /categories 500',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const categorylessRuleSrc = {
-          sourceName: 'Categoryless Rule Video',
-          sourceUrl: `${ctx.mockBaseUrl}/video/peertube`,
-          sourceFormat: 'rule',
+        const categorylessRuleSrc = `export default definePlugin({
+          id: 't2.video.categoryless',
+          name: 'Categoryless Rule Video',
+          version: '1.0.0',
+          domain: 'video',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube`)},
           enabled: true,
-          enabledExplore: true,
           weight: 100,
-          categoriesUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos?search=__none__`,
-          ruleCategories: { list: '$.data[*]', id: '$.uuid', name: '$.name' },
-          exploreUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos?search=Blender`,
-          ruleExplore: {
-            list: '$.data[*]',
-            title: '$.name',
-            videoId: '$.uuid',
-            detailUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/videos/{{$.uuid}}`,
+          getCategories() {
+            return [];
           },
-          ruleSearch: {
-            list: '$.data[*]',
-            title: '$.name',
-            videoId: '$.uuid',
-            detailUrl: `${ctx.mockBaseUrl}/video/peertube/api/v1/videos/{{$.uuid}}`,
+          browse(ctx) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos?search=Blender`)});
+            return ((res.json() || {}).data || []).map((v) => ({
+              vodId: String(v.uuid),
+              title: String(v.name),
+              detailUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + v.uuid,
+            }));
           },
-          ruleDetail: { title: '$.name', episodes: '$.streamingPlaylists[0].files[*]', episodeName: '$.resolution.label', episodeUrl: '$.fileUrl' },
-          rulePlay: { requestUrl: '{{playUrl}}', streamUrl: '{{playUrl}}' },
-        };
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/search/videos`)}, { query: { search: keyword || '' } });
+            return ((res.json() || {}).data || []).map((v) => ({
+              vodId: String(v.uuid),
+              title: String(v.name),
+              detailUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + v.uuid,
+            }));
+          },
+          getDetail(ctx, { vodId, detailUrl }) {
+            const d = ctx.http.get(detailUrl || (${JSON.stringify(`${ctx.mockBaseUrl}/video/peertube/api/v1/videos/`)} + vodId)).json() || {};
+            return {
+              id: String(d.uuid || vodId),
+              title: String(d.name || ''),
+              playGroups: [],
+            };
+          },
+          getPlayInfo(ctx, { playUrl }) {
+            return { streamUrl: playUrl };
+          },
+        });`;
         await importSources(ctx.member, 'video', categorylessRuleSrc);
 
         const cdp = await openAuthenticatedPage(
@@ -2948,30 +3150,27 @@ function buildTier2Cases() {
       title: 'Browser: OnlineVideoPlayerView renders <track> subtitles via /api/v1/video/online/subtitle-proxy (wildcard ACAO VTT + Referer SRT)',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const subVideoSrc = {
-          sourceName: 'Subtitled Rule Video',
-          sourceUrl: `${ctx.mockBaseUrl}/video/subtitled`,
-          sourceFormat: 'rule',
+        const subVideoSrc = `export default definePlugin({
+          id: 't2.video.subtitled',
+          name: 'Subtitled Rule Video',
+          version: '1.0.0',
+          domain: 'video',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/subtitled`)},
           enabled: true,
-          mediaHeader: { Referer: 'https://sub.mock.test/' },
-          ruleSearch: {
-            list: '$.items[*]',
-            vodId: '$.id',
-            name: '$.title',
-            detailUrl: '$.detailUrl',
+          mediaHeaders: { Referer: 'https://sub.mock.test/' },
+          search() { return []; },
+          getDetail() { return { id: 'sub-1', title: 'Subtitled Movie', playGroups: [] }; },
+          getPlayInfo(ctx, { playUrl }) {
+            const res = ctx.http.get(playUrl);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const d = res.json() || {};
+            return {
+              streamUrl: d.stream,
+              streamType: 'mp4',
+              subtitles: d.subs || [],
+            };
           },
-          ruleDetail: {
-            name: '$.title',
-            episodes: '$.episodes[*]',
-            episodeName: '$.name',
-            episodeUrl: '$.playUrl',
-          },
-          rulePlay: {
-            requestUrl: '{{playUrl}}',
-            streamUrl: '$.stream',
-            subtitles: '$.subs',
-          },
-        };
+        });`;
         const imp = await importSources(ctx.member, 'video', subVideoSrc);
         const sid = imp.sources[0].id;
         const playUrl = `${ctx.mockBaseUrl}/video/subtitled/play`;
@@ -3124,30 +3323,42 @@ function buildTier2Cases() {
       title: 'Browser: OnlineVideoPlayerView clears stale stream-type badge and subtitle selector immediately when switching to a delayed/failing episode',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'video');
-        const multiSubVideoSrc = {
-          sourceName: 'Multi Ep Subtitled Rule Video',
-          sourceUrl: `${ctx.mockBaseUrl}/video/subtitled`,
-          sourceFormat: 'rule',
+        const multiSubVideoSrc = `export default definePlugin({
+          id: 't2.video.multisub',
+          name: 'Multi Ep Subtitled Rule Video',
+          version: '1.0.0',
+          domain: 'video',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/video/subtitled`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/video/subtitled/search?q={{key}}`,
-          ruleSearch: {
-            list: '$.items[*]',
-            vodId: '$.id',
-            name: '$.title',
-            detailUrl: '$.detailUrl',
+          mediaHeaders: { Referer: 'https://sub.mock.test/' },
+          search(ctx, { keyword }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/video/subtitled/search`)}, { query: { q: keyword || '' } });
+            return ((res.json() || {}).items || []).map((i) => ({
+              vodId: String(i.id),
+              title: String(i.title),
+              detailUrl: i.detailUrl,
+            }));
           },
-          ruleDetail: {
-            name: '$.title',
-            episodes: '$.episodes[*]',
-            episodeName: '$.name',
-            episodeUrl: '$.playUrl',
+          getDetail(ctx, { vodId, detailUrl }) {
+            const res = ctx.http.get(detailUrl || ${JSON.stringify(`${ctx.mockBaseUrl}/video/subtitled/detail`)});
+            const d = res.json() || {};
+            return {
+              id: String(vodId || 'sub-show-1'),
+              title: String(d.title || 'Multi Ep Subtitled Show'),
+              playGroups: [{ name: 'Default', episodes: d.episodes || [] }],
+            };
           },
-          rulePlay: {
-            requestUrl: '{{playUrl}}',
-            streamUrl: '$.stream',
-            subtitles: '$.subs',
+          getPlayInfo(ctx, { playUrl }) {
+            const res = ctx.http.get(playUrl);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const d = res.json() || {};
+            return {
+              streamUrl: d.stream,
+              streamType: 'mp4',
+              subtitles: d.subs || [],
+            };
           },
-        };
+        });`;
         await importSources(ctx.member, 'video', multiSubVideoSrc);
 
         const cdp = await openAuthenticatedPage(
@@ -3366,7 +3577,7 @@ function buildTier2Cases() {
       id: 'T2-F17-04',
       feature: 'F17',
       domain: 'core',
-      title: 'Gated endpoint /edge/gated/comic-pages fails before login-action and succeeds after login-action',
+      title: 'Gated endpoint /edge/gated/comic-pages fails before contract auth login and succeeds after login',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
         const edges = buildEdgeMockSources(ctx.mockBaseUrl);
@@ -3381,8 +3592,8 @@ function buildTier2Cases() {
           assert.equal(before.json.pages.length, 0);
         }
 
-        await ctx.member.failLoudlyRequest('POST', `/api/v1/plugins/${srcId}/login-action`, {
-          body: { login_info: { username: 'alice', password: 'secret' } },
+        await ctx.member.failLoudlyRequest('POST', `/api/v1/plugins/${srcId}/auth`, {
+          body: { action: 'password_login', username: 'alice', password: 'secret' },
           expectedStatus: 200,
         });
         const after = await ctx.member.failLoudlyRequest('POST', '/api/v1/comic/online/pages', {
@@ -3600,7 +3811,7 @@ function buildTier2Cases() {
         const imp = await ctx.member.failLoudlyRequest('POST', '/api/v1/plugins/import?domain=comic', {
           body: {
             domain: 'comic',
-            raw_json: JSON.stringify(buildMockComicSources(ctx.mockBaseUrl).xkcd),
+            content: buildMockComicSources(ctx.mockBaseUrl).xkcd,
           },
           expectedStatus: 200,
         });

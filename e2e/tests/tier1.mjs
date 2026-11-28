@@ -288,7 +288,7 @@ function buildTier1Cases() {
         assert.equal(first.domain, 'comic');
         assert.equal(typeof first.enabled, 'boolean');
         assert.equal(typeof first.weight, 'number');
-        assert.ok('login_info' in first && 'login_ui' in first && 'cookie_hosts' in first);
+        assert.ok('settings_schema' in first && 'settings_values' in first && 'cookie_hosts' in first);
       },
     },
     {
@@ -348,28 +348,29 @@ function buildTier1Cases() {
         for (const domain of ['comic', 'music', 'video']) {
           await clearDomainSources(ctx.admin, domain);
           await clearDomainSources(ctx.member, domain);
-          const secretSrc = {
-            sourceName: `Secret ${domain} Enabled`,
-            sourceUrl: `${ctx.mockBaseUrl}/${domain}/secret-enabled`,
+          const secretSrc = `export default definePlugin({
+            id: 'secret.${domain}.enabled',
+            name: 'Secret ${domain} Enabled',
+            version: '1.0.0',
+            domain: '${domain}',
+            baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/${domain}/secret-enabled`)},
             enabled: true,
-            loginUrl: `${ctx.mockBaseUrl}/edge/auth/login`,
-            loginUi: JSON.stringify([{ name: 'username', type: 'text' }]),
-            searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-            apiUrl: `${ctx.mockBaseUrl}/video/applecms/api.php/provide/vod/`,
-            sourceFormat: domain === 'video' ? 'applecms_v10' : undefined,
-          };
-          const disabledSrc = {
-            sourceName: `Disabled ${domain}`,
-            sourceUrl: `${ctx.mockBaseUrl}/${domain}/disabled-hidden`,
+            settings: [{ key: 'secret_api_key', label: 'API Key', type: 'password', default: '' }],
+            search() { return []; },
+          });`;
+          const disabledSrc = `export default definePlugin({
+            id: 'disabled.${domain}.hidden',
+            name: 'Disabled ${domain}',
+            version: '1.0.0',
+            domain: '${domain}',
+            baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/${domain}/disabled-hidden`)},
             enabled: false,
-            searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-            apiUrl: `${ctx.mockBaseUrl}/video/applecms/api.php/provide/vod/`,
-            sourceFormat: domain === 'video' ? 'applecms_v10' : undefined,
-          };
+            search() { return []; },
+          });`;
           const imp = await importSources(ctx.admin, domain, [secretSrc, disabledSrc]);
           const enabledId = imp.sources.find((s) => s.name.includes('Enabled')).id;
-          await ctx.admin.failLoudlyRequest('PATCH', `/api/v1/plugins/${enabledId}`, {
-            body: { variable: '{"secret_api_key":"top_secret_val"}' },
+          await ctx.admin.failLoudlyRequest('PUT', `/api/v1/plugins/${enabledId}/settings`, {
+            body: { values: { secret_api_key: 'top_secret_val' } },
             expectedStatus: 200,
           });
 
@@ -537,7 +538,7 @@ function buildTier1Cases() {
       id: 'T1-F03-03',
       feature: 'F3',
       domain: 'core',
-      title: 'Admin PATCH updates enabled/weight/group_name and export reflects raw_json',
+      title: 'Admin PATCH updates enabled/weight/group_name and export returns JS module',
       async run(ctx) {
         const comics = buildMockComicSources(ctx.mockBaseUrl);
         const musics = buildMockMusicSources(ctx.mockBaseUrl);
@@ -567,10 +568,8 @@ function buildTier1Cases() {
             `/api/v1/plugins/${id}/export`,
             { expectedStatus: 200 },
           );
-          const parsed = JSON.parse(exp.text);
-          assert.equal(parsed.enabled, false);
-          assert.equal(parsed.weight, 77);
-          assert.equal(parsed.sourceGroup, 'PatchedGroup');
+          assert.ok((exp.headers.get('content-type') || '').includes('javascript'));
+          assert.ok(exp.text.includes('definePlugin'));
         }
       },
     },
@@ -633,19 +632,30 @@ function buildTier1Cases() {
       id: 'T1-F03-05',
       feature: 'F3',
       domain: 'core',
-      title: 'Admin export-batch returns JSON array and DELETE /plugins/{id} removes plugin',
+      title: 'Import rejects legacy JSON rules with 400 and DELETE /plugins/{id} removes plugin',
       async run(ctx) {
         const comics = buildMockComicSources(ctx.mockBaseUrl);
         await clearDomainSources(ctx.admin, 'comic');
+
+        const legacyRej = await ctx.admin.failLoudlyRequest('POST', '/api/v1/plugins/import?domain=comic', {
+          body: {
+            domain: 'comic',
+            content: JSON.stringify({
+              sourceName: 'Legacy JSON Rule',
+              sourceUrl: `${ctx.mockBaseUrl}/comic/legacy`,
+            }),
+          },
+          expectedStatus: 400,
+        });
+        assert.equal(legacyRej.json?.error?.code, 'validation_error');
+
         const imp = await importSources(ctx.admin, 'comic', [comics.xkcd, comics.mangadex]);
         const ids = imp.sources.map((s) => s.id);
 
-        const exp = await ctx.admin.failLoudlyRequest('POST', '/api/v1/plugins/export-batch?domain=comic', {
-          body: { domain: 'comic', ids },
+        const exp = await ctx.admin.failLoudlyRequest('GET', `/api/v1/plugins/${ids[0]}/export`, {
           expectedStatus: 200,
         });
-        const exportedArr = JSON.parse(exp.text);
-        assert.ok(Array.isArray(exportedArr) && exportedArr.length === 2);
+        assert.ok(exp.text.includes('definePlugin'));
 
         const delRes = await ctx.admin.failLoudlyRequest(
           'DELETE',
@@ -716,22 +726,34 @@ function buildTier1Cases() {
       id: 'T1-F04-03',
       feature: 'F4',
       domain: 'core',
-      title: 'Regex ##pattern##rep, Mustache {{key}}/{{page}}, and || fallback combinator work accurately',
+      title: 'Plugin v2 query params, regex transform, and fallback logic work accurately',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
-        const ruleSrc = {
-          sourceName: 'Rule Combo Source',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/rule-combo`,
-          sourceType: 2,
+        const ruleSrc = `export default definePlugin({
+          id: 't1.comic.combo',
+          name: 'Rule Combo Source',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/rule-combo`)},
           enabled: true,
-          searchUrl: `${ctx.mockBaseUrl}/comic/mangadex/manga?title={{key}}&limit={{page}}`,
-          ruleSearch: {
-            bookList: '$.data[*]',
-            name: '$.attributes.title.missing||$.attributes.title.en##^Mock\\s+##Live-',
-            author: "$.relationships[?(@.type=='author')].attributes.name",
-            bookUrl: `${ctx.mockBaseUrl}/comic/mangadex/manga/{{$.id}}`,
+          search(ctx, { keyword, page }) {
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/mangadex/manga`)}, {
+              query: { title: keyword, limit: page },
+            });
+            const data = (res.json() || {}).data || [];
+            return data.map((d) => {
+              const rawTitle = d.attributes.title.missing || d.attributes.title.en || '';
+              const authorRel = (d.relationships || []).find((r) => r.type === 'author');
+              return {
+                title: rawTitle.replace(/^Mock\\s+/, 'Live-'),
+                author: authorRel && authorRel.attributes ? authorRel.attributes.name : undefined,
+                comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/mangadex/manga/`)} + d.id,
+              };
+            });
           },
-        };
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.admin, 'comic', ruleSrc);
         const res = await ctx.admin.failLoudlyRequest('POST', '/api/v1/comic/online/search', {
           body: { keyword: 'Naruto', source_ids: [imp.sources[0].id], page: 3 },
@@ -774,26 +796,34 @@ function buildTier1Cases() {
       id: 'T1-F04-05',
       feature: 'F4',
       domain: 'core',
-      title: 'QuickJS jsLib + <js> rule transforms results and reads source.getVariable()',
+      title: 'Plugin v2 QuickJS transforms results, reads ctx.settings, and captures diagnostics.logs',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
-        const jsSource = {
-          sourceName: 'QuickJS Transform Source',
-          sourceUrl: `${ctx.mockBaseUrl}/comic/qjs-lib`,
-          sourceType: 2,
+        const jsSource = `function tagPrefix(v, s) { return '[' + (v || 'none') + '] ' + s; }
+        export default definePlugin({
+          id: 't1.comic.qjs.transform',
+          name: 'QuickJS Transform Source',
+          version: '1.0.0',
+          domain: 'comic',
+          baseUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/qjs-lib`)},
           enabled: true,
-          jsLib: 'function tagPrefix(v, s){ return "[" + (v || "none") + "] " + s; }',
-          searchUrl: `${ctx.mockBaseUrl}/comic/xkcd/info.0.json`,
-          ruleSearch: {
-            bookList: '$',
-            name: '<js>const d = typeof result === "string" ? JSON.parse(result) : result; tagPrefix(source.getVariable(), d.title)</js>',
-            bookUrl: `@js:${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)}`,
+          settings: [{ key: 'tag', label: 'Tag Prefix', type: 'text', default: 'none' }],
+          search(ctx) {
+            ctx.log('transforming xkcd search');
+            const res = ctx.http.get(${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)});
+            const d = res.json() || {};
+            return [{
+              title: tagPrefix(ctx.settings.tag, d.title),
+              comicUrl: ${JSON.stringify(`${ctx.mockBaseUrl}/comic/xkcd/info.0.json`)},
+            }];
           },
-        };
+          getChapters() { return []; },
+          getPages() { return []; },
+        });`;
         const imp = await importSources(ctx.admin, 'comic', jsSource);
         const srcId = imp.sources[0].id;
-        await ctx.admin.failLoudlyRequest('PATCH', `/api/v1/plugins/${srcId}`, {
-          body: { variable: 'QJS-VAR' },
+        await ctx.admin.failLoudlyRequest('PUT', `/api/v1/plugins/${srcId}/settings`, {
+          body: { values: { tag: 'QJS-VAR' } },
           expectedStatus: 200,
         });
         const testRes = await ctx.admin.failLoudlyRequest(
@@ -1616,7 +1646,7 @@ function buildTier1Cases() {
       id: 'T1-F12-01',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin opens Settings Data Sources comic tab & imports JSON source',
+      title: 'Browser: Admin opens Settings Data Sources comic tab & imports JS plugin source',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
         const comics = buildMockComicSources(ctx.mockBaseUrl);
@@ -1633,7 +1663,7 @@ function buildTier1Cases() {
           await clickButtonMatching(cdp, [/导入|import/i]);
           await clickButtonMatching(cdp, [/粘贴|paste/i], { rootSelector: '[role="menu"]' });
           await cdp.waitForSelector('textarea', { visible: true });
-          await cdp.type('textarea', JSON.stringify(comics.xkcd));
+          await cdp.type('textarea', comics.xkcd);
           await clickButtonMatching(cdp, [/确认导入|导入|submit|import/i], {
             rootSelector: '[role="dialog"], form, .space-y-4',
           });
@@ -2519,7 +2549,7 @@ function buildTier1Cases() {
       id: 'T1-F17-05',
       feature: 'F17',
       domain: 'core',
-      title: 'Cookie-gated login-action persists session cookie in runtime_state for /online/pages',
+      title: 'Contract auth password_login persists session cookie in runtime_state for /online/pages',
       async run(ctx) {
         await clearDomainSources(ctx.member, 'comic');
         const edges = buildEdgeMockSources(ctx.mockBaseUrl);
@@ -2528,12 +2558,13 @@ function buildTier1Cases() {
 
         const loginRes = await ctx.member.failLoudlyRequest(
           'POST',
-          `/api/v1/plugins/${srcId}/login-action`,
+          `/api/v1/plugins/${srcId}/auth`,
           {
-            body: { login_info: { username: 'alice', password: 'secret' } },
+            body: { action: 'password_login', username: 'alice', password: 'secret' },
             expectedStatus: 200,
           },
         );
+        assert.equal(loginRes.json.ok, true);
         assert.ok(loginRes.json.source.cookie_hosts.length >= 1);
 
         await resetMockRequests(ctx.mockBaseUrl);
