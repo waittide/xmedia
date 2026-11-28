@@ -404,9 +404,12 @@ impl AuthService {
     pub async fn update_preferences(
         &self,
         actor: &User,
-        preferences: UserPreferences,
+        mut preferences: UserPreferences,
     ) -> DomainResult<UserDto> {
         let mut user = self.load_user(actor.id, "user not found").await?;
+        if !preferences.has_custom_plugin_repos() && user.preferences.has_custom_plugin_repos() {
+            preferences.set_plugin_repos(user.preferences.plugin_repos());
+        }
         user.set_preferences(preferences);
         if !self
             .users
@@ -420,6 +423,30 @@ impl AuthService {
             return Err(DomainError::NotFound("user not found".into()));
         }
         Ok(UserDto::from(user))
+    }
+
+    pub async fn update_plugin_repos(
+        &self,
+        actor: &User,
+        repos: Vec<String>,
+    ) -> DomainResult<Vec<String>> {
+        actor.ensure_active()?;
+        let mut user = self.load_user(actor.id, "user not found").await?;
+        let mut prefs = user.preferences.clone();
+        prefs.set_plugin_repos(repos);
+        user.set_preferences(prefs);
+        if !self
+            .users
+            .update(
+                user.id,
+                UserMutation::Preferences(&user.preferences),
+                user.updated_at,
+            )
+            .await?
+        {
+            return Err(DomainError::NotFound("user not found".into()));
+        }
+        Ok(user.preferences.plugin_repos())
     }
 
     pub async fn change_own_password(

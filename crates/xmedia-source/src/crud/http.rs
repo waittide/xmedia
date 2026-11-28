@@ -22,11 +22,16 @@ use super::dto::{
     BatchSourcesInput, BatchSourcesReportDto, ImportSourcesReportDto, ImportSourcesRequest,
     ListPluginsQuery, ReorderSourcesRequest, SourceSummaryDto, UpdateSourceInput,
 };
+use super::repo_market::{
+    FetchRepoCatalogRequest, InstallRepoPluginsRequest, PluginRepoListResponseDto,
+    RepoCatalogResponseDto, ResolvePluginUrlRequest, UpdatePluginReposRequest,
+    download_and_verify_repo_plugins, fetch_repo_catalogs,
+};
 use super::service::{SourceCrudService, SourceSpecAdapter};
 use crate::http::HttpClientConfig;
 use crate::plugin_v2::{
-    PluginAuthActionRequest, PluginAuthActionResponseDto, UpdatePluginSettingsRequest,
-    inspect_js_plugin_manifest, is_js_plugin_source,
+    PluginAuthActionRequest, PluginAuthActionResponseDto, PluginResolvedUrlDto,
+    UpdatePluginSettingsRequest, inspect_js_plugin_manifest, is_js_plugin_source,
 };
 
 /// Maximum request body accepted by `/plugins/import` (`32 MiB`).
@@ -110,6 +115,17 @@ pub trait PluginDomainHandler: Send + Sync {
         id: Uuid,
         payload: serde_json::Value,
     ) -> DomainResult<serde_json::Value>;
+
+    async fn resolve_url(
+        &self,
+        actor: &User,
+        target_url: &str,
+        preferred_source_id: Option<Uuid>,
+    ) -> DomainResult<Option<PluginResolvedUrlDto>>;
+
+    fn http_config(&self) -> HttpClientConfig {
+        HttpClientConfig::default()
+    }
 }
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -251,6 +267,26 @@ impl<Spec: SourceSpecAdapter> PluginDomainHandler for CrudPluginDomainHandler<Sp
     ) -> DomainResult<serde_json::Value> {
         (self.test_fn)(actor.clone(), id, payload).await
     }
+
+    async fn resolve_url(
+        &self,
+        actor: &User,
+        target_url: &str,
+        preferred_source_id: Option<Uuid>,
+    ) -> DomainResult<Option<PluginResolvedUrlDto>> {
+        self.crud
+            .resolve_url_across_sources(
+                actor,
+                target_url,
+                preferred_source_id,
+                self.http_config.clone(),
+            )
+            .await
+    }
+
+    fn http_config(&self) -> HttpClientConfig {
+        self.http_config.clone()
+    }
 }
 
 /// Multi-domain dispatcher backing unified `/api/v1/plugins` endpoints.
@@ -376,6 +412,10 @@ where
 {
     Router::new()
         .route("/", get(list_plugins).post(create_plugin))
+        .route("/repos", get(list_plugin_repos).put(update_plugin_repos))
+        .route("/repos/catalog", post(fetch_plugin_repo_catalog))
+        .route("/repos/install", post(install_repo_plugins))
+        .route("/resolve-url", post(resolve_plugin_url))
         .route("/reorder", post(reorder_plugins))
         .route("/batch", post(batch_plugins))
         .route(
@@ -600,4 +640,124 @@ async fn test_plugin(
     };
     let handler = registry.resolve_owned_handler(&user, id).await?;
     Ok(Json(handler.test_plugin(&user, id, payload).await?))
+}
+
+async fn list_plugin_repos(WebAuth(user): WebAuth) -> ApiResult<Json<PluginRepoListResponseDto>> {
+    user.ensure_active()?;
+    Ok(Json(PluginRepoListResponseDto {
+        repos: user.preferences.plugin_repos(),
+    }))
+}
+
+async fn update_plugin_repos(
+    State(auth): State<Arc<AuthService>>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<UpdatePluginReposRequest>,
+) -> ApiResult<Json<PluginRepoListResponseDto>> {
+    let repos = auth.update_plugin_repos(&user, req.repos).await?;
+    Ok(Json(PluginRepoListResponseDto { repos }))
+}
+
+async fn fetch_plugin_repo_catalog(
+    State(registry): State<Arc<PluginRegistry>>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<FetchRepoCatalogRequest>,
+) -> ApiResult<Json<RepoCatalogResponseDto>> {
+    user.ensure_active()?;
+    let target_repos = if let Some(single) = req
+        .repo_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        vec![single.to_string()]
+    } else {
+        user.preferences.plugin_repos()
+    };
+
+    let mut installed = Vec::new();
+    for domain in registry.ordered_domains.iter() {
+        if let Some(df) = req.domain
+            && *domain != df
+        {
+            continue;
+        }
+        if let Some(handler) = registry.handlers.get(domain) {
+            installed.extend(handler.list_plugins(&user).await?);
+        }
+    }
+
+    let http_cfg = registry
+        .ordered_domains
+        .first()
+        .and_then(|d| registry.handlers.get(d))
+        .map(|h| h.http_config())
+        .unwrap_or_default();
+
+    let catalog = fetch_repo_catalogs(&target_repos, req.domain, &installed, &http_cfg).await?;
+    Ok(Json(catalog))
+}
+
+async fn install_repo_plugins(
+    State(registry): State<Arc<PluginRegistry>>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<InstallRepoPluginsRequest>,
+) -> ApiResult<Json<ImportSourcesReportDto>> {
+    user.ensure_active()?;
+    let http_cfg = registry
+        .ordered_domains
+        .first()
+        .and_then(|d| registry.handlers.get(d))
+        .map(|h| h.http_config())
+        .unwrap_or_default();
+
+    let downloaded = download_and_verify_repo_plugins(&req.items, &http_cfg).await?;
+    let mut imported_count = 0usize;
+    let mut updated_count = 0usize;
+    let mut sources = Vec::with_capacity(downloaded.len());
+
+    for (explicit_domain, raw_js) in downloaded {
+        let handler = registry.resolve_target_domain(explicit_domain, Some(&raw_js))?;
+        let rep = handler
+            .import_plugins(&user, std::slice::from_ref(&raw_js))
+            .await?;
+        imported_count += rep.imported_count;
+        updated_count += rep.updated_count;
+        sources.extend(rep.sources);
+    }
+
+    Ok(Json(ImportSourcesReportDto {
+        imported_count,
+        updated_count,
+        sources,
+    }))
+}
+
+async fn resolve_plugin_url(
+    State(registry): State<Arc<PluginRegistry>>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<ResolvePluginUrlRequest>,
+) -> ApiResult<Json<Option<PluginResolvedUrlDto>>> {
+    user.ensure_active()?;
+    let clean_url = req.url.trim();
+    if clean_url.is_empty() {
+        return Ok(Json(None));
+    }
+
+    if let Some(domain) = req.domain {
+        let handler = registry.get_domain(domain)?;
+        return Ok(Json(
+            handler.resolve_url(&user, clean_url, req.source_id).await?,
+        ));
+    }
+
+    for domain in registry.ordered_domains.iter() {
+        if let Some(handler) = registry.handlers.get(domain)
+            && let Some(found) = handler.resolve_url(&user, clean_url, req.source_id).await?
+        {
+            return Ok(Json(Some(found)));
+        }
+    }
+
+    Ok(Json(None))
 }

@@ -9,6 +9,8 @@ pub use runtime::{
 };
 pub use schema::{
     PluginAuthActionRequest, PluginAuthActionResponseDto, PluginAuthCapsDto,
-    PluginExploreCategoryDto, PluginProfileDto, PluginSettingFieldDto, PluginSettingOptionDto,
-    PluginV2Manifest, UpdatePluginSettingsRequest,
+    PluginExploreCategoryDto, PluginFilterFieldDto, PluginHomeSectionDto, PluginProfileDto,
+    PluginResolvedUrlDto, PluginResolvedUrlPayload, PluginSettingFieldDto, PluginSettingOptionDto,
+    PluginV2Manifest, UpdatePluginSettingsRequest, flatten_setting_leaf_fields,
+    parse_home_sections,
 };

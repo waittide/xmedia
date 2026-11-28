@@ -3,20 +3,28 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_NO_PAD;
+use sha2::{Digest, Sha256};
 use xmedia_core::domain::library::MediaKind;
 
 use super::schema::{
-    PluginAuthActionRequest, PluginAuthCapsDto, PluginExploreCategoryDto, PluginProfileDto,
-    PluginSettingFieldDto, PluginSettingOptionDto, PluginV2Manifest,
+    PluginAuthActionRequest, PluginAuthCapsDto, PluginExploreCategoryDto, PluginFilterFieldDto,
+    PluginProfileDto, PluginResolvedUrlPayload, PluginSettingFieldDto, PluginSettingOptionDto,
+    PluginV2Manifest, flatten_setting_leaf_fields,
 };
-use crate::http::{HttpClientConfig, LegadoHttpClient};
+use crate::http::{
+    HttpClientConfig, LegadoHttpClient, is_forbidden_custom_header, resolve_relative_url,
+};
 use crate::js_runtime::{JsExecutionContext, JsSandboxConfig, now_mono_ms};
 use crate::model::{
     ExecutionDiagnostics, SourceCallError, SourceCallOutput, SourceMetadata, SourceRuntimeState,
 };
 
-/// Raw outcome produced by [`PluginV2Runner::run_auth_action`] before wrapping `SourceSummaryDto`.
-#[derive(Debug, Clone)]
+const OAUTH_PENDING_CACHE_KEY: &str = "__x_oauth_pending";
+
+/// Raw outcome produced by [`PluginV2Runner::run_auth_action_sync`] before wrapping `SourceSummaryDto`.
+#[derive(Debug, Clone, Default)]
 pub struct PluginV2AuthExecResult {
     pub ok: bool,
     pub status: Option<String>,
@@ -24,8 +32,40 @@ pub struct PluginV2AuthExecResult {
     pub qr_key: Option<String>,
     pub qr_url: Option<String>,
     pub qr_image: Option<String>,
+    pub captcha_id: Option<String>,
+    pub captcha_image: Option<String>,
+    pub oauth_url: Option<String>,
+    pub oauth_state: Option<String>,
     pub cooldown_secs: Option<u32>,
     pub profile: Option<PluginProfileDto>,
+    pub refreshed_scopes: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PendingOAuthSession {
+    state: String,
+    code_verifier: String,
+    redirect_uri: Option<String>,
+}
+
+fn default_refresh_scopes(manifest: &PluginV2Manifest) -> Vec<String> {
+    if !manifest.auth.refreshes.is_empty() {
+        manifest.auth.refreshes.clone()
+    } else {
+        vec!["content".into(), "explore".into(), "toc".into()]
+    }
+}
+
+fn generate_pkce_pair() -> Result<(String, String, String), String> {
+    let mut state_bytes = [0u8; 16];
+    getrandom::fill(&mut state_bytes).map_err(|e| format!("生成 OAuth state 失败: {e}"))?;
+    let state = hex::encode(state_bytes);
+
+    let mut verifier_bytes = [0u8; 32];
+    getrandom::fill(&mut verifier_bytes).map_err(|e| format!("生成 PKCE verifier 失败: {e}"))?;
+    let verifier = BASE64_URL_NO_PAD.encode(verifier_bytes);
+    let challenge = BASE64_URL_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    Ok((state, verifier, challenge))
 }
 
 /// Strips leading UTF-8 BOM, whitespace, `//` line comments, and `/* */` block comments.
@@ -60,13 +100,14 @@ pub fn is_js_plugin_source(raw: &str) -> bool {
         || stripped.contains("module.exports")
 }
 
-/// Merges schema `default_value` entries with persisted user `runtime_state.settings`.
+/// Merges schema `default_value` entries (including leaf fields inside `group` items)
+/// with persisted user `runtime_state.settings`.
 pub fn build_effective_settings(
     schema: &[PluginSettingFieldDto],
     persisted: &HashMap<String, serde_json::Value>,
 ) -> serde_json::Value {
     let mut map = serde_json::Map::new();
-    for field in schema {
+    for field in flatten_setting_leaf_fields(schema) {
         let val = persisted
             .get(&field.key)
             .cloned()
@@ -96,6 +137,46 @@ fn slugify_id(name: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+fn normalize_setting_fields(fields: &mut Vec<PluginSettingFieldDto>) {
+    for field in fields.iter_mut() {
+        if field.field_type == "group" {
+            normalize_setting_fields(&mut field.items);
+            continue;
+        }
+        if !matches!(
+            field.field_type.as_str(),
+            "select" | "switch" | "text" | "password"
+        ) {
+            field.field_type = "text".to_string();
+        }
+        if field.field_type == "select" && field.options.is_empty() {
+            field.options.push(PluginSettingOptionDto {
+                label: field.label.clone(),
+                value: field.default_value.as_str().unwrap_or_default().to_string(),
+            });
+        }
+    }
+    fields.retain(|f| {
+        if f.field_type == "group" {
+            !f.items.is_empty()
+        } else {
+            !f.key.trim().is_empty()
+        }
+    });
+}
+
+fn normalize_filter_fields(filters: &mut Vec<PluginFilterFieldDto>) {
+    filters.retain_mut(|f| {
+        if f.key.trim().is_empty() || f.label.trim().is_empty() {
+            return false;
+        }
+        if !matches!(f.filter_type.as_str(), "select" | "sort" | "check") {
+            f.filter_type = "select".to_string();
+        }
+        !(matches!(f.filter_type.as_str(), "select" | "sort") && f.options.is_empty())
+    });
 }
 
 static MANIFEST_CACHE: std::sync::LazyLock<
@@ -137,31 +218,88 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         (function() {
             var p = globalThis.__x_v2_plugin || {};
             var a = p.auth || null;
+            var hasPwdFn = Boolean(a && (typeof a.password === 'function' || (a.password && typeof a.password.login === 'function')));
+            var hasPwdCaptcha = Boolean(a && a.password && typeof a.password === 'object' && typeof a.password.getCaptcha === 'function');
+            var hasOauth = Boolean(a && a.oauth && typeof a.oauth === 'object' && (
+                (typeof a.oauth.authUrl === 'string' && a.oauth.authUrl.trim() && typeof a.oauth.tokenUrl === 'string' && a.oauth.tokenUrl.trim()) ||
+                (typeof a.oauth.authorize === 'function' && typeof a.oauth.exchange === 'function')
+            ));
+            var authRefreshes = (a && Array.isArray(a.refreshes))
+                ? a.refreshes.map(function(x) { return String(x || '').trim(); }).filter(Boolean)
+                : [];
             var authCaps = {
                 qr_code: Boolean(a && a.qrCode && typeof a.qrCode.create === 'function' && typeof a.qrCode.poll === 'function'),
                 otp: Boolean(a && a.otp && typeof a.otp.send === 'function' && typeof a.otp.verify === 'function'),
-                password: Boolean(a && (typeof a.password === 'function' || (a.password && typeof a.password.login === 'function'))),
+                password: hasPwdFn,
+                password_captcha: hasPwdFn && hasPwdCaptcha,
+                oauth: hasOauth,
                 cookie: Boolean(a && a.cookie),
                 has_profile: Boolean(a && typeof a.getProfile === 'function'),
                 has_logout: Boolean(a && typeof a.logout === 'function'),
                 description: (a && typeof a.description === 'string' && a.description.trim()) ? a.description.trim() : null,
-                cookie_hint: (a && a.cookie && typeof a.cookie.hint === 'string') ? a.cookie.hint : ((a && typeof a.cookieHint === 'string') ? a.cookieHint : null)
+                cookie_hint: (a && a.cookie && typeof a.cookie.hint === 'string') ? a.cookie.hint : ((a && typeof a.cookieHint === 'string') ? a.cookieHint : null),
+                refreshes: authRefreshes
             };
-            var rawSettings = Array.isArray(p.settings) ? p.settings : [];
-            var settings = rawSettings.map(function(s) {
-                var opts = Array.isArray(s.options) ? s.options.map(function(o) {
-                    return { label: String(o.label != null ? o.label : o.value), value: String(o.value != null ? o.value : '') };
+            function mapOptions(rawOpts) {
+                return Array.isArray(rawOpts) ? rawOpts.map(function(o) {
+                    if (o && typeof o === 'object') {
+                        return { label: String(o.label != null ? o.label : o.value), value: String(o.value != null ? o.value : '') };
+                    }
+                    return { label: String(o != null ? o : ''), value: String(o != null ? o : '') };
                 }) : [];
+            }
+            function mapSetting(s, idx) {
+                if (!s || typeof s !== 'object') return null;
+                var stype = String(s.type || 'text').trim().toLowerCase();
+                if (stype === 'group') {
+                    var childRaw = Array.isArray(s.items) ? s.items : [];
+                    var childItems = childRaw.map(mapSetting).filter(Boolean);
+                    return {
+                        key: String(s.key || ('group_' + idx)).trim(),
+                        label: String(s.label || s.title || '').trim(),
+                        type: 'group',
+                        default_value: null,
+                        options: [],
+                        description: typeof s.description === 'string' ? s.description : null,
+                        placeholder: null,
+                        footer: typeof s.footer === 'string' ? s.footer : null,
+                        items: childItems
+                    };
+                }
+                var key = String(s.key || '').trim();
+                if (!key) return null;
                 return {
-                    key: String(s.key || '').trim(),
-                    label: String(s.label || s.key || '').trim(),
-                    type: String(s.type || 'text').trim().toLowerCase(),
+                    key: key,
+                    label: String(s.label || s.title || key).trim(),
+                    type: stype,
                     default_value: s.default !== undefined ? s.default : (s.defaultValue !== undefined ? s.defaultValue : null),
-                    options: opts,
+                    options: mapOptions(s.options),
                     description: typeof s.description === 'string' ? s.description : null,
-                    placeholder: typeof s.placeholder === 'string' ? s.placeholder : null
+                    placeholder: typeof s.placeholder === 'string' ? s.placeholder : null,
+                    footer: null,
+                    items: []
                 };
-            }).filter(function(s) { return s.key.length > 0; });
+            }
+            var rawSettings = Array.isArray(p.settings) ? p.settings : [];
+            var settings = rawSettings.map(mapSetting).filter(Boolean);
+
+            var rawFilters = Array.isArray(p.filters) ? p.filters : [];
+            var filters = rawFilters.map(function(f) {
+                if (!f || typeof f !== 'object') return null;
+                var k = String(f.key || '').trim();
+                var lbl = String(f.label || f.title || k).trim();
+                if (!k || !lbl) return null;
+                return {
+                    key: k,
+                    label: lbl,
+                    type: String(f.type || 'select').trim().toLowerCase(),
+                    options: mapOptions(f.options),
+                    can_ascend: Boolean(f.canAscend || f.can_ascend),
+                    can_exclude: Boolean(f.canExclude || f.can_exclude),
+                    default_value: f.default !== undefined ? f.default : (f.defaultValue !== undefined ? f.defaultValue : null)
+                };
+            }).filter(Boolean);
+
             var rawCats = Array.isArray(p.exploreCategories) ? p.exploreCategories : [];
             var cats = rawCats.map(function(c) {
                 return {
@@ -184,9 +322,13 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                 qualities: Array.isArray(p.qualities) ? p.qualities.map(String) : [],
                 readingDirection: typeof p.readingDirection === 'string' ? p.readingDirection.trim() : null,
                 exploreCategories: cats,
+                filters: filters,
                 hasSearch: typeof p.search === 'function',
                 hasCategories: typeof p.getCategories === 'function' || cats.length > 0,
                 hasExplore: typeof p.explore === 'function' || typeof p.browse === 'function',
+                hasHome: typeof p.getHome === 'function',
+                hasUrlResolver: typeof p.resolveUrl === 'function',
+                hasMediaModifier: typeof p.modifyMediaRequest === 'function',
                 hasDetail: typeof p.getTrackInfo === 'function' || typeof p.getDetail === 'function' || typeof p.getBookInfo === 'function' || typeof p.getComicDetail === 'function',
                 hasToc: typeof p.getToc === 'function' || typeof p.getChapters === 'function',
                 hasContent: typeof p.getChapterContent === 'function' || typeof p.getContent === 'function' || typeof p.getPages === 'function',
@@ -308,6 +450,13 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
 
+    let mut filters: Vec<PluginFilterFieldDto> = obj
+        .get("filters")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    normalize_filter_fields(&mut filters);
+
     let auth: PluginAuthCapsDto = obj
         .get("auth")
         .cloned()
@@ -319,20 +468,7 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
-    for field in &mut settings {
-        if !matches!(
-            field.field_type.as_str(),
-            "select" | "switch" | "text" | "password"
-        ) {
-            field.field_type = "text".to_string();
-        }
-        if field.field_type == "select" && field.options.is_empty() {
-            field.options.push(PluginSettingOptionDto {
-                label: field.label.clone(),
-                value: field.default_value.as_str().unwrap_or_default().to_string(),
-            });
-        }
-    }
+    normalize_setting_fields(&mut settings);
 
     Ok(PluginV2Manifest {
         id,
@@ -354,6 +490,7 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         media_headers,
         qualities,
         explore_categories,
+        filters,
         has_search: obj
             .get("hasSearch")
             .and_then(|v| v.as_bool())
@@ -364,6 +501,18 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
             .unwrap_or(false),
         has_explore: obj
             .get("hasExplore")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_home: obj
+            .get("hasHome")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_url_resolver: obj
+            .get("hasUrlResolver")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_media_modifier: obj
+            .get("hasMediaModifier")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         has_detail: obj
@@ -392,6 +541,21 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
         enabled: obj.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
         weight: obj.get("weight").and_then(|v| v.as_i64()).unwrap_or(0),
     })
+}
+
+fn val_opt_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> Option<String> {
+    for k in keys {
+        if let Some(v) = obj.get(*k) {
+            match v {
+                serde_json::Value::String(s) if !s.trim().is_empty() => {
+                    return Some(s.trim().to_string());
+                }
+                serde_json::Value::Number(n) => return Some(n.to_string()),
+                _ => {}
+            }
+        }
+    }
+    None
 }
 
 /// Stateless executor for Plugin v2 JS modules across all domains (`book`, `comic`, `music`, `video`).
@@ -514,6 +678,175 @@ impl PluginV2Runner {
         }
     }
 
+    /// Evaluates optional `modifyMediaRequest(ctx, { url, kind })` hook.
+    /// Fast-paths without QuickJS initialization when `manifest.has_media_modifier == false`.
+    #[allow(clippy::type_complexity)]
+    pub fn resolve_media_request_sync(
+        js_code: &str,
+        manifest: &PluginV2Manifest,
+        initial_state: SourceRuntimeState,
+        http_config: &HttpClientConfig,
+        target_url: &str,
+        kind: &str,
+        timeout: Duration,
+    ) -> Result<SourceCallOutput<(String, HashMap<String, String>)>, SourceCallError> {
+        if !manifest.has_media_modifier {
+            let headers =
+                manifest.build_media_headers_with_cookies(&initial_state.cookies, target_url);
+            return Ok(SourceCallOutput {
+                data: (target_url.to_string(), headers),
+                state: initial_state,
+                diagnostics: ExecutionDiagnostics::default(),
+            });
+        }
+
+        let out = Self::call_method_sync(
+            js_code,
+            manifest,
+            initial_state,
+            http_config,
+            timeout,
+            timeout,
+            Arc::new(AtomicBool::new(false)),
+            &["modifyMediaRequest"],
+            &[serde_json::json!({
+                "url": target_url,
+                "kind": kind,
+            })],
+        )?;
+
+        let mut resolved_url = target_url.to_string();
+        if let Some(obj) = out.data.as_object()
+            && let Some(u) = val_opt_str(obj, &["url"])
+        {
+            resolved_url = resolve_relative_url(&u, target_url);
+        }
+
+        let mut headers =
+            manifest.build_media_headers_with_cookies(&out.state.cookies, &resolved_url);
+        if let Some(obj) = out.data.as_object()
+            && let Some(hdrs) = obj.get("headers").and_then(|v| v.as_object())
+        {
+            for (k, v) in hdrs {
+                let k_trim = k.trim();
+                if k_trim.is_empty()
+                    || k_trim.eq_ignore_ascii_case("range")
+                    || is_forbidden_custom_header(k_trim)
+                {
+                    continue;
+                }
+                if let Some(val_s) = v.as_str() {
+                    headers.retain(|existing: &String, _| !existing.eq_ignore_ascii_case(k_trim));
+                    headers.insert(k_trim.to_string(), val_s.to_string());
+                }
+            }
+        }
+
+        Ok(SourceCallOutput {
+            data: (resolved_url, headers),
+            state: out.state,
+            diagnostics: out.diagnostics,
+        })
+    }
+
+    /// Evaluates optional `resolveUrl(ctx, { url })` deep-link handler.
+    pub fn resolve_url_sync(
+        js_code: &str,
+        manifest: &PluginV2Manifest,
+        initial_state: SourceRuntimeState,
+        http_config: &HttpClientConfig,
+        target_url: &str,
+        timeout: Duration,
+    ) -> Result<SourceCallOutput<Option<PluginResolvedUrlPayload>>, SourceCallError> {
+        if !manifest.has_url_resolver {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: initial_state,
+                diagnostics: ExecutionDiagnostics::default(),
+            });
+        }
+
+        let out = Self::call_method_sync(
+            js_code,
+            manifest,
+            initial_state,
+            http_config,
+            timeout,
+            timeout,
+            Arc::new(AtomicBool::new(false)),
+            &["resolveUrl"],
+            &[serde_json::json!({ "url": target_url })],
+        )?;
+
+        let Some(obj) = out.data.as_object() else {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: out.state,
+                diagnostics: out.diagnostics,
+            });
+        };
+
+        let item_url = val_opt_str(
+            obj,
+            &[
+                "itemUrl",
+                "item_url",
+                "bookUrl",
+                "comicUrl",
+                "detailUrl",
+                "url",
+            ],
+        )
+        .map(|u| resolve_relative_url(&u, &manifest.base_url));
+        let item_id = val_opt_str(obj, &["itemId", "item_id", "id", "vodId", "trackId"]);
+        let toc_url = val_opt_str(obj, &["tocUrl", "toc_url"])
+            .map(|u| resolve_relative_url(&u, &manifest.base_url));
+        let chapter_url = val_opt_str(obj, &["chapterUrl", "chapter_url"])
+            .map(|u| resolve_relative_url(&u, &manifest.base_url));
+        let play_url = val_opt_str(obj, &["playUrl", "play_url"])
+            .map(|u| resolve_relative_url(&u, &manifest.base_url));
+
+        if item_url.is_none() && item_id.is_none() && chapter_url.is_none() && play_url.is_none() {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: out.state,
+                diagnostics: out.diagnostics,
+            });
+        }
+
+        let default_kind = if chapter_url.is_some() {
+            "chapter"
+        } else if play_url.is_some() {
+            match manifest.domain {
+                MediaKind::Music => "track",
+                MediaKind::Video => "episode",
+                _ => "item",
+            }
+        } else {
+            "item"
+        };
+        let kind = val_opt_str(obj, &["kind", "type"]).unwrap_or_else(|| default_kind.to_string());
+
+        let payload = PluginResolvedUrlPayload {
+            kind,
+            item_url,
+            item_id,
+            toc_url,
+            chapter_url,
+            play_url,
+            title: val_opt_str(obj, &["title", "name"]),
+            subtitle: val_opt_str(obj, &["subtitle", "author", "artist"]),
+            cover_url: val_opt_str(obj, &["coverUrl", "cover_url"])
+                .map(|u| resolve_relative_url(&u, &manifest.base_url)),
+        };
+
+        Ok(SourceCallOutput {
+            data: Some(payload),
+            state: out.state,
+            diagnostics: out.diagnostics,
+        })
+    }
+
     pub fn has_method_sync(js_code: &str, method_path: &[&str]) -> bool {
         let cookies = Arc::new(Mutex::new(HashMap::new()));
         let http = LegadoHttpClient::new_offline(cookies);
@@ -540,7 +873,8 @@ impl PluginV2Runner {
     }
 
     /// Executes a structured Contract Auth action (`status`, `qr_create`, `qr_poll`, `otp_send`,
-    /// `otp_verify`, `password_login`, `cookie_login`, `logout`) in a single QuickJS session.
+    /// `otp_verify`, `password_captcha`, `password_login`, `oauth_start`, `oauth_exchange`,
+    /// `cookie_login`, `logout`) in a single QuickJS session.
     pub fn run_auth_action_sync(
         js_code: &str,
         manifest: &PluginV2Manifest,
@@ -651,11 +985,8 @@ impl PluginV2Runner {
                             "logged_out".into()
                         }),
                         message: profile.message.clone(),
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile: Some(profile),
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::QrCreate => {
@@ -668,24 +999,23 @@ impl PluginV2Runner {
                         .ok_or_else(|| "auth.qrCode.create 返回格式无效".to_string())?;
                     let key = obj
                         .get("key")
-                        .or_else(|| obj.get("qr_key"))
                         .and_then(|v| v.as_str())
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
-                        .ok_or_else(|| "auth.qrCode.create 未返回有效的二维码 key".to_string())?
+                        .ok_or_else(|| "auth.qrCode.create 未返回有效 key".to_string())?
                         .to_string();
                     let qr_url = obj
                         .get("qrUrl")
-                        .or_else(|| obj.get("url"))
                         .or_else(|| obj.get("qr_url"))
+                        .or_else(|| obj.get("url"))
                         .and_then(|v| v.as_str())
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map(ToString::to_string);
                     let qr_image = obj
                         .get("qrImage")
-                        .or_else(|| obj.get("image"))
                         .or_else(|| obj.get("qr_image"))
+                        .or_else(|| obj.get("image"))
                         .and_then(|v| v.as_str())
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
@@ -701,8 +1031,7 @@ impl PluginV2Runner {
                         qr_key: Some(key),
                         qr_url,
                         qr_image,
-                        cooldown_secs: None,
-                        profile: None,
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::QrPoll { key } => {
@@ -734,15 +1063,19 @@ impl PluginV2Runner {
                     {
                         profile = parse_profile(&p_raw);
                     }
+                    let refreshed_scopes = if status == "confirmed" {
+                        default_refresh_scopes(manifest)
+                    } else {
+                        Vec::new()
+                    };
                     Ok(PluginV2AuthExecResult {
                         ok: true,
                         status: Some(status),
                         message,
                         qr_key: Some(key),
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile,
+                        refreshed_scopes,
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::OtpSend {
@@ -781,11 +1114,8 @@ impl PluginV2Runner {
                         ok,
                         status: Some(if ok { "sent".into() } else { "failed".into() }),
                         message,
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
                         cooldown_secs: Some(cooldown),
-                        profile: None,
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::OtpVerify {
@@ -832,14 +1162,45 @@ impl PluginV2Runner {
                             "failed".into()
                         }),
                         message,
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile,
+                        refreshed_scopes: if ok {
+                            default_refresh_scopes(manifest)
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
                     })
                 }
-                PluginAuthActionRequest::PasswordLogin { username, password } => {
+                PluginAuthActionRequest::PasswordCaptcha => {
+                    if !manifest.auth.password_captcha {
+                        return Err("该插件未声明密码图形验证码获取方法".into());
+                    }
+                    let raw = js.call_v2_method(&["auth", "password", "getCaptcha"], &[])?;
+                    let obj = raw
+                        .as_object()
+                        .ok_or_else(|| "auth.password.getCaptcha 返回格式无效".to_string())?;
+                    let captcha_id = val_opt_str(obj, &["captchaId", "captcha_id", "id", "key"]);
+                    let captcha_image = val_opt_str(
+                        obj,
+                        &["captchaImage", "captcha_image", "image", "dataUrl", "url"],
+                    )
+                    .ok_or_else(|| "auth.password.getCaptcha 未返回有效验证码图片".to_string())?;
+                    let message = val_opt_str(obj, &["message", "msg"]);
+                    Ok(PluginV2AuthExecResult {
+                        ok: true,
+                        status: Some("captcha_ready".into()),
+                        message,
+                        captcha_id,
+                        captcha_image: Some(captcha_image),
+                        ..Default::default()
+                    })
+                }
+                PluginAuthActionRequest::PasswordLogin {
+                    username,
+                    password,
+                    captcha_id,
+                    captcha_code,
+                } => {
                     if !manifest.auth.password {
                         return Err("该插件不支持账号密码登录".into());
                     }
@@ -862,6 +1223,8 @@ impl PluginV2Runner {
                         &[serde_json::json!({
                             "username": username.trim(),
                             "password": password,
+                            "captchaId": captcha_id.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                            "captchaCode": captcha_code.as_deref().map(str::trim).filter(|s| !s.is_empty()),
                         })],
                     )?;
                     let obj = raw.as_object();
@@ -889,11 +1252,253 @@ impl PluginV2Runner {
                             "failed".into()
                         }),
                         message,
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile,
+                        refreshed_scopes: if ok {
+                            default_refresh_scopes(manifest)
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
+                    })
+                }
+                PluginAuthActionRequest::OAuthStart { redirect_uri } => {
+                    if !manifest.auth.oauth {
+                        return Err("该插件不支持 OAuth 授权登录".into());
+                    }
+                    let (mut state_val, verifier, challenge) = generate_pkce_pair()?;
+                    let redirect_clean = redirect_uri
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string);
+
+                    let has_authorize_fn = js
+                        .eval_v2_json(
+                            "Boolean(globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth && typeof globalThis.__x_v2_plugin.auth.oauth.authorize === 'function')",
+                        )?
+                        .as_bool()
+                        .unwrap_or(false);
+
+                    let oauth_url = if has_authorize_fn {
+                        let raw = js.call_v2_method(
+                            &["auth", "oauth", "authorize"],
+                            &[serde_json::json!({
+                                "redirectUri": redirect_clean,
+                                "state": state_val,
+                                "codeVerifier": verifier,
+                                "codeChallenge": challenge,
+                                "codeChallengeMethod": "S256",
+                            })],
+                        )?;
+                        if let Some(s) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                            s.to_string()
+                        } else if let Some(obj) = raw.as_object() {
+                            if let Some(st) = val_opt_str(obj, &["state"]) {
+                                state_val = st;
+                            }
+                            val_opt_str(obj, &["url", "authUrl", "oauthUrl"]).ok_or_else(|| {
+                                "auth.oauth.authorize 未返回有效授权 URL".to_string()
+                            })?
+                        } else {
+                            return Err("auth.oauth.authorize 返回格式无效".into());
+                        }
+                    } else {
+                        let spec = js.eval_v2_json(
+                            "(function() { var o = (globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth) || {}; return { authUrl: String(o.authUrl || '').trim(), clientId: String(o.clientId || '').trim(), scope: typeof o.scope === 'string' ? o.scope.trim() : '', pkce: o.pkce !== false }; })()",
+                        )?;
+                        let sobj = spec
+                            .as_object()
+                            .ok_or_else(|| "读取 auth.oauth 配置失败".to_string())?;
+                        let auth_url_raw = val_opt_str(sobj, &["authUrl"])
+                            .ok_or_else(|| "auth.oauth 缺少 authUrl".to_string())?;
+                        let client_id = val_opt_str(sobj, &["clientId"])
+                            .ok_or_else(|| "auth.oauth 缺少 clientId".to_string())?;
+                        let scope = val_opt_str(sobj, &["scope"]);
+                        let use_pkce = sobj.get("pkce").and_then(|v| v.as_bool()).unwrap_or(true);
+
+                        let mut parsed = url::Url::parse(&auth_url_raw)
+                            .map_err(|e| format!("auth.oauth.authUrl 无效: {e}"))?;
+                        {
+                            let mut qp = parsed.query_pairs_mut();
+                            qp.append_pair("response_type", "code");
+                            qp.append_pair("client_id", &client_id);
+                            qp.append_pair("state", &state_val);
+                            if let Some(ref redir) = redirect_clean {
+                                qp.append_pair("redirect_uri", redir);
+                            }
+                            if let Some(ref sc) = scope {
+                                qp.append_pair("scope", sc);
+                            }
+                            if use_pkce {
+                                qp.append_pair("code_challenge", &challenge);
+                                qp.append_pair("code_challenge_method", "S256");
+                            }
+                        }
+                        parsed.to_string()
+                    };
+
+                    let pending = PendingOAuthSession {
+                        state: state_val.clone(),
+                        code_verifier: verifier,
+                        redirect_uri: redirect_clean,
+                    };
+                    if let Ok(serialized) = serde_json::to_string(&pending) {
+                        let mut st = state_arc.lock().unwrap_or_else(|e| e.into_inner());
+                        st.cache
+                            .insert(OAUTH_PENDING_CACHE_KEY.to_string(), serialized);
+                    }
+
+                    Ok(PluginV2AuthExecResult {
+                        ok: true,
+                        status: Some("oauth_pending".into()),
+                        oauth_url: Some(oauth_url),
+                        oauth_state: Some(state_val),
+                        ..Default::default()
+                    })
+                }
+                PluginAuthActionRequest::OAuthExchange {
+                    code,
+                    state,
+                    redirect_uri,
+                } => {
+                    if !manifest.auth.oauth {
+                        return Err("该插件不支持 OAuth 授权登录".into());
+                    }
+                    let trimmed_code = code.trim();
+                    if trimmed_code.is_empty() {
+                        return Err("缺少有效的 OAuth 授权码 (code)".into());
+                    }
+
+                    let pending: Option<PendingOAuthSession> = {
+                        let mut st = state_arc.lock().unwrap_or_else(|e| e.into_inner());
+                        st.cache
+                            .remove(OAUTH_PENDING_CACHE_KEY)
+                            .and_then(|raw| serde_json::from_str(&raw).ok())
+                    };
+                    if let Some(ref p) = pending
+                        && let Some(ref incoming_state) = state
+                        && !incoming_state.trim().is_empty()
+                        && incoming_state.trim() != p.state
+                    {
+                        return Err("OAuth state 校验不匹配，请重新发起授权".into());
+                    }
+
+                    let effective_redirect = redirect_uri
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .or_else(|| pending.as_ref().and_then(|p| p.redirect_uri.clone()));
+                    let code_verifier = pending
+                        .as_ref()
+                        .map(|p| p.code_verifier.clone())
+                        .unwrap_or_default();
+
+                    let has_exchange_fn = js
+                        .eval_v2_json(
+                            "Boolean(globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth && typeof globalThis.__x_v2_plugin.auth.oauth.exchange === 'function')",
+                        )?
+                        .as_bool()
+                        .unwrap_or(false);
+
+                    let mut ok = true;
+                    let mut message = None;
+                    let mut profile = None;
+
+                    if has_exchange_fn {
+                        let raw = js.call_v2_method(
+                            &["auth", "oauth", "exchange"],
+                            &[serde_json::json!({
+                                "code": trimmed_code,
+                                "state": state,
+                                "codeVerifier": code_verifier,
+                                "redirectUri": effective_redirect,
+                            })],
+                        )?;
+                        if let Some(obj) = raw.as_object() {
+                            ok = obj.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                            message = val_opt_str(obj, &["message", "msg"]);
+                            profile = obj.get("profile").and_then(parse_profile);
+                        }
+                    } else {
+                        let exchange_helper = r#"
+                            (async function(ctx, params) {
+                                var o = (globalThis.__x_v2_plugin.auth && globalThis.__x_v2_plugin.auth.oauth) || {};
+                                var form = {
+                                    grant_type: 'authorization_code',
+                                    code: params.code,
+                                    client_id: String(o.clientId || '').trim()
+                                };
+                                if (typeof o.clientSecret === 'string' && o.clientSecret.trim()) {
+                                    form.client_secret = o.clientSecret.trim();
+                                }
+                                if (params.redirectUri) {
+                                    form.redirect_uri = params.redirectUri;
+                                }
+                                if (o.pkce !== false && params.codeVerifier) {
+                                    form.code_verifier = params.codeVerifier;
+                                }
+                                var resp = ctx.http.post(String(o.tokenUrl || '').trim(), {
+                                    form: form,
+                                    headers: { Accept: 'application/json' }
+                                });
+                                var tokens = resp.json();
+                                if (!resp.ok || !tokens || (!tokens.access_token && !tokens.accessToken)) {
+                                    var errMsg = (tokens && (tokens.error_description || tokens.error || tokens.message)) || ('HTTP ' + resp.status);
+                                    throw new Error('OAuth 换取 Token 失败: ' + errMsg);
+                                }
+                                ctx.storage.set('oauth_access_token', String(tokens.access_token || tokens.accessToken));
+                                if (tokens.refresh_token || tokens.refreshToken) {
+                                    ctx.storage.set('oauth_refresh_token', String(tokens.refresh_token || tokens.refreshToken));
+                                }
+                                if (typeof o.onTokens === 'function') {
+                                    var hookRes = await o.onTokens(ctx, tokens);
+                                    if (hookRes && typeof hookRes === 'object') return hookRes;
+                                }
+                                return { ok: true, message: 'OAuth 授权成功' };
+                            })
+                        "#;
+                        js.eval_v2_json(&format!(
+                            "(globalThis.__x_v2_plugin.__oauth_auto_exchange = {exchange_helper}, true)"
+                        ))?;
+                        let raw = js.call_v2_method(
+                            &["__oauth_auto_exchange"],
+                            &[serde_json::json!({
+                                "code": trimmed_code,
+                                "codeVerifier": code_verifier,
+                                "redirectUri": effective_redirect,
+                            })],
+                        )?;
+                        if let Some(obj) = raw.as_object() {
+                            ok = obj.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                            message = val_opt_str(obj, &["message", "msg"]);
+                            profile = obj.get("profile").and_then(parse_profile);
+                        }
+                    }
+
+                    if ok
+                        && profile.is_none()
+                        && manifest.auth.has_profile
+                        && let Ok(p_raw) = js.call_v2_method(&["auth", "getProfile"], &[])
+                    {
+                        profile = parse_profile(&p_raw);
+                    }
+
+                    Ok(PluginV2AuthExecResult {
+                        ok,
+                        status: Some(if ok {
+                            "confirmed".into()
+                        } else {
+                            "failed".into()
+                        }),
+                        message,
+                        profile,
+                        refreshed_scopes: if ok {
+                            default_refresh_scopes(manifest)
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::CookieLogin { cookie } => {
@@ -957,11 +1562,13 @@ impl PluginV2Runner {
                             "failed".into()
                         }),
                         message,
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile,
+                        refreshed_scopes: if ok {
+                            default_refresh_scopes(manifest)
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
                     })
                 }
                 PluginAuthActionRequest::Logout => {
@@ -977,14 +1584,12 @@ impl PluginV2Runner {
                         ok: true,
                         status: Some("logged_out".into()),
                         message: Some("已退出登录并清除账号凭证".into()),
-                        qr_key: None,
-                        qr_url: None,
-                        qr_image: None,
-                        cooldown_secs: None,
                         profile: Some(PluginProfileDto {
                             logged_in: false,
                             ..Default::default()
                         }),
+                        refreshed_scopes: default_refresh_scopes(manifest),
+                        ..Default::default()
                     })
                 }
             }

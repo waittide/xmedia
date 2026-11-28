@@ -20,11 +20,11 @@ use super::helpers::{
 };
 use super::repository::{SourceMetadataUpdate, SourceRecord, SourceRepository};
 use crate::concurrency::{AsyncLockMap, weak_lock};
-use crate::http::HttpClientConfig;
+use crate::http::{HttpClientConfig, has_origin_affinity};
 use crate::model::SourceRuntimeState;
 use crate::plugin_v2::{
-    PluginAuthActionRequest, PluginAuthActionResponseDto, PluginV2Manifest, PluginV2Runner,
-    inspect_js_plugin_manifest, is_js_plugin_source,
+    PluginAuthActionRequest, PluginAuthActionResponseDto, PluginResolvedUrlDto, PluginV2Manifest,
+    PluginV2Runner, flatten_setting_leaf_fields, inspect_js_plugin_manifest, is_js_plugin_source,
 };
 
 /// Adapter connecting a domain-specific Plugin v2 specification to [`SourceCrudService`].
@@ -89,11 +89,18 @@ pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
     fn summary_meta(&self) -> ParsedSourceSummaryMeta {
         let m = self.manifest();
         ParsedSourceSummaryMeta {
+            plugin_id: Some(m.id.clone()),
             version: Some(m.version.clone()),
             comment: m.description.clone(),
             check_keyword: m.check_keyword.clone(),
             auth: Some(m.auth.clone()),
             settings_schema: m.settings.clone(),
+            filters_schema: m.filters.clone(),
+            explore_categories: m.explore_categories.clone(),
+            has_explore: m.has_explore,
+            has_home: m.has_home,
+            has_url_resolver: m.has_url_resolver,
+            has_media_modifier: m.has_media_modifier,
         }
     }
 }
@@ -632,11 +639,140 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
             qr_key: out.data.qr_key,
             qr_url: out.data.qr_url,
             qr_image: out.data.qr_image,
+            captcha_id: out.data.captcha_id,
+            captcha_image: out.data.captcha_image,
+            oauth_url: out.data.oauth_url,
+            oauth_state: out.data.oauth_state,
             cooldown_secs: out.data.cooldown_secs,
             profile: out.data.profile,
+            refreshed_scopes: out.data.refreshed_scopes,
             diagnostics: out.diagnostics,
             source: Self::record_to_summary(&refreshed),
         })
+    }
+
+    /// Resolves a deep-link URL across the user's enabled sources in this domain.
+    pub async fn resolve_url_across_sources(
+        &self,
+        actor: &User,
+        target_url: &str,
+        preferred_source_id: Option<Uuid>,
+        http_config: HttpClientConfig,
+    ) -> DomainResult<Option<PluginResolvedUrlDto>> {
+        actor.ensure_active()?;
+        let clean_url = target_url.trim();
+        if clean_url.is_empty() {
+            return Ok(None);
+        }
+
+        let filter_ids = preferred_source_id.map(|id| vec![id]);
+        let candidates = self.select_sources(actor, filter_ids.as_deref()).await?;
+
+        let mut parsed_candidates = Vec::new();
+        for rec in candidates {
+            let Ok(spec) = Spec::parse_single(&rec.raw_source) else {
+                continue;
+            };
+            let manifest = spec.manifest().clone();
+            if !manifest.has_url_resolver {
+                continue;
+            }
+            let origin_match = has_origin_affinity(&manifest.base_url, clean_url);
+            parsed_candidates.push((origin_match, rec, manifest));
+        }
+
+        parsed_candidates.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.weight.cmp(&a.1.weight))
+                .then_with(|| a.1.name.cmp(&b.1.name))
+        });
+
+        for (_, rec, manifest) in parsed_candidates {
+            let sid = rec.id;
+            let sname = rec.name.clone();
+            let js_code = rec.raw_source.clone();
+            let prev_state = rec.runtime_state.clone();
+            let base_state = prev_state.clone();
+            let url_owned = clean_url.to_string();
+            let cfg = http_config.clone();
+
+            let res = tokio::task::spawn_blocking(move || {
+                PluginV2Runner::resolve_url_sync(
+                    &js_code,
+                    &manifest,
+                    prev_state,
+                    &cfg,
+                    &url_owned,
+                    std::time::Duration::from_secs(15),
+                )
+            })
+            .await;
+
+            if let Ok(Ok(out)) = res {
+                if out.state != base_state {
+                    let _ = self
+                        .persist_runtime_state_with_base(sid, &base_state, out.state)
+                        .await;
+                }
+                if let Some(resolved) = out.data {
+                    return Ok(Some(PluginResolvedUrlDto {
+                        source_id: sid,
+                        source_name: sname,
+                        domain: Spec::MEDIA_KIND,
+                        resolved,
+                    }));
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Evaluates `modifyMediaRequest` (if declared) for a loaded `SourceRecord` and persists any state updates.
+    pub async fn resolve_source_media_request(
+        &self,
+        rec: &SourceRecord,
+        target_url: &str,
+        kind: &str,
+        http_config: &HttpClientConfig,
+    ) -> DomainResult<(String, HashMap<String, String>, bool)> {
+        let spec = Spec::parse_single(&rec.raw_source).map_err(DomainError::Validation)?;
+        let manifest = spec.manifest().clone();
+        if !manifest.has_media_modifier {
+            let headers =
+                manifest.build_media_headers_with_cookies(&rec.runtime_state.cookies, target_url);
+            return Ok((target_url.to_string(), headers, false));
+        }
+
+        let sid = rec.id;
+        let js_code = rec.raw_source.clone();
+        let prev_state = rec.runtime_state.clone();
+        let base_state = prev_state.clone();
+        let url_owned = target_url.to_string();
+        let kind_owned = kind.to_string();
+        let cfg = http_config.clone();
+
+        let out = tokio::task::spawn_blocking(move || {
+            PluginV2Runner::resolve_media_request_sync(
+                &js_code,
+                &manifest,
+                prev_state,
+                &cfg,
+                &url_owned,
+                &kind_owned,
+                std::time::Duration::from_secs(10),
+            )
+        })
+        .await
+        .map_err(|e| DomainError::Storage(format!("执行媒体请求钩子失败: {e}")))?
+        .map_err(|e| DomainError::Validation(e.message))?;
+
+        if out.state != base_state {
+            let _ = self
+                .persist_runtime_state_with_base(sid, &base_state, out.state)
+                .await;
+        }
+        Ok((out.data.0, out.data.1, true))
     }
 
     /// Updates user-specific declarative settings for a plugin while preserving masked secrets.
@@ -653,9 +789,9 @@ impl<Spec: SourceSpecAdapter> SourceCrudService<Spec> {
         let base_state = rec.runtime_state.clone();
         let mut next_state = base_state.clone();
 
-        let schema_by_key: HashMap<&str, &crate::plugin_v2::PluginSettingFieldDto> = meta
-            .settings_schema
-            .iter()
+        let leaf_fields = flatten_setting_leaf_fields(&meta.settings_schema);
+        let schema_by_key: HashMap<&str, &crate::plugin_v2::PluginSettingFieldDto> = leaf_fields
+            .into_iter()
             .map(|f| (f.key.as_str(), f))
             .collect();
 

@@ -6,7 +6,9 @@ use uuid::Uuid;
 use xmedia_core::domain::library::MediaKind;
 
 use crate::model::ExecutionDiagnostics;
-use crate::plugin_v2::{PluginAuthCapsDto, PluginSettingFieldDto};
+use crate::plugin_v2::{
+    PluginAuthCapsDto, PluginExploreCategoryDto, PluginFilterFieldDto, PluginSettingFieldDto,
+};
 
 pub const MASKED_SECRET_PLACEHOLDER: &str = "••••••••";
 
@@ -14,6 +16,8 @@ pub const MASKED_SECRET_PLACEHOLDER: &str = "••••••••";
 pub struct SourceSummaryDto {
     pub id: Uuid,
     pub domain: MediaKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -27,6 +31,18 @@ pub struct SourceSummaryDto {
     pub auth: Option<PluginAuthCapsDto>,
     #[serde(default)]
     pub settings_schema: Vec<PluginSettingFieldDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters_schema: Vec<PluginFilterFieldDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explore_categories: Vec<PluginExploreCategoryDto>,
+    #[serde(default)]
+    pub has_explore: bool,
+    #[serde(default)]
+    pub has_home: bool,
+    #[serde(default)]
+    pub has_url_resolver: bool,
+    #[serde(default)]
+    pub has_media_modifier: bool,
     #[serde(default)]
     pub settings_values: HashMap<String, serde_json::Value>,
     pub cookie_hosts: Vec<String>,

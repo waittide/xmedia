@@ -6,7 +6,10 @@ use xmedia_core::domain::library::MediaKind;
 
 use super::dto::{MASKED_SECRET_PLACEHOLDER, SourceSummaryDto};
 use crate::model::SourceRuntimeState;
-use crate::plugin_v2::{PluginAuthCapsDto, PluginSettingFieldDto};
+use crate::plugin_v2::{
+    PluginAuthCapsDto, PluginExploreCategoryDto, PluginFilterFieldDto, PluginSettingFieldDto,
+    flatten_setting_leaf_fields,
+};
 
 pub struct SourceRecordSnapshot<'a> {
     pub id: Uuid,
@@ -24,11 +27,18 @@ pub struct SourceRecordSnapshot<'a> {
 
 #[derive(Debug, Clone, Default)]
 pub struct ParsedSourceSummaryMeta {
+    pub plugin_id: Option<String>,
     pub version: Option<String>,
     pub comment: Option<String>,
     pub check_keyword: Option<String>,
     pub auth: Option<PluginAuthCapsDto>,
     pub settings_schema: Vec<PluginSettingFieldDto>,
+    pub filters_schema: Vec<PluginFilterFieldDto>,
+    pub explore_categories: Vec<PluginExploreCategoryDto>,
+    pub has_explore: bool,
+    pub has_home: bool,
+    pub has_url_resolver: bool,
+    pub has_media_modifier: bool,
 }
 
 pub fn build_source_summary(
@@ -39,7 +49,7 @@ pub fn build_source_summary(
     cookie_hosts.sort();
 
     let mut settings_values = HashMap::new();
-    for field in &meta.settings_schema {
+    for field in flatten_setting_leaf_fields(&meta.settings_schema) {
         let raw_val = rec
             .runtime_state
             .settings
@@ -62,6 +72,7 @@ pub fn build_source_summary(
     SourceSummaryDto {
         id: rec.id,
         domain: rec.domain,
+        plugin_id: meta.plugin_id,
         name: rec.name.to_string(),
         version: meta.version,
         source_url: rec.source_url.to_string(),
@@ -72,6 +83,12 @@ pub fn build_source_summary(
         weight: rec.weight,
         auth: meta.auth.filter(|a| a.is_supported()),
         settings_schema: meta.settings_schema,
+        filters_schema: meta.filters_schema,
+        explore_categories: meta.explore_categories,
+        has_explore: meta.has_explore,
+        has_home: meta.has_home,
+        has_url_resolver: meta.has_url_resolver,
+        has_media_modifier: meta.has_media_modifier,
         settings_values,
         cookie_hosts,
         last_test_ok: rec.last_test_ok,

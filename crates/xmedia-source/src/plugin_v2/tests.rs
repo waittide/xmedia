@@ -267,3 +267,306 @@ fn inspect_manifest_and_execute_v2_crypto_async_search_and_contract_auth() {
         Some("PhoneUser")
     );
 }
+
+#[test]
+fn v2_extended_contracts_filters_groups_captcha_oauth_home_url_and_media_hooks() {
+    use crate::crud::is_newer_version;
+    use crate::plugin_v2::{
+        build_effective_settings, flatten_setting_leaf_fields, parse_home_sections,
+    };
+
+    let js = r#"
+export default definePlugin({
+  id: "ext-demo",
+  name: "Extended Demo",
+  version: "2.1.0",
+  domain: "book",
+  baseUrl: "https://books.example.com",
+  filters: [
+    {
+      key: "sort",
+      label: "排序",
+      type: "sort",
+      canAscend: true,
+      default: "hot",
+      options: [
+        { label: "热门", value: "hot" },
+        { label: "更新", value: "latest" }
+      ]
+    },
+    {
+      key: "tags",
+      label: "标签",
+      type: "check",
+      canExclude: true,
+      options: [
+        { label: "奇幻", value: "fantasy" },
+        { label: "科幻", value: "scifi" }
+      ]
+    }
+  ],
+  settings: [
+    {
+      key: "displayGroup",
+      label: "阅读显示",
+      type: "group",
+      footer: "控制章节展示细节",
+      items: [
+        { key: "showNotes", label: "显示作者的话", type: "switch", default: true },
+        { key: "apiSecret", label: "密钥", type: "password", default: "" }
+      ]
+    }
+  ],
+  auth: {
+    refreshes: ["content", "explore"],
+    password: {
+      getCaptcha() {
+        return {
+          captchaId: "cap_123",
+          captchaImage: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        };
+      },
+      login(ctx, { username, password, captchaId, captchaCode }) {
+        if (captchaId !== "cap_123" || captchaCode !== "4242") {
+          return { ok: false, message: "验证码错误" };
+        }
+        ctx.storage.set("tok", username + ":" + password);
+        return { ok: true, profile: { loggedIn: true, userId: "7", nickname: username } };
+      }
+    },
+    oauth: {
+      authUrl: "https://books.example.com/oauth/authorize",
+      tokenUrl: "https://books.example.com/oauth/token",
+      clientId: "demo-client",
+      scope: "read profile",
+      pkce: true,
+      exchange(ctx, { code, codeVerifier }) {
+        if (!codeVerifier) throw new Error("missing pkce verifier");
+        ctx.storage.set("oauth_tok", code + ":" + codeVerifier.slice(0, 6));
+        return { ok: true, profile: { loggedIn: true, userId: "99", nickname: "OAuthReader" } };
+      }
+    },
+    getProfile(ctx) {
+      const tok = ctx.storage.get("tok") || ctx.storage.get("oauth_tok");
+      return tok ? { loggedIn: true, nickname: "ActiveReader" } : { loggedIn: false };
+    }
+  },
+  search(ctx, { keyword, page, filters }) {
+    return [{
+      name: keyword + "|" + (filters && filters.sort) + "|" + Boolean(ctx.settings.showNotes),
+      bookUrl: "/book/101",
+      page
+    }];
+  },
+  getHome() {
+    return [
+      {
+        id: "featured",
+        title: "编辑推荐",
+        style: "banner",
+        moreCategoryId: "sort:hot",
+        items: [{ name: "Banner Book", bookUrl: "/book/1" }]
+      }
+    ];
+  },
+  resolveUrl(ctx, { url }) {
+    if (url.includes("/read/555")) {
+      return { kind: "chapter", bookUrl: "/book/101", chapterUrl: "/chapter/555", title: "Ch 555" };
+    }
+    return null;
+  },
+  modifyMediaRequest(ctx, { url, kind }) {
+    return {
+      url: url + "?signed=" + kind,
+      headers: { "X-Media-Sig": "sig_ok" }
+    };
+  },
+  getToc() { return []; },
+  getChapterContent() { return ""; }
+});
+"#;
+
+    let manifest = inspect_js_plugin_manifest(js).expect("manifest parse");
+    assert!(manifest.has_home);
+    assert!(manifest.has_url_resolver);
+    assert!(manifest.has_media_modifier);
+    assert!(manifest.auth.password);
+    assert!(manifest.auth.password_captcha);
+    assert!(manifest.auth.oauth);
+    assert_eq!(manifest.filters.len(), 2);
+    assert_eq!(manifest.filters[0].filter_type, "sort");
+    assert!(manifest.filters[0].can_ascend);
+    assert_eq!(manifest.filters[1].filter_type, "check");
+    assert!(manifest.filters[1].can_exclude);
+
+    // Group settings flattening & defaults
+    assert_eq!(manifest.settings.len(), 1);
+    assert_eq!(manifest.settings[0].field_type, "group");
+    assert_eq!(
+        manifest.settings[0].footer.as_deref(),
+        Some("控制章节展示细节")
+    );
+    let leaves = flatten_setting_leaf_fields(&manifest.settings);
+    assert_eq!(leaves.len(), 2);
+    let eff = build_effective_settings(&manifest.settings, &Default::default());
+    assert_eq!(eff["showNotes"], serde_json::json!(true));
+
+    // Search with filters
+    let search_out = PluginV2Runner::call_method_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        &["search"],
+        &[serde_json::json!({ "keyword": "test", "page": 1, "filters": { "sort": "latest" } })],
+    )
+    .expect("search with filters");
+    assert_eq!(search_out.data[0]["name"], "test|latest|true");
+
+    // Home sections
+    let home_out = PluginV2Runner::call_method_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        &["getHome"],
+        &[],
+    )
+    .expect("getHome");
+    let sections = parse_home_sections(&home_out.data, |items| {
+        items.as_array().cloned().unwrap_or_default()
+    });
+    assert_eq!(sections.len(), 1);
+    assert_eq!(sections[0].style, "banner");
+    assert_eq!(sections[0].more_category_id.as_deref(), Some("sort:hot"));
+
+    // URL resolver
+    let resolved = PluginV2Runner::resolve_url_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        &HttpClientConfig::default(),
+        "https://books.example.com/read/555",
+        Duration::from_secs(5),
+    )
+    .expect("resolveUrl")
+    .data
+    .expect("matched url");
+    assert_eq!(resolved.kind, "chapter");
+    assert_eq!(
+        resolved.item_url.as_deref(),
+        Some("https://books.example.com/book/101")
+    );
+    assert_eq!(
+        resolved.chapter_url.as_deref(),
+        Some("https://books.example.com/chapter/555")
+    );
+
+    // Media request modifier
+    let media_out = PluginV2Runner::resolve_media_request_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        &HttpClientConfig::default(),
+        "https://cdn.example.com/cover.webp",
+        "cover",
+        Duration::from_secs(5),
+    )
+    .expect("modifyMediaRequest");
+    assert_eq!(
+        media_out.data.0,
+        "https://cdn.example.com/cover.webp?signed=cover"
+    );
+    assert_eq!(
+        media_out.data.1.get("X-Media-Sig").map(String::as_str),
+        Some("sig_ok")
+    );
+
+    // Password captcha + login + refreshed_scopes
+    let cap = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        PluginAuthActionRequest::PasswordCaptcha,
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("password_captcha");
+    assert_eq!(cap.data.captcha_id.as_deref(), Some("cap_123"));
+    assert!(
+        cap.data
+            .captcha_image
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("data:image/png")
+    );
+
+    let pwd_ok = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        cap.state,
+        PluginAuthActionRequest::PasswordLogin {
+            username: "reader1".into(),
+            password: "secret".into(),
+            captcha_id: Some("cap_123".into()),
+            captcha_code: Some("4242".into()),
+        },
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("password_login");
+    assert!(pwd_ok.data.ok);
+    assert_eq!(pwd_ok.data.refreshed_scopes, vec!["content", "explore"]);
+
+    // OAuth PKCE start + state check + exchange
+    let oauth_started = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        SourceRuntimeState::default(),
+        PluginAuthActionRequest::OAuthStart {
+            redirect_uri: Some("https://xmedia.local/callback".into()),
+        },
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("oauth_start");
+    let oauth_url = oauth_started.data.oauth_url.expect("oauth_url");
+    assert!(oauth_url.contains("code_challenge="));
+    assert!(oauth_url.contains("code_challenge_method=S256"));
+    let oauth_state = oauth_started.data.oauth_state.expect("oauth_state");
+
+    let oauth_done = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        oauth_started.state,
+        PluginAuthActionRequest::OAuthExchange {
+            code: "auth_code_xyz".into(),
+            state: Some(oauth_state),
+            redirect_uri: Some("https://xmedia.local/callback".into()),
+        },
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("oauth_exchange");
+    assert!(oauth_done.data.ok);
+    assert_eq!(
+        oauth_done
+            .data
+            .profile
+            .as_ref()
+            .and_then(|p| p.nickname.as_deref()),
+        Some("OAuthReader")
+    );
+
+    // Version comparator
+    assert!(is_newer_version("2.1.0", "2.0.0"));
+    assert!(is_newer_version("26.10.10", "26.10.9"));
+    assert!(!is_newer_version("2.0.0", "2.0.0"));
+    assert!(!is_newer_version("1.9.9", "2.0.0"));
+}

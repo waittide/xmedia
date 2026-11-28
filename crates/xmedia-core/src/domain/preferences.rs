@@ -113,6 +113,10 @@ const DEFAULT_VOLUME: f32 = 0.85;
 const DEFAULT_PLAYBACK_RATE: f32 = 1.0;
 const MIN_PLAYBACK_RATE: f32 = 0.25;
 pub(crate) const MAX_PLAYBACK_RATE: f32 = 4.0;
+pub const DEFAULT_PLUGIN_REPO_URL: &str =
+    "https://raw.githubusercontent.com/waittide/xmedia-sources/main/index.min.json";
+const MAX_PLUGIN_REPOS: usize = 32;
+const MAX_PLUGIN_REPO_URL_CHARS: usize = 512;
 
 /// Normalizes a CSS hex color to lowercase `#rrggbb` (expanding `#rgb`).
 fn sanitize_hex_color(raw: &str) -> Option<String> {
@@ -585,6 +589,8 @@ pub struct UserPreferences {
     music: MusicPlaybackPreferences,
     #[serde(default)]
     video: VideoPlaybackPreferences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin_repos: Option<Vec<String>>,
 }
 
 impl Default for UserPreferences {
@@ -602,6 +608,7 @@ impl Default for UserPreferences {
             comic: ComicReaderPreferences::default(),
             music: MusicPlaybackPreferences::default(),
             video: VideoPlaybackPreferences::default(),
+            plugin_repos: None,
         }
     }
 }
@@ -656,10 +663,47 @@ impl UserPreferences {
         self.comic.normalize();
         self.music.normalize();
         self.video.normalize();
+        if let Some(repos) = self.plugin_repos.take() {
+            self.plugin_repos = Some(sanitize_plugin_repo_urls(repos));
+        }
     }
 
     pub fn normalized(mut self) -> Self {
         self.normalize();
         self
     }
+
+    pub fn has_custom_plugin_repos(&self) -> bool {
+        self.plugin_repos.is_some()
+    }
+
+    pub fn plugin_repos(&self) -> Vec<String> {
+        self.plugin_repos
+            .clone()
+            .unwrap_or_else(|| vec![DEFAULT_PLUGIN_REPO_URL.to_string()])
+    }
+
+    pub fn set_plugin_repos(&mut self, repos: Vec<String>) {
+        self.plugin_repos = Some(sanitize_plugin_repo_urls(repos));
+    }
+}
+
+fn sanitize_plugin_repo_urls(repos: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in repos {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > MAX_PLUGIN_REPO_URL_CHARS {
+            continue;
+        }
+        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+            continue;
+        }
+        if !out.iter().any(|existing: &String| existing == trimmed) {
+            out.push(trimmed.to_string());
+            if out.len() >= MAX_PLUGIN_REPOS {
+                break;
+            }
+        }
+    }
+    out
 }
