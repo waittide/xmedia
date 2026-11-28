@@ -21,6 +21,7 @@ import {
   MdMenuItem,
   MdTextField,
 } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import {
@@ -373,6 +374,10 @@ function handlePrimaryRead(): void {
   }
 }
 
+function handleBack(): void {
+  navigateBackOrFallback(router, backRoute.value)
+}
+
 async function handleTrackToLibrary(): Promise<void> {
   if (trackingBusy.value || !resolvedSourceId.value || !resolvedComicUrl.value) {
     return
@@ -418,7 +423,6 @@ async function handleTrackToLibrary(): Promise<void> {
       :fallback-icon="LuBookOpen"
       :show-back="true"
       :back-label="t('online.backToSearch')"
-      :back-to="backRoute"
       :primary-action-label="t('series.startReading')"
       :primary-action-icon="LuPlay"
       :primary-action-disabled="readableChapters.length === 0"
@@ -434,6 +438,7 @@ async function handleTrackToLibrary(): Promise<void> {
       :specs-title="t('series.specsTitle')"
       :loading="loading && !detail"
       :error="errorMessage"
+      @back="handleBack"
       @primary-action="handlePrimaryRead"
       @secondary-action="handleTrackToLibrary"
       @retry="loadDetail"

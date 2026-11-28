@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { libraryRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -110,13 +111,10 @@ async function loadItem(): Promise<void> {
 }
 
 function handleBack(): void {
-  if (window.history.state?.back) {
-    router.back()
-  } else {
-    void router.push(
-      mode.value === 'show' ? libraryRoute('video', { view: 'shows' }) : libraryRoute('video'),
-    )
-  }
+  navigateBackOrFallback(
+    router,
+    mode.value === 'show' ? libraryRoute('video', { view: 'shows' }) : libraryRoute('video'),
+  )
 }
 
 async function handleToggleFavorite(): Promise<void> {

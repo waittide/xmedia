@@ -4,6 +4,7 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
 import { MdButton } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api } from '@/domains/comic/api'
 import ComicReaderShell, {
   type ComicReaderChapterItem,
@@ -664,23 +665,21 @@ function handleRetry(): void {
 }
 
 function handleBack(): void {
-  if (ctx.value?.sourceId && ctx.value?.comicUrl) {
-    void router.push(
-      itemRoute({
-        scope: 'online',
-        domain: 'comic',
-        sourceId: ctx.value.sourceId,
-        ref: ctx.value.comicUrl,
-        hints: {
-          title: ctx.value.title,
-          cover: ctx.value.coverUrl ?? undefined,
-          author: ctx.value.author,
-        },
-      }),
-    )
-    return
-  }
-  void router.push(libraryRoute('comic', { scope: 'online' }))
+  const fallback =
+    ctx.value?.sourceId && ctx.value?.comicUrl
+      ? itemRoute({
+          scope: 'online',
+          domain: 'comic',
+          sourceId: ctx.value.sourceId,
+          ref: ctx.value.comicUrl,
+          hints: {
+            title: ctx.value.title,
+            cover: ctx.value.coverUrl ?? undefined,
+            author: ctx.value.author,
+          },
+        })
+      : libraryRoute('comic', { scope: 'online' })
+  navigateBackOrFallback(router, fallback, { replaceFallback: true })
 }
 
 onMounted(() => {

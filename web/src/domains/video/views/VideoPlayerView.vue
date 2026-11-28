@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { SelectOption } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { usePreferencesStore } from '@/stores/preferences'
 import { formatDuration } from '@/utils/format'
 import {
@@ -557,18 +558,15 @@ function goBack(): void {
     exitPersisted = true
     void persistProgress(undefined, { bumpCatalog: true })
   }
-  if (window.history.state?.back) {
-    router.back()
-  } else if (detail.value?.video.show_id) {
-    void router.push(`/video/item/${encodeURIComponent(detail.value.video.show_id)}`)
-  } else if (detail.value?.video.id) {
-    void router.push({
-      path: `/video/item/${encodeURIComponent(detail.value.video.id)}`,
-      query: { kind: 'movie' },
-    })
-  } else {
-    void router.push('/video')
-  }
+  const fallback = detail.value?.video.show_id
+    ? `/video/item/${encodeURIComponent(detail.value.video.show_id)}`
+    : detail.value?.video.id
+      ? {
+          path: `/video/item/${encodeURIComponent(detail.value.video.id)}`,
+          query: { kind: 'movie' },
+        }
+      : '/video'
+  navigateBackOrFallback(router, fallback, { replaceFallback: true })
 }
 
 function flushVideoProgressOnPageHide(): void {

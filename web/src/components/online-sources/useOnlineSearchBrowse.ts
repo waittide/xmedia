@@ -10,6 +10,11 @@ import {
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
+  clearOnlineBrowseSnapshot,
+  getOnlineBrowseSnapshot,
+  saveOnlineBrowseSnapshot,
+} from '@/composables/useBrowseSessionCache'
+import {
   useOnlineItemStates,
   type MediaItemVM,
   type TrackedItemRef,
@@ -331,6 +336,32 @@ export function useOnlineSearchBrowse<
     browseError.value = null
   }
 
+  function persistSessionSnapshot(): void {
+    if (!adapter.domain || loadingInit.value || sourcesLoadError.value) return
+    saveOnlineBrowseSnapshot(adapter.domain, {
+      sources: [...sources.value],
+      selectedSourceIds: [...selectedSourceIds.value],
+      keyword: keyword.value,
+      hasSearched: hasSearched.value,
+      lastSearchKeyword: lastSearchKeyword.value,
+      lastSearchSourceIds: [...lastSearchSourceIds.value],
+      lastSearchFilters: lastSearchFilters.value ? { ...lastSearchFilters.value } : null,
+      searchFilters: { ...searchFilters.value },
+      searchPage: searchPage.value,
+      hasMoreResults: hasMoreResults.value,
+      searchResults: [...searchResults.value],
+      searchErrors: [...searchErrors.value],
+      browsePage: browsePage.value,
+      hasMoreBrowse: hasMoreBrowse.value,
+      browseCategories: [...browseCategories.value],
+      activeCategoryId: activeCategoryId.value,
+      browseItems: [...browseItems.value],
+      homeSections: [...homeSections.value],
+      exploreSupported: exploreSupported.value,
+      exploreActivated: exploreActivated.value,
+    })
+  }
+
   function findCategory(categoryId: string | null): OnlineBrowseCategory | null {
     if (!categoryId) return null
     return browseCategories.value.find((cat) => cat.id === categoryId) ?? null
@@ -498,6 +529,7 @@ export function useOnlineSearchBrowse<
       if (!disposed && seq === browseSeq) {
         browsing.value = false
         loadingMoreBrowse.value = false
+        persistSessionSnapshot()
       }
     }
   }
@@ -643,11 +675,74 @@ export function useOnlineSearchBrowse<
       if (!disposed && seq === searchSeq) {
         searching.value = false
         loadingMore.value = false
+        persistSessionSnapshot()
       }
     }
   }
 
-  async function init(): Promise<void> {
+  async function init(forceRefresh = false): Promise<void> {
+    if (!forceRefresh && adapter.domain) {
+      const snap = getOnlineBrowseSnapshot(adapter.domain)
+      const expectedKw = (toValue(options.keyword) ?? keyword.value).trim()
+      const initialId = toValue(options.initialSourceId) ?? null
+      if (snap && snap.keyword.trim() === expectedKw) {
+        const snapEnabled = (snap.sources as S[]).filter((s) => s.enabled)
+        const sourceMatches = initialId
+          ? (snap.selectedSourceIds.length === 1 && snap.selectedSourceIds[0] === initialId) ||
+            (snap.selectedSourceIds.length === 0 && snapEnabled[0]?.id === initialId)
+          : snap.selectedSourceIds.length <= 1
+        const hasRestorableContent = snap.hasSearched
+          ? snap.searchResults.length > 0
+          : snap.browseItems.length > 0 ||
+            snap.homeSections.length > 0 ||
+            snap.browseCategories.length > 0
+
+        if (sourceMatches && hasRestorableContent) {
+          const seq = ++initSeq
+          sources.value = [...(snap.sources as S[])]
+          selectedSourceIds.value = [...snap.selectedSourceIds]
+          keyword.value = snap.keyword
+          hasSearched.value = snap.hasSearched
+          lastSearchKeyword.value = snap.lastSearchKeyword
+          lastSearchSourceIds.value = [...snap.lastSearchSourceIds]
+          lastSearchFilters.value = snap.lastSearchFilters ? { ...snap.lastSearchFilters } : null
+          searchFilters.value = { ...snap.searchFilters }
+          searchPage.value = snap.searchPage
+          hasMoreResults.value = snap.hasMoreResults
+          searchResults.value = [...(snap.searchResults as T[])]
+          searchErrors.value = [...snap.searchErrors]
+          browsePage.value = snap.browsePage
+          hasMoreBrowse.value = snap.hasMoreBrowse
+          browseCategories.value = [...snap.browseCategories]
+          activeCategoryId.value = snap.activeCategoryId
+          browseItems.value = [...(snap.browseItems as T[])]
+          homeSections.value = [...(snap.homeSections as PluginHomeSectionDto<T>[])]
+          exploreSupported.value = snap.exploreSupported
+          exploreActivated.value = snap.exploreActivated
+          sourcesLoadError.value = null
+          browseError.value = null
+          loadingInit.value = false
+
+          void adapter
+            .listSources()
+            .then((freshList) => {
+              if (disposed || seq !== initSeq) return
+              const prevEnabledSig = enabledSources.value.map((s) => s.id).join(',')
+              sources.value = freshList
+              const nextEnabledSig = enabledSources.value.map((s) => s.id).join(',')
+              if (prevEnabledSig !== nextEnabledSig) {
+                clearOnlineBrowseSnapshot(adapter.domain)
+                void init(true)
+              } else {
+                persistSessionSnapshot()
+              }
+            })
+            .catch(() => {})
+          return
+        }
+      }
+    }
+
     const seq = ++initSeq
     loadingInit.value = true
     sourcesLoadError.value = null
@@ -684,7 +779,8 @@ export function useOnlineSearchBrowse<
   }
 
   async function retryInit(): Promise<void> {
-    await init()
+    clearOnlineBrowseSnapshot(adapter.domain)
+    await init(true)
   }
 
   function setKeyword(value: string, opts?: { debounce?: boolean }): void {
@@ -897,6 +993,7 @@ export function useOnlineSearchBrowse<
 
   watch(onlineAuthRefreshTick, () => {
     if (disposed) return
+    clearOnlineBrowseSnapshot(adapter.domain)
     void adapter
       .listSources()
       .then((list) => {
@@ -924,6 +1021,7 @@ export function useOnlineSearchBrowse<
   }
 
   onScopeDispose(() => {
+    persistSessionSnapshot()
     disposed = true
     clearDebounce()
     abortSearch()

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
 import { MdButton, type SelectOption } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { libraryRoute } from '@/sources'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -545,26 +546,19 @@ function goBack(): void {
   stopAndClearVideoElement()
   clearVideoMediaSession()
 
-  if (window.history.state?.back) {
-    router.back()
-    return
-  }
+  const fallback =
+    sourceId.value && (videoId.value || detailUrl.value)
+      ? buildOnlineVideoDetailRoute({
+          sourceId: sourceId.value,
+          detailUrl: detailUrl.value,
+          videoId: videoId.value,
+          title: title.value,
+          cover: coverUrl.value,
+          sourceName: sourceName.value,
+        })
+      : libraryRoute('video', { scope: 'online' })
 
-  if (sourceId.value && (videoId.value || detailUrl.value)) {
-    void router.push(
-      buildOnlineVideoDetailRoute({
-        sourceId: sourceId.value,
-        detailUrl: detailUrl.value,
-        videoId: videoId.value,
-        title: title.value,
-        cover: coverUrl.value,
-        sourceName: sourceName.value,
-      }),
-    )
-    return
-  }
-
-  void router.push(libraryRoute('video', { scope: 'online' }))
+  navigateBackOrFallback(router, fallback, { replaceFallback: true })
 }
 
 onMounted(() => {

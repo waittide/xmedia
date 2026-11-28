@@ -1,6 +1,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api } from '@/domains/book/api'
 import type { OnlineDownloadTarget } from '@/domains/book/components/OnlineDownloadModal.vue'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
@@ -120,16 +121,7 @@ export function useBookDetailActions() {
   )
 
   function goBack(): void {
-    const prev = (window.history.state as { back?: string | null } | null)?.back
-    if (
-      typeof prev === 'string' &&
-      !prev.startsWith('/book/play/') &&
-      !prev.startsWith('/book/read/')
-    ) {
-      router.back()
-    } else {
-      void router.push(libraryRoute('book'))
-    }
+    navigateBackOrFallback(router, libraryRoute('book'))
   }
 
   function triggerFileDownload(): void {

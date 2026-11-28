@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   LuBookOpen,
   LuBookmark,
@@ -16,6 +17,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { MediaDetailTemplate } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { withAuthUrl } from '@/domains/comic/api'
 import ChapterMetadataModal from '@/domains/comic/components/ChapterMetadataModal.vue'
 import ComicSeriesChaptersSection from '@/domains/comic/components/ComicSeriesChaptersSection.vue'
@@ -28,7 +30,12 @@ import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
+const router = useRouter()
 const auth = useAuthStore()
+
+function handleBack(): void {
+  navigateBackOrFallback(router, libraryRoute('comic'))
+}
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 const chapterUploadRef = ref<HTMLInputElement | null>(null)
@@ -108,7 +115,6 @@ const {
       :fallback-icon="LuBookOpen"
       :show-back="true"
       :back-label="t('series.backToLibrary')"
-      :back-to="libraryRoute('comic')"
       :progress-percent="overallProgressPercent"
       :progress-label="
         detail
@@ -131,6 +137,7 @@ const {
       :specs-title="t('series.specsTitle')"
       :loading="loading && !detail"
       :error="loadError"
+      @back="handleBack"
       @primary-action="primaryReadAction"
       @secondary-action="openShelfDialog"
       @toggle-favorite="toggleFavorite"

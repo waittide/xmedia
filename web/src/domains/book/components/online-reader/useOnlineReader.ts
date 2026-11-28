@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import {
   lastOnlineAuthRefresh,
   onlineAuthRefreshTick,
@@ -605,12 +606,9 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
   }
 
   function handleBackToCatalog(): void {
-    const prev = (window.history.state as { back?: string | null } | null)?.back
-    if (typeof prev === 'string' && prev.startsWith('/book/library')) {
-      router.back()
-    } else {
-      void router.push(libraryRoute('book', { scope: 'online' }))
-    }
+    navigateBackOrFallback(router, libraryRoute('book', { scope: 'online' }), {
+      replaceFallback: true,
+    })
   }
 
   onMounted(() => {

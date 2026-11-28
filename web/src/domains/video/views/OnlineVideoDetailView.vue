@@ -20,6 +20,7 @@ import {
   MdTextField,
   type MdTabItem,
 } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { libraryRoute } from '@/sources'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
@@ -310,11 +311,8 @@ function handlePrimaryPlay(): void {
 }
 
 function handleBack(): void {
-  if (window.history.state?.back) {
-    router.back()
-    return
-  }
-  void router.push(
+  navigateBackOrFallback(
+    router,
     libraryRoute('video', {
       scope: 'online',
       q: fallbackCtx.value?.returnKeyword || undefined,

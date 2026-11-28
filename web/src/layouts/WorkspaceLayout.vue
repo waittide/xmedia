@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -19,6 +19,14 @@ import {
 import BackgroundTasksDrawer from '@/components/BackgroundTasksDrawer.vue'
 import GlobalSearchModal from '@/components/GlobalSearchModal.vue'
 import { MdBadge, MdIconButton, MdMenu, MdMenuItem } from '@/components/ui'
+import {
+  clearAllBrowseSessions,
+  consumeShouldRestoreScroll,
+  getLastWorkspaceRoute,
+  getSavedRouteScroll,
+  rememberLastWorkspaceRoute,
+  saveRouteScroll,
+} from '@/composables/useBrowseSessionCache'
 import { useMediaFocus } from '@/composables/useMediaFocus'
 import { useShowMusicBar } from '@/composables/useShowMusicBar'
 import LyricsOverlay from '@/domains/music/components/LyricsOverlay.vue'
@@ -81,20 +89,167 @@ watch(
   { immediate: true },
 )
 
-watch(
-  [() => route.path, () => domainStore.activeDomain],
-  () => {
+const activeScrollFullPath = ref(route.fullPath)
+let restoringMainScroll = false
+let cancelPendingScrollRestore: (() => void) | null = null
+
+function stopPendingScrollRestore(): void {
+  if (cancelPendingScrollRestore) {
+    cancelPendingScrollRestore()
+    cancelPendingScrollRestore = null
+  }
+  restoringMainScroll = false
+}
+
+function restoreMainScrollPosition(targetTop: number): void {
+  stopPendingScrollRestore()
+  const el = mainScrollRef.value
+  if (!el) return
+  if (targetTop <= 0) {
+    el.scrollTop = 0
+    isContentScrolled.value = false
+    return
+  }
+
+  restoringMainScroll = true
+  const applyTop = (): boolean => {
+    const container = mainScrollRef.value
+    if (!container) return true
+    container.scrollTop = targetTop
+    isContentScrolled.value = Math.max(0, container.scrollTop) > 4
+    return Math.abs(container.scrollTop - targetTop) <= 2
+  }
+
+  if (applyTop()) {
+    restoringMainScroll = false
+    return
+  }
+
+  let resizeObserver: ResizeObserver | null = null
+  let mutationObserver: MutationObserver | null = null
+  let timeoutId: ReturnType<typeof setTimeout> | null = null
+
+  const cleanup = (): void => {
+    resizeObserver?.disconnect()
+    resizeObserver = null
+    mutationObserver?.disconnect()
+    mutationObserver = null
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId)
+      timeoutId = null
+    }
+    el.removeEventListener('wheel', onUserInterrupt)
+    el.removeEventListener('touchstart', onUserInterrupt)
+    el.removeEventListener('pointerdown', onUserInterrupt)
+    if (cancelPendingScrollRestore === cleanup) {
+      cancelPendingScrollRestore = null
+    }
+    restoringMainScroll = false
+  }
+
+  const onUserInterrupt = (): void => {
+    cleanup()
+    if (mainScrollRef.value) {
+      saveRouteScroll(activeScrollFullPath.value, mainScrollRef.value.scrollTop)
+    }
+  }
+
+  const tryApplyAndFinish = (): void => {
+    if (applyTop()) {
+      cleanup()
+    }
+  }
+
+  cancelPendingScrollRestore = cleanup
+  el.addEventListener('wheel', onUserInterrupt, { passive: true })
+  el.addEventListener('touchstart', onUserInterrupt, { passive: true })
+  el.addEventListener('pointerdown', onUserInterrupt, { passive: true })
+
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      tryApplyAndFinish()
+    })
+    resizeObserver.observe(el)
+    if (el.firstElementChild) {
+      resizeObserver.observe(el.firstElementChild)
+    }
+  }
+
+  if (typeof MutationObserver !== 'undefined') {
+    mutationObserver = new MutationObserver(() => {
+      if (resizeObserver && el.firstElementChild) {
+        resizeObserver.observe(el.firstElementChild)
+      }
+      tryApplyAndFinish()
+    })
+    mutationObserver.observe(el, { childList: true, subtree: false })
+  }
+
+  void nextTick(() => {
+    tryApplyAndFinish()
+  })
+
+  timeoutId = setTimeout(() => {
+    tryApplyAndFinish()
+    cleanup()
+  }, 1500)
+}
+
+function syncScrollForRoute(
+  nextFullPath: string,
+  prevFullPath: string | null,
+  prevQuery?: Record<string, unknown>,
+): void {
+  const shouldRestore = consumeShouldRestoreScroll(nextFullPath, prevFullPath)
+  activeScrollFullPath.value = nextFullPath
+  rememberLastWorkspaceRoute(nextFullPath)
+
+  if (shouldRestore) {
+    restoreMainScrollPosition(getSavedRouteScroll(nextFullPath))
+    return
+  }
+
+  stopPendingScrollRestore()
+  const prevPath = prevFullPath ? (prevFullPath.split('?')[0] ?? prevFullPath) : null
+  const nextPath = nextFullPath.split('?')[0] ?? nextFullPath
+  const structuralQueryChanged =
+    prevQuery !== undefined &&
+    (route.query.page !== prevQuery.page ||
+      route.query.tab !== prevQuery.tab ||
+      route.query.view !== prevQuery.view ||
+      route.query.scope !== prevQuery.scope ||
+      route.query.collection !== prevQuery.collection)
+
+  if (prevPath === null || nextPath !== prevPath || structuralQueryChanged) {
     if (mainScrollRef.value) {
       mainScrollRef.value.scrollTop = 0
       isContentScrolled.value = false
     }
+  }
+}
+
+watch(
+  () => route.fullPath,
+  (nextFullPath, prevFullPath) => {
+    let parsedPrevQuery: Record<string, unknown> | undefined
+    if (prevFullPath && prevFullPath.includes('?')) {
+      const qs = prevFullPath.slice(prevFullPath.indexOf('?') + 1).split('#')[0] ?? ''
+      parsedPrevQuery = Object.fromEntries(new URLSearchParams(qs).entries())
+    } else if (prevFullPath) {
+      parsedPrevQuery = {}
+    }
+    syncScrollForRoute(nextFullPath, prevFullPath ?? null, parsedPrevQuery)
   },
 )
 
 function onMainScroll(ev: Event): void {
   const el = ev.target as HTMLElement | null
   if (!el) return
-  isContentScrolled.value = Math.max(0, el.scrollTop) > 4
+  const top = Math.max(0, el.scrollTop)
+  isContentScrolled.value = top > 4
+  if (!restoringMainScroll) {
+    saveRouteScroll(activeScrollFullPath.value, top)
+  }
 }
 
 const isSettingsRoute = computed(() => route.path.startsWith('/settings'))
@@ -239,6 +394,7 @@ const accountButtonLabel = computed(
 
 async function handleSignOut(): Promise<void> {
   tasksDrawerOpen.value = false
+  clearAllBrowseSessions()
   mediaFocus.pauseAll()
   playerStore.pause()
   eventsStore.disconnect()
@@ -258,9 +414,12 @@ function handleGlobalKeydown(ev: KeyboardEvent): void {
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
   compactViewportMedia?.addEventListener('change', onCompactViewportChange)
+  const prevWorkspaceFullPath = getLastWorkspaceRoute()
+  syncScrollForRoute(route.fullPath, prevWorkspaceFullPath)
 })
 
 onBeforeUnmount(() => {
+  stopPendingScrollRestore()
   window.removeEventListener('keydown', handleGlobalKeydown)
   compactViewportMedia?.removeEventListener('change', onCompactViewportChange)
 })

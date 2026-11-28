@@ -26,6 +26,7 @@ import {
   MdTextField,
   type SegmentedOption,
 } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api } from '@/domains/book/api'
 import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDialog.vue'
 import BookBookmarksSheet from '@/domains/book/components/reader/BookBookmarksSheet.vue'
@@ -285,17 +286,13 @@ function handleReaderKeydown(ev: KeyboardEvent): void {
 async function exitReader(): Promise<void> {
   await flushPendingProgress()
   const currentId = bookId.value
-  const prev = (window.history.state as { back?: string | null } | null)?.back
-  if (
-    typeof prev === 'string' &&
-    (prev.startsWith(`/book/item/${currentId}`) || prev.startsWith(`/book/items/${currentId}`))
-  ) {
-    router.back()
-  } else if (currentId) {
-    await router.replace(itemRoute({ scope: 'local', domain: 'book', id: currentId }))
-  } else {
-    await router.replace(libraryRoute('book'))
-  }
+  navigateBackOrFallback(
+    router,
+    currentId
+      ? itemRoute({ scope: 'local', domain: 'book', id: currentId })
+      : libraryRoute('book'),
+    { replaceFallback: true },
+  )
 }
 
 function handleTapPrev(): void {

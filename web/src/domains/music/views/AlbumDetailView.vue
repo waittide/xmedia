@@ -18,6 +18,7 @@ import {
   type MediaDetailTag,
 } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildCoverUrl } from '../api'
@@ -123,11 +124,7 @@ const albumSpecs = computed<MediaDetailSpec[]>(() => {
 })
 
 function handleBack(): void {
-  if (window.history.length > 1) {
-    router.back()
-  } else {
-    void router.push({ path: '/music/library', query: { view: 'items' } })
-  }
+  navigateBackOrFallback(router, { path: '/music/library', query: { view: 'items' } })
 }
 
 async function handleToggleFavorite(): Promise<void> {

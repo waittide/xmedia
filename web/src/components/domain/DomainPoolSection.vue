@@ -5,6 +5,10 @@ import { useRouter } from 'vue-router'
 import { LuFilm, LuTv } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
 import { MdEmptyState, MdSkeleton, type SelectOption } from '@/components/ui'
+import {
+  getPoolBrowseSnapshot,
+  savePoolBrowseSnapshot,
+} from '@/composables/useBrowseSessionCache'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import {
   getDomainPlugin,
@@ -127,9 +131,21 @@ async function loadMeta(): Promise<void> {
   }
 }
 
-async function fetchPool(): Promise<void> {
+function persistPoolSnapshot(): void {
+  savePoolBrowseSnapshot(props.domain, {
+    selectedLibraryId: selectedLibraryId.value,
+    page: page.value,
+    searchQuery: props.searchQuery?.trim() ?? '',
+    total: total.value,
+    poolResult: poolResult.value,
+  })
+}
+
+async function fetchPool(options?: { silent?: boolean }): Promise<void> {
   const seq = ++reqSeq
-  loading.value = true
+  if (!options?.silent) {
+    loading.value = true
+  }
   error.value = null
   const q = props.searchQuery?.trim() || undefined
   const libId = selectedLibraryId.value || undefined
@@ -147,9 +163,12 @@ async function fetchPool(): Promise<void> {
     if (seq !== reqSeq) return
     poolResult.value = res
     total.value = res.total
+    persistPoolSnapshot()
   } catch (err) {
     if (seq !== reqSeq) return
-    error.value = err instanceof Error ? err.message : String(err)
+    if (!options?.silent) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
     if (seq === reqSeq) {
       loading.value = false
@@ -185,6 +204,7 @@ function markLocalBound(ids: ReadonlySet<string>, bound: boolean): void {
       movies: res.movies.map(patchPoster),
     }
   }
+  persistPoolSnapshot()
 }
 
 async function handleBindSingle(id: string): Promise<void> {
@@ -339,7 +359,18 @@ watch(
 
 onMounted(() => {
   void loadMeta()
-  void fetchPool()
+  const snap = getPoolBrowseSnapshot(props.domain)
+  const currentQ = props.searchQuery?.trim() ?? ''
+  if (snap && snap.searchQuery === currentQ) {
+    selectedLibraryId.value = snap.selectedLibraryId
+    page.value = snap.page
+    total.value = snap.total
+    poolResult.value = snap.poolResult
+    loading.value = false
+    void fetchPool({ silent: true })
+  } else {
+    void fetchPool()
+  }
 })
 
 onBeforeUnmount(() => {

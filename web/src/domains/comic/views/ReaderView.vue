@@ -4,6 +4,7 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuBookmark } from 'vue-icons-plus/lu'
 import { MdIconButton } from '@/components/ui'
+import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api, chapterPageUrl } from '@/domains/comic/api'
 import ComicReaderShell, {
   type ComicReaderBookmarkItem,
@@ -179,11 +180,13 @@ function goToChapter(chapterId: string): void {
 }
 
 function handleBack(): void {
-  if (ctx.value) {
-    void router.push(itemRoute({ scope: 'local', domain: 'comic', id: ctx.value.series_id }))
-  } else {
-    void router.push(libraryRoute('comic'))
-  }
+  navigateBackOrFallback(
+    router,
+    ctx.value
+      ? itemRoute({ scope: 'local', domain: 'comic', id: ctx.value.series_id })
+      : libraryRoute('comic'),
+    { replaceFallback: true },
+  )
 }
 
 const currentPageBookmark = computed<ComicBookmark | null>(
