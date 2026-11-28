@@ -203,8 +203,11 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         )
       }
 
-      deps.lyricsCtrl.markNoLyricsForKey(targetKey)
       deps.refreshMediaSession(deps.currentTrack.value)
+      deps.lyricsCtrl.clearForPendingTrack(targetKey)
+      if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
+        void deps.lyricsCtrl.fetchLyricsFor(item)
+      }
 
       if (autoPlay) {
         try {

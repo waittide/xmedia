@@ -13,8 +13,9 @@ use super::{
 };
 use crate::domain::catalog::StructuredLyrics;
 use crate::domain::online::{
-    MusicSourceSpec, MusicTrackContext, OnlineMusicExploreCategory, OnlineMusicExploreResult,
-    OnlineMusicLyricsResult, OnlineMusicStreamResult, OnlineMusicTrackItem,
+    LyricsLookupQuery, MusicSourceSpec, MusicTrackContext, OnlineMusicExploreCategory,
+    OnlineMusicExploreResult, OnlineMusicLyricsResult, OnlineMusicStreamResult,
+    OnlineMusicTrackItem,
 };
 
 fn val_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> Option<String> {
@@ -646,53 +647,386 @@ impl MusicSourceEngine {
             })],
         )?;
 
-        let (raw_lyric, raw_tlyric) = match &out.data {
-            serde_json::Value::String(s) => (s.clone(), None),
-            serde_json::Value::Object(obj) => {
-                let lrc = val_str(obj, &["lyric", "lrc", "plainLyric"]).unwrap_or_default();
-                let tlrc = val_str(obj, &["translatedLyric", "translated_lyric", "tlyric"]);
-                (lrc, tlrc)
-            }
-            _ => (String::new(), None),
-        };
-
-        if raw_lyric.trim().is_empty() {
-            return Ok(SourceCallOutput {
-                data: None,
-                state: out.state,
-                diagnostics: out.diagnostics,
-            });
-        }
-
-        let mut parsed = StructuredLyrics::from(raw_lyric.as_str());
-        if parsed.display_title.is_none() && !ctx.title.trim().is_empty() {
-            parsed.display_title = Some(ctx.title.clone());
-        }
-        if parsed.display_artist.is_none() && !ctx.artist.trim().is_empty() {
-            parsed.display_artist = Some(ctx.artist.clone());
-        }
-        if parsed.is_empty() {
-            return Ok(SourceCallOutput {
-                data: None,
-                state: out.state,
-                diagnostics: out.diagnostics,
-            });
-        }
-
-        let translated_lyrics = raw_tlyric.as_deref().and_then(|raw_t| {
-            let t_parsed = StructuredLyrics::from(raw_t);
-            (!t_parsed.is_empty()).then_some(t_parsed)
-        });
-
+        let (raw_lyric, raw_tlyric) = extract_raw_lyrics_pair(&out.data);
         Ok(SourceCallOutput {
-            data: Some(OnlineMusicLyricsResult {
-                lyrics: parsed,
-                translated_lyrics,
-                raw_lyric,
-                raw_translated_lyric: raw_tlyric,
-            }),
+            data: build_lyrics_result(raw_lyric, raw_tlyric, &ctx.title, &ctx.artist),
             state: out.state,
             diagnostics: out.diagnostics,
         })
     }
+
+    pub(super) fn match_lyrics_v2_sync(
+        &self,
+        manifest: &PluginV2Manifest,
+        js_code: &str,
+        initial_state: SourceRuntimeState,
+        query: &LyricsLookupQuery,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Option<OnlineMusicLyricsResult>>, SourceCallError> {
+        let title = query.title.trim();
+        if title.is_empty() || (!manifest.has_lyrics && !manifest.has_lyrics_search) {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: initial_state,
+                diagnostics: Default::default(),
+            });
+        }
+        let artist = query.artist.trim();
+        let keyword = if artist.is_empty() || artist.eq_ignore_ascii_case("unknown artist") {
+            title.to_string()
+        } else {
+            format!("{title} {artist}")
+        };
+
+        if manifest.has_lyrics_search {
+            let out = PluginV2Runner::call_method_sync(
+                js_code,
+                manifest,
+                initial_state,
+                &self.http_config,
+                self.js_timeout,
+                op_timeout,
+                cancel_flag.clone(),
+                &["searchLyrics"],
+                &[serde_json::json!({
+                    "title": title,
+                    "artist": artist,
+                    "album": query.album,
+                    "durationSecs": query.duration_secs,
+                    "durationSec": query.duration_secs,
+                    "keyword": keyword,
+                })],
+            )?;
+
+            let (direct_lyric, direct_tlyric) = extract_raw_lyrics_pair(&out.data);
+            if !direct_lyric.trim().is_empty() {
+                return Ok(SourceCallOutput {
+                    data: build_lyrics_result(direct_lyric, direct_tlyric, title, artist),
+                    state: out.state,
+                    diagnostics: out.diagnostics,
+                });
+            }
+
+            let candidates = extract_lyrics_candidates(&out.data, &manifest.base_url);
+            let Some(best) = select_best_lyrics_candidate(query, candidates) else {
+                return Ok(SourceCallOutput {
+                    data: None,
+                    state: out.state,
+                    diagnostics: out.diagnostics,
+                });
+            };
+            if let Some(inline_res) = best.inline_lyrics {
+                return Ok(SourceCallOutput {
+                    data: Some(inline_res),
+                    state: out.state,
+                    diagnostics: out.diagnostics,
+                });
+            }
+
+            let mut combined_diag = out.diagnostics;
+            let ctx = best.item.to_context(None);
+            match PluginV2Runner::call_method_sync(
+                js_code,
+                manifest,
+                out.state.clone(),
+                &self.http_config,
+                self.js_timeout,
+                op_timeout,
+                cancel_flag,
+                &["getLyrics"],
+                &[serde_json::json!({
+                    "id": ctx.track_id,
+                    "trackId": ctx.track_id,
+                    "lyricId": ctx.lyric_id.as_deref().unwrap_or(&ctx.track_id),
+                    "track": track_ctx_to_js_arg(&ctx),
+                })],
+            ) {
+                Ok(lrc_out) => {
+                    xmedia_source::crud::merge_diagnostics(
+                        &mut combined_diag,
+                        &lrc_out.diagnostics,
+                    );
+                    let (raw_lrc, raw_tlrc) = extract_raw_lyrics_pair(&lrc_out.data);
+                    return Ok(SourceCallOutput {
+                        data: build_lyrics_result(raw_lrc, raw_tlrc, &ctx.title, &ctx.artist),
+                        state: lrc_out.state,
+                        diagnostics: combined_diag,
+                    });
+                }
+                Err(err) => {
+                    if err.message.contains("未实现方法") {
+                        return Ok(SourceCallOutput {
+                            data: None,
+                            state: out.state,
+                            diagnostics: combined_diag,
+                        });
+                    }
+                    return Err(err);
+                }
+            }
+        }
+
+        if !manifest.has_search {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: initial_state,
+                diagnostics: Default::default(),
+            });
+        }
+
+        let search_out = self.search_v2_sync(
+            manifest,
+            js_code,
+            initial_state,
+            &keyword,
+            1,
+            6,
+            None,
+            op_timeout,
+            cancel_flag.clone(),
+        )?;
+        let candidates = search_out
+            .data
+            .into_iter()
+            .map(|item| ParsedLyricsCandidate {
+                item,
+                inline_lyrics: None,
+            })
+            .collect();
+        let Some(best) = select_best_lyrics_candidate(query, candidates) else {
+            return Ok(SourceCallOutput {
+                data: None,
+                state: search_out.state,
+                diagnostics: search_out.diagnostics,
+            });
+        };
+
+        let mut combined_diag = search_out.diagnostics;
+        let ctx = best.item.to_context(None);
+        let lrc_out = self.resolve_lyrics_v2_sync(
+            manifest,
+            js_code,
+            search_out.state,
+            &ctx,
+            op_timeout,
+            cancel_flag,
+        )?;
+        xmedia_source::crud::merge_diagnostics(&mut combined_diag, &lrc_out.diagnostics);
+        Ok(SourceCallOutput {
+            data: lrc_out.data,
+            state: lrc_out.state,
+            diagnostics: combined_diag,
+        })
+    }
+}
+
+struct ParsedLyricsCandidate {
+    item: OnlineMusicTrackItem,
+    inline_lyrics: Option<OnlineMusicLyricsResult>,
+}
+
+fn extract_raw_lyrics_pair(val: &serde_json::Value) -> (String, Option<String>) {
+    match val {
+        serde_json::Value::String(s) => (s.clone(), None),
+        serde_json::Value::Object(obj) => {
+            let lrc = val_str(
+                obj,
+                &[
+                    "lyric",
+                    "lrc",
+                    "syncedLyrics",
+                    "synced_lyrics",
+                    "plainLyric",
+                    "plainLyrics",
+                ],
+            )
+            .unwrap_or_default();
+            let tlrc = val_str(obj, &["translatedLyric", "translated_lyric", "tlyric"]);
+            (lrc, tlrc)
+        }
+        _ => (String::new(), None),
+    }
+}
+
+fn build_lyrics_result(
+    raw_lyric: String,
+    raw_tlyric: Option<String>,
+    fallback_title: &str,
+    fallback_artist: &str,
+) -> Option<OnlineMusicLyricsResult> {
+    if raw_lyric.trim().is_empty() {
+        return None;
+    }
+    let mut parsed = StructuredLyrics::from(raw_lyric.as_str());
+    if parsed.display_title.is_none() && !fallback_title.trim().is_empty() {
+        parsed.display_title = Some(fallback_title.trim().to_string());
+    }
+    if parsed.display_artist.is_none() && !fallback_artist.trim().is_empty() {
+        parsed.display_artist = Some(fallback_artist.trim().to_string());
+    }
+    if parsed.is_empty() {
+        return None;
+    }
+    let translated_lyrics = raw_tlyric.as_deref().and_then(|raw_t| {
+        let t_parsed = StructuredLyrics::from(raw_t);
+        (!t_parsed.is_empty()).then_some(t_parsed)
+    });
+    Some(OnlineMusicLyricsResult {
+        lyrics: parsed,
+        translated_lyrics,
+        raw_lyric,
+        raw_translated_lyric: raw_tlyric,
+    })
+}
+
+fn extract_lyrics_candidates(
+    val: &serde_json::Value,
+    base_url: &str,
+) -> Vec<ParsedLyricsCandidate> {
+    let arr = match val {
+        serde_json::Value::Array(a) => Some(a),
+        serde_json::Value::Object(m) => m
+            .get("results")
+            .or_else(|| m.get("candidates"))
+            .or_else(|| m.get("tracks"))
+            .or_else(|| m.get("items"))
+            .and_then(|v| v.as_array()),
+        _ => None,
+    };
+    let Some(list) = arr else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for raw in list {
+        let Some(obj) = raw.as_object() else {
+            continue;
+        };
+        let lyric_id = val_str(obj, &["lyricId", "lyric_id", "id", "trackId", "track_id"]);
+        let title = val_str(obj, &["title", "name", "trackName"]).unwrap_or_default();
+        let artist = {
+            let parsed_ar = parse_artist_field(obj);
+            if parsed_ar.is_empty() {
+                val_str(obj, &["artistName", "singer"]).unwrap_or_default()
+            } else {
+                parsed_ar
+            }
+        };
+        let album = parse_album_field(obj).or_else(|| val_str(obj, &["albumName"]));
+        let duration_secs = parse_duration_field(obj);
+        let (inline_lrc, inline_tlrc) = extract_raw_lyrics_pair(raw);
+        let inline_lyrics = build_lyrics_result(inline_lrc, inline_tlrc, &title, &artist);
+
+        if lyric_id.is_none() && inline_lyrics.is_none() {
+            continue;
+        }
+        let mut item = parse_v2_track_item(raw, base_url).unwrap_or_default();
+        if item.title.is_empty() {
+            item.title = title;
+        }
+        if item.artist.is_empty() {
+            item.artist = artist;
+        }
+        if item.album.is_none() {
+            item.album = album;
+        }
+        if item.duration_secs.is_none() {
+            item.duration_secs = duration_secs;
+        }
+        if item.lyric_id.is_none() {
+            item.lyric_id = lyric_id.clone();
+        }
+        if item.track_id.is_empty()
+            && let Some(ref lid) = lyric_id
+        {
+            item.track_id = lid.clone();
+        }
+        out.push(ParsedLyricsCandidate {
+            item,
+            inline_lyrics,
+        });
+    }
+    out
+}
+
+fn normalize_match_token(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn select_best_lyrics_candidate(
+    query: &LyricsLookupQuery,
+    candidates: Vec<ParsedLyricsCandidate>,
+) -> Option<ParsedLyricsCandidate> {
+    let q_title = normalize_match_token(&query.title);
+    if q_title.is_empty() {
+        return None;
+    }
+    let q_artist = normalize_match_token(&query.artist);
+    let has_meaningful_artist =
+        !q_artist.is_empty() && q_artist != "unknownartist" && q_artist != "未知歌手";
+    let q_album = query
+        .album
+        .as_deref()
+        .map(normalize_match_token)
+        .filter(|s| !s.is_empty() && s != "unknownalbum");
+
+    let mut best: Option<(i32, ParsedLyricsCandidate)> = None;
+    for (idx, cand) in candidates.into_iter().enumerate() {
+        let c_title = normalize_match_token(&cand.item.title);
+        let mut score: i32 = if c_title.is_empty() {
+            15
+        } else if c_title == q_title {
+            70
+        } else if c_title.contains(&q_title) || q_title.contains(&c_title) {
+            40
+        } else {
+            -40
+        };
+
+        if has_meaningful_artist {
+            let c_artist = normalize_match_token(&cand.item.artist);
+            if !c_artist.is_empty() {
+                if c_artist == q_artist
+                    || c_artist.contains(&q_artist)
+                    || q_artist.contains(&c_artist)
+                {
+                    score += 35;
+                } else {
+                    score -= 15;
+                }
+            }
+        }
+
+        if let (Some(qa), Some(ca_raw)) = (&q_album, cand.item.album.as_deref()) {
+            let ca = normalize_match_token(ca_raw);
+            if !ca.is_empty() && (ca == *qa || ca.contains(qa.as_str())) {
+                score += 10;
+            }
+        }
+
+        if let (Some(qd), Some(cd)) = (query.duration_secs, cand.item.duration_secs)
+            && qd > 0
+            && cd > 0
+        {
+            let diff = qd.abs_diff(cd);
+            if diff <= 3 {
+                score += 25;
+            } else if diff <= 8 {
+                score += 10;
+            } else if diff > 20 {
+                score -= 25;
+            }
+        }
+
+        // Slight tie-breaker preference for earlier results returned by upstream relevance ranking
+        score -= (idx as i32).min(5);
+
+        if score >= 20 && best.as_ref().is_none_or(|(best_s, _)| score > *best_s) {
+            best = Some((score, cand));
+        }
+    }
+    best.map(|(_, c)| c)
 }

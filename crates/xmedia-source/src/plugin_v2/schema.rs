@@ -304,6 +304,8 @@ pub struct PluginV2Manifest {
     #[serde(default)]
     pub has_lyrics: bool,
     #[serde(default)]
+    pub has_lyrics_search: bool,
+    #[serde(default)]
     pub has_cover_resolver: bool,
     #[serde(default)]
     pub auth: PluginAuthCapsDto,

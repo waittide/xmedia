@@ -193,6 +193,7 @@ export default {
     syncedBadge: 'Synced LRC',
     unsyncedBadge: 'Plain Lyrics',
     noLyrics: 'No lyrics available',
+    matchOnlineLyricsBtn: 'Match Lyrics Online',
     clickToSeek: 'Click any line to seek',
     translationToggle: 'Show translated lyrics',
     bookmarkBtn: 'Bookmark Position',

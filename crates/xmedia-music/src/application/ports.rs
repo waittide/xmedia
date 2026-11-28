@@ -15,9 +15,9 @@ use xmedia_core::domain::library::Library;
 
 use crate::domain::catalog::{AudioFormat, ReplayGain, StructuredLyrics, Track, TrackId};
 use crate::domain::online::{
-    MusicSourceSpec, MusicTrackContext, OnlineMusicExploreResult, OnlineMusicLyricsResult,
-    OnlineMusicStreamResult, OnlineMusicTrackItem, SourceCallError, SourceCallOutput,
-    SourceRuntimeState,
+    LyricsLookupQuery, MusicSourceSpec, MusicTrackContext, OnlineMusicExploreResult,
+    OnlineMusicLyricsResult, OnlineMusicStreamResult, OnlineMusicTrackItem, SourceCallError,
+    SourceCallOutput, SourceRuntimeState,
 };
 
 #[derive(Debug, Clone)]
@@ -335,6 +335,22 @@ pub trait MusicSourceEnginePort: Send + Sync {
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<Option<OnlineMusicLyricsResult>>, SourceCallError>;
+
+    fn match_lyrics_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        query: &LyricsLookupQuery,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Option<OnlineMusicLyricsResult>>, SourceCallError> {
+        let _ = (source, query, op_timeout, cancel_flag);
+        Ok(SourceCallOutput {
+            data: None,
+            state: initial_state,
+            diagnostics: Default::default(),
+        })
+    }
 
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()

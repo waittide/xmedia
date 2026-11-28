@@ -416,17 +416,49 @@ export interface MusicLyricsResult {
   translatedLyric?: string | null;
 }
 
+export interface MusicLyricsSearchParams {
+  title: string;
+  artist?: string;
+  album?: string | null;
+  durationSecs?: number | null;
+  durationSec?: number | null;
+  keyword?: string;
+}
+
+export interface MusicLyricsCandidate {
+  id?: string;
+  lyricId?: string;
+  title: string;
+  artist?: string;
+  album?: string | null;
+  durationSecs?: number;
+  lyric?: string;
+  translatedLyric?: string | null;
+}
+
 export interface MusicPluginDefinition<S extends Record<string, any> = Record<string, any>>
   extends BasePluginManifest<S> {
   domain: "music";
   qualities?: string[];
-  search(
+  search?(
     ctx: PluginContext<S>,
     params: { keyword: string; page: number; limit: number; filters?: Record<string, any> }
   ):
     | MusicTrackResult[]
     | { tracks: MusicTrackResult[] }
     | Promise<MusicTrackResult[] | { tracks: MusicTrackResult[] }>;
+  searchLyrics?(
+    ctx: PluginContext<S>,
+    params: MusicLyricsSearchParams
+  ):
+    | MusicLyricsCandidate[]
+    | { results: MusicLyricsCandidate[] }
+    | MusicLyricsResult
+    | string
+    | null
+    | Promise<
+        MusicLyricsCandidate[] | { results: MusicLyricsCandidate[] } | MusicLyricsResult | string | null
+      >;
   explore?(
     ctx: PluginContext<S>,
     params: { categoryId: string; page: number; limit: number }
@@ -448,7 +480,7 @@ export interface MusicPluginDefinition<S extends Record<string, any> = Record<st
     ctx: PluginContext<S>,
     params: { id: string; trackId: string; detailUrl?: string | null; track: MusicTrackInput }
   ): MusicTrackResult | Promise<MusicTrackResult>;
-  getStream(
+  getStream?(
     ctx: PluginContext<S>,
     params: {
       id: string;

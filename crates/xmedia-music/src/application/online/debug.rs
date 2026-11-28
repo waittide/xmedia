@@ -12,8 +12,8 @@ use xmedia_source::crud::{
 use crate::application::ports::MusicSourceEnginePort;
 use crate::domain::catalog::StructuredLyrics;
 use crate::domain::online::{
-    ExecutionDiagnostics, MusicRuleKind, MusicSourceSpec, MusicSourceTestMode, MusicTrackContext,
-    OnlineMusicTrackItem, SourceRuntimeState, is_http_url,
+    ExecutionDiagnostics, LyricsLookupQuery, MusicRuleKind, MusicSourceSpec, MusicSourceTestMode,
+    MusicTrackContext, OnlineMusicTrackItem, SourceRuntimeState, is_http_url,
 };
 
 use super::browse::{build_proxy_cover_url, build_proxy_stream_url, track_item_to_dto};
@@ -416,6 +416,66 @@ impl<'a> DebugStageRunner<'a> {
         }
     }
 
+    fn run_lyric_match_stage(&mut self, query: &LyricsLookupQuery) {
+        let t0 = Instant::now();
+        match self.engine.match_lyrics_sync_with_control(
+            self.spec,
+            self.state.clone(),
+            query,
+            self.remaining_budget(),
+            self.cancel_flag.clone(),
+        ) {
+            Ok(out) => {
+                let elapsed_ms = t0.elapsed().as_millis() as u64;
+                self.state = out.state;
+                merge_diagnostics(&mut self.all_diag, &out.diagnostics);
+                let ok = out.data.as_ref().is_some_and(|l| !l.lyrics.is_empty());
+                let summary = if let Some(ref res) = out.data {
+                    self.search_total_count = 1;
+                    if res.lyrics.synced {
+                        format!(
+                            "纯歌词匹配成功，解析到 {} 行同步歌词",
+                            res.lyrics.lines.len()
+                        )
+                    } else {
+                        format!(
+                            "纯歌词匹配成功，解析到纯文本歌词 ({} 字符)",
+                            res.lyrics.plain_text.chars().count()
+                        )
+                    }
+                } else {
+                    "纯歌词搜索未匹配到有效歌词".into()
+                };
+                if let Some(res) = out.data {
+                    self.lyrics_resolved = Some(res.lyrics);
+                    self.translated_lyrics_resolved = res.translated_lyrics;
+                }
+                self.steps.push(SourceDebugStepDto {
+                    stage: "lyric".into(),
+                    label: "纯歌词搜索与解析 (searchLyrics / getLyrics)".into(),
+                    ok,
+                    elapsed_ms,
+                    summary,
+                    error: (!ok).then(|| "searchLyrics 未返回有效歌词".into()),
+                    diagnostics: out.diagnostics,
+                });
+            }
+            Err(err) => {
+                let elapsed_ms = t0.elapsed().as_millis() as u64;
+                merge_diagnostics(&mut self.all_diag, &err.diagnostics);
+                self.steps.push(SourceDebugStepDto {
+                    stage: "lyric".into(),
+                    label: "纯歌词搜索与解析 (searchLyrics / getLyrics)".into(),
+                    ok: false,
+                    elapsed_ms,
+                    summary: "纯歌词请求或解析失败".into(),
+                    error: Some(err.message),
+                    diagnostics: err.diagnostics,
+                });
+            }
+        }
+    }
+
     fn finish(
         self,
         mode: MusicSourceTestMode,
@@ -564,6 +624,29 @@ impl MusicOnlineService {
                     translated_lyrics_resolved: None,
                 };
 
+                let is_lyrics_only_plugin = !parsed.has_rule(MusicRuleKind::Search)
+                    && !parsed.has_rule(MusicRuleKind::Explore)
+                    && !parsed.has_rule(MusicRuleKind::Stream)
+                    && (parsed.has_rule(MusicRuleKind::LyricSearch)
+                        || parsed.has_rule(MusicRuleKind::Lyric));
+
+                if is_lyrics_only_plugin
+                    && matches!(mode, MusicSourceTestMode::Full | MusicSourceTestMode::Lyric)
+                {
+                    let title = if explicit_ctx.title.trim().is_empty() {
+                        kw_clone.clone()
+                    } else {
+                        explicit_ctx.title.clone()
+                    };
+                    runner.run_lyric_match_stage(&LyricsLookupQuery {
+                        title,
+                        artist: explicit_ctx.artist.clone(),
+                        album: explicit_ctx.album.clone(),
+                        duration_secs: explicit_ctx.duration_secs,
+                    });
+                    return runner.finish(mode, kw_clone);
+                }
+
                 let run_explore = mode == MusicSourceTestMode::Explore
                     || (mode == MusicSourceTestMode::Full
                         && !parsed.has_rule(MusicRuleKind::Search)
@@ -604,12 +687,13 @@ impl MusicOnlineService {
                 let run_stream = match mode {
                     MusicSourceTestMode::Stream => true,
                     MusicSourceTestMode::Full => {
-                        (!ctx.track_id.trim().is_empty()
-                            || ctx.url_id.as_deref().is_some_and(|s| !s.trim().is_empty())
-                            || ctx
-                                .play_url
-                                .as_deref()
-                                .is_some_and(|s| !s.trim().is_empty()))
+                        parsed.has_rule(MusicRuleKind::Stream)
+                            && (!ctx.track_id.trim().is_empty()
+                                || ctx.url_id.as_deref().is_some_and(|s| !s.trim().is_empty())
+                                || ctx
+                                    .play_url
+                                    .as_deref()
+                                    .is_some_and(|s| !s.trim().is_empty()))
                             && runner.steps.iter().all(|s| s.ok)
                     }
                     _ => false,

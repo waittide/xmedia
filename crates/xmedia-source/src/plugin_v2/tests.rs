@@ -773,3 +773,28 @@ fn oauth_state_csrf_and_auth_epoch_isolation_guards() {
         Some("p2")
     );
 }
+
+#[test]
+fn lyrics_only_music_plugin_manifest_validates_without_get_stream() {
+    let js = r#"
+export default definePlugin({
+  id: "lrclib-pure-lyrics",
+  name: "LRCLIB 纯歌词源",
+  version: "1.0.0",
+  domain: "music",
+  baseUrl: "https://lrclib.net",
+  async searchLyrics(ctx, { title, artist }) {
+    return [{ lyricId: "42", title, artist }];
+  },
+  async getLyrics(ctx, { lyricId }) {
+    return { lyric: "[00:01.00]Hello " + lyricId };
+  }
+});
+"#;
+    let manifest = inspect_js_plugin_manifest(js).expect("lyrics-only plugin should parse");
+    assert_eq!(manifest.domain, MediaKind::Music);
+    assert!(!manifest.has_stream);
+    assert!(!manifest.has_search);
+    assert!(manifest.has_lyrics);
+    assert!(manifest.has_lyrics_search);
+}

@@ -119,6 +119,15 @@ export interface OnlineMusicHomeResponseDto {
   diagnostics: ExecutionDiagnostics
 }
 
+export interface MatchedOnlineLyricsDto {
+  matched: boolean
+  source_id: string | null
+  source_name: string | null
+  lyrics: StructuredLyricsDto | null
+  translated_lyrics: StructuredLyricsDto | null
+  cached_miss: boolean
+}
+
 export interface TrackOnlineMusicInput {
   source_id: string
   track_id?: string
@@ -394,6 +403,22 @@ export const onlineMusicApi = {
     options?: { signal?: AbortSignal },
   ): Promise<StructuredLyricsDto> =>
     requestJson('/music/online/lyrics', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+
+  matchLyrics: (
+    payload: {
+      title: string
+      artist?: string | null
+      album?: string | null
+      duration_secs?: number | null
+      force_refresh?: boolean
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<MatchedOnlineLyricsDto> =>
+    requestJson('/music/online/lyrics-match', {
       method: 'POST',
       body: JSON.stringify(payload),
       signal: options?.signal,

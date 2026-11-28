@@ -379,7 +379,8 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                 hasToc: typeof p.getToc === 'function' || typeof p.getChapters === 'function',
                 hasContent: typeof p.getChapterContent === 'function' || typeof p.getContent === 'function' || typeof p.getPages === 'function',
                 hasStream: typeof p.getStream === 'function' || typeof p.getPlayInfo === 'function',
-                hasLyrics: typeof p.getLyrics === 'function',
+                hasLyrics: typeof p.getLyrics === 'function' || typeof p.searchLyrics === 'function',
+                hasLyricsSearch: typeof p.searchLyrics === 'function',
                 hasCoverResolver: typeof p.getCover === 'function',
                 auth: authCaps,
                 settings: settings,
@@ -576,6 +577,10 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
             .unwrap_or(false),
         has_lyrics: obj
             .get("hasLyrics")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_lyrics_search: obj
+            .get("hasLyricsSearch")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         has_cover_resolver: obj

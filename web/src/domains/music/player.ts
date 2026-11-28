@@ -545,6 +545,7 @@ export const usePlayerStore = defineStore('player', () => {
     lyrics: lyricsCtrl.lyrics,
     translatedLyrics: lyricsCtrl.translatedLyrics,
     activeLyricIndex: lyricsCtrl.activeLyricIndex,
+    refreshCurrentLyrics: lyricsCtrl.refreshCurrentLyrics,
     isCurrentOnlineTracked,
     trackingCurrentOnline,
     trackCurrentOnlineToLibrary: trackLoader.trackCurrentOnlineToLibrary,

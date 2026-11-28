@@ -87,16 +87,20 @@ export function createLyricsSyncController(options: {
     lyricsLoadedTrackId = null
   }
 
-  async function fetchLyricsFor(item: PlayerQueueItem): Promise<void> {
+  function hasNonEmptyLyrics(candidate: StructuredLyricsDto | null | undefined): boolean {
+    if (!candidate) return false
+    return candidate.lines.length > 0 || candidate.plain_text.trim().length > 0
+  }
+
+  async function fetchLyricsFor(item: PlayerQueueItem, forceRefresh = false): Promise<void> {
     abortLyricsFetch()
     const targetKey = item.key
-    if (item.kind === 'remote') {
-      if (options.currentItem.value?.key === targetKey) {
-        applyResolvedLyrics(targetKey, null, null)
-      }
-      return
-    }
-    if (item.kind === 'online' && item.resolved) {
+    if (
+      !forceRefresh &&
+      item.kind === 'online' &&
+      item.resolved &&
+      hasNonEmptyLyrics(item.resolved.lyrics)
+    ) {
       if (options.currentItem.value?.key === targetKey) {
         applyResolvedLyrics(targetKey, item.resolved.lyrics, item.resolved.translated_lyrics)
       }
@@ -107,23 +111,125 @@ export function createLyricsSyncController(options: {
     lyricsAbort = controller
     lyricsLoading.value = true
     try {
-      const res =
-        item.kind === 'local'
-          ? await api.getTrackLyrics(item.track.id, { signal: controller.signal })
-          : await onlineMusicApi.fetchLyrics(
+      if (item.kind === 'local') {
+        const localRes = await api.getTrackLyrics(item.track.id, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (!forceRefresh && hasNonEmptyLyrics(localRes)) {
+          if (options.currentItem.value?.key === targetKey) {
+            applyResolvedLyrics(targetKey, localRes, null)
+          }
+          return
+        }
+        if (hasNonEmptyLyrics(localRes) && forceRefresh) {
+          // Allow online lyrics-only plugins to supply synced/bilingual lyrics on manual refresh;
+          // fall back to embedded/sidecar lyrics if no online match is found.
+          const matched = await onlineMusicApi
+            .matchLyrics(
               {
-                source_id: item.source_id,
-                track_id: item.track.track_id || null,
-                lyric_id: item.track.lyric_id || null,
-                title: item.track.title || null,
-                artist: item.track.artist || null,
-                detail_url: item.track.detail_url || null,
+                title: item.track.title,
+                artist: item.track.artist_name || null,
+                album: item.track.album_title || null,
+                duration_secs: item.track.duration_secs || null,
+                force_refresh: true,
               },
               { signal: controller.signal },
             )
+            .catch(() => null)
+          if (controller.signal.aborted) return
+          if (options.currentItem.value?.key === targetKey) {
+            if (matched?.matched && hasNonEmptyLyrics(matched.lyrics)) {
+              applyResolvedLyrics(targetKey, matched.lyrics, matched.translated_lyrics)
+            } else {
+              applyResolvedLyrics(targetKey, localRes, null)
+            }
+          }
+          return
+        }
+
+        const matched = await onlineMusicApi.matchLyrics(
+          {
+            title: item.track.title,
+            artist: item.track.artist_name || null,
+            album: item.track.album_title || null,
+            duration_secs: item.track.duration_secs || null,
+            force_refresh: forceRefresh,
+          },
+          { signal: controller.signal },
+        )
+        if (controller.signal.aborted) return
+        if (options.currentItem.value?.key === targetKey) {
+          applyResolvedLyrics(
+            targetKey,
+            matched.matched ? matched.lyrics : null,
+            matched.matched ? matched.translated_lyrics : null,
+          )
+        }
+        return
+      }
+
+      if (item.kind === 'remote') {
+        const matched = await onlineMusicApi.matchLyrics(
+          {
+            title: item.song.title,
+            artist: item.song.artist || null,
+            album: item.song.album || null,
+            duration_secs: item.song.duration ?? null,
+            force_refresh: forceRefresh,
+          },
+          { signal: controller.signal },
+        )
+        if (controller.signal.aborted) return
+        if (options.currentItem.value?.key === targetKey) {
+          applyResolvedLyrics(
+            targetKey,
+            matched.matched ? matched.lyrics : null,
+            matched.matched ? matched.translated_lyrics : null,
+          )
+        }
+        return
+      }
+
+      // item.kind === 'online': try primary source lyrics first if not yet resolved, then fall back to lyrics-only plugins
+      if (!item.resolved) {
+        const sourceLyrics = await onlineMusicApi
+          .fetchLyrics(
+            {
+              source_id: item.source_id,
+              track_id: item.track.track_id || null,
+              lyric_id: item.track.lyric_id || null,
+              title: item.track.title || null,
+              artist: item.track.artist || null,
+              detail_url: item.track.detail_url || null,
+            },
+            { signal: controller.signal },
+          )
+          .catch(() => null)
+        if (controller.signal.aborted) return
+        if (hasNonEmptyLyrics(sourceLyrics)) {
+          if (options.currentItem.value?.key === targetKey) {
+            applyResolvedLyrics(targetKey, sourceLyrics, null)
+          }
+          return
+        }
+      }
+
+      const matched = await onlineMusicApi.matchLyrics(
+        {
+          title: item.track.title,
+          artist: item.track.artist || null,
+          album: item.track.album ?? null,
+          duration_secs: item.track.duration_secs ?? null,
+          force_refresh: forceRefresh,
+        },
+        { signal: controller.signal },
+      )
       if (controller.signal.aborted) return
       if (options.currentItem.value?.key === targetKey) {
-        applyResolvedLyrics(targetKey, res, null)
+        applyResolvedLyrics(
+          targetKey,
+          matched.matched ? matched.lyrics : null,
+          matched.matched ? matched.translated_lyrics : null,
+        )
       }
     } catch (err) {
       if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
@@ -138,6 +244,12 @@ export function createLyricsSyncController(options: {
         lyricsLoading.value = false
       }
     }
+  }
+
+  function refreshCurrentLyrics(): void {
+    const item = options.currentItem.value
+    if (!item || lyricsLoading.value) return
+    void fetchLyricsFor(item, true)
   }
 
   watch(lyricsOpen, (isOpen) => {
@@ -166,6 +278,7 @@ export function createLyricsSyncController(options: {
     applyResolvedLyrics,
     abortLyricsFetch,
     fetchLyricsFor,
+    refreshCurrentLyrics,
     resetLyrics,
   }
 }

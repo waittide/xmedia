@@ -193,6 +193,7 @@ export default {
     syncedBadge: 'LRC 同步',
     unsyncedBadge: '纯文本歌词',
     noLyrics: '暂无歌词',
+    matchOnlineLyricsBtn: '在线匹配歌词',
     clickToSeek: '点击歌词行跳转进度',
     translationToggle: '显示翻译歌词',
     bookmarkBtn: '保存音频书签',

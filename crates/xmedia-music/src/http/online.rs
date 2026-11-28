@@ -22,9 +22,10 @@ use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
 
 use crate::application::dto::TrackDto;
 use crate::application::online::{
-    MusicOnlineService, MusicSourceTestInput, OnlineMusicExploreResponseDto,
-    OnlineMusicResolvedTrackDto, OnlineMusicSearchResponseDto, OnlineMusicStreamResponseDto,
-    StructuredLyricsDto, TrackOnlineMusicBatchInput, TrackOnlineMusicInput,
+    MatchOnlineLyricsInput, MatchedOnlineLyricsDto, MusicOnlineService, MusicSourceTestInput,
+    OnlineMusicExploreResponseDto, OnlineMusicResolvedTrackDto, OnlineMusicSearchResponseDto,
+    OnlineMusicStreamResponseDto, StructuredLyricsDto, TrackOnlineMusicBatchInput,
+    TrackOnlineMusicInput,
 };
 use crate::domain::catalog::TrackId;
 use crate::domain::online::MusicTrackContext;
@@ -58,6 +59,7 @@ pub fn router() -> Router<MusicHttpState> {
         .route("/online/track-info", post(online_track_info))
         .route("/online/stream", post(online_stream))
         .route("/online/lyrics", post(online_lyrics))
+        .route("/online/lyrics-match", post(online_lyrics_match))
         .route("/online/track", post(track_online_track))
         .route("/online/track-batch", post(track_online_tracks_batch))
         .route("/tracks/{id}/online/cache", post(cache_tracked_track))
@@ -374,6 +376,15 @@ async fn online_lyrics(
         .online
         .fetch_lyrics(&user, req.source_id, ctx)
         .await?;
+    Ok(Json(out))
+}
+
+async fn online_lyrics_match(
+    State(state): State<MusicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<MatchOnlineLyricsInput>,
+) -> ApiResult<Json<MatchedOnlineLyricsDto>> {
+    let out = state.services.online.match_lyrics(&user, req).await?;
     Ok(Json(out))
 }
 

@@ -21,6 +21,7 @@ pub enum MusicRuleKind {
     Stream,
     Cover,
     Lyric,
+    LyricSearch,
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +68,7 @@ impl MusicSourceSpec {
             MusicRuleKind::Stream => self.manifest.has_stream,
             MusicRuleKind::Cover => self.manifest.has_cover_resolver,
             MusicRuleKind::Lyric => self.manifest.has_lyrics,
+            MusicRuleKind::LyricSearch => self.manifest.has_lyrics_search,
         }
     }
 
@@ -275,6 +277,14 @@ pub struct OnlineMusicStreamResult {
     pub bitrate: Option<u32>,
     pub headers: HashMap<String, String>,
     pub expires_in_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LyricsLookupQuery {
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub duration_secs: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

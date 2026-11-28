@@ -9,9 +9,9 @@ use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState
 
 use crate::application::ports::MusicSourceEnginePort;
 use crate::domain::online::{
-    MusicSourceSpec, MusicTrackContext, OnlineMusicExploreResult, OnlineMusicLyricsResult,
-    OnlineMusicStreamResult, OnlineMusicTrackItem, infer_audio_format, is_http_url,
-    normalize_artist, parse_duration_secs,
+    LyricsLookupQuery, MusicSourceSpec, MusicTrackContext, OnlineMusicExploreResult,
+    OnlineMusicLyricsResult, OnlineMusicStreamResult, OnlineMusicTrackItem, infer_audio_format,
+    is_http_url, normalize_artist, parse_duration_secs,
 };
 
 #[derive(Debug, Clone)]
@@ -201,6 +201,24 @@ impl MusicSourceEnginePort for MusicSourceEngine {
             &source.js_code,
             initial_state,
             ctx,
+            op_timeout,
+            cancel_flag,
+        )
+    }
+
+    fn match_lyrics_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        query: &LyricsLookupQuery,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<Option<OnlineMusicLyricsResult>>, SourceCallError> {
+        self.match_lyrics_v2_sync(
+            &source.manifest,
+            &source.js_code,
+            initial_state,
+            query,
             op_timeout,
             cancel_flag,
         )

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { LuMic2 } from 'vue-icons-plus/lu'
+import { LuMic2, LuRotateCw } from 'vue-icons-plus/lu'
+import { MdButton } from '@/components/ui'
 import { useMusicI18n as useI18n } from '../i18n'
 import { usePlayerStore } from '../player'
 
@@ -172,10 +173,19 @@ onBeforeUnmount(clearAutoScrollPause)
 
     <div
       v-else
-      class="text-body-medium flex h-full flex-col items-center justify-center gap-2 text-center text-on-surface-variant"
+      class="text-body-medium flex h-full flex-col items-center justify-center gap-3 text-center text-on-surface-variant"
     >
       <LuMic2 class="h-8 w-8 opacity-40" aria-hidden="true" />
       <p>{{ t('player.noLyrics') }}</p>
+      <MdButton
+        v-if="playerStore.currentTrack"
+        variant="tonal"
+        size="sm"
+        :icon="LuRotateCw"
+        @click="playerStore.refreshCurrentLyrics()"
+      >
+        {{ t('player.matchOnlineLyricsBtn') }}
+      </MdButton>
     </div>
   </div>
 </template>

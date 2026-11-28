@@ -1,6 +1,7 @@
 mod browse;
 mod debug;
 mod dto;
+mod lyrics_match;
 mod proxy;
 mod resolve;
 mod tracked;
@@ -59,6 +60,8 @@ pub(crate) struct MusicTrackingDeps {
 pub(super) type CoverUrlCacheKey = (Uuid, u64, String);
 pub(super) type StreamHeadersCacheKey = (Uuid, String);
 pub(super) type StreamHeadersCacheEntry = (HashMap<String, String>, std::time::Instant);
+type LyricsPositiveCacheEntry = (dto::MatchedOnlineLyricsDto, std::time::Instant);
+type LyricsNegativeCacheEntry = ((), std::time::Instant);
 
 pub struct MusicOnlineService {
     pub(super) sources: Arc<SourceCrudService<MusicSourceSpec>>,
@@ -71,6 +74,10 @@ pub struct MusicOnlineService {
     pub(super) cover_url_cache: Arc<Mutex<HashMap<CoverUrlCacheKey, String>>>,
     pub(super) stream_headers_cache:
         Arc<Mutex<HashMap<StreamHeadersCacheKey, StreamHeadersCacheEntry>>>,
+    lyrics_positive_cache:
+        Arc<Mutex<HashMap<lyrics_match::LyricsMatchCacheKey, LyricsPositiveCacheEntry>>>,
+    lyrics_negative_cache:
+        Arc<Mutex<HashMap<lyrics_match::LyricsMatchCacheKey, LyricsNegativeCacheEntry>>>,
     pub(super) tracking: Option<MusicTrackingDeps>,
     pub(super) op_timeout: Duration,
     pub(super) track_info_timeout: Duration,
@@ -92,6 +99,8 @@ impl MusicOnlineService {
             cover_resolve_sem: Arc::new(tokio::sync::Semaphore::new(COVER_RESOLVE_MAX_CONCURRENCY)),
             cover_url_cache: Arc::new(Mutex::new(HashMap::new())),
             stream_headers_cache: Arc::new(Mutex::new(HashMap::new())),
+            lyrics_positive_cache: Arc::new(Mutex::new(HashMap::new())),
+            lyrics_negative_cache: Arc::new(Mutex::new(HashMap::new())),
             tracking: None,
             op_timeout: SEARCH_PER_SOURCE_TIMEOUT,
             track_info_timeout: TRACK_INFO_OP_TIMEOUT,

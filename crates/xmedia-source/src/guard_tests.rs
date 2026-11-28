@@ -32,6 +32,7 @@ fn plugin_sdk_and_runtime_auth_filter_contract_stay_in_sync() {
         "modifyMediaRequest",
         "resolveUrl",
         "getHome",
+        "searchLyrics",
     ] {
         assert!(
             sdk.contains(token),

@@ -135,6 +135,7 @@ impl MusicOnlineService {
             .sources
             .select_sources(actor, source_ids.as_deref())
             .await?;
+        let is_implicit_all_sources = source_ids.is_none();
         let page_num = page.max(1);
         let limit_num = limit.clamp(1, 50);
         let sem = Arc::new(Semaphore::new(SEARCH_MAX_CONCURRENCY));
@@ -150,6 +151,13 @@ impl MusicOnlineService {
                 <MusicSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
                     &rec.raw_source,
                 );
+            if is_implicit_all_sources
+                && let Ok(ref spec) = parsed_res
+                && !spec.has_rule(MusicRuleKind::Search)
+            {
+                // Skip lyrics-only or browse-only plugins during aggregate audio track search
+                continue;
+            }
             let sid = rec.id;
             let sname = rec.name.clone();
             let state = rec.runtime_state.clone();

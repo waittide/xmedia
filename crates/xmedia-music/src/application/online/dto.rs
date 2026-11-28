@@ -168,3 +168,23 @@ pub struct TrackOnlineMusicInput {
 pub struct TrackOnlineMusicBatchInput {
     pub tracks: Vec<TrackOnlineMusicInput>,
 }
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MatchOnlineLyricsInput {
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub duration_secs: Option<u32>,
+    pub force_refresh: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchedOnlineLyricsDto {
+    pub matched: bool,
+    pub source_id: Option<Uuid>,
+    pub source_name: Option<String>,
+    pub lyrics: Option<StructuredLyricsDto>,
+    pub translated_lyrics: Option<StructuredLyricsDto>,
+    pub cached_miss: bool,
+}
