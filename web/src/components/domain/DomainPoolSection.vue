@@ -70,6 +70,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.v
 const showSkeleton = useDelayedLoading(() => loading.value)
 const domainIcon = computed(() => resolveDomainIcon(props.domain))
 const gridClass = computed(() => mediaGridClassFor('poster'))
+const videoGridClass = computed(() => mediaGridClassFor('video'))
 
 const isTargetingSelf = computed(
   () => !targetUserId.value || targetUserId.value === authStore.user?.id,
@@ -405,6 +406,9 @@ onBeforeUnmount(() => {
         <div v-if="activePlugin.pool.skeletonMode === 'list'" class="space-y-2">
           <MdSkeleton v-for="i in 8" :key="`mp-sk-${i}`" variant="rect" height="3.5rem" />
         </div>
+        <div v-else-if="domain === 'video'" :class="videoGridClass">
+          <MdSkeleton v-for="i in 8" :key="`vp-sk-${i}`" variant="card" aspect="video" />
+        </div>
         <div v-else :class="gridClass">
           <MdSkeleton v-for="i in 12" :key="`gp-sk-${i}`" variant="card" aspect="poster" />
         </div>
@@ -462,15 +466,18 @@ onBeforeUnmount(() => {
 
     <!-- Video Sections (TV Shows + Movies) -->
     <div v-else class="space-y-6">
-      <section v-if="poolResult.shows.length > 0" class="space-y-3">
-        <h2 class="text-title-medium flex items-center gap-2 text-on-surface">
-          <LuTv class="h-4 w-4 text-primary" aria-hidden="true" />
+      <section v-if="poolResult.shows.length > 0" class="space-y-2.5">
+        <h2 class="text-label-large flex items-center gap-1.5 px-0.5 text-primary">
+          <LuTv class="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{{ t('pool.showsHeading') }}</span>
-          <span class="text-body-small text-on-surface-variant">{{ poolResult.shows.length }}</span>
+          <span class="text-label-medium tabular-nums text-on-surface-variant">
+            {{ poolResult.shows.length }}
+          </span>
         </h2>
         <PoolPosterGrid
           :items="poolResult.shows"
           :grid-class="gridClass"
+          aspect="poster"
           :fallback-icon="LuTv"
           :is-targeting-self="isTargetingSelf"
           :busy-ids="busyIds"
@@ -480,15 +487,18 @@ onBeforeUnmount(() => {
         />
       </section>
 
-      <section v-if="poolResult.movies.length > 0" class="space-y-3">
-        <h2 class="text-title-medium flex items-center gap-2 text-on-surface">
-          <LuFilm class="h-4 w-4 text-primary" aria-hidden="true" />
+      <section v-if="poolResult.movies.length > 0" class="space-y-2.5">
+        <h2 class="text-label-large flex items-center gap-1.5 px-0.5 text-primary">
+          <LuFilm class="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{{ t('pool.moviesHeading') }}</span>
-          <span class="text-body-small text-on-surface-variant">{{ poolResult.movies.length }}</span>
+          <span class="text-label-medium tabular-nums text-on-surface-variant">
+            {{ poolResult.movies.length }}
+          </span>
         </h2>
         <PoolPosterGrid
           :items="poolResult.movies"
-          :grid-class="gridClass"
+          :grid-class="videoGridClass"
+          aspect="video"
           :fallback-icon="LuFilm"
           :is-targeting-self="isTargetingSelf"
           :busy-ids="busyIds"

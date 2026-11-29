@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { LuDisc3, LuPlus, LuX } from 'vue-icons-plus/lu'
-import { MdButton, MediaCoverImage } from '@/components/ui'
+import { LuCheck, LuDisc3, LuPlus, LuX } from 'vue-icons-plus/lu'
+import { MdButton, MdIconButton, MediaCoverImage } from '@/components/ui'
 import type { PoolTrackItemVM } from '@/sources'
 
 defineProps<{
@@ -27,13 +27,13 @@ function formatDuration(secs: number): string {
 </script>
 
 <template>
-  <div class="space-y-1 rounded-corner-lg bg-surface-container-low p-1.5">
+  <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
     <div
       v-for="track in items"
       :key="track.id"
-      class="flex items-center gap-3 rounded-corner-md px-3 py-2.5 transition-colors hover:bg-surface-container"
+      class="flex items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 ease-standard hover:bg-surface-container"
     >
-      <div class="h-10 w-10 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high">
+      <div class="h-11 w-11 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high">
         <MediaCoverImage
           :src="track.coverUrl"
           :alt="track.title"
@@ -45,16 +45,8 @@ function formatDuration(secs: number): string {
       </div>
 
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <p class="text-title-small truncate text-on-surface">{{ track.title }}</p>
-          <span
-            v-if="isTargetingSelf && track.bound"
-            class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 text-on-primary-container"
-          >
-            {{ t('pool.boundLabel') }}
-          </span>
-        </div>
-        <p class="text-body-small truncate text-on-surface-variant">
+        <p class="text-body-medium truncate font-medium text-on-surface">{{ track.title }}</p>
+        <p class="text-label-medium mt-0.5 truncate text-on-surface-variant">
           {{ track.subtitle }}
         </p>
       </div>
@@ -63,7 +55,7 @@ function formatDuration(secs: number): string {
         {{ track.formatLabel }} · {{ formatDuration(track.durationSecs) }}
       </span>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <div class="flex shrink-0 items-center gap-1">
         <MdButton
           v-if="track.albumId"
           variant="text"
@@ -75,26 +67,30 @@ function formatDuration(secs: number): string {
           {{ t('pool.bindAlbumBtn') }}
         </MdButton>
 
-        <MdButton
+        <MdIconButton
           v-if="isTargetingSelf && track.bound"
-          variant="outlined"
           size="sm"
-          :icon="LuX"
+          variant="tonal"
+          :icon="LuCheck"
           :loading="busyIds.has(track.id)"
+          :tooltip="t('pool.unbindBtn')"
+          :aria-label="`${track.title} · ${t('pool.unbindBtn')}`"
+          class="group/ub hover:bg-error-container hover:text-on-error-container"
           @click="emit('unbind', track.id)"
         >
-          {{ t('pool.unbindBtn') }}
-        </MdButton>
-        <MdButton
+          <LuCheck class="h-4 w-4 group-hover/ub:hidden" aria-hidden="true" />
+          <LuX class="hidden h-4 w-4 group-hover/ub:block" aria-hidden="true" />
+        </MdIconButton>
+        <MdIconButton
           v-else
-          variant="filled"
           size="sm"
+          variant="standard"
           :icon="LuPlus"
           :loading="busyIds.has(track.id)"
+          :tooltip="t('pool.bindBtn')"
+          :aria-label="`${track.title} · ${t('pool.bindBtn')}`"
           @click="emit('bind', track.id)"
-        >
-          {{ t('pool.bindBtn') }}
-        </MdButton>
+        />
       </div>
     </div>
   </div>
