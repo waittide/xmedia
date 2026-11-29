@@ -219,7 +219,7 @@ function onPrimaryClick(): void {
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
   >
     <div
-      class="relative overflow-hidden rounded-corner-md bg-surface-container-high ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
+      class="relative overflow-hidden rounded-corner-md ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
       :class="coverEffectClass"
     >
       <MediaCoverImage

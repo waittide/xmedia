@@ -382,8 +382,8 @@ defineExpose({
         :src="activePlaylistCover"
         :alt="activePlaylist.title"
         aspect-class="aspect-square h-24 w-24 shrink-0 sm:h-28 sm:w-28"
-        rounded-class="rounded-corner-md"
-        :icon="LuListMusic"
+        rounded="rounded-corner-md"
+        :fallback-icon="LuListMusic"
       />
       <div class="min-w-0 flex-1 space-y-1">
         <h2 class="text-title-large font-semibold text-on-surface">

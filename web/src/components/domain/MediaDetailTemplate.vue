@@ -253,14 +253,14 @@ const showSkeleton = useDelayedLoading(() => props.loading)
       </div>
 
       <!-- Frameless Hero: compact row on 390px mobile so primary CTA stays above the fold -->
-      <section class="flex flex-col gap-4 sm:flex-row sm:gap-6">
+      <section class="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
         <!-- Mobile Poster/Square compact header row + Desktop left cover -->
         <div
           class="flex gap-4 sm:contents"
           :class="aspect === 'video' ? 'flex-col' : 'flex-row items-start'"
         >
           <div
-            class="shrink-0 self-start overflow-hidden rounded-corner-md bg-surface-container-high"
+            class="shrink-0 self-start overflow-hidden rounded-corner-md"
             :class="[coverSizeClass, coverEffectClass]"
           >
             <MediaCoverImage

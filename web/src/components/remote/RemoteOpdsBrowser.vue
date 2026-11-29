@@ -479,7 +479,7 @@ defineExpose({
                   :alt="card.entry.title"
                   loading="lazy"
                   decoding="async"
-                  class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                  class="absolute inset-0 block h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                   @error="opdsCoverFailed = { ...opdsCoverFailed, [card.entry.id]: true }"
                 />
                 <div
@@ -610,7 +610,7 @@ defineExpose({
                 v-if="opdsDetailEntry.cover_url && !opdsCoverFailed[opdsDetailEntry.id]"
                 :src="opdsDetailEntry.cover_url"
                 :alt="opdsDetailEntry.title"
-                class="h-full w-full object-cover"
+                class="absolute inset-0 block h-full w-full object-cover"
                 @error="opdsCoverFailed = { ...opdsCoverFailed, [opdsDetailEntry.id]: true }"
               />
               <div

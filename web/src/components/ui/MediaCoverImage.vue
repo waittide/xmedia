@@ -41,7 +41,7 @@ watch(
 
 <template>
   <div
-    class="relative flex items-center justify-center overflow-hidden select-none"
+    class="relative block overflow-hidden select-none"
     :class="[aspectClass, rounded, bgClass]"
   >
     <div
@@ -58,7 +58,7 @@ watch(
       :alt="alt"
       :loading="loading"
       decoding="async"
-      class="relative transition-opacity duration-200"
+      class="absolute inset-0 block transition-opacity duration-200"
       :class="[imgClass, loaded ? 'opacity-100' : 'opacity-0']"
       @load="loaded = true"
       @error="failed = true"
