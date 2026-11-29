@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 
-pub(super) const JELLYFIN_AUTH_HEADER_VALUE: &str = "MediaBrowser Client=\"XMedia\", Device=\"XMedia App\", DeviceId=\"xmedia-app\", Version=\"0.1.5\"";
+pub(super) const JELLYFIN_AUTH_HEADER_VALUE: &str = concat!(
+    "MediaBrowser Client=\"XMedia\", Device=\"XMedia App\", DeviceId=\"xmedia-app\", Version=\"",
+    env!("CARGO_PKG_VERSION"),
+    "\""
+);
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 

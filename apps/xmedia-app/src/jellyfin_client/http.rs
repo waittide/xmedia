@@ -507,43 +507,43 @@ impl JellyfinClient {
                 .await
             {
                 Ok((token, _)) => {
-                    if username.trim().is_empty() {
-                        if let Ok(sys_url) = build_jellyfin_url(raw_url, "System/Info", &[]) {
-                            match self
-                                .client_for(allow_insecure_tls)
-                                .get(&sys_url)
-                                .header("X-Emby-Authorization", JELLYFIN_AUTH_HEADER_VALUE)
-                                .header("X-Emby-Token", &token)
-                                .timeout(TEST_TIMEOUT)
-                                .send()
-                                .await
-                            {
-                                Ok(r) if !r.status().is_success() => {
-                                    return JellyfinTestResult {
-                                        ok: false,
-                                        latency_ms: started.elapsed().as_millis() as u64,
-                                        server_name,
-                                        server_version,
-                                        error: Some(format!(
-                                            "Jellyfin API key rejected (HTTP {})",
-                                            r.status().as_u16()
-                                        )),
-                                    };
-                                }
-                                Err(err) => {
-                                    return JellyfinTestResult {
-                                        ok: false,
-                                        latency_ms: started.elapsed().as_millis() as u64,
-                                        server_name,
-                                        server_version,
-                                        error: Some(format!(
-                                            "Jellyfin API key verification failed: {}",
-                                            err.without_url()
-                                        )),
-                                    };
-                                }
-                                _ => {}
+                    if username.trim().is_empty()
+                        && let Ok(sys_url) = build_jellyfin_url(raw_url, "System/Info", &[])
+                    {
+                        match self
+                            .client_for(allow_insecure_tls)
+                            .get(&sys_url)
+                            .header("X-Emby-Authorization", JELLYFIN_AUTH_HEADER_VALUE)
+                            .header("X-Emby-Token", &token)
+                            .timeout(TEST_TIMEOUT)
+                            .send()
+                            .await
+                        {
+                            Ok(r) if !r.status().is_success() => {
+                                return JellyfinTestResult {
+                                    ok: false,
+                                    latency_ms: started.elapsed().as_millis() as u64,
+                                    server_name,
+                                    server_version,
+                                    error: Some(format!(
+                                        "Jellyfin API key rejected (HTTP {})",
+                                        r.status().as_u16()
+                                    )),
+                                };
                             }
+                            Err(err) => {
+                                return JellyfinTestResult {
+                                    ok: false,
+                                    latency_ms: started.elapsed().as_millis() as u64,
+                                    server_name,
+                                    server_version,
+                                    error: Some(format!(
+                                        "Jellyfin API key verification failed: {}",
+                                        err.without_url()
+                                    )),
+                                };
+                            }
+                            _ => {}
                         }
                     }
                 }
