@@ -422,7 +422,7 @@ defineExpose({
       v-else-if="playlistTracks.length === 0"
       compact
       :icon="LuListMusic"
-      :title="t('common.noData')"
+      :title="t('common.noResults')"
     />
 
     <template v-else>
@@ -433,7 +433,7 @@ defineExpose({
           :loading="playlistLoadingMore"
           @click="loadMorePlaylistTracks"
         >
-          {{ t('common.loadMore') }}
+          {{ t('online.loadMore') }}
         </MdButton>
       </div>
     </template>

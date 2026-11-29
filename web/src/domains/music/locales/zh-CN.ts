@@ -1,5 +1,6 @@
 export default {
   common: {
+    back: '返回',
     delete: '删除',
     edit: '编辑',
     loading: '加载中…',
@@ -260,11 +261,11 @@ export default {
     trackingAllToLibrary: '入库中…',
     trackedToast: '「{title}」已加入曲库，可通过 OpenSubsonic 访问',
     trackedBatchToast: '已将 {count} 首歌曲加入曲库，可通过 OpenSubsonic 访问',
-    badgeTrackedOnline: '在线追更',
+    badgeTrackedOnline: '在线',
     badgeTrackedCached: '已缓存',
-    cacheTrackBtn: '离线缓存音频',
-    cachingTrackToast: '正在离线缓存「{title}」…',
-    trackCachedToast: '「{title}」已离线缓存到本地',
+    cacheTrackBtn: '离线缓存',
+    cachingTrackToast: '正在缓存「{title}」…',
+    trackCachedToast: '「{title}」已缓存',
     playlistsSectionTitle: '歌单',
     tracksSectionTitle: '歌曲',
   },

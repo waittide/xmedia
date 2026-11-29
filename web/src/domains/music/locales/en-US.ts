@@ -1,5 +1,6 @@
 export default {
   common: {
+    back: 'Back',
     delete: 'Delete',
     edit: 'Edit',
     loading: 'Loading…',
@@ -260,11 +261,11 @@ export default {
     trackingAllToLibrary: 'Adding…',
     trackedToast: 'Added "{title}" to library — now available via OpenSubsonic',
     trackedBatchToast: 'Added {count} tracks to library — now available via OpenSubsonic',
-    badgeTrackedOnline: 'Tracked',
+    badgeTrackedOnline: 'Online',
     badgeTrackedCached: 'Cached',
-    cacheTrackBtn: 'Cache Audio Offline',
-    cachingTrackToast: 'Caching "{title}" offline…',
-    trackCachedToast: 'Cached "{title}" offline',
+    cacheTrackBtn: 'Cache Offline',
+    cachingTrackToast: 'Caching "{title}"…',
+    trackCachedToast: 'Cached "{title}"',
     playlistsSectionTitle: 'Playlists',
     tracksSectionTitle: 'Songs',
   },

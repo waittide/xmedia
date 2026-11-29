@@ -545,7 +545,7 @@ watch(
         >
           <template #action>
             <MdButton variant="tonal" @click="loadDetailAndToc">
-              {{ globalT('common.retry') }}
+              {{ t('reader.retry') }}
             </MdButton>
           </template>
         </MdEmptyState>

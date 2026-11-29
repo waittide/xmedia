@@ -159,7 +159,7 @@ export default {
     trackedSwitchSuccess: 'Switched to "{source}" ({count} chapters)',
     trackedTocRefreshed: 'Contents refreshed ({count} chapters)',
     trackedEpubSynced: 'EPUB 3.0 synced',
-    trackedBadgeStatus: 'Tracked · {cached} / {total} cached',
+    trackedBadgeStatus: 'Online · {cached}/{total} cached',
     epubDirtyBadge: 'EPUB3 pending sync',
     cacheChapters: 'Cache chapters',
     refreshToc: 'Refresh online TOC',

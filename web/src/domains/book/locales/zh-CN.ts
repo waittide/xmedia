@@ -159,7 +159,7 @@ export default {
     trackedSwitchSuccess: '已切换至插件「{source}」，共 {count} 章',
     trackedTocRefreshed: '目录已刷新，共 {count} 章',
     trackedEpubSynced: '标准 EPUB 3.0 已同步更新',
-    trackedBadgeStatus: '追更 · 已缓存 {cached} / {total} 章',
+    trackedBadgeStatus: '在线 · 已缓存 {cached}/{total} 章',
     epubDirtyBadge: 'EPUB3 待同步',
     cacheChapters: '缓存章节',
     refreshToc: '刷新在线目录',
