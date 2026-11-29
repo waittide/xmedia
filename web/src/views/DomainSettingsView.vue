@@ -6,12 +6,8 @@ import {
   LuAlertCircle,
   LuGlobe,
   LuLibrary,
-  LuRadio,
-  LuSlidersHorizontal,
 } from 'vue-icons-plus/lu'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
-import SettingsDomainGeneralTab from '@/components/settings/SettingsDomainGeneralTab.vue'
-import SettingsDomainProtocolsTab from '@/components/settings/SettingsDomainProtocolsTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
 import {
   DOMAIN_ICONS,
@@ -24,7 +20,7 @@ import type { MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainSettingsView' })
 
-type DomainSettingsTab = 'preferences' | 'libraries' | 'sources' | 'protocols'
+type DomainSettingsTab = 'sources' | 'libraries'
 
 interface TabItem {
   id: DomainSettingsTab
@@ -54,10 +50,10 @@ const domain = computed<MediaKind>(() => {
 
 function resolveTabFromQuery(): DomainSettingsTab {
   const raw = readSingleQuery(route.query, 'tab').toLowerCase()
-  if (raw === 'libraries' || raw === 'domain-libraries') return 'libraries'
-  if (raw === 'sources' || raw === 'datasources' || raw === 'domain-datasources') return 'sources'
-  if (raw === 'protocols' || raw === 'opds' || raw === 'domain-protocols') return 'protocols'
-  return 'preferences'
+  if ((raw === 'libraries' || raw === 'domain-libraries') && authStore.isAdmin) {
+    return 'libraries'
+  }
+  return 'sources'
 }
 
 const activeTab = ref<DomainSettingsTab>(resolveTabFromQuery())
@@ -67,25 +63,15 @@ const errorMsg = ref('')
 const tabs = computed<TabItem[]>(() => {
   const all: TabItem[] = [
     {
-      id: 'preferences',
-      label: t('settings.navDomainGeneral'),
-      icon: LuSlidersHorizontal,
+      id: 'sources',
+      label: t('settings.navSources'),
+      icon: LuGlobe,
     },
     {
       id: 'libraries',
       label: t('settings.navLibraries'),
       icon: LuLibrary,
       adminOnly: true,
-    },
-    {
-      id: 'sources',
-      label: t('settings.navSources'),
-      icon: LuGlobe,
-    },
-    {
-      id: 'protocols',
-      label: t('settings.navDomainProtocols'),
-      icon: LuRadio,
     },
   ]
   return all.filter((item) => !item.adminOnly || authStore.isAdmin)
@@ -101,7 +87,7 @@ const pageSubtitle = computed(() =>
 
 function syncRoute(tab: DomainSettingsTab): void {
   const query: LocationQueryRaw = {}
-  if (tab !== 'preferences') {
+  if (tab !== 'sources') {
     query.tab = tab
   }
   void router.replace({
@@ -147,8 +133,9 @@ watch(
         </div>
       </div>
 
-      <!-- Single-row MD3 Filter Chips for Domain Setting Sections -->
+      <!-- Single-row MD3 Filter Chips (shown only when multiple sections exist) -->
       <div
+        v-if="tabs.length > 1"
         role="group"
         :aria-label="t('settings.navLabel')"
         class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
@@ -175,32 +162,20 @@ watch(
         <span>{{ errorMsg }}</span>
       </div>
 
-      <!-- 1. Domain Preferences -->
-      <SettingsDomainGeneralTab
-        v-if="activeTab === 'preferences'"
-        :domain="domain"
-      />
-
-      <!-- 2. Domain Local Libraries (Admin) -->
+      <!-- 1. Domain Local Libraries (Admin) -->
       <SettingsLibrariesTab
-        v-else-if="activeTab === 'libraries'"
+        v-if="activeTab === 'libraries' && authStore.isAdmin"
         :locked-domain="domain"
         @error="errorMsg = $event"
       />
 
-      <!-- 3. Domain Online Sources & Remote Servers (Admin) -->
+      <!-- 2. Domain Online Sources & Remote Servers -->
       <SettingsDomainDataSourcesTab
-        v-else-if="activeTab === 'sources'"
+        v-else
         :domain="domain"
         :focus-kind="focusKind"
         hide-domain-selector
         @error="errorMsg = $event"
-      />
-
-      <!-- 4. Domain Open Protocols -->
-      <SettingsDomainProtocolsTab
-        v-else-if="activeTab === 'protocols'"
-        :domain="domain"
       />
     </div>
   </div>

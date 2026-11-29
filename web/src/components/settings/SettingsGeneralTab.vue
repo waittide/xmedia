@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
 import type { BackupStatusDto } from '@/types/api'
+import SettingsDomainProtocolsTab from './SettingsDomainProtocolsTab.vue'
 import { DOMAIN_ICONS } from './sections'
 
 const { t } = useI18n()
@@ -217,6 +218,9 @@ onMounted(() => {
         </span>
       </div>
     </MdCard>
+
+    <!-- Open Protocols (OPDS / OpenSubsonic / Jellyfin endpoints) -->
+    <SettingsDomainProtocolsTab />
 
     <!-- Admin Online SQLite Hot Backup & Safe Restore -->
     <MdCard

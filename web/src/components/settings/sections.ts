@@ -100,7 +100,12 @@ export function resolveSectionFromRoute(
   }
 
   const rawTab = readSingleQuery(route.query, 'tab')
-  if (rawTab === 'general' || rawTab === 'about') {
+  if (
+    rawTab === 'general' ||
+    rawTab === 'about' ||
+    rawTab === 'protocols' ||
+    rawTab === 'opds'
+  ) {
     return 'about'
   }
   if (rawTab === 'account' || rawTab === 'profile' || rawTab === 'users') {
