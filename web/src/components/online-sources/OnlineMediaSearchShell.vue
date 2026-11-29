@@ -5,6 +5,7 @@ import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import {
   LuAlertCircle,
   LuArrowDownWideNarrow,
+  LuArrowLeft,
   LuArrowUpNarrowWide,
   LuCheck,
   LuChevronDown,
@@ -441,11 +442,7 @@ const skeletonCount = computed(() => (resolvedAspect.value === 'video' ? 8 : 12)
 const allSourcesLabel = computed(() =>
   t('onlineSearch.allSources', { count: props.enabledSources.length }),
 )
-const allCategoriesLabel = computed(() =>
-  props.homeSections.length > 0 || props.showHomeView
-    ? t('onlineSearch.homeDiscoveryChip')
-    : t('onlineSearch.allCategories'),
-)
+const allCategoriesLabel = computed(() => t('onlineSearch.allCategories'))
 const categoriesAriaLabel = computed(() => t('onlineSearch.categoriesAriaLabel'))
 const noSourcesTitle = computed(() =>
   t('onlineSearch.noSourcesTitle', { domain: domainLabel.value }),
@@ -531,7 +528,9 @@ function handleKeywordClear(): void {
     <div
       v-else-if="
         enabledSources.length > 0 &&
-        (!hideSourceSelector || (showBrowseView && browseCategories.length > 0) || filtersSchema.length > 0)
+        (!hideSourceSelector ||
+          (showBrowseView && (browseCategories.length > 0 || activeCategoryId !== null)) ||
+          filtersSchema.length > 0)
       "
       class="flex min-w-0 items-center gap-2"
     >
@@ -587,6 +586,17 @@ function handleKeywordClear(): void {
         class="h-4 w-px shrink-0 bg-outline-variant/45"
         aria-hidden="true"
       />
+
+      <!-- Back to Home when drilled into a home section with no category bar -->
+      <MdButton
+        v-if="showBrowseView && browseCategories.length === 0 && activeCategoryId !== null"
+        variant="text"
+        size="sm"
+        :icon="LuArrowLeft"
+        @click="emit('select-category', null)"
+      >
+        {{ t('common.back') }}
+      </MdButton>
 
       <!-- Single-row Horizontally Scrollable Explore Categories -->
       <div
@@ -947,10 +957,14 @@ function handleKeywordClear(): void {
           </div>
         </div>
 
-        <!-- Style 2: Compact Two-Column List -->
+        <!-- Style 2: Compact List (single-column for music so 3-item sections stay strictly 3 rows × 1 track) -->
         <div
           v-else-if="sec.style === 'list'"
-          class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+          :class="
+            domain === 'music'
+              ? 'grid grid-cols-1 gap-2'
+              : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
+          "
         >
           <component
             :is="item.to ? RouterLink : 'button'"
