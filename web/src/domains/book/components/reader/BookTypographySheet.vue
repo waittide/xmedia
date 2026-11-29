@@ -20,10 +20,12 @@ import type { ReaderPreferences } from '@/types/api'
 const props = withDefaults(
   defineProps<{
     showFlowMode?: boolean
+    showMetrics?: boolean
     compact?: boolean
   }>(),
   {
     showFlowMode: false,
+    showMetrics: true,
     compact: true,
   },
 )
@@ -72,8 +74,16 @@ const hasCustomColors = computed(
 const isModifiedFromDefaults = computed(() => {
   const r = preferencesStore.reader
   const d = DEFAULT_BOOK_PREFS
-  return (
+  const baseModified =
     r.font_family !== d.font_family ||
+    Boolean(r.text_color) ||
+    Boolean(r.bg_color) ||
+    (props.showFlowMode && r.flow !== d.flow)
+  if (!props.showMetrics) {
+    return baseModified
+  }
+  return (
+    baseModified ||
     r.font_size !== d.font_size ||
     r.line_height !== d.line_height ||
     r.margin_top_px !== d.margin_top_px ||
@@ -82,10 +92,7 @@ const isModifiedFromDefaults = computed(() => {
     r.margin_right_px !== d.margin_right_px ||
     r.paragraph_indent_em !== d.paragraph_indent_em ||
     r.letter_spacing_em !== d.letter_spacing_em ||
-    r.paragraph_spacing_px !== d.paragraph_spacing_px ||
-    Boolean(r.text_color) ||
-    Boolean(r.bg_color) ||
-    (props.showFlowMode && r.flow !== d.flow)
+    r.paragraph_spacing_px !== d.paragraph_spacing_px
   )
 })
 
@@ -93,19 +100,23 @@ function resetTypographyDefaults(): void {
   updatePref(
     {
       font_family: DEFAULT_BOOK_PREFS.font_family,
-      font_size: DEFAULT_BOOK_PREFS.font_size,
-      line_height: DEFAULT_BOOK_PREFS.line_height,
-      margin_px: DEFAULT_BOOK_PREFS.margin_px,
-      margin_top_px: DEFAULT_BOOK_PREFS.margin_top_px,
-      margin_bottom_px: DEFAULT_BOOK_PREFS.margin_bottom_px,
-      margin_left_px: DEFAULT_BOOK_PREFS.margin_left_px,
-      margin_right_px: DEFAULT_BOOK_PREFS.margin_right_px,
-      paragraph_indent_em: DEFAULT_BOOK_PREFS.paragraph_indent_em,
-      letter_spacing_em: DEFAULT_BOOK_PREFS.letter_spacing_em,
-      paragraph_spacing_px: DEFAULT_BOOK_PREFS.paragraph_spacing_px,
       text_color: null,
       bg_color: null,
       ...(props.showFlowMode ? { flow: DEFAULT_BOOK_PREFS.flow } : {}),
+      ...(props.showMetrics
+        ? {
+            font_size: DEFAULT_BOOK_PREFS.font_size,
+            line_height: DEFAULT_BOOK_PREFS.line_height,
+            margin_px: DEFAULT_BOOK_PREFS.margin_px,
+            margin_top_px: DEFAULT_BOOK_PREFS.margin_top_px,
+            margin_bottom_px: DEFAULT_BOOK_PREFS.margin_bottom_px,
+            margin_left_px: DEFAULT_BOOK_PREFS.margin_left_px,
+            margin_right_px: DEFAULT_BOOK_PREFS.margin_right_px,
+            paragraph_indent_em: DEFAULT_BOOK_PREFS.paragraph_indent_em,
+            letter_spacing_em: DEFAULT_BOOK_PREFS.letter_spacing_em,
+            paragraph_spacing_px: DEFAULT_BOOK_PREFS.paragraph_spacing_px,
+          }
+        : {}),
     },
     true,
   )
@@ -222,7 +233,10 @@ function formatSignedEm(val: number): string {
     </div>
 
     <!-- Typography Spacing: Font Size, Indent, Letter Spacing, Line Height, Paragraph Spacing -->
-    <div :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'">
+    <div
+      v-if="showMetrics"
+      :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'"
+    >
       <div class="space-y-1">
         <div class="flex items-center justify-between">
           <span class="text-label-medium text-on-surface-variant">{{ t('reader.fontSize') }}</span>
@@ -315,7 +329,7 @@ function formatSignedEm(val: number): string {
     </div>
 
     <!-- 4-Side Page Margins: Top, Bottom, Left, Right -->
-    <div class="space-y-2.5">
+    <div v-if="showMetrics" class="space-y-2.5">
       <span class="text-label-medium block text-on-surface-variant">
         {{ t('reader.marginsHeading') }}
       </span>

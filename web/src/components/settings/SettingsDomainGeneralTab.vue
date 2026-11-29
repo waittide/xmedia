@@ -144,7 +144,7 @@ watch(
         </div>
       </div>
 
-      <BookTypographySheet show-flow-mode :compact="false" />
+      <BookTypographySheet show-flow-mode :show-metrics="false" :compact="false" />
     </MdCard>
 
     <!-- #comic: Comic Reader Defaults -->
