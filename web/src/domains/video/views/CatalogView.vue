@@ -7,7 +7,12 @@ import {
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, mediaGridClassFor } from '@/components/domain'
+import {
+  DomainLibraryTemplate,
+  mediaGridClassFor,
+  mediaListClass,
+  useLibraryViewMode,
+} from '@/components/domain'
 import {
   MdButton,
   MdChip,
@@ -21,6 +26,7 @@ import { useVideoI18n as useI18n } from '../i18n'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
+const viewMode = useLibraryViewMode('video')
 
 const {
   filterSheetOpen,
@@ -85,6 +91,7 @@ const hasToolbarChips = computed(
       :sync-scope-url="false"
       :show-scope-bar="false"
       show-refresh
+      :show-view-mode="activeView !== 'genres' && activeView !== 'tags'"
       :refreshing="manualRefreshing"
       :search-query="searchInput"
       :search-placeholder="t('common.filterPlaceholder')"
@@ -181,19 +188,26 @@ const hasToolbarChips = computed(
 
       <div
         v-else-if="activeView === 'shows'"
-        :class="mediaGridClassFor('poster')"
+        :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"
       >
-        <ShowCard v-for="sh in shows" :key="sh.id" :show="sh" @unbound="fetchActiveData" />
+        <ShowCard
+          v-for="sh in shows"
+          :key="sh.id"
+          :show="sh"
+          :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
+          @unbound="fetchActiveData"
+        />
       </div>
 
       <div
         v-else
-        :class="mediaGridClassFor('video')"
+        :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('video')"
       >
         <VideoCard
           v-for="v in videos"
           :key="v.id"
           :video="v"
+          :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           @edit="editingVideo = $event"
           @deleted="fetchActiveData"
           @updated="fetchActiveData"

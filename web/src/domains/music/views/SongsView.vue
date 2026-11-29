@@ -2,7 +2,12 @@
 import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuCompass, LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, mediaGridClassFor } from '@/components/domain'
+import {
+  DomainLibraryTemplate,
+  mediaGridClassFor,
+  mediaListClass,
+  useLibraryViewMode,
+} from '@/components/domain'
 import { MdButton, MdChip, MdIconButton } from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
@@ -20,6 +25,7 @@ import type { ArtistRoleFilter } from '../types'
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const playerStore = usePlayerStore()
+const viewMode = useLibraryViewMode('music')
 
 const manualRefreshing = ref(false)
 
@@ -159,11 +165,12 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
       :show-scope-bar="false"
       :show-search="!isSubDetailView"
       :show-refresh="isLocalCatalogMode"
+      :show-view-mode="isLocalCatalogMode && (activeView === 'items' || activeView === 'artists')"
       :refreshing="manualRefreshing"
       :search-query="searchInput"
       :search-placeholder="searchPlaceholder"
       :loading="isLocalCatalogMode ? loading : false"
-      :skeleton-mode="activeView === 'tracks' ? 'list' : 'grid'"
+      :skeleton-mode="activeView === 'tracks' || viewMode === 'list' ? 'list' : 'grid'"
       skeleton-aspect="square"
       :error="isLocalCatalogMode ? fetchError : null"
       :empty="isLocalCatalogEmpty"
@@ -302,16 +309,30 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
 
         <div
           v-else-if="activeView === 'items'"
-          :class="mediaGridClassFor('square')"
+          :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('square')"
         >
-          <AlbumCard v-for="al in albums" :key="al.id" :album="al" />
+          <AlbumCard
+            v-for="al in albums"
+            :key="al.id"
+            :album="al"
+            :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
+          />
         </div>
 
         <div
           v-else-if="activeView === 'artists'"
-          class="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6"
+          :class="
+            viewMode === 'list'
+              ? mediaListClass()
+              : 'grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6'
+          "
         >
-          <ArtistCard v-for="ar in artists" :key="ar.id" :artist="ar" />
+          <ArtistCard
+            v-for="ar in artists"
+            :key="ar.id"
+            :artist="ar"
+            :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
+          />
         </div>
 
         <div v-else-if="activeView === 'genres'" class="flex flex-wrap gap-2">

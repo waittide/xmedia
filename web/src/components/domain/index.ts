@@ -7,9 +7,12 @@ export { default as MediaItemCard } from './MediaItemCard.vue'
 export {
   aspectClassFor,
   mediaGridClassFor,
+  mediaListClass,
   resolveDomainAspect,
   resolveDomainCoverStyle,
   resolveDomainIcon,
+  useLibraryViewMode,
+  type LibraryViewMode,
   type MediaItemCardAspect,
   type MediaItemCardLayout,
   type MediaItemCoverStyle,

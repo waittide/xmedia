@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuTrash2, LuTv } from 'vue-icons-plus/lu'
-import { MediaItemCard } from '@/components/domain'
+import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
 import type { MediaItemVM } from '@/sources'
 import { useDialogStore } from '@/stores/dialog'
@@ -12,9 +12,15 @@ import { useVideoI18n as useI18n } from '../i18n'
 import { useVideoStore } from '../store'
 import type { ShowSummaryDto } from '../types'
 
-const props = defineProps<{
-  show: ShowSummaryDto
-}>()
+const props = withDefaults(
+  defineProps<{
+    show: ShowSummaryDto
+    layout?: MediaItemCardLayout
+  }>(),
+  {
+    layout: 'vertical',
+  },
+)
 
 const emit = defineEmits<{
   unbound: [showId: string]
@@ -93,6 +99,7 @@ async function handleUnbindShow(close: () => void): Promise<void> {
   <MediaItemCard
     :item="cardVM"
     aspect="poster"
+    :layout="layout"
     cover-style="plain"
     :fallback-icon="LuTv"
   >

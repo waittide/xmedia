@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuBookOpen, LuTrash2, LuX } from 'vue-icons-plus/lu'
-import { MediaItemCard, mediaGridClassFor } from '@/components/domain'
+import { MediaItemCard, mediaGridClassFor, mediaListClass, type LibraryViewMode } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
@@ -13,9 +13,15 @@ import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 
-const props = defineProps<{
-  books: readonly BookSummaryDto[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    books: readonly BookSummaryDto[]
+    viewMode?: LibraryViewMode
+  }>(),
+  {
+    viewMode: 'grid',
+  },
+)
 
 const emit = defineEmits<{
   mutated: []
@@ -79,12 +85,13 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
 </script>
 
 <template>
-  <div :class="mediaGridClassFor('poster')">
+  <div :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')">
     <MediaItemCard
       v-for="entry in localBookVMs"
       :key="entry.book.id"
       :item="entry.vm"
       aspect="poster"
+      :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
       cover-style="book"
     >
       <template #menu>

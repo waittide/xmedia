@@ -10,7 +10,7 @@ import {
   LuTrash2,
   LuTv,
 } from 'vue-icons-plus/lu'
-import { MediaItemCard } from '@/components/domain'
+import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
 import type { MediaItemVM } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
@@ -27,9 +27,11 @@ const props = withDefaults(
     video: VideoSummaryDto
     /** When true (e.g. Continue Watching), primary click jumps straight to playback. */
     preferPlay?: boolean
+    layout?: MediaItemCardLayout
   }>(),
   {
     preferPlay: false,
+    layout: 'vertical',
   },
 )
 
@@ -185,6 +187,7 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
   <MediaItemCard
     :item="cardVM"
     aspect="video"
+    :layout="layout"
     cover-style="plain"
     :fallback-icon="LuFilm"
     :duration-label="durationLabel"

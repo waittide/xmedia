@@ -11,6 +11,8 @@ import {
   DomainLibraryTemplate,
   MediaItemCard,
   mediaGridClassFor,
+  mediaListClass,
+  useLibraryViewMode,
 } from '@/components/domain'
 import {
   MdButton,
@@ -23,6 +25,7 @@ import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
+const viewMode = useLibraryViewMode('comic')
 
 const {
   activeView,
@@ -81,6 +84,7 @@ const hasToolbarChips = computed(
       :search-placeholder="globalT('common.searchComic')"
       show-search
       show-refresh
+      :show-view-mode="isLocalItemsView"
       :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
@@ -191,13 +195,14 @@ const hasToolbarChips = computed(
 
       <div
         v-else
-        :class="mediaGridClassFor('poster')"
+        :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"
       >
         <MediaItemCard
           v-for="(vm, idx) in localSeriesVMs"
           :key="vm.ref.scope === 'local' ? vm.ref.id : idx"
           :item="vm"
           aspect="poster"
+          :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           cover-style="book"
           :fallback-icon="LuBookOpen"
         >

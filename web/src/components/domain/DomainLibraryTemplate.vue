@@ -2,6 +2,8 @@
 import { computed, inject, nextTick, ref, useSlots, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  LuLayoutGrid,
+  LuList,
   LuMoreVertical,
   LuRefreshCw,
   LuSearch,
@@ -31,6 +33,8 @@ import {
   mediaGridClassFor,
   resolveDomainAspect,
   resolveDomainIcon,
+  useLibraryViewMode,
+  type LibraryViewMode,
   type MediaItemCardAspect,
 } from './mediaLayout'
 import PaginationBar, { type PaginationMode } from './PaginationBar.vue'
@@ -51,9 +55,13 @@ const props = withDefaults(
     canUpload?: boolean
     /** Show the built-in local-scope upload button. Defaults to `true`. */
     showUpload?: boolean
-    /** Show refresh action (desktop TopAppBar icon; mobile folded into overflow menu). */
+    /** Show refresh action inside the unified actions menu. */
     showRefresh?: boolean
     refreshing?: boolean
+    /** Show grid/list view switcher inside the unified actions menu. Defaults to `true`. */
+    showViewMode?: boolean
+    /** Controlled view mode; omit to sync automatically via `useLibraryViewMode(domain)`. */
+    viewMode?: LibraryViewMode
     /** Single `main input[type="search"]` query value. */
     searchQuery?: string
     searchPlaceholder?: string
@@ -91,13 +99,15 @@ const props = withDefaults(
     showUpload: true,
     showRefresh: false,
     refreshing: false,
+    showViewMode: true,
+    viewMode: undefined,
     searchQuery: '',
     searchPlaceholder: '',
     showSearch: true,
     loading: false,
     skeletonCount: 12,
     skeletonAspect: undefined,
-    skeletonMode: 'grid',
+    skeletonMode: undefined,
     error: null,
     empty: false,
     emptyTitle: '',
@@ -128,6 +138,7 @@ const emit = defineEmits<{
   retry: []
   refresh: []
   'update:filterSheetOpen': [open: boolean]
+  'update:viewMode': [mode: LibraryViewMode]
   'reset-filters': []
   upload: []
 }>()
@@ -138,7 +149,18 @@ const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 const authStore = useAuthStore()
 const uploadStore = useUploadStore()
 const fallbackSourceFilter = useSourceFilter(() => props.domain, { autoLoad: false })
+const storedViewMode = useLibraryViewMode(() => props.domain)
 const uploadInputRef = ref<HTMLInputElement | null>(null)
+
+const effectiveViewMode = computed<LibraryViewMode>(() => props.viewMode ?? storedViewMode.value)
+const effectiveSkeletonMode = computed<'grid' | 'list'>(
+  () => props.skeletonMode ?? (effectiveViewMode.value === 'list' ? 'list' : 'grid'),
+)
+
+function selectViewMode(mode: LibraryViewMode): void {
+  storedViewMode.value = mode
+  emit('update:viewMode', mode)
+}
 
 const resolvedCanUpload = computed(() => props.canUpload ?? authStore.isAdmin)
 const resolvedScope = computed<SourceScope>(
@@ -179,11 +201,6 @@ const resolvedSearchPlaceholder = computed(() => {
 
 const resolvedEmptyTitle = computed(() => props.emptyTitle || t('common.noResults'))
 
-const resolvedFilterLabel = computed(() => {
-  const base = t('common.filter')
-  return props.activeFilterCount > 0 ? `${base} (${props.activeFilterCount})` : base
-})
-
 const resolvedFilterSheetTitle = computed(
   () => props.filterSheetTitle || t('common.filters'),
 )
@@ -192,6 +209,13 @@ const resetLabel = computed(() => t('common.reset'))
 const doneLabel = computed(() => t('common.done'))
 
 const hasFilterSheet = computed(() => Boolean(slots['filter-sheet']))
+const hasActionsMenu = computed(
+  () =>
+    hasFilterSheet.value ||
+    props.showRefresh ||
+    showLocalUploadBtn.value ||
+    props.showViewMode,
+)
 
 const skeletonGridClass = computed(() => mediaGridClassFor(resolvedAspect.value))
 
@@ -283,64 +307,31 @@ defineExpose({
         @click="toggleSearch"
       />
 
-      <span v-if="hasFilterSheet" class="relative inline-flex">
-        <MdIconButton
-          size="sm"
-          :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
-          :icon="LuSlidersHorizontal"
-          :aria-label="resolvedFilterLabel"
-          :tooltip="resolvedFilterLabel"
-          @click="emit('update:filterSheetOpen', !filterSheetOpen)"
-        />
-        <MdBadge
-          v-if="activeFilterCount > 0"
-          :value="activeFilterCount"
-          :max="9"
-          tone="primary"
-          class="pointer-events-none absolute -top-0.5 -right-0.5"
-        />
-      </span>
-
-      <MdIconButton
-        v-if="showRefresh"
-        class="hidden sm:inline-flex"
-        variant="standard"
-        size="sm"
-        :icon="LuRefreshCw"
-        :loading="refreshing"
-        :aria-label="t('common.refresh')"
-        :tooltip="t('common.refresh')"
-        @click="emit('refresh')"
-      />
-
       <slot name="toolbar-trailing" />
 
-      <MdButton
-        v-if="showLocalUploadBtn"
-        class="hidden sm:inline-flex"
-        size="sm"
-        variant="tonal"
-        :icon="LuUpload"
-        @click="triggerUpload"
-      >
-        {{ t('common.upload') }}
-      </MdButton>
-
-      <!-- Compact (<600px) Overflow Menu folding Refresh & Upload so title never collides -->
-      <span v-if="showRefresh || showLocalUploadBtn" class="inline-flex sm:hidden">
-        <MdMenu placement="bottom-end" :min-width="160" :aria-label="t('common.moreActions')">
+      <!-- Unified Actions Dropdown Menu (Filter, Refresh, Upload, View Mode) -->
+      <span v-if="hasActionsMenu" class="relative inline-flex">
+        <MdMenu placement="bottom-end" :min-width="184" :aria-label="t('common.moreActions')">
           <template #trigger="{ toggle, triggerAttrs }">
             <MdIconButton
               v-bind="triggerAttrs"
               size="sm"
-              variant="standard"
+              :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
               :icon="LuMoreVertical"
               :loading="refreshing"
               :aria-label="t('common.moreActions')"
+              :tooltip="t('common.moreActions')"
               @click="toggle"
             />
           </template>
 
+          <MdMenuItem
+            v-if="hasFilterSheet"
+            :icon="LuSlidersHorizontal"
+            :label="t('common.filter')"
+            :trailing-text="activeFilterCount > 0 ? String(activeFilterCount) : ''"
+            @select="emit('update:filterSheetOpen', !filterSheetOpen)"
+          />
           <MdMenuItem
             v-if="showRefresh"
             :icon="LuRefreshCw"
@@ -354,7 +345,37 @@ defineExpose({
             :label="t('common.upload')"
             @select="triggerUpload"
           />
+
+          <template v-if="showViewMode">
+            <div
+              v-if="hasFilterSheet || showRefresh || showLocalUploadBtn"
+              class="my-1 border-t border-outline-variant/60 pt-1"
+              role="separator"
+            />
+            <div class="text-label-small px-3 py-1 text-on-surface-variant">
+              {{ t('domainUi.viewMode') }}
+            </div>
+            <MdMenuItem
+              :icon="LuLayoutGrid"
+              :label="t('domainUi.viewGrid')"
+              :selected="effectiveViewMode === 'grid'"
+              @select="selectViewMode('grid')"
+            />
+            <MdMenuItem
+              :icon="LuList"
+              :label="t('domainUi.viewList')"
+              :selected="effectiveViewMode === 'list'"
+              @select="selectViewMode('list')"
+            />
+          </template>
         </MdMenu>
+        <MdBadge
+          v-if="activeFilterCount > 0"
+          :value="activeFilterCount"
+          :max="9"
+          tone="primary"
+          class="pointer-events-none absolute -top-0.5 -right-0.5"
+        />
       </span>
     </Teleport>
 
@@ -383,23 +404,73 @@ defineExpose({
           :aria-label="resolvedSearchPlaceholder"
           @click="toggleSearch"
         />
-        <MdIconButton
-          v-if="hasFilterSheet"
-          size="sm"
-          :icon="LuSlidersHorizontal"
-          :aria-label="resolvedFilterLabel"
-          @click="emit('update:filterSheetOpen', !filterSheetOpen)"
-        />
         <slot name="toolbar-trailing" />
-        <MdButton
-          v-if="showLocalUploadBtn"
-          size="sm"
-          variant="tonal"
-          :icon="LuUpload"
-          @click="triggerUpload"
-        >
-          {{ t('common.upload') }}
-        </MdButton>
+        <span v-if="hasActionsMenu" class="relative inline-flex">
+          <MdMenu placement="bottom-end" :min-width="184" :aria-label="t('common.moreActions')">
+            <template #trigger="{ toggle, triggerAttrs }">
+              <MdIconButton
+                v-bind="triggerAttrs"
+                size="sm"
+                :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
+                :icon="LuMoreVertical"
+                :loading="refreshing"
+                :aria-label="t('common.moreActions')"
+                @click="toggle"
+              />
+            </template>
+
+            <MdMenuItem
+              v-if="hasFilterSheet"
+              :icon="LuSlidersHorizontal"
+              :label="t('common.filter')"
+              :trailing-text="activeFilterCount > 0 ? String(activeFilterCount) : ''"
+              @select="emit('update:filterSheetOpen', !filterSheetOpen)"
+            />
+            <MdMenuItem
+              v-if="showRefresh"
+              :icon="LuRefreshCw"
+              :label="t('common.refresh')"
+              :disabled="refreshing"
+              @select="emit('refresh')"
+            />
+            <MdMenuItem
+              v-if="showLocalUploadBtn"
+              :icon="LuUpload"
+              :label="t('common.upload')"
+              @select="triggerUpload"
+            />
+
+            <template v-if="showViewMode">
+              <div
+                v-if="hasFilterSheet || showRefresh || showLocalUploadBtn"
+                class="my-1 border-t border-outline-variant/60 pt-1"
+                role="separator"
+              />
+              <div class="text-label-small px-3 py-1 text-on-surface-variant">
+                {{ t('domainUi.viewMode') }}
+              </div>
+              <MdMenuItem
+                :icon="LuLayoutGrid"
+                :label="t('domainUi.viewGrid')"
+                :selected="effectiveViewMode === 'grid'"
+                @select="selectViewMode('grid')"
+              />
+              <MdMenuItem
+                :icon="LuList"
+                :label="t('domainUi.viewList')"
+                :selected="effectiveViewMode === 'list'"
+                @select="selectViewMode('list')"
+              />
+            </template>
+          </MdMenu>
+          <MdBadge
+            v-if="activeFilterCount > 0"
+            :value="activeFilterCount"
+            :max="9"
+            tone="primary"
+            class="pointer-events-none absolute -top-0.5 -right-0.5"
+          />
+        </span>
         <slot name="header-trailing" />
       </div>
     </header>
@@ -502,7 +573,7 @@ defineExpose({
 
     <div v-else-if="loading" aria-busy="true">
       <template v-if="showSkeleton">
-        <div v-if="skeletonMode === 'list'" class="space-y-2.5">
+        <div v-if="effectiveSkeletonMode === 'list'" class="space-y-2.5">
           <MdSkeleton
             v-for="idx in Math.min(skeletonCount, 10)"
             :key="`list-sk-${idx}`"

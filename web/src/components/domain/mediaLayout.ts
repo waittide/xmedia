@@ -1,10 +1,61 @@
-import type { Component } from 'vue'
+import { computed, reactive, toValue, type Component, type MaybeRefOrGetter, type WritableComputedRef } from 'vue'
 import { LuBookOpen, LuFilm, LuImage, LuMusic } from 'vue-icons-plus/lu'
 import type { MediaKind } from '@/types/api'
 
 export type MediaItemCardAspect = 'poster' | 'square' | 'video'
 export type MediaItemCardLayout = 'vertical' | 'horizontal'
 export type MediaItemCoverStyle = 'plain' | 'book' | 'album'
+export type LibraryViewMode = 'grid' | 'list'
+
+const LIBRARY_VIEW_MODE_STORAGE_KEY = 'xmedia.library_view_mode'
+
+function loadStoredViewModes(): Partial<Record<MediaKind, LibraryViewMode>> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(LIBRARY_VIEW_MODE_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const out: Partial<Record<MediaKind, LibraryViewMode>> = {}
+    for (const k of ['book', 'comic', 'music', 'video'] as const) {
+      if (parsed[k] === 'grid' || parsed[k] === 'list') {
+        out[k] = parsed[k]
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+const storedViewModes = reactive<Partial<Record<MediaKind, LibraryViewMode>>>(
+  loadStoredViewModes(),
+)
+
+function persistStoredViewModes(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(LIBRARY_VIEW_MODE_STORAGE_KEY, JSON.stringify(storedViewModes))
+  } catch {
+    // Ignore storage quota or private-mode failures
+  }
+}
+
+export function useLibraryViewMode(
+  domain: MaybeRefOrGetter<MediaKind>,
+): WritableComputedRef<LibraryViewMode> {
+  return computed<LibraryViewMode>({
+    get: () => storedViewModes[toValue(domain)] ?? 'grid',
+    set: (next) => {
+      const normalized: LibraryViewMode = next === 'list' ? 'list' : 'grid'
+      storedViewModes[toValue(domain)] = normalized
+      persistStoredViewModes()
+    },
+  })
+}
+
+export function mediaListClass(): string {
+  return 'grid grid-cols-1 gap-2 sm:gap-2.5'
+}
 
 export function resolveDomainAspect(
   domain: MediaKind,

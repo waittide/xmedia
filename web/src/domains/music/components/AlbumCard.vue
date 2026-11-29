@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { LuDisc3, LuPlay } from 'vue-icons-plus/lu'
+import type { MediaItemCardLayout } from '@/components/domain'
 import { MdIconButton, MediaCoverImage } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildCoverUrl } from '../api'
@@ -9,9 +10,15 @@ import { useMusicI18n as useI18n } from '../i18n'
 import { usePlayerStore } from '../player'
 import type { AlbumDto } from '../types'
 
-const props = defineProps<{
-  album: AlbumDto
-}>()
+const props = withDefaults(
+  defineProps<{
+    album: AlbumDto
+    layout?: MediaItemCardLayout
+  }>(),
+  {
+    layout: 'vertical',
+  },
+)
 
 const { t } = useI18n()
 const playerStore = usePlayerStore()
@@ -50,7 +57,61 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
 </script>
 
 <template>
-  <article class="group relative flex flex-col text-on-surface">
+  <article
+    v-if="layout === 'horizontal'"
+    class="group relative flex items-center gap-3 rounded-corner-md bg-surface-container-low p-2.5 text-on-surface transition-colors duration-150 ease-standard hover:bg-surface-container"
+  >
+    <div class="album-shadow relative h-14 w-14 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high">
+      <MediaCoverImage
+        :src="coverSrc"
+        :alt="album.title"
+        aspect-class="aspect-square h-full w-full"
+        rounded="rounded-corner-sm"
+        bg-class="bg-surface-container-high"
+        :fallback-icon="LuDisc3"
+        fallback-icon-class="h-6 w-6 text-on-surface-variant/50"
+      />
+    </div>
+
+    <div class="min-w-0 flex-1">
+      <RouterLink
+        :to="albumTo"
+        class="block outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+      >
+        <h3
+          class="text-title-small truncate text-on-surface transition-colors duration-150 group-hover:text-primary"
+          :title="album.title"
+        >
+          {{ album.title }}
+        </h3>
+      </RouterLink>
+      <div class="text-body-small mt-0.5 flex items-center gap-1.5 text-on-surface-variant">
+        <RouterLink
+          :to="artistTo"
+          class="relative z-10 min-w-0 truncate hover:text-primary hover:underline"
+        >
+          {{ album.album_artist_name }}
+        </RouterLink>
+        <span v-if="album.year" class="shrink-0 tabular-nums">· {{ album.year }}</span>
+      </div>
+    </div>
+
+    <div class="relative z-10 shrink-0">
+      <MdIconButton
+        size="sm"
+        variant="tonal"
+        :loading="playingLoading"
+        :disabled="playingLoading"
+        :title="t('common.playAll')"
+        :aria-label="t('common.playAll')"
+        @click="quickPlayAlbum"
+      >
+        <LuPlay class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+      </MdIconButton>
+    </div>
+  </article>
+
+  <article v-else class="group relative flex flex-col text-on-surface">
     <div class="album-shadow relative overflow-hidden rounded-corner-md bg-surface-container-high">
       <MediaCoverImage
         :src="coverSrc"

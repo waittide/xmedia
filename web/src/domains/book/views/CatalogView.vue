@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCompass,
   LuTag,
-  LuUpload,
   LuUser,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate } from '@/components/domain'
+import { DomainLibraryTemplate, useLibraryViewMode } from '@/components/domain'
 import {
   MdButton,
   MdChip,
@@ -17,14 +16,11 @@ import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalo
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { useCatalogStore } from '@/domains/book/store'
-import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
-const authStore = useAuthStore()
 const catalogStore = useCatalogStore()
-
-const templateRef = ref<InstanceType<typeof DomainLibraryTemplate> | null>(null)
+const viewMode = useLibraryViewMode('book')
 
 const {
   activeView,
@@ -72,15 +68,11 @@ const hasToolbarChips = computed(
     catalogStore.filterTags.length > 0,
 )
 
-function triggerUpload(): void {
-  templateRef.value?.triggerUpload()
-}
 </script>
 
 <template>
   <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
-      ref="templateRef"
       domain="book"
       :title="t('catalog.title')"
       :count="headerCount"
@@ -90,6 +82,7 @@ function triggerUpload(): void {
       :search-query="searchInput"
       show-search
       show-refresh
+      :show-view-mode="isShowingBooksGrid"
       :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
@@ -202,14 +195,6 @@ function triggerUpload(): void {
         >
           {{ globalT('nav.explore') }}
         </MdButton>
-        <MdButton
-          v-if="authStore.isAdmin"
-          variant="filled"
-          :icon="LuUpload"
-          @click="triggerUpload"
-        >
-          {{ t('catalog.uploadBooks') }}
-        </MdButton>
       </template>
 
       <div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
@@ -237,6 +222,7 @@ function triggerUpload(): void {
       <BookCatalogBooksGrid
         v-else
         :books="catalogStore.books"
+        :view-mode="viewMode"
         @mutated="handleCardMutated"
       />
     </DomainLibraryTemplate>
