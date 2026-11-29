@@ -198,6 +198,9 @@ const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSum
           availability: state?.availability ?? 'ok',
           blocked: state?.blocked ?? false,
         },
+        to: trackedId
+          ? itemRoute({ scope: 'local', domain: 'book', id: trackedId })
+          : itemRoute(ref),
         playTo: trackedId
           ? playRoute({ scope: 'local', domain: 'book', id: trackedId })
           : playRoute(ref),
@@ -232,6 +235,40 @@ function findRawItem(vm: MediaItemVM): AggregatedSearchItemDto | null {
   return itemsByKey.value.get(itemNaturalKey(vm.ref.sourceId, vm.ref.ref)) ?? null
 }
 
+function handleOpenDetail(vm: MediaItemVM): void {
+  if (vm.ref.scope === 'local') return
+  const trackedId = resolveTrackedBookId(vm.ref.sourceId, vm.ref.ref)
+  if (trackedId) {
+    return
+  }
+  const raw = findRawItem(vm)
+  if (raw) {
+    setOnlineBookReaderContext({
+      sourceId: raw.source_id,
+      sourceName: raw.source_name,
+      name: raw.book.name,
+      author: raw.book.author,
+      bookUrl: raw.book.book_url,
+      tocUrl: '',
+      coverUrl: raw.book.cover_url,
+      intro: raw.book.intro,
+      currentChapterIndex: 0,
+    })
+  } else {
+    setOnlineBookReaderContext({
+      sourceId: vm.ref.sourceId,
+      sourceName: vm.badge?.source ?? '',
+      name: vm.title,
+      author: vm.ref.hints?.author ?? '',
+      bookUrl: vm.ref.ref,
+      tocUrl: vm.ref.hints?.extra?.toc ?? '',
+      coverUrl: vm.cover ?? null,
+      intro: null,
+      currentChapterIndex: 0,
+    })
+  }
+}
+
 function handleOpenReader(vm: MediaItemVM): void {
   if (vm.ref.scope === 'local') return
   const trackedId = resolveTrackedBookId(vm.ref.sourceId, vm.ref.ref)
@@ -250,6 +287,18 @@ function handleOpenReader(vm: MediaItemVM): void {
       tocUrl: '',
       coverUrl: raw.book.cover_url,
       intro: raw.book.intro,
+      currentChapterIndex: 0,
+    })
+  } else {
+    setOnlineBookReaderContext({
+      sourceId: vm.ref.sourceId,
+      sourceName: vm.badge?.source ?? '',
+      name: vm.title,
+      author: vm.ref.hints?.author ?? '',
+      bookUrl: vm.ref.ref,
+      tocUrl: vm.ref.hints?.extra?.toc ?? '',
+      coverUrl: vm.cover ?? null,
+      intro: null,
       currentChapterIndex: 0,
     })
   }
@@ -415,7 +464,7 @@ defineExpose({
       @retry-browse="searchState.retryBrowse()"
       @retry-search="searchState.retrySearch()"
       @load-more="searchState.loadMore()"
-      @select-item="handleOpenReader"
+      @select-item="handleOpenDetail"
       @update-filter="searchState.setFilterValue"
       @reset-filters="searchState.resetFilters()"
       @apply-filters="searchState.applyFilters()"

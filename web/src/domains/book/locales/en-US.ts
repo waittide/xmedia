@@ -197,6 +197,10 @@ export default {
     closeBackgroundBtn: 'Hide',
     closeBtn: 'Close',
     startDownloadBtn: 'Download',
+    latestChapter: 'Latest Chapter',
+    orderAsc: 'Ascending',
+    orderDesc: 'Descending',
+    volumeBadge: 'Vol',
   },
   detail: {
     back: 'Back',

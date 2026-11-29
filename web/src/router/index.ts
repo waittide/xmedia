@@ -155,16 +155,7 @@ export const router = createRouter({
         {
           path: 'book/item/online',
           name: 'book-online-detail',
-          redirect: (to) => {
-            const query: LocationQueryRaw = {}
-            for (const key of ['source', 'ref', 'toc', 'chapter', 'title', 'author', 'cover'] as const) {
-              const val = firstQueryString(to.query, [key])
-              if (val) query[key] = val
-            }
-            return Object.keys(query).length > 0
-              ? { path: '/book/play/online', query }
-              : { path: '/book/play/online' }
-          },
+          component: () => import('@/domains/book/views/OnlineBookDetailView.vue'),
           meta: { domain: 'book' as MediaKind },
         },
         {

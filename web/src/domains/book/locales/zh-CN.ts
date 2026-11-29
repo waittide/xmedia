@@ -197,6 +197,10 @@ export default {
     closeBackgroundBtn: '后台',
     closeBtn: '关闭',
     startDownloadBtn: '下载',
+    latestChapter: '最新章节',
+    orderAsc: '正序',
+    orderDesc: '倒序',
+    volumeBadge: '卷',
   },
   detail: {
     back: '返回',
