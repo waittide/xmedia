@@ -29,6 +29,21 @@ fn val_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> O
     None
 }
 
+fn effective_http_base<'a>(candidate: &'a str, fallback: &'a str) -> &'a str {
+    let trimmed = candidate.trim();
+    if trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        || trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        trimmed
+    } else {
+        fallback
+    }
+}
+
 fn book_ctx_json(ctx: &BookJsContext) -> serde_json::Value {
     serde_json::json!({
         "name": ctx.name,
@@ -239,13 +254,14 @@ pub(crate) fn fetch_book_info_v2_sync(
         .and_then(|o| val_str(o, &["author"]))
         .or_else(|| fallback_hint.map(|h| h.author.clone()))
         .unwrap_or_default();
+    let base = effective_http_base(book_url, &manifest.base_url);
     let toc_url = obj
         .and_then(|o| val_str(o, &["tocUrl", "toc_url"]))
-        .map(|u| resolve_relative_url(&u, book_url))
+        .map(|u| resolve_relative_url(&u, base))
         .unwrap_or_else(|| book_url.to_string());
     let cover_url = obj
         .and_then(|o| val_str(o, &["coverUrl", "cover_url"]))
-        .map(|u| resolve_relative_url(&u, book_url))
+        .map(|u| resolve_relative_url(&u, base))
         .or_else(|| fallback_hint.and_then(|h| h.cover_url.clone()));
     let intro = obj
         .and_then(|o| val_str(o, &["intro", "description"]))
@@ -304,6 +320,7 @@ pub(crate) fn fetch_toc_v2_sync(
             .and_then(|v| v.as_array()),
         _ => None,
     };
+    let base = effective_http_base(toc_url, &manifest.base_url);
     let mut chapters = Vec::new();
     if let Some(items) = arr {
         for item in items {
@@ -322,7 +339,7 @@ pub(crate) fn fetch_toc_v2_sync(
             let resolved = if raw_url.is_empty() {
                 String::new()
             } else {
-                resolve_relative_url(&raw_url, toc_url)
+                resolve_relative_url(&raw_url, base)
             };
             chapters.push(OnlineChapterItem {
                 index: chapters.len(),

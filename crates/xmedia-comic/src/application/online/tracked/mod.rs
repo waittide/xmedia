@@ -9,7 +9,7 @@ use xmedia_core::application::ports::SystemEvent;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::{Library, MediaKind};
 use xmedia_core::domain::user::User;
-use xmedia_source::http::{HttpClientConfig, resolve_literal_http_url};
+use xmedia_source::http::{HttpClientConfig, resolve_literal_http_url, resolve_plugin_item_ref};
 use xmedia_source::proxy::{DEFAULT_IMAGE_PROXY_TIMEOUT_SECS, fetch_image};
 
 pub use cache::ComicCacheReportDto;
@@ -85,13 +85,13 @@ impl ComicOnlineService {
         )
         .map_err(DomainError::Validation)?;
 
-        let clean_comic_url = resolve_literal_http_url(&input.comic_url, Some(&parsed.source_url))?;
+        let clean_comic_url = resolve_plugin_item_ref(&input.comic_url, Some(&parsed.source_url))?;
         let clean_input_toc = input
             .toc_url
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|u| resolve_literal_http_url(u, Some(&parsed.source_url)))
+            .map(|u| resolve_plugin_item_ref(u, Some(&parsed.source_url)))
             .transpose()?;
         let clean_input_cover = input
             .cover_url
@@ -196,7 +196,7 @@ impl ComicOnlineService {
                 ),
             };
 
-        let clean_toc_url = resolve_literal_http_url(&toc_url, Some(&parsed.source_url))
+        let clean_toc_url = resolve_plugin_item_ref(&toc_url, Some(&parsed.source_url))
             .unwrap_or_else(|_| clean_comic_url.clone());
 
         if toc_items.is_empty() {

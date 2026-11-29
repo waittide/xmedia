@@ -29,7 +29,7 @@ impl VideoOnlineService {
         self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
             .await
             .map_err(DomainError::Validation)?;
-        let clean_play_url = xmedia_source::http::resolve_literal_http_url(
+        let clean_play_url = xmedia_source::http::resolve_plugin_item_ref(
             play_url,
             Some(parsed.effective_source_url()),
         )?;

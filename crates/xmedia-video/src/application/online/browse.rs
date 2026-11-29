@@ -405,7 +405,7 @@ impl VideoOnlineService {
             .map_err(DomainError::Validation)?;
         let clean_detail_url =
             if let Some(raw_detail) = detail_url.map(str::trim).filter(|s| !s.is_empty()) {
-                Some(xmedia_source::http::resolve_literal_http_url(
+                Some(xmedia_source::http::resolve_plugin_item_ref(
                     raw_detail,
                     Some(parsed.effective_source_url()),
                 )?)

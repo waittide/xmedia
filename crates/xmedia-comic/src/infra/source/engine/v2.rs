@@ -30,6 +30,21 @@ fn val_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> O
     None
 }
 
+fn effective_http_base<'a>(candidate: &'a str, fallback: &'a str) -> &'a str {
+    let trimmed = candidate.trim();
+    if trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        || trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        trimmed
+    } else {
+        fallback
+    }
+}
+
 fn comic_ctx_json(ctx: &ComicJsContext) -> serde_json::Value {
     serde_json::json!({
         "title": ctx.name,
@@ -241,13 +256,14 @@ impl ComicSourceEngine {
             .and_then(|o| val_str(o, &["author"]))
             .or_else(|| fallback_hint.map(|h| h.author.clone()))
             .unwrap_or_default();
+        let base = effective_http_base(comic_url, &manifest.base_url);
         let toc_url = obj
             .and_then(|o| val_str(o, &["tocUrl", "toc_url"]))
-            .map(|u| resolve_relative_url(&u, comic_url))
+            .map(|u| resolve_relative_url(&u, base))
             .unwrap_or_else(|| comic_url.to_string());
         let cover_url = obj
             .and_then(|o| val_str(o, &["coverUrl", "cover_url"]))
-            .map(|u| resolve_relative_url(&u, comic_url))
+            .map(|u| resolve_relative_url(&u, base))
             .or_else(|| fallback_hint.and_then(|h| h.cover_url.clone()));
         let intro = obj
             .and_then(|o| val_str(o, &["intro", "description"]))
@@ -311,6 +327,7 @@ impl ComicSourceEngine {
                 .and_then(|v| v.as_array()),
             _ => None,
         };
+        let base = effective_http_base(toc_url, &manifest.base_url);
         let mut chapters = Vec::new();
         if let Some(items) = arr {
             for item in items {
@@ -330,7 +347,7 @@ impl ComicSourceEngine {
                 let resolved = if raw_url.is_empty() {
                     String::new()
                 } else {
-                    resolve_relative_url(&raw_url, toc_url)
+                    resolve_relative_url(&raw_url, base)
                 };
                 chapters.push(OnlineComicChapter {
                     index: chapters.len(),
@@ -391,6 +408,7 @@ impl ComicSourceEngine {
                 .and_then(|v| v.as_array()),
             _ => None,
         };
+        let base = effective_http_base(chapter_url, &manifest.base_url);
         let mut pages = Vec::new();
         if let Some(items) = arr {
             for item in items {
@@ -402,7 +420,7 @@ impl ComicSourceEngine {
                     _ => None,
                 };
                 if let Some(u) = raw {
-                    pages.push(resolve_relative_url(&u, chapter_url));
+                    pages.push(resolve_relative_url(&u, base));
                 }
             }
         }

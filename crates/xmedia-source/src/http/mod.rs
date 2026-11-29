@@ -27,7 +27,8 @@ pub use ssrf::{
     validate_target_url_async, validate_target_url_static,
 };
 pub use template::{
-    resolve_literal_http_url, split_legado_url_and_raw_options, url_encode_component,
+    resolve_literal_http_url, resolve_plugin_item_ref, split_legado_url_and_raw_options,
+    url_encode_component,
 };
 pub use url_cookie::{
     HttpClientConfig, HttpFetchResult, LegadoUrlOptions, ParsedLegadoUrl, merge_cookie_string,

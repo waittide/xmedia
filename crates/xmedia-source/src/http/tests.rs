@@ -519,6 +519,27 @@ fn literal_http_url_rejects_options_and_data_urls() {
 }
 
 #[test]
+fn plugin_item_ref_allows_data_uri_and_opaque_payloads() {
+    use super::resolve_plugin_item_ref;
+
+    let data_ref = "data:application/json,%7B%22book_id%22%3A%221001%22%7D";
+    assert_eq!(
+        resolve_plugin_item_ref(data_ref, Some("https://example.com")).unwrap(),
+        data_ref
+    );
+    assert_eq!(
+        resolve_plugin_item_ref("{\"book_id\":\"1001\"}", Some("https://example.com")).unwrap(),
+        "{\"book_id\":\"1001\"}"
+    );
+    assert_eq!(
+        resolve_plugin_item_ref("/book/42", Some("https://example.com/sub/")).unwrap(),
+        "https://example.com/book/42"
+    );
+    assert!(resolve_plugin_item_ref("   ", Some("https://example.com")).is_err());
+    assert!(resolve_plugin_item_ref("https://example.com/\n1", None).is_err());
+}
+
+#[test]
 fn legado_http_client_fetch_with_timeout_reports_body_timeout_on_chunked_stall() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();

@@ -486,8 +486,13 @@ async fn video_caller_url_guards_chunked_partial_hls_and_utf16_comment_proxy_e2e
         domain: "video",
         baseUrl: "https://video-guard.example",
         async search() { return []; },
-        async getDetail() { return { id: "1", title: "T", playGroups: [] }; },
-        async getPlayInfo(ctx, { playUrl }) { return playUrl; }
+        async getDetail(ctx, { detailUrl }) { return { id: "1", title: detailUrl || "T", playGroups: [] }; },
+        async getPlayInfo(ctx, { playUrl }) {
+            if (playUrl.startsWith("data:application/json,")) {
+                return "https://video-guard.example/resolved.m3u8";
+            }
+            return playUrl;
+        }
     });"#;
     let (st_imp, imp_res) = post_json(
         &app,
@@ -499,36 +504,54 @@ async fn video_caller_url_guards_chunked_partial_hls_and_utf16_comment_proxy_e2e
     assert_eq!(st_imp, StatusCode::OK);
     let sid = imp_res["sources"][0]["id"].as_str().unwrap().to_string();
 
-    for bad_url in [
+    let data_ref = "data:application/json,%7B%22vod_id%22%3A1%7D";
+    let (st_data_detail, _) = post_json(
+        &app,
+        "/api/v1/video/online/detail",
+        &member_tok,
+        serde_json::json!({ "source_id": sid, "detail_url": data_ref }),
+    )
+    .await;
+    assert_eq!(st_data_detail, StatusCode::OK);
+
+    let (st_data_play, _) = post_json(
+        &app,
+        "/api/v1/video/online/play",
+        &member_tok,
+        serde_json::json!({ "source_id": sid, "play_url": data_ref }),
+    )
+    .await;
+    assert_eq!(st_data_play, StatusCode::OK);
+
+    // Final resolved media stream URLs must still reject non-HTTP(S) schemes and injected options.
+    for bad_stream_url in [
         "https://video-guard.example/v/1,{\"method\":\"POST\",\"headers\":{\"X-Evil\":\"1\"}}",
         "data:text/html,<h1>evil</h1>",
+        "   ",
+        "https://video-guard.example/v/\n1",
     ] {
-        let (st_d, _) = post_json(
-            &app,
-            "/api/v1/video/online/detail",
-            &member_tok,
-            serde_json::json!({ "source_id": sid, "detail_url": bad_url }),
-        )
-        .await;
-        assert_eq!(
-            st_d,
-            StatusCode::BAD_REQUEST,
-            "expected 400 on detail for {bad_url}"
-        );
-
         let (st_p, _) = post_json(
             &app,
             "/api/v1/video/online/play",
             &member_tok,
-            serde_json::json!({ "source_id": sid, "play_url": bad_url }),
+            serde_json::json!({ "source_id": sid, "play_url": bad_stream_url }),
         )
         .await;
         assert_eq!(
             st_p,
             StatusCode::BAD_REQUEST,
-            "expected 400 on play for {bad_url}"
+            "expected 400 on play for {bad_stream_url:?}"
         );
     }
+
+    let (st_bad_detail, _) = post_json(
+        &app,
+        "/api/v1/video/online/detail",
+        &member_tok,
+        serde_json::json!({ "source_id": sid, "detail_url": "https://video-guard.example/v/\n1" }),
+    )
+    .await;
+    assert_eq!(st_bad_detail, StatusCode::BAD_REQUEST);
 
     let full_playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.0,\nsegment_0001_very_long_url.ts\n#EXTINF:5.0,\nsegment_0002.ts\n#EXT-X-ENDLIST\n";
     let origin_app = Router::new()

@@ -895,7 +895,7 @@ async fn online_search_enforces_source_concurrent_rate_throttling() {
 }
 
 #[tokio::test]
-async fn caller_supplied_comic_urls_reject_legado_options_and_data_urls_with_400() {
+async fn caller_supplied_comic_refs_allow_data_uri_and_reject_control_chars_with_400() {
     let h = setup_test_harness(true).await;
     let plugin_code = r#"export default definePlugin({
         id: "guard.comic.source",
@@ -904,8 +904,9 @@ async fn caller_supplied_comic_urls_reject_legado_options_and_data_urls_with_400
         domain: "comic",
         baseUrl: "https://comic-guard.example",
         async search() { return []; },
-        async getChapters() { return []; },
-        async getPages() { return []; }
+        async getDetail(ctx, { comicUrl }) { return { title: "C", tocUrl: comicUrl }; },
+        async getChapters(ctx, { tocUrl }) { return [{ title: "Ch1", url: tocUrl }]; },
+        async getPages() { return ["https://comic-guard.example/p/1.jpg"]; }
     });"#;
     let (st_imp, b_imp) = json_request(
         &h.app,
@@ -919,29 +920,45 @@ async fn caller_supplied_comic_urls_reject_legado_options_and_data_urls_with_400
     let imp_val: serde_json::Value = serde_json::from_slice(&b_imp).unwrap();
     let sid = imp_val["sources"][0]["id"].as_str().unwrap().to_string();
 
-    for bad_url in [
-        "https://comic-guard.example/c/1,{\"method\":\"POST\",\"headers\":{\"X-Evil\":\"1\"}}",
-        "data:text/html,<h1>evil</h1>",
+    let data_ref = "data:application/json,%7B%22comic_id%22%3A%22101%22%7D";
+    for (uri, payload) in [
+        (
+            "/api/v1/comic/online/detail",
+            serde_json::json!({ "source_id": sid, "comic_url": data_ref }),
+        ),
+        (
+            "/api/v1/comic/online/chapters",
+            serde_json::json!({ "source_id": sid, "toc_url": data_ref }),
+        ),
+        (
+            "/api/v1/comic/online/pages",
+            serde_json::json!({ "source_id": sid, "chapter_url": data_ref }),
+        ),
     ] {
+        let (st, _) = json_request(&h.app, "POST", uri, &h.member_token, Some(payload)).await;
+        assert_eq!(st, StatusCode::OK, "expected 200 on {uri} for {data_ref}");
+    }
+
+    for bad_ref in ["   ", "https://comic-guard.example/c/\n1"] {
         for (uri, payload) in [
             (
                 "/api/v1/comic/online/detail",
-                serde_json::json!({ "source_id": sid, "comic_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "comic_url": bad_ref }),
             ),
             (
                 "/api/v1/comic/online/chapters",
-                serde_json::json!({ "source_id": sid, "toc_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "toc_url": bad_ref }),
             ),
             (
                 "/api/v1/comic/online/pages",
-                serde_json::json!({ "source_id": sid, "chapter_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "chapter_url": bad_ref }),
             ),
         ] {
             let (st, _) = json_request(&h.app, "POST", uri, &h.member_token, Some(payload)).await;
             assert_eq!(
                 st,
                 StatusCode::BAD_REQUEST,
-                "expected 400 on {uri} for {bad_url}"
+                "expected 400 on {uri} for {bad_ref:?}"
             );
         }
     }

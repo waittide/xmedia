@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use xmedia_source::http::{build_sanitized_headers, resolve_relative_url};
+use xmedia_source::http::{
+    build_sanitized_headers, resolve_literal_http_url, resolve_relative_url,
+};
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
     PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
@@ -291,7 +293,9 @@ impl VideoSourceEngine {
                 out.diagnostics.clone(),
             )
         })?;
-        let base = detail_url.unwrap_or(&manifest.base_url);
+        let base = detail_url
+            .filter(|u| is_http_url(u))
+            .unwrap_or(&manifest.base_url);
         let id = val_str(obj, &["id", "vodId", "vod_id"])
             .or_else(|| video_id.map(ToString::to_string))
             .unwrap_or_default();
@@ -377,16 +381,14 @@ impl VideoSourceEngine {
         let resolved_input = resolve_relative_url(play_url.trim(), base_url);
 
         if !manifest.has_stream {
-            if !is_http_url(&resolved_input) {
-                return Err(SourceCallError::new(
-                    "未能解析出有效的 HTTP(S) 视频流地址",
-                    Default::default(),
-                ));
-            }
-            let stype = infer_stream_type(&resolved_input).to_string();
+            let clean_stream =
+                resolve_literal_http_url(&resolved_input, Some(base_url)).map_err(|_| {
+                    SourceCallError::new("未能解析出有效的 HTTP(S) 视频流地址", Default::default())
+                })?;
+            let stype = infer_stream_type(&clean_stream).to_string();
             return Ok(SourceCallOutput {
                 data: OnlineVideoPlayResult {
-                    stream_url: resolved_input,
+                    stream_url: clean_stream,
                     proxy_stream_url: String::new(),
                     stream_type: stype,
                     headers_applied,
@@ -442,13 +444,12 @@ impl VideoSourceEngine {
             _ => (String::new(), None, Vec::new()),
         };
 
-        let final_stream = resolve_relative_url(&raw_stream, base_url);
-        if !is_http_url(&final_stream) {
-            return Err(SourceCallError::new(
+        let final_stream = resolve_literal_http_url(&raw_stream, Some(base_url)).map_err(|_| {
+            SourceCallError::new(
                 "未能解析出有效的 HTTP(S) 视频流地址",
-                out.diagnostics,
-            ));
-        }
+                out.diagnostics.clone(),
+            )
+        })?;
         let stream_type = stype_opt.unwrap_or_else(|| infer_stream_type(&final_stream).to_string());
 
         Ok(SourceCallOutput {

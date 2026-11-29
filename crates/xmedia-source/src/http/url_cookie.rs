@@ -166,9 +166,16 @@ pub fn try_resolve_data_url(parsed: &ParsedLegadoUrl) -> Option<Result<HttpFetch
 pub fn resolve_relative_url(raw_url: &str, base_url: &str) -> String {
     let trimmed = raw_url.trim();
     if trimmed.is_empty()
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("data:")
+        || trimmed
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        || trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        || trimmed
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+        || trimmed.starts_with('{')
     {
         return trimmed.to_string();
     }

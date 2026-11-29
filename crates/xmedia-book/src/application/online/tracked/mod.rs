@@ -71,9 +71,9 @@ impl BookOnlineService {
             .sources
             .load_source_for_actor(actor, input.source_id)
             .await?;
-        input.book_url = Self::validate_caller_http_url(&input.book_url, &src.raw_source)?;
+        input.book_url = Self::validate_caller_item_ref(&input.book_url, &src.raw_source)?;
         if !input.toc_url.trim().is_empty() {
-            input.toc_url = Self::validate_caller_http_url(&input.toc_url, &src.raw_source)?;
+            input.toc_url = Self::validate_caller_item_ref(&input.toc_url, &src.raw_source)?;
         }
         if let Some(ref cover_url) = input.cover_url
             && !cover_url.trim().is_empty()

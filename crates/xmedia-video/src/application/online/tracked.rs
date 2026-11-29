@@ -469,7 +469,7 @@ impl VideoOnlineService {
             .await
             .map_err(DomainError::Validation)?;
 
-        let clean_play_url = xmedia_source::http::resolve_literal_http_url(
+        let clean_play_url = xmedia_source::http::resolve_plugin_item_ref(
             &info.play_url,
             Some(parsed.effective_source_url()),
         )?;

@@ -273,6 +273,14 @@ impl BookOnlineService {
         xmedia_source::http::resolve_literal_http_url(raw, base.as_deref())
     }
 
+    pub(super) fn validate_caller_item_ref(raw: &str, raw_source: &str) -> DomainResult<String> {
+        let base =
+            <BookPluginSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(raw_source)
+                .ok()
+                .map(|s| s.manifest.base_url);
+        xmedia_source::http::resolve_plugin_item_ref(raw, base.as_deref())
+    }
+
     pub async fn fetch_book_info(
         &self,
         actor: &User,
@@ -281,13 +289,13 @@ impl BookOnlineService {
         fallback_hint: Option<BookJsContext>,
     ) -> DomainResult<OnlineBookDetailResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_book_url = Self::validate_caller_http_url(book_url, &rec.raw_source)?;
+        let clean_book_url = Self::validate_caller_item_ref(book_url, &rec.raw_source)?;
         if let Some(ref hint) = fallback_hint {
             if !hint.book_url.trim().is_empty() {
-                Self::validate_caller_http_url(&hint.book_url, &rec.raw_source)?;
+                Self::validate_caller_item_ref(&hint.book_url, &rec.raw_source)?;
             }
             if !hint.toc_url.trim().is_empty() {
-                Self::validate_caller_http_url(&hint.toc_url, &rec.raw_source)?;
+                Self::validate_caller_item_ref(&hint.toc_url, &rec.raw_source)?;
             }
         }
         self.fetch_book_info_internal(rec, &clean_book_url, fallback_hint, actor.role.is_admin())
@@ -382,12 +390,12 @@ impl BookOnlineService {
         book_ctx: BookJsContext,
     ) -> DomainResult<OnlineTocResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_toc_url = Self::validate_caller_http_url(toc_url, &rec.raw_source)?;
+        let clean_toc_url = Self::validate_caller_item_ref(toc_url, &rec.raw_source)?;
         if !book_ctx.book_url.trim().is_empty() {
-            Self::validate_caller_http_url(&book_ctx.book_url, &rec.raw_source)?;
+            Self::validate_caller_item_ref(&book_ctx.book_url, &rec.raw_source)?;
         }
         if !book_ctx.toc_url.trim().is_empty() {
-            Self::validate_caller_http_url(&book_ctx.toc_url, &rec.raw_source)?;
+            Self::validate_caller_item_ref(&book_ctx.toc_url, &rec.raw_source)?;
         }
         self.fetch_toc_internal(rec, &clean_toc_url, book_ctx, actor.role.is_admin())
             .await
@@ -517,15 +525,15 @@ impl BookOnlineService {
         force_refresh: bool,
     ) -> DomainResult<OnlineContentResponseDto> {
         let rec = self.sources.load_source_for_actor(actor, source_id).await?;
-        let clean_chapter_url = Self::validate_caller_http_url(chapter_url, &rec.raw_source)?;
+        let clean_chapter_url = Self::validate_caller_item_ref(chapter_url, &rec.raw_source)?;
         if !book_ctx.book_url.trim().is_empty() {
-            Self::validate_caller_http_url(&book_ctx.book_url, &rec.raw_source)?;
+            Self::validate_caller_item_ref(&book_ctx.book_url, &rec.raw_source)?;
         }
         if !book_ctx.toc_url.trim().is_empty() {
-            Self::validate_caller_http_url(&book_ctx.toc_url, &rec.raw_source)?;
+            Self::validate_caller_item_ref(&book_ctx.toc_url, &rec.raw_source)?;
         }
         if !chapter_ctx.url.trim().is_empty() {
-            Self::validate_caller_http_url(&chapter_ctx.url, &rec.raw_source)?;
+            Self::validate_caller_item_ref(&chapter_ctx.url, &rec.raw_source)?;
         }
         self.fetch_chapter_content_internal(
             rec,

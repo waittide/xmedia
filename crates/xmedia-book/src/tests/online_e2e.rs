@@ -1242,9 +1242,9 @@ export default definePlugin({
   domain: "book",
   baseUrl: "https://book-guard.example",
   async search() { return []; },
-  async getBookInfo() { return { name: "B", tocUrl: "https://book-guard.example/toc/1" }; },
-  async getToc() { return []; },
-  async getChapterContent() { return "txt"; }
+  async getBookInfo(ctx, { bookUrl }) { return { name: "B", tocUrl: bookUrl }; },
+  async getToc(ctx, { tocUrl }) { return [{ title: "Ch1", url: tocUrl }]; },
+  async getChapterContent(ctx, { chapterUrl }) { return "txt:" + chapterUrl; }
 });
 "#;
     let imp_res = app
@@ -1266,30 +1266,65 @@ export default definePlugin({
     let imp_body: serde_json::Value =
         serde_json::from_slice(&to_bytes(imp_res.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     let sid = imp_body["sources"][0]["id"].as_str().unwrap().to_string();
-    for bad_url in [
-        "https://book-guard.example/b/1,{\"method\":\"POST\",\"headers\":{\"X-Evil\":\"1\"}}",
-        "data:text/html,<h1>evil</h1>",
+
+    // Opaque / data-URI item references must pass through to Plugin v2 methods without interception.
+    let data_ref = "data:application/json,%7B%22book_id%22%3A%221001%22%7D";
+    for (uri, payload) in [
+        (
+            "/api/v1/book/online/book-info",
+            serde_json::json!({ "source_id": sid, "book_url": data_ref }),
+        ),
+        (
+            "/api/v1/book/online/toc",
+            serde_json::json!({ "source_id": sid, "toc_url": data_ref }),
+        ),
+        (
+            "/api/v1/book/online/content",
+            serde_json::json!({ "source_id": sid, "chapter_url": data_ref }),
+        ),
     ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {}", admin.token))
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::OK,
+            "expected 200 on {uri} for {data_ref}"
+        );
+    }
+
+    // Empty or control-char item refs and non-HTTP cover URLs must still be rejected with 400.
+    for bad_ref in ["   ", "https://book-guard.example/b/\n1"] {
         for (uri, payload) in [
             (
                 "/api/v1/book/online/book-info",
-                serde_json::json!({ "source_id": sid, "book_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "book_url": bad_ref }),
             ),
             (
                 "/api/v1/book/online/toc",
-                serde_json::json!({ "source_id": sid, "toc_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "toc_url": bad_ref }),
             ),
             (
                 "/api/v1/book/online/content",
-                serde_json::json!({ "source_id": sid, "chapter_url": bad_url }),
+                serde_json::json!({ "source_id": sid, "chapter_url": bad_ref }),
             ),
             (
                 "/api/v1/book/online/downloads",
                 serde_json::json!({
                     "source_id": sid,
                     "book_name": "Evil",
-                    "book_url": bad_url,
-                    "toc_url": "https://book-guard.example/toc/1",
+                    "book_url": bad_ref,
+                    "toc_url": data_ref,
                     "format": "txt"
                 }),
             ),
@@ -1310,10 +1345,34 @@ export default definePlugin({
             assert_eq!(
                 res.status(),
                 StatusCode::BAD_REQUEST,
-                "expected 400 on {uri} for {bad_url}"
+                "expected 400 on {uri} for {bad_ref:?}"
             );
         }
     }
+    let bad_cover_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/book/online/downloads")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", admin.token))
+                .body(Body::from(
+                    serde_json::json!({
+                        "source_id": sid,
+                        "book_name": "EvilCover",
+                        "book_url": data_ref,
+                        "toc_url": data_ref,
+                        "cover_url": "data:text/html,<h1>evil</h1>",
+                        "format": "txt"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_cover_dl.status(), StatusCode::BAD_REQUEST);
 
     // Legacy JSON rule imports (including data: pseudo-URL rules) must be rejected with 400.
     let legacy_imp = app

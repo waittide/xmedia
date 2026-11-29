@@ -13,7 +13,7 @@ use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::user::User;
 use xmedia_formats::comic::comicinfo::{ComicInfoMeta, render_comic_info_xml_preserving};
 use xmedia_source::crud::SourceRecord;
-use xmedia_source::http::{HttpClientConfig, resolve_literal_http_url};
+use xmedia_source::http::{HttpClientConfig, resolve_plugin_item_ref};
 use xmedia_source::proxy::{DEFAULT_IMAGE_PROXY_TIMEOUT_SECS, fetch_source_image};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -58,7 +58,7 @@ impl ComicOnlineService {
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        let clean_chapter_url = resolve_literal_http_url(chapter_url, Some(&parsed.source_url))?;
+        let clean_chapter_url = resolve_plugin_item_ref(chapter_url, Some(&parsed.source_url))?;
         self.acquire_rate_slot(
             source_id,
             parsed.parse_concurrent_rate(),

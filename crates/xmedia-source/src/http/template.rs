@@ -85,3 +85,26 @@ pub fn resolve_literal_http_url(raw: &str, base_url: Option<&str>) -> DomainResu
     }
     Ok(parsed.into())
 }
+
+/// Normalizes an opaque item reference (`book_url`, `toc_url`, `chapter_url`, `comic_url`,
+/// `detail_url`, `play_url`) passed into a Plugin v2 method without restricting its URL scheme.
+///
+/// Plugin v2 scripts execute inside an isolated QuickJS sandbox whose outbound HTTP calls are
+/// separately validated by `LegadoHttpClient`, and plugins commonly encode composite identifiers as
+/// `data:application/json,...`, custom schemes, JSON strings, or plain IDs.
+pub fn resolve_plugin_item_ref(raw: &str, base_url: Option<&str>) -> DomainResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(DomainError::Validation("URL 不能为空".to_string()));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(DomainError::Validation("URL 包含非法控制字符".to_string()));
+    }
+    if trimmed.starts_with('/')
+        && !trimmed.starts_with("//")
+        && let Some(base) = base_url.map(str::trim).filter(|b| !b.is_empty())
+    {
+        return Ok(resolve_relative_url(trimmed, base));
+    }
+    Ok(trimmed.to_string())
+}

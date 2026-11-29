@@ -6,7 +6,7 @@ use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::User;
 use xmedia_source::crud::merge_diagnostics;
-use xmedia_source::http::resolve_literal_http_url;
+use xmedia_source::http::resolve_plugin_item_ref;
 
 use crate::application::online::dto::{
     OnlineComicChaptersResponseDto, OnlineComicDetailDto, OnlineComicDetailResponseDto,
@@ -36,13 +36,13 @@ impl ComicOnlineService {
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        let clean_comic_url = resolve_literal_http_url(comic_url, Some(&parsed.source_url))?;
+        let clean_comic_url = resolve_plugin_item_ref(comic_url, Some(&parsed.source_url))?;
         if let Some(ref hint) = fallback_hint {
             if !hint.book_url.trim().is_empty() {
-                resolve_literal_http_url(&hint.book_url, Some(&parsed.source_url))?;
+                resolve_plugin_item_ref(&hint.book_url, Some(&parsed.source_url))?;
             }
             if !hint.toc_url.trim().is_empty() {
-                resolve_literal_http_url(&hint.toc_url, Some(&parsed.source_url))?;
+                resolve_plugin_item_ref(&hint.toc_url, Some(&parsed.source_url))?;
             }
         }
         self.acquire_rate_slot(
@@ -220,12 +220,12 @@ impl ComicOnlineService {
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        let clean_toc_url = resolve_literal_http_url(toc_url, Some(&parsed.source_url))?;
+        let clean_toc_url = resolve_plugin_item_ref(toc_url, Some(&parsed.source_url))?;
         if !comic_ctx.book_url.trim().is_empty() {
-            resolve_literal_http_url(&comic_ctx.book_url, Some(&parsed.source_url))?;
+            resolve_plugin_item_ref(&comic_ctx.book_url, Some(&parsed.source_url))?;
         }
         if !comic_ctx.toc_url.trim().is_empty() {
-            resolve_literal_http_url(&comic_ctx.toc_url, Some(&parsed.source_url))?;
+            resolve_plugin_item_ref(&comic_ctx.toc_url, Some(&parsed.source_url))?;
         }
         self.acquire_rate_slot(
             source_id,
@@ -323,15 +323,15 @@ impl ComicOnlineService {
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        let clean_chapter_url = resolve_literal_http_url(chapter_url, Some(&parsed.source_url))?;
+        let clean_chapter_url = resolve_plugin_item_ref(chapter_url, Some(&parsed.source_url))?;
         if !comic_ctx.book_url.trim().is_empty() {
-            resolve_literal_http_url(&comic_ctx.book_url, Some(&parsed.source_url))?;
+            resolve_plugin_item_ref(&comic_ctx.book_url, Some(&parsed.source_url))?;
         }
         if !comic_ctx.toc_url.trim().is_empty() {
-            resolve_literal_http_url(&comic_ctx.toc_url, Some(&parsed.source_url))?;
+            resolve_plugin_item_ref(&comic_ctx.toc_url, Some(&parsed.source_url))?;
         }
         if !chapter_ctx.url.trim().is_empty() {
-            resolve_literal_http_url(&chapter_ctx.url, Some(&parsed.source_url))?;
+            resolve_plugin_item_ref(&chapter_ctx.url, Some(&parsed.source_url))?;
         }
         self.acquire_rate_slot(
             source_id,
