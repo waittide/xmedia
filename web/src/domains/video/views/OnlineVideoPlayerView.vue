@@ -4,7 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
 import { MdButton, type SelectOption } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
-import { libraryRoute } from '@/sources'
+import {
+  libraryRoute,
+  useOnlineItemState,
+  type OnlineItemMetadataInput,
+  type PlayPosition,
+} from '@/sources'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api as videoApi } from '../api'
@@ -12,6 +17,7 @@ import VideoPlayerShell, { type VideoPlayerEpisodeItem } from '../components/Vid
 import {
   buildOnlineVideoDetailRoute,
   buildOnlineVideoPlayRoute,
+  buildOnlineVideoTrackedRef,
   hydrateOnlineVideoPlayerContext,
   readQueryString,
   writeStoredPlayerContext,
@@ -97,11 +103,87 @@ const {
   attachResolvedOnlineStream,
 } = useVideoPlaybackCore({
   onEnded: () => {
+    commitOnlineVideoProgress({ immediate: true, completed: !hasNextEpisode.value })
     if (preferencesStore.video.autoplay_next && hasNextEpisode.value) {
       goToNextEpisode()
     }
   },
   getErrorMessage: () => t('online.streamLoadFailed'),
+})
+
+const onlineTrackedRef = computed(() =>
+  buildOnlineVideoTrackedRef({
+    sourceId: sourceId.value,
+    detailUrl: detailUrl.value,
+    videoId: videoId.value,
+    ref: currentPlayUrl.value,
+    title: title.value,
+    cover: coverUrl.value,
+    sourceName: sourceName.value,
+  }),
+)
+
+const onlineItemMeta = computed<OnlineItemMetadataInput | null>(() => {
+  if (!sourceId.value) return null
+  return {
+    title: title.value || currentEpisode.value?.name || sourceName.value || 'Video',
+    subtitle: currentEpisode.value?.name || sourceName.value || null,
+    coverUrl: coverUrl.value || null,
+    extra: {
+      ...(videoId.value ? { vid: videoId.value } : {}),
+      ...(detailUrl.value ? { detail_url: detailUrl.value } : {}),
+      ...(currentPlayUrl.value ? { play_url: currentPlayUrl.value } : {}),
+      ...(activeGroupName.value ? { group_name: activeGroupName.value } : {}),
+    },
+  }
+})
+
+const onlineItemState = useOnlineItemState(onlineTrackedRef, onlineItemMeta)
+let lastRecordedVideoPosAtMs = 0
+
+function buildOnlineVideoPlayPosition(completed = false): PlayPosition {
+  return {
+    unitIndex: currentEpisodeIndex.value,
+    unitKey: currentPlayUrl.value || undefined,
+    unitTitle: currentEpisode.value?.name || undefined,
+    unitGroup: activeGroupName.value || undefined,
+    position: Math.max(0, Math.floor(currentTimeSecs.value || 0)),
+    duration: durationSecs.value > 0 ? Math.floor(durationSecs.value) : undefined,
+    totalUnits: activeEpisodes.value.length > 0 ? activeEpisodes.value.length : undefined,
+    completed,
+  }
+}
+
+function commitOnlineVideoProgress(opts?: {
+  immediate?: boolean
+  keepalive?: boolean
+  completed?: boolean
+}): void {
+  if (!onlineTrackedRef.value) return
+  const pos = buildOnlineVideoPlayPosition(opts?.completed ?? false)
+  if (opts?.keepalive) {
+    onlineItemState.flushProgressKeepalive(pos)
+  } else {
+    onlineItemState.saveProgress(pos, { immediate: opts?.immediate })
+  }
+}
+
+watch(currentTimeSecs, () => {
+  if (!isPlaying.value || !onlineTrackedRef.value) return
+  const now = Date.now()
+  if (now - lastRecordedVideoPosAtMs < 5000) return
+  lastRecordedVideoPosAtMs = now
+  commitOnlineVideoProgress()
+})
+
+watch(isPlaying, (playing, prev) => {
+  if (!onlineTrackedRef.value) return
+  if (playing) {
+    lastRecordedVideoPosAtMs = Date.now()
+    commitOnlineVideoProgress({ immediate: true })
+  } else if (prev) {
+    commitOnlineVideoProgress({ immediate: true })
+  }
 })
 
 const activeGroup = computed<OnlineVideoPlayGroup | null>(() => {
@@ -435,6 +517,7 @@ async function loadPlay(options?: { preserveTimeSecs?: number }): Promise<void> 
     })
     if (!kind) return
     activeStreamType.value = kind
+    commitOnlineVideoProgress({ immediate: true })
 
     shellRef.value?.showHud()
   } catch (err) {
@@ -573,6 +656,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  commitOnlineVideoProgress({ keepalive: true })
   unmounted = true
   playSeq += 1
   detailSeq += 1

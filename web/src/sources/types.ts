@@ -24,7 +24,7 @@ export type OnlineItemAvailability = 'ok' | 'source_disabled' | 'source_missing'
  * Filter view for listing online library items.
  * Mirrors Rust `OnlineItemView` (`#[serde(rename_all = "snake_case")]`).
  */
-export type OnlineItemView = 'all' | 'continue' | 'favorites'
+export type OnlineItemView = 'all' | 'continue' | 'history' | 'favorites'
 
 /**
  * Persisted reading/playback position inside an online or remote item.

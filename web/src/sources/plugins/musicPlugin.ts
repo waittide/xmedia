@@ -75,16 +75,38 @@ export const musicDomainPlugin: DomainPlugin = {
     useMusicStore().resetState()
   },
   fetchHomeOverview: () => musicApi.homeOverview(),
-  fetchLocalShelfItems: async (view) => {
+  fetchLocalShelfItems: async (view, limit) => {
     if (view === 'continue') {
-      const home = await fetchHomeOverview('music')
+      const cap = Math.min(100, Math.max(20, limit || 48))
+      const [bookmarksRes, recentRes] = await Promise.allSettled([
+        musicApi.listBookmarks(),
+        musicApi.recentTracks(cap),
+      ])
+      const bookmarks = bookmarksRes.status === 'fulfilled' ? bookmarksRes.value : []
+      const recent = recentRes.status === 'fulfilled' ? recentRes.value : []
+      if (bookmarksRes.status === 'rejected' && recentRes.status === 'rejected') {
+        const home = await fetchHomeOverview('music')
+        const seen = new Set<string>()
+        const out: MediaItemVM[] = []
+        for (const bm of home.bookmarks) {
+          seen.add(bm.track.id)
+          out.push(mapMusicTrackToVM(bm.track, bm))
+        }
+        for (const tr of home.recent_played_tracks) {
+          if (!seen.has(tr.id)) {
+            seen.add(tr.id)
+            out.push(mapMusicTrackToVM(tr))
+          }
+        }
+        return out
+      }
       const seen = new Set<string>()
       const out: MediaItemVM[] = []
-      for (const bm of home.bookmarks) {
+      for (const bm of bookmarks) {
         seen.add(bm.track.id)
         out.push(mapMusicTrackToVM(bm.track, bm))
       }
-      for (const tr of home.recent_played_tracks) {
+      for (const tr of recent) {
         if (!seen.has(tr.id)) {
           seen.add(tr.id)
           out.push(mapMusicTrackToVM(tr))

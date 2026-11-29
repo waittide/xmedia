@@ -2,11 +2,19 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { appHostApi } from '@/api/appHost'
 import { claimMediaFocus, registerMediaFocus, releaseMediaFocus } from '@/composables/useMediaFocus'
+import { invalidateHomeCache } from '@/config/homeCache'
+import { recordOnlineItemProgress } from '@/sources/useOnlineItemState'
 import { useAppClientStore } from '@/stores/appServers'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api } from './api'
 import { useMusicI18n } from './i18n'
+import {
+  onlineTrackToItemMeta,
+  onlineTrackToTrackedRef,
+  remoteSongToItemMeta,
+  remoteSongToTrackedRef,
+} from './onlineTrackRef'
 import { createPlayerAudioEngine } from './player/audioEngine'
 import { createPlayerCloudSync } from './player/cloudSync'
 import { createLyricsSyncController } from './player/lyricsSync'
@@ -136,8 +144,62 @@ export const usePlayerStore = defineStore('player', () => {
   const appClientStore = useAppClientStore()
   let lastKnownTimeSecs = 0
   let lastStandaloneMediaKey = ''
+  let lastRecordedOnlineMusicKey = ''
+  let lastRecordedOnlineMusicAtMs = 0
   let streamRecoveryAtMs = 0
   let streamRecoveryCount = 0
+
+  function recordOnlineOrRemoteMusicHistory(
+    item: PlayerQueueItem | null,
+    posSecs: number,
+    completed: boolean,
+    force = false,
+  ): void {
+    if (!item || item.kind === 'local') return
+    const now = Date.now()
+    const cleanPos = Math.max(0, Math.floor(Number.isFinite(posSecs) ? posSecs : 0))
+    const dedupKey = `${item.key}|${completed ? '1' : '0'}`
+    if (!force && dedupKey === lastRecordedOnlineMusicKey && now - lastRecordedOnlineMusicAtMs < 5000) {
+      return
+    }
+    lastRecordedOnlineMusicKey = dedupKey
+    lastRecordedOnlineMusicAtMs = now
+    const duration =
+      durationSecs.value > 0 && Number.isFinite(durationSecs.value)
+        ? Math.floor(durationSecs.value)
+        : undefined
+    if (item.kind === 'online') {
+      const effectiveTrack = item.resolved?.track
+        ? { ...item.track, ...item.resolved.track }
+        : item.track
+      void recordOnlineItemProgress(
+        onlineTrackToTrackedRef(effectiveTrack),
+        onlineTrackToItemMeta(effectiveTrack),
+        { position: cleanPos, duration, completed },
+      )
+    } else if (item.kind === 'remote') {
+      void recordOnlineItemProgress(
+        remoteSongToTrackedRef(item.source_id, item.song),
+        remoteSongToItemMeta(item.source_id, item.song),
+        { position: cleanPos, duration, completed },
+      )
+    }
+  }
+
+  function recordLocalScrobbleIfNeeded(item: PlayerQueueItem | null, elapsedSecs: number, force = false): void {
+    if (item?.kind !== 'local' || scrobbledCurrent) return
+    const threshold =
+      durationSecs.value > 0 ? Math.min(10, Math.max(2, durationSecs.value * 0.1)) : 3
+    if (!force && elapsedSecs < threshold) return
+    scrobbledCurrent = true
+    item.track.play_count += 1
+    void api
+      .scrobble(item.track.id, true)
+      .then(() => {
+        invalidateHomeCache('music')
+      })
+      .catch(() => {})
+  }
 
   function syncStandaloneMediaSession(playing: boolean, track: PlayerTrackDisplay | null): void {
     if (!appClientStore.isStandaloneApp) return
@@ -188,14 +250,7 @@ export const usePlayerStore = defineStore('player', () => {
         }
       }
       const item = currentItem.value
-      if (item?.kind === 'local' && !scrobbledCurrent && durationSecs.value > 0) {
-        const threshold = Math.min(240, Math.max(3, durationSecs.value * 0.5))
-        if (t >= threshold) {
-          scrobbledCurrent = true
-          item.track.play_count += 1
-          void api.scrobble(item.track.id, true).catch(() => {})
-        }
-      }
+      recordLocalScrobbleIfNeeded(item, t)
     },
     onDurationChange: (duration) => {
       rawAudioDuration.value = duration
@@ -208,6 +263,7 @@ export const usePlayerStore = defineStore('player', () => {
       claimMediaFocus('music')
       syncPositionToMediaSession(audio)
       syncStandaloneMediaSession(true, currentTrack.value)
+      recordOnlineOrRemoteMusicHistory(currentItem.value, lastKnownTimeSecs, false, true)
     },
     onPause: () => {
       isPlaying.value = false
@@ -215,9 +271,17 @@ export const usePlayerStore = defineStore('player', () => {
       lastKnownTimeSecs = currentTimeSecs.value
       releaseMediaFocus('music')
       syncStandaloneMediaSession(false, currentTrack.value)
+      recordOnlineOrRemoteMusicHistory(currentItem.value, lastKnownTimeSecs, false, true)
       cloudSync.scheduleQueueSync()
     },
     onEnded: () => {
+      recordLocalScrobbleIfNeeded(currentItem.value, lastKnownTimeSecs, true)
+      recordOnlineOrRemoteMusicHistory(
+        currentItem.value,
+        durationSecs.value > 0 ? durationSecs.value : lastKnownTimeSecs,
+        true,
+        true,
+      )
       if (playMode.value === 'loop_one' && currentTrack.value) {
         scrobbledCurrent = false
         void trackLoader.loadAndPlayCurrent(0, true)

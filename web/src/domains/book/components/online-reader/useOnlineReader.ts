@@ -157,18 +157,16 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
   ): void {
     const ctx = readerCtx.value
     if (!ctx || isUnmounted()) return
-    if (onlineItemState.record.value) {
-      onlineItemState.saveProgress(
-        {
-          unitIndex: pos,
-          unitTitle: title || undefined,
-          position: scrollRatio,
-          duration: 1,
-          totalUnits: chapters.value.length > 0 ? chapters.value.length : undefined,
-        },
-        { immediate },
-      )
-    }
+    onlineItemState.saveProgress(
+      {
+        unitIndex: pos,
+        unitTitle: title || undefined,
+        position: scrollRatio,
+        duration: 1,
+        totalUnits: chapters.value.length > 0 ? chapters.value.length : undefined,
+      },
+      { immediate },
+    )
     if (pos === lastPersistedPos && !immediate) return
 
     const commit = () => {

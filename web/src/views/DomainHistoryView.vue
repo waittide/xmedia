@@ -37,7 +37,13 @@ import {
 import { activityFlushRevision, livePendingSeconds } from '@/composables/useActivityTracker'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
+import {
+  snapshotToOnlineMusicTrack,
+  snapshotToRemoteSubsonicSong,
+} from '@/domains/music/onlineTrackRef'
+import { usePlayerStore } from '@/domains/music/player'
 import { libraryRoute, useMergedShelf, type MediaItemVM } from '@/sources'
+import { getCachedOnlineItemSnapshot } from '@/sources/useOnlineItemState'
 import { useDomainStore } from '@/stores/domain'
 import type { MediaKind } from '@/types/api'
 
@@ -100,7 +106,7 @@ const showSkeleton = useDelayedLoading(
   () => (loading.value && !heatmap.value) || (recentShelf.loading.value && recentShelf.items.value.length === 0),
 )
 
-const recentShelf = useMergedShelf(domain, 'continue', { limit: 48 })
+const recentShelf = useMergedShelf(domain, 'continue', { limit: 48, includeOnline: true })
 
 const DOMAIN_ICONS: Record<MediaKind, Component> = {
   book: LuBookOpen,
@@ -308,7 +314,7 @@ async function handleManualRefresh(): Promise<void> {
   if (manualRefreshing.value) return
   manualRefreshing.value = true
   try {
-    await Promise.allSettled([fetchHeatmap(true), recentShelf.refresh()])
+    await Promise.allSettled([fetchHeatmap(true), recentShelf.refresh(true)])
   } finally {
     manualRefreshing.value = false
   }
@@ -321,6 +327,27 @@ function selectPeriod(year: number | null): void {
 }
 
 function openRecentItem(item: MediaItemVM): void {
+  if (item.ref.domain === 'music' && item.ref.scope !== 'local') {
+    const snap = getCachedOnlineItemSnapshot(item.ref)
+    if (snap) {
+      const playerStore = usePlayerStore()
+      const startAt =
+        snap.progress && !snap.progress.completed ? Math.max(0, snap.progress.position) : 0
+      if (snap.sourceKind === 'online') {
+        playerStore.playOnlineTrackAt(snapshotToOnlineMusicTrack(snap), startAt)
+        return
+      }
+      if (snap.sourceKind === 'remote') {
+        playerStore.playRemoteSongAt(
+          snap.sourceId,
+          snap.sourceName || snap.sourceId,
+          snapshotToRemoteSubsonicSong(snap),
+          startAt,
+        )
+        return
+      }
+    }
+  }
   const target = item.playTo ?? item.to
   if (target) {
     void router.push(target)

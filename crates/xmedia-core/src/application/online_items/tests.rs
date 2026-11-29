@@ -262,6 +262,23 @@ async fn continue_and_favorite_views_filter_and_sort() {
     );
     assert_eq!(cont.items[1].progress_ratio, Some(0.375));
 
+    let hist = svc
+        .list(
+            user,
+            OnlineItemQuery {
+                view: OnlineItemView::History,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let hist_ids: Vec<Uuid> = hist.items.iter().map(|i| i.id).collect();
+    assert_eq!(
+        hist_ids,
+        vec![c.id, b.id, a.id],
+        "history includes completed items, newest progress first"
+    );
+
     svc.update(
         user,
         c.id,

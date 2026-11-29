@@ -38,6 +38,13 @@ const DEFAULT_PROGRESS_DEBOUNCE_MS = 3000
  * - absent (`!has(key)`): not yet queried
  */
 const snapshotCache = reactive(new Map<string, OnlineItemSnapshot | null>())
+const writeVersionByKey = new Map<string, number>()
+
+function bumpWriteVersion(key: string): number {
+  const next = (writeVersionByKey.get(key) ?? 0) + 1
+  writeVersionByKey.set(key, next)
+  return next
+}
 
 export function buildOnlineItemKey(
   domain: MediaKind,
@@ -52,15 +59,50 @@ export function buildRefNaturalKey(itemRef: TrackedItemRef): string {
   return buildOnlineItemKey(itemRef.domain, itemRef.scope, itemRef.sourceId, itemRef.ref)
 }
 
+export function getCachedOnlineItemSnapshot(itemRef: TrackedItemRef): OnlineItemSnapshot | null {
+  return snapshotCache.get(buildRefNaturalKey(itemRef)) ?? null
+}
+
 export function clearOnlineItemStateCache(): void {
   snapshotCache.clear()
+  writeVersionByKey.clear()
 }
 
 export function seedOnlineItemStateCache(items: readonly OnlineItem[]): void {
   for (const dto of items) {
     const snap = toOnlineItemSnapshot(dto)
     const key = buildOnlineItemKey(dto.media_kind, dto.source_kind, dto.source_id, dto.item_key)
+    bumpWriteVersion(key)
     snapshotCache.set(key, snap)
+  }
+}
+
+export async function recordOnlineItemProgress(
+  itemRef: TrackedItemRef,
+  meta: OnlineItemMetadataInput,
+  pos: PlayPosition,
+): Promise<OnlineItemSnapshot | null> {
+  const key = buildRefNaturalKey(itemRef)
+  const existing = snapshotCache.get(key) ?? null
+  if (existing && isAvailabilityBlocked(existing.availability)) {
+    return existing
+  }
+  bumpWriteVersion(key)
+  snapshotCache.set(key, buildOptimisticSnapshot(itemRef, meta, existing, { progress: pos }))
+  try {
+    const progressDto = playPositionToOnlineProgress(pos)
+    const saved = existing?.id
+      ? await onlineItemsApi.setProgress(itemRef.domain, existing.id, progressDto)
+      : await onlineItemsApi.upsert(
+          itemRef.domain,
+          buildUpsertPayload(itemRef, meta, existing, { progress: pos }),
+        )
+    const snap = toOnlineItemSnapshot(saved)
+    bumpWriteVersion(key)
+    snapshotCache.set(key, snap)
+    return snap
+  } catch {
+    return snapshotCache.get(key) ?? null
   }
 }
 
@@ -250,6 +292,7 @@ export function useOnlineItemState(
     }
 
     const seq = ++lookupSeq
+    const startWriteVer = writeVersionByKey.get(key) ?? 0
     loading.value = true
     error.value = null
     try {
@@ -261,8 +304,11 @@ export function useOnlineItemState(
         },
       ])
       const found = res.items[0] ? toOnlineItemSnapshot(res.items[0]) : null
-      snapshotCache.set(key, found)
-      return found
+      if ((writeVersionByKey.get(key) ?? 0) === startWriteVer) {
+        snapshotCache.set(key, found)
+        return found
+      }
+      return snapshotCache.get(key) ?? found
     } catch (err) {
       if (seq === lookupSeq) {
         error.value = err instanceof Error ? err.message : String(err)
@@ -284,6 +330,7 @@ export function useOnlineItemState(
     const prev = snapshotCache.get(key) ?? null
     const currentMeta = toValue(meta)
 
+    bumpWriteVersion(key)
     snapshotCache.set(
       key,
       buildOptimisticSnapshot(target, currentMeta, prev, { favorite: nextFavorite }),
@@ -293,6 +340,7 @@ export function useOnlineItemState(
     try {
       const payload = buildUpsertPayload(target, currentMeta, prev, { favorite: nextFavorite })
       const saved = await onlineItemsApi.upsert(target.domain, payload)
+      bumpWriteVersion(key)
       snapshotCache.set(key, toOnlineItemSnapshot(saved))
 
       if (!nextFavorite && showUndoOnRemove) {
@@ -335,6 +383,7 @@ export function useOnlineItemState(
             item.ref.domain,
             buildUpsertPayload(item.ref, item.meta, existing, { progress: item.pos }),
           )
+      bumpWriteVersion(key)
       snapshotCache.set(key, toOnlineItemSnapshot(saved))
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
@@ -389,6 +438,7 @@ export function useOnlineItemState(
     const currentMeta = toValue(meta)
     const existing = snapshotCache.get(key) ?? null
 
+    bumpWriteVersion(key)
     snapshotCache.set(key, buildOptimisticSnapshot(target, currentMeta, existing, { progress: pos }))
 
     pendingProgress = { ref: target, meta: currentMeta, pos }

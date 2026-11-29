@@ -149,6 +149,7 @@ pub enum OnlineItemView {
     #[default]
     All,
     Continue,
+    History,
     Favorites,
 }
 
@@ -362,6 +363,7 @@ impl OnlineLibraryItem {
         let view_ok = match view {
             OnlineItemView::All => true,
             OnlineItemView::Continue => self.is_in_progress(),
+            OnlineItemView::History => self.progress.is_some(),
             OnlineItemView::Favorites => self.favorite,
         };
         view_ok
@@ -411,7 +413,7 @@ fn normalize_source_filter(raw: Option<&str>) -> Option<String> {
 fn sort_items_for_view(items: &mut [OnlineLibraryItem], view: OnlineItemView) {
     match view {
         OnlineItemView::All => items.sort_by_key(|i| std::cmp::Reverse(i.updated_at)),
-        OnlineItemView::Continue => {
+        OnlineItemView::Continue | OnlineItemView::History => {
             items.sort_by_key(|i| std::cmp::Reverse(i.progress_at.unwrap_or(i.updated_at)))
         }
         OnlineItemView::Favorites => {

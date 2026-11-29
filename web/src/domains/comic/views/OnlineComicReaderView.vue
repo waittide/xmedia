@@ -92,7 +92,7 @@ function buildOnlinePlayPosition(pageOneBased: number, reachedEnd: boolean): Pla
     position: Math.max(1, Math.floor(pageOneBased)),
     duration: pages.value.length > 0 ? pages.value.length : undefined,
     totalUnits: chapters.value.length > 0 ? chapters.value.length : undefined,
-    completed: reachedEnd,
+    completed: reachedEnd && nextChapterIndex.value === null,
   }
 }
 
@@ -109,7 +109,6 @@ function resolveSavedOnlineResumePage(targetChapterUrl: string, targetChapterInd
 
 const session = useComicReaderSession({
   onCommitProgress: (snapshot, keepalive) => {
-    if (!onlineItemState.record.value) return
     const pos = buildOnlinePlayPosition(snapshot.highestInSpread, snapshot.reachedEnd)
     if (keepalive) {
       onlineItemState.flushProgressKeepalive(pos)
@@ -496,6 +495,9 @@ async function openChapter(
     initialPage.value = Math.min(Math.max(1, initialPage.value), pages.value.length)
     hasContent.value = true
     loading.value = false
+    onlineItemState.saveProgress(buildOnlinePlayPosition(initialPage.value, false), {
+      immediate: true,
+    })
 
     if (seamlessToast) {
       session.showChapterSwitchedToast(chapterObj?.title || `#${targetIndex + 1}`)
@@ -541,6 +543,8 @@ async function initReader(): Promise<void> {
   activeChapterIndex.value = hydrated.chapterIndex
   activeChapterUrl.value = hydrated.chapterUrl
   session.syncFromGlobalPreferences(activeDirection.value)
+  await onlineItemState.refresh()
+  if (unmounted || seq !== loadSeq) return
 
   const explicitPage = parseExplicitPageQuery()
 
