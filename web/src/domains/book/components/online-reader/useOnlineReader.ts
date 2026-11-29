@@ -127,9 +127,9 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     const q: Record<string, string> = {
       source: ctx.sourceId,
       ref: ctx.bookUrl,
-      toc: ctx.tocUrl,
       chapter: String(ctx.currentChapterIndex || 0),
     }
+    if (ctx.tocUrl) q.toc = ctx.tocUrl
     if (ctx.name) q.title = ctx.name
     if (ctx.author) q.author = ctx.author
     if (ctx.coverUrl) q.cover = ctx.coverUrl
@@ -324,6 +324,30 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     if (!ctx) return
     const seq = beginTocLoad()
     try {
+      if (!ctx.tocUrl.trim()) {
+        const info = await onlineBookApi.fetchBookInfo(ctx.sourceId, ctx.bookUrl, {
+          name: ctx.name,
+          author: ctx.author,
+          book_url: ctx.bookUrl,
+          toc_url: '',
+          cover_url: ctx.coverUrl,
+          intro: ctx.intro,
+        })
+        if (
+          !isCurrentTocSeq(seq) ||
+          readerCtx.value?.sourceId !== ctx.sourceId ||
+          readerCtx.value?.bookUrl !== ctx.bookUrl
+        ) {
+          return
+        }
+        ctx.tocUrl = info.detail.toc_url?.trim() || ctx.bookUrl
+        ctx.name = info.detail.name || ctx.name
+        ctx.author = info.detail.author || ctx.author
+        ctx.sourceName = info.source_name || ctx.sourceName
+        ctx.coverUrl = info.detail.cover_url ?? ctx.coverUrl
+        ctx.intro = info.detail.intro ?? ctx.intro
+        syncContextToUrlAndMemory(ctx)
+      }
       const tocRes = await onlineBookApi.fetchToc(
         ctx.sourceId,
         ctx.tocUrl,
@@ -384,52 +408,21 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
         storedCtx.sourceId === sourceIdQuery &&
         storedCtx.bookUrl === bookUrlQuery
 
-      let resolvedTocUrl = tocUrlQuery || (matchesStored ? storedCtx.tocUrl : '')
-      let resolvedName = nameQuery || (matchesStored ? storedCtx.name : '')
-      let resolvedAuthor = authorQuery || (matchesStored ? storedCtx.author : '')
-      let resolvedSourceName = sourceNameQuery || (matchesStored ? storedCtx.sourceName : '')
-      let resolvedCoverUrl = coverUrlQuery || (matchesStored ? storedCtx.coverUrl : null)
-      let resolvedIntro = matchesStored ? storedCtx.intro : null
-
-      if (!resolvedTocUrl) {
-        try {
-          const info = await onlineBookApi.fetchBookInfo(sourceIdQuery, bookUrlQuery, {
-            name: resolvedName,
-            author: resolvedAuthor,
-            book_url: bookUrlQuery,
-            toc_url: '',
-            cover_url: resolvedCoverUrl,
-            intro: resolvedIntro,
-          })
-          if (isUnmounted()) return
-          resolvedTocUrl = info.detail.toc_url
-          resolvedName = info.detail.name || resolvedName
-          resolvedAuthor = info.detail.author || resolvedAuthor
-          resolvedSourceName = info.source_name || resolvedSourceName
-          resolvedCoverUrl = info.detail.cover_url ?? resolvedCoverUrl
-          resolvedIntro = info.detail.intro ?? resolvedIntro
-        } catch {
-          // handled below if tocUrl still missing
-        }
-      }
-
-      if (resolvedTocUrl) {
-        readerCtx.value = {
-          sourceId: sourceIdQuery,
-          sourceName: resolvedSourceName,
-          name: resolvedName,
-          author: resolvedAuthor,
-          bookUrl: bookUrlQuery,
-          tocUrl: resolvedTocUrl,
-          coverUrl: resolvedCoverUrl,
-          intro: resolvedIntro,
-          currentChapterIndex:
-            Number.isFinite(parsedChapter) && parsedChapter >= 0
-              ? parsedChapter
-              : matchesStored
-                ? storedCtx.currentChapterIndex
-                : 0,
-        }
+      readerCtx.value = {
+        sourceId: sourceIdQuery,
+        sourceName: sourceNameQuery || (matchesStored ? storedCtx.sourceName : ''),
+        name: nameQuery || (matchesStored ? storedCtx.name : ''),
+        author: authorQuery || (matchesStored ? storedCtx.author : ''),
+        bookUrl: bookUrlQuery,
+        tocUrl: tocUrlQuery || (matchesStored ? storedCtx.tocUrl : ''),
+        coverUrl: coverUrlQuery || (matchesStored ? storedCtx.coverUrl : null),
+        intro: matchesStored ? storedCtx.intro : null,
+        currentChapterIndex:
+          Number.isFinite(parsedChapter) && parsedChapter >= 0
+            ? parsedChapter
+            : matchesStored
+              ? storedCtx.currentChapterIndex
+              : 0,
       }
     }
 
@@ -468,6 +461,10 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     const ctx = readerCtx.value
     if (!ev || !ctx || isUnmounted() || ev.sourceId !== ctx.sourceId) return
     const pos = reader.activePos.value
+    if (!ctx.tocUrl.trim()) {
+      void loadTocAndOpen(pos)
+      return
+    }
     void onlineBookApi
       .fetchToc(ctx.sourceId, ctx.tocUrl, buildBookJsCtxFrom(ctx, pos, ''))
       .then((tocRes) => {
@@ -533,7 +530,7 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
         intro: item.book.intro,
       })
       if (isUnmounted()) return
-      const nextTocUrl = detailRes.detail.toc_url?.trim()
+      const nextTocUrl = detailRes.detail.toc_url?.trim() || item.book.book_url.trim()
       if (!nextTocUrl) {
         throw new Error(t('online.switchSourceNoToc'))
       }
