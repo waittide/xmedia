@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheck, LuUpload, LuX } from 'vue-icons-plus/lu'
 import MdButton from '@/components/ui/MdButton.vue'
@@ -36,9 +36,11 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+const slots = useSlots()
 const { t } = useI18n()
 const snackbarStore = useSnackbarStore()
 
+const hasLabelSlot = computed(() => Boolean(slots.label))
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const deletingFontId = ref<string | null>(null)
 
@@ -171,8 +173,45 @@ onMounted(() => {
 
 <template>
   <div data-font-picker class="flex flex-col" :class="compact ? 'gap-2.5' : 'gap-3'">
-    <!-- Unified Select (Presets + Uploaded + Local System Fonts) + Upload Action -->
-    <div class="flex items-center gap-2">
+    <!-- Inline Preference Row Layout (Left Label Slot + Right Upload Icon & Select) -->
+    <div v-if="hasLabelSlot" class="flex min-h-[32px] items-center justify-between gap-4">
+      <div class="min-w-0 flex-1">
+        <slot name="label" />
+      </div>
+
+      <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
+        <button
+          v-if="canManageCustomFonts"
+          type="button"
+          :disabled="uploadingFonts"
+          :title="t('theme.fonts.uploadBtn')"
+          :aria-label="t('theme.fonts.uploadBtn')"
+          data-font-upload-btn
+          class="md-state md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-corner-xs border border-outline-variant bg-surface-container-high text-on-surface-variant transition-colors hover:border-primary hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-38"
+          @click="triggerFileUpload"
+        >
+          <LuUpload class="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div class="min-w-0 flex-1">
+          <MdSelect
+            :model-value="effectiveValue"
+            :options="selectOptions"
+            size="sm"
+            searchable
+            :search-placeholder="t('theme.fonts.searchPlaceholder')"
+            :custom-option-label="formatCustomOptionLabel"
+            :normalize-custom-value="sanitizeFontFamilyName"
+            :aria-label="ariaLabel || t('theme.uiFontTitle')"
+            @open="handleDropdownOpen"
+            @update:model-value="handleSelectChange"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- Default Standalone Layout (Presets + Uploaded + Local System Fonts + Upload Button) -->
+    <div v-else class="flex items-center gap-2">
       <div class="min-w-0 flex-1">
         <MdSelect
           :model-value="effectiveValue"
@@ -200,18 +239,18 @@ onMounted(() => {
       >
         {{ t('theme.fonts.uploadBtn') }}
       </MdButton>
-
-      <input
-        v-if="canManageCustomFonts"
-        ref="fileInputRef"
-        type="file"
-        multiple
-        accept=".ttf,.otf,.ttc,.woff,.woff2"
-        class="hidden"
-        data-font-file-input
-        @change="onFileInputChange"
-      />
     </div>
+
+    <input
+      v-if="canManageCustomFonts"
+      ref="fileInputRef"
+      type="file"
+      multiple
+      accept=".ttf,.otf,.ttc,.woff,.woff2"
+      class="hidden"
+      data-font-file-input
+      @change="onFileInputChange"
+    />
 
     <!-- Uploaded Font Chips (Selectable + Deletable) -->
     <div
