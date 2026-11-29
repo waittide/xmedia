@@ -122,7 +122,7 @@ function onRootClick(ev: MouseEvent): void {
   <component
     :is="rootTag"
     v-bind="rootAttrs"
-    class="md-state inline-flex items-center justify-center rounded-corner-full whitespace-nowrap select-none"
+    class="md-state md-inline-flex items-center justify-center rounded-corner-full whitespace-nowrap select-none"
     :class="[
       sizeClass,
       variantClass,

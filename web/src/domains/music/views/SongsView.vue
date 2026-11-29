@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { LuPlay, LuRadio, LuRefreshCw, LuShuffle, LuTag } from 'vue-icons-plus/lu'
+import { LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/components/domain'
 import { MdChip, MdIconButton } from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
@@ -20,7 +19,6 @@ import { usePlayerStore } from '../player'
 import type { ArtistRoleFilter } from '../types'
 
 const { t } = useI18n()
-const { t: globalT } = useGlobalI18n()
 const playerStore = usePlayerStore()
 
 const onlineSearchRef = ref<InstanceType<typeof OnlineMusicSearchSection> | null>(null)
@@ -182,6 +180,8 @@ function handlePoolChanged(): void {
       :count="headerCount"
       :show-scope-bar="true"
       :show-search="!isSubDetailView"
+      :show-refresh="isLocalCatalogMode"
+      :refreshing="manualRefreshing"
       :search-query="searchInput"
       :search-placeholder="searchPlaceholder"
       :loading="isLocalCatalogMode ? loading : false"
@@ -202,6 +202,7 @@ function handlePoolChanged(): void {
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="resetAllFilters"
       @retry="fetchLocalCatalog"
+      @refresh="handleRefresh"
     >
       <template v-if="isLocalCatalogMode" #toolbar-chips>
         <MdChip
@@ -263,18 +264,6 @@ function handlePoolChanged(): void {
             @click="playerStore.shuffleAndPlay(tracks)"
           />
         </template>
-      </template>
-
-      <template v-if="isLocalCatalogMode" #toolbar-trailing>
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :icon="LuRefreshCw"
-          :loading="manualRefreshing"
-          :aria-label="globalT('common.refresh')"
-          :tooltip="globalT('common.refresh')"
-          @click="handleRefresh"
-        />
       </template>
 
       <template

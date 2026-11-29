@@ -76,7 +76,7 @@ function onRemoveClick(): void {
 
 <template>
   <span
-    class="inline-flex h-8 max-w-full items-center rounded-corner-md transition-colors duration-150 ease-standard select-none"
+    class="md-inline-flex h-8 max-w-full items-center rounded-corner-md transition-colors duration-150 ease-standard select-none"
     :class="surfaceClass"
   >
     <RouterLink

@@ -2,7 +2,6 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  LuRefreshCw,
   LuSparkles,
   LuTag,
   LuX,
@@ -11,7 +10,6 @@ import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/c
 import {
   MdButton,
   MdChip,
-  MdIconButton,
 } from '@/components/ui'
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
 import OnlineVideoSearchSection from '../components/OnlineVideoSearchSection.vue'
@@ -95,6 +93,8 @@ const {
       :scope="activeScope"
       :sync-scope-url="false"
       :show-scope-bar="true"
+      :show-refresh="activeScope === 'local'"
+      :refreshing="manualRefreshing"
       :search-query="searchInput"
       :search-placeholder="
         activeScope === 'online' ? t('online.searchPlaceholder') : t('common.filterPlaceholder')
@@ -112,6 +112,7 @@ const {
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
       @retry="fetchActiveData"
+      @refresh="handleRefresh"
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="handleResetFilters"
     >
@@ -153,18 +154,6 @@ const {
           :label="`#${selectedTag}`"
           removable
           @remove="updateLibraryQuery({ tag: null })"
-        />
-      </template>
-
-      <template v-if="activeScope === 'local'" #toolbar-trailing>
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuRefreshCw"
-          :loading="manualRefreshing"
-          :aria-label="t('common.refresh')"
-          :tooltip="t('common.refresh')"
-          @click="handleRefresh"
         />
       </template>
 

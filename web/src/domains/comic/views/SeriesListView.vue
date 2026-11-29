@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookOpen,
-  LuRefreshCw,
   LuSettings2,
   LuTag,
   LuX,
@@ -19,7 +18,6 @@ import {
   MdButton,
   MdChip,
   MdEmptyState,
-  MdIconButton,
   MdMenuItem,
 } from '@/components/ui'
 import ComicCatalogFilterSheet from '@/domains/comic/components/catalog/ComicCatalogFilterSheet.vue'
@@ -115,6 +113,8 @@ const {
             : globalT('common.searchComic')
       "
       :show-search="!isRemoteBrowseView"
+      :show-refresh="scope === 'local'"
+      :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
       :error="templateError"
@@ -130,6 +130,7 @@ const {
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="resetLocalFilters"
       @retry="refreshActiveView"
+      @refresh="refreshActiveView"
     >
       <template v-if="scope === 'local'" #toolbar-chips>
         <MdChip
@@ -164,18 +165,6 @@ const {
         >
           {{ t('series.clearFilters') }}
         </MdButton>
-      </template>
-
-      <template v-if="scope === 'local'" #toolbar-trailing>
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuRefreshCw"
-          :loading="manualRefreshing"
-          :aria-label="globalT('common.refresh')"
-          :tooltip="globalT('common.refresh')"
-          @click="refreshActiveView"
-        />
       </template>
 
       <template v-if="isLocalItemsView" #filter-sheet>

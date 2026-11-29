@@ -460,7 +460,7 @@ onBeforeUnmount(() => {
       :class="isContentScrolled ? 'bg-surface-container' : 'bg-surface'"
     >
       <header class="flex h-14 items-center justify-between gap-2 px-4 sm:h-15 md:px-6 lg:px-8">
-        <div class="flex min-w-0 items-center gap-1.5 sm:gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
           <MdIconButton
             v-if="domainTabs.length > 0"
             data-mobile-drawer-trigger

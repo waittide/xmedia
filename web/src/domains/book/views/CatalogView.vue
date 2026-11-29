@@ -2,7 +2,6 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  LuRefreshCw,
   LuTag,
   LuUpload,
   LuUser,
@@ -12,7 +11,6 @@ import RemoteOpdsBrowser from '@/components/remote/RemoteOpdsBrowser.vue'
 import {
   MdButton,
   MdChip,
-  MdIconButton,
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
@@ -110,6 +108,8 @@ function triggerUpload(): void {
             : undefined
       "
       :show-search="!isRemoteScope"
+      :show-refresh="isLocalScope"
+      :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
       :error="templateError"
@@ -128,6 +128,7 @@ function triggerUpload(): void {
       @search-clear="handleSearchClear"
       @update:page="handlePageChange"
       @retry="handleRefresh"
+      @refresh="handleRefresh"
       @reset-filters="handleResetFilters"
     >
       <template v-if="isLocalScope" #toolbar-chips>
@@ -196,18 +197,6 @@ function triggerUpload(): void {
             @remove="removeTagChip(tg)"
           />
         </template>
-      </template>
-
-      <template v-if="isLocalScope" #toolbar-trailing>
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuRefreshCw"
-          :loading="manualRefreshing"
-          :aria-label="globalT('common.refresh')"
-          :tooltip="globalT('common.refresh')"
-          @click="handleRefresh"
-        />
       </template>
 
       <template v-if="isShowingBooksGrid" #filter-sheet>

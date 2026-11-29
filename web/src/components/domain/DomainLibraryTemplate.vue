@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, ref, useSlots, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuSearch, LuSlidersHorizontal, LuUpload, LuX } from 'vue-icons-plus/lu'
+import {
+  LuMoreVertical,
+  LuRefreshCw,
+  LuSearch,
+  LuSlidersHorizontal,
+  LuUpload,
+  LuX,
+} from 'vue-icons-plus/lu'
 import {
   MdBadge,
   MdButton,
   MdEmptyState,
   MdIconButton,
+  MdMenu,
+  MdMenuItem,
   MdSheet,
   MdSkeleton,
   MdTextField,
@@ -42,6 +51,9 @@ const props = withDefaults(
     canUpload?: boolean
     /** Show the built-in local-scope upload button. Defaults to `true`. */
     showUpload?: boolean
+    /** Show refresh action (desktop TopAppBar icon; mobile folded into overflow menu). */
+    showRefresh?: boolean
+    refreshing?: boolean
     /** Single `main input[type="search"]` query value. */
     searchQuery?: string
     searchPlaceholder?: string
@@ -77,6 +89,8 @@ const props = withDefaults(
     showRemoteScope: undefined,
     canUpload: undefined,
     showUpload: true,
+    showRefresh: false,
+    refreshing: false,
     searchQuery: '',
     searchPlaceholder: '',
     showSearch: true,
@@ -112,6 +126,7 @@ const emit = defineEmits<{
   'update:page': [page: number]
   'load-more': []
   retry: []
+  refresh: []
   'update:filterSheetOpen': [open: boolean]
   'reset-filters': []
   upload: []
@@ -286,17 +301,19 @@ defineExpose({
         />
       </span>
 
-      <slot name="toolbar-trailing" />
-
       <MdIconButton
-        v-if="showLocalUploadBtn"
-        class="sm:hidden"
+        v-if="showRefresh"
+        class="hidden sm:inline-flex"
+        variant="standard"
         size="sm"
-        :icon="LuUpload"
-        :aria-label="t('common.upload')"
-        :tooltip="t('common.upload')"
-        @click="triggerUpload"
+        :icon="LuRefreshCw"
+        :loading="refreshing"
+        :aria-label="t('common.refresh')"
+        :tooltip="t('common.refresh')"
+        @click="emit('refresh')"
       />
+
+      <slot name="toolbar-trailing" />
 
       <MdButton
         v-if="showLocalUploadBtn"
@@ -308,6 +325,37 @@ defineExpose({
       >
         {{ t('common.upload') }}
       </MdButton>
+
+      <!-- Compact (<600px) Overflow Menu folding Refresh & Upload so title never collides -->
+      <span v-if="showRefresh || showLocalUploadBtn" class="inline-flex sm:hidden">
+        <MdMenu placement="bottom-end" :min-width="160" :aria-label="t('common.moreActions')">
+          <template #trigger="{ toggle, triggerAttrs }">
+            <MdIconButton
+              v-bind="triggerAttrs"
+              size="sm"
+              variant="standard"
+              :icon="LuMoreVertical"
+              :loading="refreshing"
+              :aria-label="t('common.moreActions')"
+              @click="toggle"
+            />
+          </template>
+
+          <MdMenuItem
+            v-if="showRefresh"
+            :icon="LuRefreshCw"
+            :label="t('common.refresh')"
+            :disabled="refreshing"
+            @select="emit('refresh')"
+          />
+          <MdMenuItem
+            v-if="showLocalUploadBtn"
+            :icon="LuUpload"
+            :label="t('common.upload')"
+            @select="triggerUpload"
+          />
+        </MdMenu>
+      </span>
     </Teleport>
 
     <!-- Fallback Header when rendered standalone outside WorkspaceLayout -->
