@@ -187,22 +187,14 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   }
 
   function handleScopeChange(nextScope: SourceScope): void {
-    catalogStore.clearSelection()
     filterSheetOpen.value = false
     void sourceFilter.setScope(nextScope)
   }
 
   function handleViewChange(nextView: BookBrowseView): void {
     activeView.value = nextView
-    catalogStore.clearSelection()
     syncRouteQuery()
     void loadActiveLocalData()
-  }
-
-  function handleLayoutModeChange(nextMode: 'grid' | 'list'): void {
-    if (catalogStore.viewMode === nextMode) return
-    catalogStore.clearSelection()
-    catalogStore.setViewMode(nextMode)
   }
 
   function handleSearchSubmit(query: string): void {
@@ -327,14 +319,6 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
     void catalogStore.refreshSidebarData()
   }
 
-  async function handleSelectionBatchChanged(refreshSidebar: boolean): Promise<void> {
-    if (refreshSidebar) {
-      await Promise.all([catalogStore.refreshSidebarData(), loadActiveLocalData()])
-    } else {
-      await loadActiveLocalData()
-    }
-  }
-
   async function handleRefresh(): Promise<void> {
     if (manualRefreshing.value) return
     manualRefreshing.value = true
@@ -374,7 +358,6 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
     resolveLibraryName,
     handleScopeChange,
     handleViewChange,
-    handleLayoutModeChange,
     handleSearchSubmit,
     handleSearchClear,
     handleOnlineKeywordSync,
@@ -394,7 +377,6 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
     toggleSortOrder,
     handleCardMutated,
     handlePoolChanged,
-    handleSelectionBatchChanged,
     handleRefresh,
   }
 }

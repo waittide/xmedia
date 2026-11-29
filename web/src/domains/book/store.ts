@@ -18,16 +18,6 @@ import type {
 
 export type NavSection = 'all' | 'recent' | 'favorites' | 'library' | 'shelf' | 'tag' | 'author'
 
-function readStoredViewMode(): 'list' | 'grid' {
-  try {
-    const raw = localStorage.getItem('xmedia.book_view_mode')
-    if (raw === 'list' || raw === 'grid') return raw
-  } catch {
-    // ignore storage errors
-  }
-  return 'grid'
-}
-
 export const useCatalogStore = defineStore('bookCatalog', () => {
   const eventsStore = useEventsStore()
 
@@ -45,7 +35,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
   let fetchSeq = 0
   let sidebarSeq = 0
 
-  const viewMode = ref<'list' | 'grid'>(readStoredViewMode())
   const activeSection = ref<NavSection>('all')
   const activeLibraryId = ref<string>('')
   const activeShelfId = ref<string>('')
@@ -60,7 +49,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
   const sortBy = ref<BookSortField>('created_at')
   const sortOrder = ref<SortOrder>('desc')
 
-  const selectedBookIds = ref<Set<string>>(new Set())
   const activeBookId = ref<string | null>(null)
   const scanRefreshVersion = computed(() => eventsStore.domainRefreshTick.book)
 
@@ -73,15 +61,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
   )
 
   const anyScanning = computed(() => scanningLibrary.value !== null)
-
-  function setViewMode(mode: 'list' | 'grid'): void {
-    viewMode.value = mode
-    try {
-      localStorage.setItem('xmedia.book_view_mode', mode)
-    } catch {
-      // ignore storage errors
-    }
-  }
 
   async function refreshSidebarData(): Promise<void> {
     const seq = ++sidebarSeq
@@ -103,7 +82,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
   async function fetchBooks(): Promise<void> {
     const seq = ++fetchSeq
     loading.value = true
-    selectedBookIds.value = new Set()
     try {
       const hasSecondaryFilters =
         filterFormats.value.length > 0 ||
@@ -193,17 +171,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
     void fetchBooks()
   }
 
-  function toggleSelectBook(id: string): void {
-    const next = new Set(selectedBookIds.value)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    selectedBookIds.value = next
-  }
-
-  function clearSelection(): void {
-    selectedBookIds.value = new Set()
-  }
-
   function updateBookInList(updated: BookSummaryDto): void {
     const idx = books.value.findIndex((b) => b.id === updated.id)
     if (idx >= 0) books.value[idx] = updated
@@ -267,7 +234,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
     filterTagMode.value = 'any'
     filterLibraryIds.value = []
     includeMissing.value = false
-    selectedBookIds.value = new Set()
     activeBookId.value = null
   }
 
@@ -282,7 +248,6 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
     page,
     pageSize,
     loading,
-    viewMode,
     activeSection,
     activeLibraryId,
     activeShelfId,
@@ -295,19 +260,15 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
     includeMissing,
     sortBy,
     sortOrder,
-    selectedBookIds,
     activeBookId,
     activeBook,
     scanningLibrary,
     anyScanning,
     scanRefreshVersion,
-    setViewMode,
     refreshSidebarData,
     fetchBooks,
     selectSection,
     resetFilters,
-    toggleSelectBook,
-    clearSelection,
     updateBookInList,
     applyLibraryUpdate,
     resetState,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { LuArrowDown, LuArrowUp, LuLayoutGrid, LuList } from 'vue-icons-plus/lu'
+import { LuArrowDown, LuArrowUp } from 'vue-icons-plus/lu'
 import {
   AppCheckbox,
   AppMultiSelect,
@@ -21,7 +21,6 @@ import {
 
 const emit = defineEmits<{
   refetch: []
-  layoutChange: [mode: 'grid' | 'list']
 }>()
 
 const { t } = useBookI18n()
@@ -37,11 +36,6 @@ const sortOptions = computed<SelectOption[]>(() => [
 const sortOrderOptions = computed<SegmentedOption<SortOrder>[]>(() => [
   { value: 'desc', label: t('catalog.sortDesc'), icon: LuArrowDown },
   { value: 'asc', label: t('catalog.sortAsc'), icon: LuArrowUp },
-])
-
-const layoutModeOptions = computed<SegmentedOption<'grid' | 'list'>[]>(() => [
-  { value: 'grid', label: t('catalog.gridView'), icon: LuLayoutGrid },
-  { value: 'list', label: t('catalog.tableView'), icon: LuList },
 ])
 
 function onUpdateSortBy(val: string | number): void {
@@ -127,20 +121,6 @@ function onUpdateFormats(vals: string[]): void {
           :show-check="false"
           full-width
           @update:model-value="onUpdateSortOrder"
-        />
-      </div>
-
-      <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
-          {{ t('catalog.layoutLabel') }}
-        </span>
-        <MdSegmentedButton
-          :model-value="catalogStore.viewMode"
-          :options="layoutModeOptions"
-          size="sm"
-          :show-check="false"
-          full-width
-          @update:model-value="emit('layoutChange', $event)"
         />
       </div>
     </div>

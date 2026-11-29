@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuArrowDown,
   LuArrowUp,
-  LuLayoutGrid,
-  LuList,
   LuRefreshCw,
   LuTag,
   LuUpload,
@@ -21,8 +19,6 @@ import {
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
-import BookCatalogListTable from '@/domains/book/components/catalog/BookCatalogListTable.vue'
-import BookCatalogSelectionBar from '@/domains/book/components/catalog/BookCatalogSelectionBar.vue'
 import OnlineBookSearchSection from '@/domains/book/components/OnlineBookSearchSection.vue'
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
@@ -66,7 +62,6 @@ const {
   resolveLibraryName,
   handleScopeChange,
   handleViewChange,
-  handleLayoutModeChange,
   handleSearchSubmit,
   handleSearchClear,
   handleOnlineKeywordSync,
@@ -86,7 +81,6 @@ const {
   toggleSortOrder,
   handleCardMutated,
   handlePoolChanged,
-  handleSelectionBatchChanged,
   handleRefresh,
 } = useBookLibraryCatalog({
   submitOnlineSearch: (q) => {
@@ -96,43 +90,6 @@ const {
     onlineSearchRef.value?.clearSearch()
   },
 })
-
-const layoutOptions = computed(() => [
-  {
-    value: 'grid' as const,
-    icon: LuLayoutGrid,
-    title: t('catalog.gridView'),
-    ariaLabel: t('catalog.gridView'),
-  },
-  {
-    value: 'list' as const,
-    icon: LuList,
-    title: t('catalog.tableView'),
-    ariaLabel: t('catalog.tableView'),
-  },
-])
-
-function handleLayoutKeydown(event: KeyboardEvent, currentIdx: number): void {
-  if (
-    event.key !== 'ArrowLeft' &&
-    event.key !== 'ArrowRight' &&
-    event.key !== 'ArrowUp' &&
-    event.key !== 'ArrowDown'
-  ) {
-    return
-  }
-  event.preventDefault()
-  const opts = layoutOptions.value
-  const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1
-  const nextIdx = (currentIdx + delta + opts.length) % opts.length
-  const nextOpt = opts[nextIdx]
-  if (!nextOpt) return
-  handleLayoutModeChange(nextOpt.value)
-  const targetEl = event.currentTarget
-  const group = targetEl instanceof HTMLElement ? targetEl.parentElement : null
-  const buttons = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-  buttons?.[nextIdx]?.focus()
-}
 
 function triggerUpload(): void {
   templateRef.value?.triggerUpload()
@@ -160,7 +117,6 @@ function triggerUpload(): void {
       "
       :show-search="!isRemoteScope"
       :loading="templateLoading"
-      :skeleton-mode="isShowingBooksGrid && catalogStore.viewMode === 'list' ? 'list' : 'grid'"
       skeleton-aspect="poster"
       :error="templateError"
       :empty="templateEmpty"
@@ -272,34 +228,6 @@ function triggerUpload(): void {
             "
             @click="toggleSortOrder"
           />
-
-          <div
-            role="radiogroup"
-            :aria-label="t('catalog.gridView')"
-            class="hidden h-9 shrink-0 items-stretch overflow-hidden rounded-corner-full border border-outline sm:inline-flex"
-          >
-            <button
-              v-for="(opt, idx) in layoutOptions"
-              :key="opt.value"
-              type="button"
-              role="radio"
-              :aria-checked="catalogStore.viewMode === opt.value"
-              :aria-label="opt.ariaLabel"
-              :title="opt.title"
-              :tabindex="catalogStore.viewMode === opt.value ? 0 : -1"
-              class="md-state md-touch-target inline-flex cursor-pointer items-center justify-center px-3 transition-colors duration-150 ease-standard focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-secondary"
-              :class="[
-                idx > 0 ? 'border-l border-outline' : '',
-                catalogStore.viewMode === opt.value
-                  ? 'bg-secondary-container text-on-secondary-container'
-                  : 'bg-transparent text-on-surface hover:bg-surface-container-high/50',
-              ]"
-              @click="handleLayoutModeChange(opt.value)"
-              @keydown="handleLayoutKeydown($event, idx)"
-            >
-              <component :is="opt.icon" class="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
         </template>
 
         <MdIconButton
@@ -313,15 +241,8 @@ function triggerUpload(): void {
         />
       </template>
 
-      <template v-if="isShowingBooksGrid && catalogStore.selectedBookIds.size > 0" #selection-bar>
-        <BookCatalogSelectionBar @changed="handleSelectionBatchChanged" />
-      </template>
-
       <template v-if="isShowingBooksGrid" #filter-sheet>
-        <BookCatalogFilterSheet
-          @refetch="triggerRefetch"
-          @layout-change="handleLayoutModeChange"
-        />
+        <BookCatalogFilterSheet @refetch="triggerRefetch" />
       </template>
 
       <template v-if="isShowingBooksGrid" #empty-actions>
@@ -391,14 +312,9 @@ function triggerUpload(): void {
         </div>
 
         <BookCatalogBooksGrid
-          v-else-if="catalogStore.viewMode === 'grid'"
-          :books="catalogStore.books"
-          @mutated="handleCardMutated"
-        />
-
-        <BookCatalogListTable
           v-else
           :books="catalogStore.books"
+          @mutated="handleCardMutated"
         />
       </template>
     </DomainLibraryTemplate>
