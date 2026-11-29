@@ -9,7 +9,6 @@ import {
   LuCheck,
   LuChevronDown,
   LuChevronRight,
-  LuChevronUp,
   LuCompass,
   LuGlobe,
   LuKeyRound,
@@ -35,6 +34,8 @@ import {
   MdButton,
   MdChip,
   MdEmptyState,
+  MdMenu,
+  MdMenuItem,
   MdSelect,
   MdSkeleton,
   MdTextField,
@@ -157,8 +158,6 @@ const slots = useSlots()
 const { t } = useI18n()
 const authStore = useAuthStore()
 
-const sourcesExpanded = ref(false)
-const categoriesExpanded = ref(false)
 const filtersPanelOpen = ref(false)
 const loginTargetSource = ref<OnlineSourceSummaryDto | null>(null)
 
@@ -382,50 +381,20 @@ const resolvedItems = computed<MediaItemVM[]>(() =>
 
 const resolvedItemCount = computed(() => props.itemCount ?? resolvedItems.value.length)
 
-// Collapsible source chip bar (never renders a 40+ chip wall)
-const canCollapseSources = computed(
-  () => props.enabledSources.length > props.sourceCollapseLimit,
-)
-
-const visibleSources = computed<OnlineSourceSummaryDto[]>(() => {
-  if (!canCollapseSources.value || sourcesExpanded.value) {
-    return [...props.enabledSources]
+const selectedSourceTriggerLabel = computed(() => {
+  if (props.selectedSourceIds.length === 0) {
+    return allSourcesLabel.value
   }
-  const head = props.enabledSources.slice(0, props.sourceCollapseLimit)
-  const headIds = new Set(head.map((s) => s.id))
-  const selectedOverflow = props.enabledSources.filter(
-    (s) => props.selectedSourceIds.includes(s.id) && !headIds.has(s.id),
-  )
-  return [...head, ...selectedOverflow]
+  const firstId = props.selectedSourceIds[0]
+  const firstSrc = props.enabledSources.find((s) => s.id === firstId)
+  if (props.selectedSourceIds.length === 1 && firstSrc) {
+    return firstSrc.name
+  }
+  if (firstSrc) {
+    return `${firstSrc.name} +${props.selectedSourceIds.length - 1}`
+  }
+  return allSourcesLabel.value
 })
-
-const hiddenSourcesCount = computed(() =>
-  Math.max(0, props.enabledSources.length - visibleSources.value.length),
-)
-
-// Collapsible category chip bar
-const canCollapseCategories = computed(
-  () => props.browseCategories.length > props.categoryCollapseLimit,
-)
-
-const visibleCategories = computed<OnlineBrowseCategory[]>(() => {
-  if (!canCollapseCategories.value || categoriesExpanded.value) {
-    return [...props.browseCategories]
-  }
-  const head = props.browseCategories.slice(0, props.categoryCollapseLimit)
-  if (
-    props.activeCategoryId &&
-    !head.some((c) => c.id === props.activeCategoryId)
-  ) {
-    const active = props.browseCategories.find((c) => c.id === props.activeCategoryId)
-    if (active) return [...head, active]
-  }
-  return head
-})
-
-const hiddenCategoriesCount = computed(() =>
-  Math.max(0, props.browseCategories.length - visibleCategories.value.length),
-)
 
 const isLoadingContent = computed(
   () => props.loadingInit || props.searching || (props.browsing && resolvedItemCount.value === 0),
@@ -485,8 +454,6 @@ const noSourcesDescription = computed(() =>
 )
 const manageSourcesLabel = computed(() => t('onlineSearch.manageSourcesBtn'))
 const searchBtnLabel = computed(() => t('common.search'))
-const expandLabel = computed(() => t('onlineSearch.expand'))
-const collapseLabel = computed(() => t('onlineSearch.collapse'))
 const noSearchResultsTitle = computed(() => {
   const kw = props.lastSearchKeyword || props.keyword
   return t('onlineSearch.noResultsForKeyword', { keyword: kw })
@@ -557,41 +524,90 @@ function handleKeywordClear(): void {
       @retry="emit('retry-init')"
     />
 
-    <!-- Collapsible Source Filter Chips -->
+    <!-- Single-Line Source Selector + Explore Category Strip + Filter Toggle -->
     <div
       v-else-if="enabledSources.length > 0"
-      role="group"
-      :aria-label="allSourcesLabel"
-      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
+      class="flex min-w-0 items-center gap-2"
     >
-      <MdChip
-        class="shrink-0"
-        variant="filter"
-        :icon="LuGlobe"
-        :label="allSourcesLabel"
-        :selected="selectedSourceIds.length === 0"
-        hide-check
-        @click="emit('clear-sources')"
-      />
-      <MdChip
-        v-for="src in visibleSources"
-        :key="src.id"
-        class="shrink-0"
-        variant="filter"
-        :label="src.name"
-        :selected="selectedSourceIds.includes(src.id)"
-        @click="emit('toggle-source', src.id)"
-      />
-      <MdButton
-        v-if="canCollapseSources"
-        class="shrink-0"
-        size="sm"
-        variant="text"
-        :icon="sourcesExpanded ? LuChevronUp : LuChevronDown"
-        @click="sourcesExpanded = !sourcesExpanded"
+      <!-- Compact Source Scope Selector Menu (replaces multi-row source chip wall) -->
+      <MdMenu
+        placement="bottom-start"
+        :min-width="216"
+        :max-width="300"
+        :aria-label="allSourcesLabel"
       >
-        {{ sourcesExpanded ? collapseLabel : `${expandLabel} (+${hiddenSourcesCount})` }}
-      </MdButton>
+        <template #trigger="{ open, toggle, triggerAttrs }">
+          <button
+            type="button"
+            v-bind="triggerAttrs"
+            class="md-state md-touch-target text-label-large inline-flex h-8 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-corner-md px-3 transition-colors duration-150 ease-standard sm:max-w-56"
+            :class="
+              selectedSourceIds.length > 0
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest'
+            "
+            @click="toggle"
+          >
+            <LuGlobe class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span class="truncate">{{ selectedSourceTriggerLabel }}</span>
+            <LuChevronDown
+              class="h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-150"
+              :class="open ? 'rotate-180' : ''"
+              aria-hidden="true"
+            />
+          </button>
+        </template>
+
+        <MdMenuItem
+          :icon="LuGlobe"
+          :label="allSourcesLabel"
+          :selected="selectedSourceIds.length === 0"
+          @select="emit('clear-sources')"
+        />
+        <hr class="mx-2 my-1 border-outline-variant/40" />
+        <MdMenuItem
+          v-for="src in enabledSources"
+          :key="src.id"
+          :label="src.name"
+          :selected="selectedSourceIds.includes(src.id)"
+          keep-open
+          @select="emit('toggle-source', src.id)"
+        />
+      </MdMenu>
+
+      <span
+        v-if="showBrowseView && browseCategories.length > 0"
+        class="h-4 w-px shrink-0 bg-outline-variant/45"
+        aria-hidden="true"
+      />
+
+      <!-- Single-row Horizontally Scrollable Explore Categories -->
+      <div
+        v-if="showBrowseView && browseCategories.length > 0"
+        role="group"
+        :aria-label="categoriesAriaLabel"
+        class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
+      >
+        <MdChip
+          class="shrink-0"
+          variant="filter"
+          :icon="homeSections.length > 0 || showHomeView ? LuSparkles : LuCompass"
+          :label="allCategoriesLabel"
+          :selected="activeCategoryId === null"
+          hide-check
+          @click="emit('select-category', null)"
+        />
+        <MdChip
+          v-for="cat in browseCategories"
+          :key="cat.id"
+          class="shrink-0"
+          variant="filter"
+          :label="cat.name"
+          :selected="activeCategoryId === cat.id"
+          hide-check
+          @click="emit('select-category', cat.id)"
+        />
+      </div>
 
       <MdChip
         v-if="filtersSchema.length > 0"
@@ -728,44 +744,6 @@ function handleKeywordClear(): void {
           {{ t('onlineSearch.applyFiltersBtn') }}
         </MdButton>
       </div>
-    </div>
-
-    <!-- Collapsible Explore Categories Bar (T1-F13-03: shown when q is empty) -->
-    <div
-      v-if="showBrowseView && browseCategories.length > 0"
-      role="group"
-      :aria-label="categoriesAriaLabel"
-      class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:overflow-visible sm:py-0"
-    >
-      <MdChip
-        class="shrink-0"
-        variant="filter"
-        :icon="homeSections.length > 0 || showHomeView ? LuSparkles : LuCompass"
-        :label="allCategoriesLabel"
-        :selected="activeCategoryId === null"
-        hide-check
-        @click="emit('select-category', null)"
-      />
-      <MdChip
-        v-for="cat in visibleCategories"
-        :key="cat.id"
-        class="shrink-0"
-        variant="filter"
-        :label="cat.name"
-        :selected="activeCategoryId === cat.id"
-        hide-check
-        @click="emit('select-category', cat.id)"
-      />
-      <MdButton
-        v-if="canCollapseCategories"
-        class="shrink-0"
-        size="sm"
-        variant="text"
-        :icon="categoriesExpanded ? LuChevronUp : LuChevronDown"
-        @click="categoriesExpanded = !categoriesExpanded"
-      >
-        {{ categoriesExpanded ? collapseLabel : `${expandLabel} (+${hiddenCategoriesCount})` }}
-      </MdButton>
     </div>
 
     <!-- Search Toasts & Per-Source Search Errors (T2-F13-05: partial results + error notice) -->

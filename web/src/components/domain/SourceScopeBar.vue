@@ -223,13 +223,14 @@ async function handleSelect(nextScope: SourceScope): Promise<void> {
     </MdMenu>
   </div>
 
-  <!-- Standard >=600px Segmented Scope Switcher -->
+  <!-- Standard Segmented Scope Switcher -->
   <div
     v-else
     data-scope-switch
     data-scope-mode="segmented"
     :data-scope="activeScope"
-    class="inline-flex max-w-full"
+    class="max-w-full"
+    :class="fullWidth ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex'"
   >
     <MdSegmentedButton
       :model-value="activeScope"
@@ -239,6 +240,7 @@ async function handleSelect(nextScope: SourceScope): Promise<void> {
       :full-width="fullWidth"
       :disabled="disabled"
       :aria-label="resolvedAriaLabel"
+      class="sm:!w-auto sm:[&>button]:!flex-initial"
       @update:model-value="handleSelect"
     />
   </div>

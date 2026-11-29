@@ -12,7 +12,6 @@ import {
   MdButton,
   MdChip,
   MdIconButton,
-  MdSelect,
 } from '@/components/ui'
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
 import OnlineVideoSearchSection from '../components/OnlineVideoSearchSection.vue'
@@ -158,15 +157,6 @@ const {
       </template>
 
       <template v-if="activeScope === 'local'" #toolbar-trailing>
-        <div v-if="showVideoSort" class="hidden w-40 sm:block">
-          <MdSelect
-            :model-value="sortKey"
-            :options="sortOptions"
-            variant="compact"
-            :aria-label="t('catalog.sortLabel')"
-            @change="handleSortChange"
-          />
-        </div>
         <MdIconButton
           variant="standard"
           size="sm"

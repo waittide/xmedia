@@ -5,7 +5,6 @@ import { LuSearch, LuSlidersHorizontal, LuUpload, LuX } from 'vue-icons-plus/lu'
 import {
   MdBadge,
   MdButton,
-  MdChip,
   MdEmptyState,
   MdIconButton,
   MdSheet,
@@ -185,34 +184,34 @@ const skeletonGridClass = computed(() =>
 )
 
 const showSkeleton = useDelayedLoading(() => props.loading)
-const mobileSearchOpen = ref(false)
+const searchOpen = ref(false)
 const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
-const isMobileSearchExpanded = computed(
-  () => mobileSearchOpen.value || props.searchQuery.trim().length > 0,
+const isSearchExpanded = computed(
+  () => searchOpen.value || props.searchQuery.trim().length > 0,
 )
 
-function openMobileSearch(): void {
-  mobileSearchOpen.value = true
+function openSearch(): void {
+  searchOpen.value = true
   void nextTick(() => {
     searchFieldRef.value?.focus()
   })
 }
 
-function closeMobileSearch(): void {
-  mobileSearchOpen.value = false
+function closeSearch(): void {
+  searchOpen.value = false
 }
 
-function toggleMobileSearch(): void {
-  if (isMobileSearchExpanded.value && !props.searchQuery.trim() && resolvedScope.value !== 'online') {
-    mobileSearchOpen.value = false
+function toggleSearch(): void {
+  if (isSearchExpanded.value && !props.searchQuery.trim()) {
+    searchOpen.value = false
   } else {
-    openMobileSearch()
+    openSearch()
   }
 }
 
 function handleScopeUpdate(next: SourceScope): void {
   if (!props.searchQuery.trim()) {
-    mobileSearchOpen.value = false
+    searchOpen.value = false
   }
   emit('update:scope', next)
   emit('scope-change', next)
@@ -223,7 +222,7 @@ function handleSearchSubmit(): void {
 }
 
 function handleSearchClear(): void {
-  mobileSearchOpen.value = false
+  searchOpen.value = false
   emit('update:searchQuery', '')
   emit('search-clear')
   emit('search-submit', '')
@@ -250,25 +249,35 @@ defineExpose({
 </script>
 
 <template>
-  <div class="mx-auto w-full space-y-3 sm:space-y-4" :class="maxWidthClass">
-    <!-- Contribute Search / Filter / Upload actions into the single unified TopAppBar -->
+  <div class="mx-auto w-full space-y-3 sm:space-y-3.5" :class="maxWidthClass">
+    <!-- Unified TopAppBar Actions across all viewports (Search, Filter/Sort, Trailing, Upload) -->
     <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
       <MdIconButton
-        v-if="showSearch"
-        class="sm:hidden"
+        v-if="showSearch && resolvedScope !== 'online'"
         size="sm"
-        :variant="isMobileSearchExpanded || resolvedScope === 'online' ? 'tonal' : 'standard'"
+        :variant="isSearchExpanded ? 'tonal' : 'standard'"
         :icon="LuSearch"
         :aria-label="resolvedSearchPlaceholder"
-        @click="toggleMobileSearch"
+        :tooltip="resolvedSearchPlaceholder"
+        @click="toggleSearch"
+      />
+      <MdIconButton
+        v-else-if="showSearch"
+        class="sm:hidden"
+        size="sm"
+        :variant="isSearchExpanded ? 'tonal' : 'standard'"
+        :icon="LuSearch"
+        :aria-label="resolvedSearchPlaceholder"
+        @click="toggleSearch"
       />
 
-      <span v-if="hasFilterSheet" class="relative inline-flex sm:hidden">
+      <span v-if="hasFilterSheet" class="relative inline-flex">
         <MdIconButton
           size="sm"
           :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
           :icon="LuSlidersHorizontal"
           :aria-label="resolvedFilterLabel"
+          :tooltip="resolvedFilterLabel"
           @click="emit('update:filterSheetOpen', !filterSheetOpen)"
         />
         <MdBadge
@@ -279,6 +288,8 @@ defineExpose({
           class="pointer-events-none absolute -top-0.5 -right-0.5"
         />
       </span>
+
+      <slot name="toolbar-trailing" />
 
       <MdIconButton
         v-if="showLocalUploadBtn"
@@ -318,8 +329,23 @@ defineExpose({
           {{ count }}
         </span>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5">
         <slot name="header-leading" />
+        <MdIconButton
+          v-if="showSearch"
+          size="sm"
+          :icon="LuSearch"
+          :aria-label="resolvedSearchPlaceholder"
+          @click="toggleSearch"
+        />
+        <MdIconButton
+          v-if="hasFilterSheet"
+          size="sm"
+          :icon="LuSlidersHorizontal"
+          :aria-label="resolvedFilterLabel"
+          @click="emit('update:filterSheetOpen', !filterSheetOpen)"
+        />
+        <slot name="toolbar-trailing" />
         <MdButton
           v-if="showLocalUploadBtn"
           size="sm"
@@ -333,43 +359,47 @@ defineExpose({
       </div>
     </header>
 
+    <!-- Single-Line Scope + View Chips / Online Search Bar -->
     <div
-      v-if="
-        showScopeBar ||
-        showSearch ||
-        $slots['toolbar-chips'] ||
-        hasFilterSheet ||
-        $slots['toolbar-trailing']
-      "
-      class="flex flex-col gap-2.5 sm:gap-3"
+      v-if="showScopeBar || showSearch || $slots['toolbar-chips']"
+      class="flex flex-col gap-2.5"
     >
-      <!-- Tier 1: Clean MD3 Scope Tabs + Capsule Search Bar -->
-      <div
-        v-if="showScopeBar || showSearch"
-        class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-      >
-        <SourceScopeBar
-          v-if="showScopeBar"
-          mode="tabs"
-          :model-value="scope"
-          :domain="domain"
-          :sync-url="syncScopeUrl"
-          :show-remote="showRemoteScope"
-          @update:model-value="handleScopeUpdate"
-        />
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div class="flex min-w-0 flex-col gap-2 sm:flex-1 sm:flex-row sm:items-center sm:gap-3">
+          <SourceScopeBar
+            v-if="showScopeBar"
+            mode="segmented"
+            size="sm"
+            class="w-full sm:w-auto"
+            full-width
+            :model-value="scope"
+            :domain="domain"
+            :sync-url="syncScopeUrl"
+            :show-remote="showRemoteScope"
+            @update:model-value="handleScopeUpdate"
+          />
 
+          <span
+            v-if="showScopeBar && $slots['toolbar-chips']"
+            class="hidden h-4 w-px shrink-0 bg-outline-variant/45 sm:block"
+            aria-hidden="true"
+          />
+
+          <div
+            v-if="$slots['toolbar-chips']"
+            class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:py-0"
+          >
+            <slot name="toolbar-chips" />
+          </div>
+        </div>
+
+        <!-- Inline Capsule Search in Online Scope (>=600px always visible, <600px toggled via TopAppBar search icon) -->
         <form
-          v-if="showSearch"
+          v-if="showSearch && resolvedScope === 'online'"
           class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 md:w-72 lg:w-80"
-          :class="
-            isMobileSearchExpanded || resolvedScope === 'online'
-              ? 'flex w-full'
-              : 'hidden sm:block'
-          "
+          :class="isSearchExpanded ? 'flex w-full' : 'hidden sm:block'"
           @submit.prevent="handleSearchSubmit"
-          @keydown.esc="
-            !searchQuery.trim() && isMobileSearchExpanded ? closeMobileSearch() : undefined
-          "
+          @keydown.esc="!searchQuery.trim() && isSearchExpanded ? closeSearch() : undefined"
         >
           <div class="min-w-0 flex-1">
             <MdTextField
@@ -384,47 +414,44 @@ defineExpose({
             />
           </div>
           <MdIconButton
-            v-if="isMobileSearchExpanded && resolvedScope !== 'online' && !searchQuery.trim()"
+            v-if="isSearchExpanded && !searchQuery.trim()"
             class="shrink-0 sm:hidden"
             size="sm"
             :icon="LuX"
             :aria-label="t('common.close')"
-            @click="closeMobileSearch"
+            @click="closeSearch"
           />
         </form>
       </div>
 
-      <!-- Tier 2: Pure Content View Chips + Desktop Filter & Trailing Sort/Refresh -->
-      <div
-        v-if="$slots['toolbar-chips'] || hasFilterSheet || $slots['toolbar-trailing']"
-        class="flex min-w-0 items-center justify-between gap-2"
-        :class="!$slots['toolbar-chips'] && !$slots['toolbar-trailing'] ? 'hidden sm:flex' : ''"
+      <!-- On-Demand Collapsible Search Bar for Personal / Remote Scopes -->
+      <form
+        v-if="showSearch && resolvedScope !== 'online' && isSearchExpanded"
+        class="flex items-center gap-1.5 sm:max-w-md"
+        @submit.prevent="handleSearchSubmit"
+        @keydown.esc="!searchQuery.trim() ? closeSearch() : undefined"
       >
-        <div
-          v-if="$slots['toolbar-chips']"
-          class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:py-0"
-        >
-          <slot name="toolbar-chips" />
-        </div>
-
-        <div
-          v-if="hasFilterSheet || $slots['toolbar-trailing']"
-          class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5"
-          :class="!$slots['toolbar-trailing'] ? 'hidden sm:flex' : ''"
-        >
-          <MdChip
-            v-if="hasFilterSheet"
-            class="hidden shrink-0 sm:inline-flex"
-            variant="filter"
-            :icon="LuSlidersHorizontal"
-            :label="resolvedFilterLabel"
-            :selected="activeFilterCount > 0"
-            hide-check
-            @click="emit('update:filterSheetOpen', !filterSheetOpen)"
+        <div class="min-w-0 flex-1">
+          <MdTextField
+            ref="searchFieldRef"
+            :model-value="searchQuery"
+            type="search"
+            size="sm"
+            clearable
+            :placeholder="resolvedSearchPlaceholder"
+            @update:model-value="emit('update:searchQuery', $event)"
+            @clear="handleSearchClear"
           />
-          <slot name="toolbar-trailing" />
         </div>
-      </div>
+        <MdIconButton
+          v-if="!searchQuery.trim()"
+          class="shrink-0"
+          size="sm"
+          :icon="LuX"
+          :aria-label="t('common.close')"
+          @click="closeSearch"
+        />
+      </form>
     </div>
 
     <!-- Optional contextual selection bar / subheader (e.g. collection or artist header) -->

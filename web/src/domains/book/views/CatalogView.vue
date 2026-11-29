@@ -2,8 +2,6 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  LuArrowDown,
-  LuArrowUp,
   LuRefreshCw,
   LuTag,
   LuUpload,
@@ -15,7 +13,6 @@ import {
   MdButton,
   MdChip,
   MdIconButton,
-  MdSelect,
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
@@ -47,7 +44,6 @@ const {
   isRemoteScope,
   selectedRemoteSourceId,
   viewModeOptions,
-  sortOptions,
   isShowingBooksGrid,
   activeFilterCount,
   totalPages,
@@ -69,7 +65,6 @@ const {
   handleRemoteSourceChange,
   goRemoteSettings,
   triggerRefetch,
-  handleSortByChange,
   handlePageChange,
   handleResetFilters,
   selectDimensionAuthor,
@@ -78,7 +73,6 @@ const {
   removeLibraryChip,
   removeAuthorChip,
   removeTagChip,
-  toggleSortOrder,
   handleCardMutated,
   handlePoolChanged,
   handleRefresh,
@@ -205,31 +199,6 @@ function triggerUpload(): void {
       </template>
 
       <template v-if="isLocalScope" #toolbar-trailing>
-        <template v-if="isShowingBooksGrid">
-          <div class="hidden w-36 sm:block">
-            <MdSelect
-              :model-value="catalogStore.sortBy"
-              :options="sortOptions"
-              size="sm"
-              @update:model-value="handleSortByChange"
-            />
-          </div>
-
-          <MdIconButton
-            class="hidden sm:inline-flex"
-            variant="standard"
-            size="sm"
-            :icon="catalogStore.sortOrder === 'desc' ? LuArrowDown : LuArrowUp"
-            :aria-label="
-              catalogStore.sortOrder === 'desc' ? t('catalog.sortDesc') : t('catalog.sortAsc')
-            "
-            :tooltip="
-              catalogStore.sortOrder === 'desc' ? t('catalog.sortDesc') : t('catalog.sortAsc')
-            "
-            @click="toggleSortOrder"
-          />
-        </template>
-
         <MdIconButton
           variant="standard"
           size="sm"

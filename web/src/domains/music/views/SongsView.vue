@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuPlay, LuRadio, LuRefreshCw, LuShuffle, LuTag } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
-import { MdButton, MdChip, MdIconButton } from '@/components/ui'
+import { MdChip, MdIconButton } from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
 import LibraryArtistPanel from '../components/LibraryArtistPanel.vue'
@@ -245,18 +245,15 @@ function handlePoolChanged(): void {
           hide-check
           @remove="updateQuery({ tag: null }, true)"
         />
-      </template>
-
-      <template v-if="isLocalCatalogMode" #toolbar-trailing>
         <template v-if="activeView === 'tracks' && tracks.length > 0">
-          <MdButton
-            size="sm"
-            variant="tonal"
+          <MdChip
+            class="ml-auto shrink-0"
+            variant="assist"
+            selected
             :icon="LuPlay"
+            :label="t('common.playAllBtn')"
             @click="playerStore.playQueue(tracks, 0)"
-          >
-            {{ t('common.playAllBtn') }}
-          </MdButton>
+          />
           <MdIconButton
             size="sm"
             variant="standard"
@@ -266,6 +263,9 @@ function handlePoolChanged(): void {
             @click="playerStore.shuffleAndPlay(tracks)"
           />
         </template>
+      </template>
+
+      <template v-if="isLocalCatalogMode" #toolbar-trailing>
         <MdIconButton
           size="sm"
           variant="standard"
