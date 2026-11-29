@@ -195,6 +195,19 @@ fn track_ctx_to_js_arg(ctx: &MusicTrackContext) -> serde_json::Value {
     })
 }
 
+fn is_dynamic_music_collection_category(cat: &str) -> bool {
+    let Some((prefix, rest)) = cat.split_once(':') else {
+        return false;
+    };
+    matches!(
+        prefix,
+        "playlist" | "album" | "artist" | "toplist" | "chart"
+    ) && !rest.is_empty()
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 impl MusicSourceEngine {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn search_v2_sync(
@@ -287,12 +300,22 @@ impl MusicSourceEngine {
         if let Some(explicit) = explore_url_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            && explicit.chars().any(char::is_control)
         {
-            return Err(SourceCallError::new(
-                "发现分类标识包含非法控制字符",
-                Default::default(),
-            ));
+            if explicit.chars().any(char::is_control) {
+                return Err(SourceCallError::new(
+                    "发现分类标识包含非法控制字符",
+                    Default::default(),
+                ));
+            }
+            if !default_cats.is_empty()
+                && !default_cats.iter().any(|c| c.url == explicit)
+                && !is_dynamic_music_collection_category(explicit)
+            {
+                return Err(SourceCallError::new(
+                    "不允许请求未配置的发现分类",
+                    Default::default(),
+                ));
+            }
         }
         let cat_id = explore_url_override
             .map(str::trim)
