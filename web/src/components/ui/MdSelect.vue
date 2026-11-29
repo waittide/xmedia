@@ -122,10 +122,10 @@ const triggerVariantClass = computed(() => {
       : props.size === 'sm'
         ? 'md-touch-target h-9 w-full px-3 text-body-medium'
         : 'h-10 w-full px-3.5 text-body-medium'
-  const border = open.value
-    ? 'border-primary ring-1 ring-primary'
-    : 'border-outline-variant hover:border-outline'
-  return `${shape} rounded-corner-xs border bg-surface-container-lowest text-on-surface ${border}`
+  const tone = open.value
+    ? 'bg-surface-container-highest ring-2 ring-primary/35'
+    : 'bg-surface-container-high hover:bg-surface-container-highest'
+  return `${shape} rounded-corner-md border border-transparent text-on-surface ${tone}`
 })
 
 function updatePosition(): void {
@@ -318,12 +318,12 @@ onBeforeUnmount(unbindGlobalListeners)
         ref="menuRef"
         role="listbox"
         :style="menuStyle"
-        class="z-[var(--z-popover)] overflow-hidden rounded-corner-xs bg-surface-container py-2 text-on-surface shadow-elevation-2"
+        class="z-[var(--z-popover)] overflow-hidden rounded-corner-lg bg-surface-container p-1.5 text-on-surface shadow-elevation-2"
         @keydown="onMenuKeydown"
       >
-        <div v-if="showSearchBox" class="relative px-3 pb-2">
+        <div v-if="showSearchBox" class="relative px-1.5 pb-1.5">
           <LuSearch
-            class="pointer-events-none absolute top-1/2 left-5.5 h-4 w-4 -translate-y-1/2 -mt-1 text-on-surface-variant"
+            class="pointer-events-none absolute top-1/2 left-4.5 h-4 w-4 -translate-y-1/2 -mt-0.75 text-on-surface-variant"
             aria-hidden="true"
           />
           <input
@@ -331,11 +331,11 @@ onBeforeUnmount(unbindGlobalListeners)
             v-model="query"
             type="text"
             :placeholder="searchPlaceholder || t('common.filterPlaceholder')"
-            class="text-base sm:text-body-small h-9 w-full rounded-corner-xs border border-outline bg-surface-container-lowest pr-2.5 pl-8 text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:border-primary focus:ring-1 focus:ring-inset focus:ring-primary"
+            class="text-base sm:text-body-small h-9 w-full rounded-corner-full border border-transparent bg-surface-container-high pr-3 pl-8.5 text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:bg-surface-container-highest focus:ring-2 focus:ring-primary/35"
           />
         </div>
 
-        <div class="max-h-60 overflow-y-auto">
+        <div class="max-h-60 space-y-0.5 overflow-y-auto">
           <button
             v-for="(opt, idx) in filteredOptions"
             :id="optionDomId(idx)"
@@ -343,7 +343,7 @@ onBeforeUnmount(unbindGlobalListeners)
             type="button"
             role="option"
             :aria-selected="opt.value === modelValue"
-            class="md-state text-body-medium flex h-12 w-full cursor-pointer items-center justify-between gap-3 px-3 text-left"
+            class="md-state text-body-medium flex h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-corner-md px-3 text-left"
             :class="[
               opt.value === modelValue
                 ? 'bg-secondary-container text-on-secondary-container'

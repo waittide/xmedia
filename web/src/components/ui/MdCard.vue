@@ -37,12 +37,12 @@ const variantClass = computed(() => {
         ? 'bg-surface-container-low text-on-surface shadow-elevation-1 hover:shadow-elevation-2'
         : 'bg-surface-container-low text-on-surface shadow-elevation-1'
     case 'outlined':
-      return 'border border-outline-variant bg-surface text-on-surface'
+      return 'border border-outline-variant/65 bg-surface text-on-surface'
     case 'filled':
     default:
       return isInteractive.value
-        ? 'bg-surface-container-highest text-on-surface hover:shadow-elevation-1'
-        : 'bg-surface-container-highest text-on-surface'
+        ? 'bg-surface-container text-on-surface hover:bg-surface-container-high'
+        : 'bg-surface-container text-on-surface'
   }
 })
 
@@ -73,7 +73,7 @@ function onSemanticKeydown(ev: KeyboardEvent): void {
   <RouterLink
     v-if="to && !disabled"
     :to="to"
-    class="md-state block rounded-corner-md text-left cursor-pointer"
+    class="md-state block rounded-corner-lg text-left cursor-pointer"
     :class="[variantClass, paddingClass]"
   >
     <slot />
@@ -83,7 +83,7 @@ function onSemanticKeydown(ev: KeyboardEvent): void {
     v-else-if="as === 'button' || (clickable && as === 'div')"
     type="button"
     :disabled="disabled"
-    class="md-state block w-full rounded-corner-md text-left"
+    class="md-state block w-full rounded-corner-lg text-left"
     :class="[variantClass, paddingClass, disabled ? 'cursor-not-allowed opacity-38' : 'cursor-pointer']"
   >
     <slot />
@@ -94,7 +94,7 @@ function onSemanticKeydown(ev: KeyboardEvent): void {
     v-else
     :role="isInteractive ? 'button' : undefined"
     :tabindex="isInteractive ? 0 : undefined"
-    class="rounded-corner-md"
+    class="rounded-corner-lg"
     :class="[
       variantClass,
       paddingClass,

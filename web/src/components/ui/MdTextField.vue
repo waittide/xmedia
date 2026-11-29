@@ -104,9 +104,16 @@ const showClear = computed(
     stringValue.value.length > 0,
 )
 
+const isSearchPill = computed(
+  () => !props.multiline && props.type === 'search' && !props.label,
+)
+
 const containerHeightClass = computed(() => {
   if (props.multiline) {
     return props.variant === 'filled' && props.label ? 'min-h-20 pt-5 pb-2' : 'min-h-16 py-2.5'
+  }
+  if (isSearchPill.value) {
+    return props.size === 'sm' ? 'h-9' : 'h-11'
   }
   if (props.variant === 'filled' && props.label) {
     return props.size === 'sm' ? 'h-12' : 'h-14'
@@ -115,19 +122,32 @@ const containerHeightClass = computed(() => {
 })
 
 const containerClass = computed(() => {
+  if (isSearchPill.value) {
+    if (props.disabled) {
+      return `${containerHeightClass.value} rounded-corner-full bg-on-surface/8 text-on-surface/38 cursor-not-allowed`
+    }
+    if (hasError.value) {
+      return `${containerHeightClass.value} rounded-corner-full bg-surface-container-high ring-2 ring-error`
+    }
+    if (focused.value) {
+      return `${containerHeightClass.value} rounded-corner-full bg-surface-container-highest ring-2 ring-primary/35`
+    }
+    return `${containerHeightClass.value} rounded-corner-full bg-surface-container-high hover:bg-surface-container-highest`
+  }
+
   if (props.variant === 'filled') {
     if (props.disabled) {
-      return `${containerHeightClass.value} rounded-t-corner-xs rounded-b-corner-none border-b border-on-surface/12 bg-on-surface/4 text-on-surface/38 cursor-not-allowed`
+      return `${containerHeightClass.value} rounded-t-corner-md rounded-b-corner-none border-b border-on-surface/12 bg-on-surface/4 text-on-surface/38 cursor-not-allowed`
     }
     const indicator = hasError.value
       ? 'border-b border-error after:scale-x-100 after:bg-error'
       : focused.value
         ? 'border-b border-primary after:scale-x-100 after:bg-primary'
-        : 'border-b border-on-surface-variant hover:border-on-surface after:scale-x-0 after:bg-primary'
-    return `${containerHeightClass.value} rounded-t-corner-xs rounded-b-corner-none bg-surface-container-highest after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:transition-transform after:duration-150 after:ease-standard ${indicator}`
+        : 'border-b border-outline-variant hover:border-outline after:scale-x-0 after:bg-primary'
+    return `${containerHeightClass.value} rounded-t-corner-md rounded-b-corner-none bg-surface-container-high after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:transition-transform after:duration-150 after:ease-standard ${indicator}`
   }
 
-  return `${containerHeightClass.value} rounded-corner-xs bg-transparent ${props.disabled ? 'cursor-not-allowed text-on-surface/38' : ''}`
+  return `${containerHeightClass.value} rounded-corner-md ${props.label ? 'bg-transparent' : 'bg-surface-container-low/65 hover:bg-surface-container'} ${props.disabled ? 'cursor-not-allowed text-on-surface/38' : ''}`
 })
 
 const outlinedFieldsetClass = computed(() => {
@@ -140,7 +160,7 @@ const outlinedFieldsetClass = computed(() => {
   if (focused.value) {
     return 'border-2 border-primary'
   }
-  return 'border border-outline group-hover/tf:border-on-surface'
+  return 'border border-outline-variant/85 group-hover/tf:border-outline'
 })
 
 const labelColorClass = computed(() => {
@@ -218,9 +238,9 @@ defineExpose({
     >
       <!-- MD3 Outlined Notched Border -->
       <fieldset
-        v-if="variant === 'outlined'"
+        v-if="variant === 'outlined' && !isSearchPill"
         aria-hidden="true"
-        class="pointer-events-none absolute -top-[5px] right-0 bottom-0 left-0 m-0 min-w-0 rounded-corner-xs px-2.5 transition-colors duration-150 ease-standard"
+        class="pointer-events-none absolute -top-[5px] right-0 bottom-0 left-0 m-0 min-w-0 rounded-corner-md px-2.5 transition-colors duration-150 ease-standard"
         :class="outlinedFieldsetClass"
       >
         <legend

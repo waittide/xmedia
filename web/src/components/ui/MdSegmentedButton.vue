@@ -95,7 +95,7 @@ function onKeydown(ev: KeyboardEvent, currentIdx: number): void {
   <div
     role="radiogroup"
     :aria-label="ariaLabel || undefined"
-    class="max-w-full items-stretch overflow-hidden rounded-corner-full border border-outline bg-transparent"
+    class="max-w-full items-stretch gap-1 rounded-corner-full bg-surface-container p-1"
     :class="[
       fullWidth ? 'flex w-full' : 'inline-flex',
       size === 'sm' ? 'h-9' : 'h-10',
@@ -112,7 +112,7 @@ function onKeydown(ev: KeyboardEvent, currentIdx: number): void {
       :tabindex="modelValue === opt.value ? 0 : -1"
       :disabled="isOptionDisabled(opt)"
       :title="opt.title || opt.label"
-      class="md-state md-touch-target inline-flex h-full cursor-pointer items-center justify-center whitespace-nowrap transition-colors duration-150 ease-standard focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-38"
+      class="md-state md-touch-target inline-flex h-full cursor-pointer items-center justify-center rounded-corner-full whitespace-nowrap transition-colors duration-150 ease-standard focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-38"
       :class="[
         fullWidth ? 'min-w-0 flex-1' : 'min-w-0 shrink',
         size === 'sm'
@@ -122,10 +122,9 @@ function onKeydown(ev: KeyboardEvent, currentIdx: number): void {
           : fullWidth
             ? 'text-label-large gap-1.5 px-2.5 sm:px-3'
             : 'text-label-large gap-1.5 px-2.5 sm:gap-2 sm:px-4',
-        idx > 0 ? 'border-l border-outline' : '',
         modelValue === opt.value
-          ? 'bg-secondary-container text-on-secondary-container'
-          : 'bg-transparent text-on-surface',
+          ? 'bg-secondary-container text-on-secondary-container shadow-elevation-1'
+          : 'bg-transparent text-on-surface-variant hover:text-on-surface',
       ]"
       @click="selectOption(opt)"
       @keydown="onKeydown($event, idx)"

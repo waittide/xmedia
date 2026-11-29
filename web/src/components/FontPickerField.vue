@@ -224,18 +224,18 @@ onMounted(() => {
         v-for="font in uploadedFonts"
         :key="font.id"
         :data-uploaded-font-id="font.id"
-        class="inline-flex h-8 max-w-full items-center rounded-corner-sm border transition-colors duration-150 ease-standard select-none"
+        class="inline-flex h-8 max-w-full items-center rounded-corner-md border border-transparent transition-colors duration-150 ease-standard select-none"
         :class="
           effectiveValue === `font:${font.id}`
-            ? 'border-transparent bg-secondary-container text-on-secondary-container'
-            : 'border-outline-variant bg-surface-container text-on-surface hover:border-outline'
+            ? 'bg-secondary-container text-on-secondary-container'
+            : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
         "
       >
         <button
           type="button"
           :aria-pressed="effectiveValue === `font:${font.id}`"
           class="md-state md-touch-target text-label-medium inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5"
-          :class="canManageCustomFonts ? 'rounded-l-corner-sm pr-1.5' : 'rounded-corner-sm pr-2.5'"
+          :class="canManageCustomFonts ? 'rounded-l-corner-md pr-1.5' : 'rounded-corner-md pr-2.5'"
           @click="handleSelectChange(`font:${font.id}`)"
         >
           <LuCheck

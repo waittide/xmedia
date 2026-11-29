@@ -47,7 +47,7 @@ const surfaceClass = computed(() => {
   if (props.disabled) {
     return props.selected || props.elevated
       ? 'border border-transparent bg-on-surface/12 text-on-surface/38 shadow-none'
-      : 'border border-on-surface/12 bg-transparent text-on-surface/38'
+      : 'border border-transparent bg-on-surface/8 text-on-surface/38'
   }
   if (props.selected) {
     return props.elevated
@@ -57,7 +57,7 @@ const surfaceClass = computed(() => {
   if (props.elevated) {
     return 'border border-transparent bg-surface-container-low text-on-surface shadow-elevation-1 hover:shadow-elevation-2'
   }
-  return 'border border-outline bg-transparent text-on-surface-variant hover:text-on-surface'
+  return 'border border-transparent bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
 })
 
 function onChipClick(ev: MouseEvent): void {
@@ -76,26 +76,26 @@ function onRemoveClick(): void {
 
 <template>
   <span
-    class="inline-flex h-8 max-w-full items-center rounded-corner-sm select-none"
+    class="inline-flex h-8 max-w-full items-center rounded-corner-md transition-colors duration-150 ease-standard select-none"
     :class="surfaceClass"
   >
     <RouterLink
       v-if="to && !disabled"
       :to="to"
-      class="md-state md-touch-target text-label-large inline-flex h-full min-w-0 cursor-pointer items-center gap-2 rounded-corner-sm whitespace-nowrap"
+      class="md-state md-touch-target text-label-large inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-corner-md whitespace-nowrap"
       :class="[
-        showCheck || icon || $slots.icon ? 'pl-2' : 'pl-4',
-        showRemove ? 'pr-1.5' : 'pr-4',
+        showCheck || icon || $slots.icon ? 'pl-2.5' : 'pl-3.5',
+        showRemove ? 'pr-1.5' : 'pr-3.5',
       ]"
       @click="emit('click', $event)"
     >
-      <LuCheck v-if="showCheck" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+      <LuCheck v-if="showCheck" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
       <slot v-else name="icon">
         <component
           :is="icon"
           v-if="icon"
-          class="h-[18px] w-[18px] shrink-0"
-          :class="selected ? '' : 'text-primary'"
+          class="h-4 w-4 shrink-0"
+          :class="selected ? 'text-on-secondary-container' : 'text-on-surface-variant'"
           aria-hidden="true"
         />
       </slot>
@@ -109,21 +109,21 @@ function onRemoveClick(): void {
       type="button"
       :disabled="disabled"
       :aria-pressed="variant === 'filter' ? selected : undefined"
-      class="md-state md-touch-target text-label-large inline-flex h-full min-w-0 items-center gap-2 rounded-corner-sm whitespace-nowrap"
+      class="md-state md-touch-target text-label-large inline-flex h-full min-w-0 items-center gap-1.5 rounded-corner-md whitespace-nowrap"
       :class="[
-        showCheck || icon || $slots.icon ? 'pl-2' : 'pl-4',
-        showRemove ? 'pr-1.5' : 'pr-4',
+        showCheck || icon || $slots.icon ? 'pl-2.5' : 'pl-3.5',
+        showRemove ? 'pr-1.5' : 'pr-3.5',
         disabled ? 'cursor-not-allowed' : 'cursor-pointer',
       ]"
       @click="onChipClick"
     >
-      <LuCheck v-if="showCheck" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+      <LuCheck v-if="showCheck" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
       <slot v-else name="icon">
         <component
           :is="icon"
           v-if="icon"
-          class="h-[18px] w-[18px] shrink-0"
-          :class="selected ? '' : 'text-primary'"
+          class="h-4 w-4 shrink-0"
+          :class="selected ? 'text-on-secondary-container' : 'text-on-surface-variant'"
           aria-hidden="true"
         />
       </slot>
