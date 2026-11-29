@@ -17,6 +17,7 @@ import {
 } from 'vue-icons-plus/lu'
 import MdDialog from '@/components/ui/MdDialog.vue'
 import { useSnackbarStore } from '@/stores/snackbar'
+import { parseSourceGroups } from './sourceGroups'
 import {
   extractApiError,
   isSafeHttpUrl,
@@ -455,10 +456,11 @@ watch(
                 {{ domainBadgeLabel(entry.domain) }}
               </span>
               <span
-                v-if="entry.group"
+                v-for="grp in parseSourceGroups(entry.group)"
+                :key="grp"
                 class="rounded-corner-full bg-surface-container-high px-2 py-0.5 text-[11px] text-on-surface-variant"
               >
-                {{ entry.group }}
+                {{ grp }}
               </span>
               <span
                 v-if="entry.installed_source_id"

@@ -1,16 +1,20 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   LuCheckCircle2,
   LuCopy,
   LuFlaskConical,
   LuLoader2,
+  LuPlus,
   LuSave,
+  LuX,
   LuXCircle,
 } from 'vue-icons-plus/lu'
 import { MdButton, MdDialog, MdSwitch, MdTextField } from '@/components/ui'
+import { parseSourceGroups, serializeSourceGroups } from './sourceGroups'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   title: string
   subtitle?: string
@@ -36,6 +40,46 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const groupDraft = ref('')
+const parsedGroups = computed(() => parseSourceGroups(props.groupName))
+
+function commitGroupDraft(): void {
+  const incoming = parseSourceGroups(groupDraft.value)
+  if (incoming.length === 0) {
+    groupDraft.value = ''
+    return
+  }
+  const next = serializeSourceGroups([...parsedGroups.value, ...incoming])
+  emit('update:groupName', next)
+  groupDraft.value = ''
+}
+
+function handleGroupDraftInput(nextVal: string): void {
+  if (/[,，、;；]/.test(nextVal)) {
+    const parts = nextVal.split(/[,，、;；]/)
+    const tail = parts.pop() ?? ''
+    const completed = parseSourceGroups(parts.join(','))
+    if (completed.length > 0) {
+      emit('update:groupName', serializeSourceGroups([...parsedGroups.value, ...completed]))
+    }
+    groupDraft.value = tail
+    return
+  }
+  groupDraft.value = nextVal
+}
+
+function removeGroupTag(target: string): void {
+  const remaining = parsedGroups.value.filter((g) => g !== target)
+  emit('update:groupName', serializeSourceGroups(remaining))
+}
+
+function handleSave(openDebugAfter: boolean): void {
+  if (groupDraft.value.trim()) {
+    commitGroupDraft()
+  }
+  emit('save', openDebugAfter)
+}
 </script>
 
 <template>
@@ -66,14 +110,50 @@ const { t } = useI18n()
       <div v-else class="flex flex-col gap-4 pt-1">
         <section class="flex flex-col gap-3.5 rounded-corner-lg bg-surface-container p-4 sm:p-5">
           <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <MdTextField
-              :model-value="groupName"
-              name="group_name"
-              size="sm"
-              :label="t('onlineSources.edit.groupLabel')"
-              :placeholder="t('onlineSources.edit.groupPlaceholder')"
-              @update:model-value="emit('update:groupName', $event)"
-            />
+            <div class="flex flex-col gap-2">
+              <div class="flex items-end gap-1.5">
+                <div class="min-w-0 flex-1">
+                  <MdTextField
+                    :model-value="groupDraft"
+                    name="group_name"
+                    size="sm"
+                    :label="t('onlineSources.edit.groupLabel')"
+                    :placeholder="t('onlineSources.edit.groupPlaceholder')"
+                    :supporting-text="t('onlineSources.edit.groupHint')"
+                    @update:model-value="handleGroupDraftInput"
+                    @keydown.enter.prevent="commitGroupDraft"
+                    @blur="commitGroupDraft"
+                  />
+                </div>
+                <MdButton
+                  v-if="groupDraft.trim()"
+                  variant="tonal"
+                  size="sm"
+                  :icon="LuPlus"
+                  class="mb-5 shrink-0"
+                  @click="commitGroupDraft"
+                >
+                  {{ t('onlineSources.edit.addGroupBtn') }}
+                </MdButton>
+              </div>
+              <div v-if="parsedGroups.length > 0" class="flex flex-wrap items-center gap-1.5">
+                <span
+                  v-for="grp in parsedGroups"
+                  :key="grp"
+                  class="text-label-medium inline-flex items-center gap-1 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+                >
+                  <span>{{ grp }}</span>
+                  <button
+                    type="button"
+                    class="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full opacity-75 transition-opacity hover:opacity-100"
+                    :aria-label="`${t('common.delete')} ${grp}`"
+                    @click="removeGroupTag(grp)"
+                  >
+                    <LuX class="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+            </div>
             <MdTextField
               :model-value="weight"
               name="weight"
@@ -160,7 +240,7 @@ const { t } = useI18n()
           :icon="LuFlaskConical"
           :loading="saving"
           :disabled="loading || Boolean(loadError) || !codeValidation.valid"
-          @click="emit('save', true)"
+          @click="handleSave(true)"
         >
           {{ t('onlineSources.edit.saveAndDebugBtn') }}
         </MdButton>
@@ -170,7 +250,7 @@ const { t } = useI18n()
           :icon="LuSave"
           :loading="saving"
           :disabled="loading || Boolean(loadError) || !codeValidation.valid"
-          @click="emit('save', false)"
+          @click="handleSave(false)"
         >
           {{ saving ? t('onlineSources.edit.savingBtn') : t('onlineSources.edit.saveBtn') }}
         </MdButton>

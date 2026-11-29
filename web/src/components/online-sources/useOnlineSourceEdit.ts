@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSnackbarStore } from '@/stores/snackbar'
+import { normalizeSourceGroupInput } from './sourceGroups'
 import {
   extractApiError,
   type OnlineSourceManagerAdapter,
@@ -129,7 +130,7 @@ export function useOnlineSourceEdit<S extends OnlineSourceSummaryDto>(
     saving.value = true
     try {
       const updated = await options.adapter.updateSource(targetId, {
-        group_name: groupName.value.trim(),
+        group_name: normalizeSourceGroupInput(groupName.value),
         enabled: enabled.value,
         weight: numVal(weight.value, 0),
         content: codeText.value,

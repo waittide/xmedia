@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
+import { normalizeSourceGroupInput, parseSourceGroups } from './sourceGroups'
 import {
   extractApiError,
   hasSourceAuthOrSettings,
@@ -105,8 +106,9 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
   const availableGroups = computed(() => {
     const set = new Set<string>()
     for (const s of localSources.value) {
-      const g = s.group_name.trim()
-      if (g) set.add(g)
+      for (const g of parseSourceGroups(s.group_name)) {
+        set.add(g)
+      }
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, locale.value))
   })
@@ -114,8 +116,7 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
   const groupCounts = computed<Record<string, number>>(() => {
     const counts: Record<string, number> = {}
     for (const s of localSources.value) {
-      const g = s.group_name.trim()
-      if (g) {
+      for (const g of parseSourceGroups(s.group_name)) {
         counts[g] = (counts[g] ?? 0) + 1
       }
     }
@@ -136,7 +137,12 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     return localSources.value.filter((s) => {
       if (statusFilter.value === 'enabled' && !s.enabled) return false
       if (statusFilter.value === 'disabled' && s.enabled) return false
-      if (groupFilter.value !== '__all__' && s.group_name.trim() !== groupFilter.value) return false
+      if (
+        groupFilter.value !== '__all__' &&
+        !parseSourceGroups(s.group_name).includes(groupFilter.value)
+      ) {
+        return false
+      }
       if (!q) return true
       return (
         s.name.toLowerCase().includes(q) ||
@@ -402,7 +408,7 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     if (groupInput === null) return
     batchBusy.value = true
     try {
-      const trimmed = groupInput.trim()
+      const trimmed = normalizeSourceGroupInput(groupInput)
       const rep = await adapterProp.value.batchSources({
         ids,
         action: 'set_group',
