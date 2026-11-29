@@ -465,28 +465,32 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
         </div>
       </div>
 
-      <!-- Selected Day Inspector Pill (touch & desktop friendly) -->
+      <!-- Selected Day Inspector Bar (flush on mobile, compact inline on desktop) -->
       <div
         v-if="selectedCell"
-        class="flex flex-wrap items-center gap-2 rounded-corner-full bg-surface-container px-3.5 py-1.5"
+        class="flex w-full flex-wrap items-center justify-between gap-2 rounded-corner-md bg-surface-container px-3.5 py-2 sm:w-auto sm:justify-start"
       >
-        <span
-          class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-          :style="cellBackgroundStyle(selectedCell.level)"
-          aria-hidden="true"
-        />
-        <span class="text-label-medium text-on-surface-variant">
-          {{ formatDateHeading(selectedCell.date, selectedCell.weekdayIndex) }}
-        </span>
-        <span class="text-label-medium font-semibold tabular-nums text-primary">
-          {{ formatCellDuration(selectedCell.durationSecs) }}
-        </span>
-        <span
-          v-if="selectedCell.lastItemTitle"
-          class="text-label-small hidden max-w-44 truncate text-on-surface-variant sm:inline"
-        >
-          · {{ selectedCell.lastItemTitle }}
-        </span>
+        <div class="flex items-center gap-2">
+          <span
+            class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+            :style="cellBackgroundStyle(selectedCell.level)"
+            aria-hidden="true"
+          />
+          <span class="text-label-medium text-on-surface-variant">
+            {{ formatDateHeading(selectedCell.date, selectedCell.weekdayIndex) }}
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-label-medium font-semibold tabular-nums text-primary">
+            {{ formatCellDuration(selectedCell.durationSecs) }}
+          </span>
+          <span
+            v-if="selectedCell.lastItemTitle"
+            class="text-label-small hidden max-w-44 truncate text-on-surface-variant sm:inline"
+          >
+            · {{ selectedCell.lastItemTitle }}
+          </span>
+        </div>
       </div>
     </div>
 

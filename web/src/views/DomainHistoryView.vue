@@ -3,14 +3,10 @@ import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LuActivity,
   LuBookOpen,
-  LuCalendarCheck2,
   LuClapperboard,
-  LuClock,
   LuCompass,
   LuDisc3,
-  LuFlame,
   LuHistory,
   LuLayers,
   LuLibrary,
@@ -220,36 +216,15 @@ watch(activityFlushRevision, () => {
 </script>
 
 <template>
-  <div class="px-4 py-4 sm:px-6 sm:py-6">
-    <div class="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
+  <div class="px-4 pt-2 pb-5 sm:px-6 sm:py-6">
+    <div class="mx-auto w-full max-w-7xl space-y-3.5 sm:space-y-5">
       <!-- Page Header + Period Filter Chips -->
-      <header class="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div class="flex min-w-0 items-center gap-3">
-          <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-lg bg-primary-container text-on-primary-container sm:h-11 sm:w-11"
-          >
-            <component :is="domainIcon" class="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div class="min-w-0">
-            <h1 class="text-title-large sm:text-headline-small truncate text-on-surface">
-              {{ pageTitle }}
-            </h1>
-            <p class="text-body-small truncate text-on-surface-variant">
-              {{
-                selectedYear === null
-                  ? t('history.subtitleRolling', {
-                      duration: formatHeroDuration(effectiveTotalSecs),
-                    })
-                  : t('history.subtitleYear', {
-                      year: selectedYear,
-                      duration: formatHeroDuration(effectiveTotalSecs),
-                    })
-              }}
-            </p>
-          </div>
-        </div>
+      <header class="flex items-center justify-between gap-3">
+        <h1 class="text-headline-small hidden truncate text-on-surface sm:block">
+          {{ pageTitle }}
+        </h1>
 
-        <div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+        <div class="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-initial sm:justify-end">
           <div
             role="group"
             :aria-label="t('history.periodSelector')"
@@ -295,9 +270,9 @@ watch(activityFlushRevision, () => {
       />
 
       <!-- Delayed Initial Skeleton -->
-      <div v-else-if="loading && !heatmap" class="space-y-4 sm:space-y-5" aria-busy="true">
+      <div v-else-if="loading && !heatmap" class="space-y-3.5 sm:space-y-5" aria-busy="true">
         <template v-if="showSkeleton">
-          <MdSkeleton variant="rect" height="2.5rem" class="rounded-corner-full" />
+          <MdSkeleton variant="rect" height="4.5rem" class="rounded-corner-xl" />
           <MdSkeleton variant="rect" height="14.5rem" class="rounded-corner-xl" />
           <MdSkeleton variant="rect" height="16rem" class="rounded-corner-xl" />
         </template>
@@ -305,53 +280,47 @@ watch(activityFlushRevision, () => {
 
       <!-- Loaded Content -->
       <template v-else-if="heatmap">
-        <!-- Compact Single-Row Summary Strip -->
+        <!-- Unified Equal-Grid Summary Bar (2x2 on mobile, 1x4 on >=600px) -->
         <section
-          class="flex flex-wrap items-center gap-2"
+          class="grid grid-cols-2 gap-px overflow-hidden rounded-corner-xl bg-outline-variant/30 sm:grid-cols-4"
           :aria-label="t('history.summaryTitle')"
         >
-          <div
-            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-primary-container/60 px-3.5 py-1.5 text-on-primary-container"
-          >
-            <LuClock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span class="text-on-primary-container/80">
+          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
+            <span class="text-label-medium truncate text-on-surface-variant">
               {{
                 selectedYear === null
                   ? t('history.kpiTotalRolling')
                   : t('history.kpiTotalYear', { year: selectedYear })
-              }}:
+              }}
             </span>
-            <span class="font-semibold tabular-nums">
+            <span class="text-title-medium truncate font-semibold tabular-nums text-primary">
               {{ formatHeroDuration(effectiveTotalSecs) }}
             </span>
           </div>
 
-          <div
-            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
-          >
-            <LuActivity class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span class="text-on-surface-variant">{{ t('history.kpiToday') }}:</span>
-            <span class="font-medium tabular-nums">
+          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
+            <span class="text-label-medium truncate text-on-surface-variant">
+              {{ t('history.kpiToday') }}
+            </span>
+            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
               {{ formatHeroDuration(effectiveTodaySecs) }}
             </span>
           </div>
 
-          <div
-            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
-          >
-            <LuFlame class="h-3.5 w-3.5 shrink-0 text-tertiary" aria-hidden="true" />
-            <span class="text-on-surface-variant">{{ t('history.kpiStreak') }}:</span>
-            <span class="font-medium tabular-nums">
+          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
+            <span class="text-label-medium truncate text-on-surface-variant">
+              {{ t('history.kpiStreak') }}
+            </span>
+            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
               {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}
             </span>
           </div>
 
-          <div
-            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
-          >
-            <LuCalendarCheck2 class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span class="text-on-surface-variant">{{ t('history.kpiActiveDays') }}:</span>
-            <span class="font-medium tabular-nums">
+          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
+            <span class="text-label-medium truncate text-on-surface-variant">
+              {{ t('history.kpiActiveDays') }}
+            </span>
+            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
               {{ t('history.daysUnit', { count: effectiveActiveDays }) }}
             </span>
           </div>
