@@ -125,6 +125,18 @@ fn parse_v2_track_item(val: &serde_json::Value, base_url: &str) -> Option<Online
         val_str(obj, &["detailUrl", "detail_url"]).map(|u| resolve_relative_url(&u, base_url));
     let format =
         val_str(obj, &["format"]).or_else(|| play_url.as_deref().and_then(infer_audio_format));
+    let item_type =
+        val_str(obj, &["itemType", "item_type", "type"]).map(|s| s.to_ascii_lowercase());
+    let track_count = obj
+        .get("trackCount")
+        .or_else(|| obj.get("track_count"))
+        .and_then(|v| v.as_u64())
+        .map(|n| n.min(u32::MAX as u64) as u32);
+    let play_count = obj
+        .get("playCount")
+        .or_else(|| obj.get("play_count"))
+        .and_then(|v| v.as_u64());
+    let description = val_str(obj, &["description", "desc", "intro"]);
 
     Some(OnlineMusicTrackItem {
         track_id,
@@ -139,6 +151,10 @@ fn parse_v2_track_item(val: &serde_json::Value, base_url: &str) -> Option<Online
         play_url,
         detail_url,
         format,
+        item_type,
+        track_count,
+        play_count,
+        description,
     })
 }
 
@@ -271,11 +287,10 @@ impl MusicSourceEngine {
         if let Some(explicit) = explore_url_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            && !default_cats.is_empty()
-            && !default_cats.iter().any(|c| c.url == explicit)
+            && explicit.chars().any(char::is_control)
         {
             return Err(SourceCallError::new(
-                "不允许请求未配置的发现分类",
+                "发现分类标识包含非法控制字符",
                 Default::default(),
             ));
         }
@@ -352,6 +367,7 @@ impl MusicSourceEngine {
                     play_url: ctx.play_url.clone(),
                     detail_url: ctx.detail_url.clone(),
                     format: ctx.play_url.as_deref().and_then(infer_audio_format),
+                    ..Default::default()
                 },
                 state: initial_state,
                 diagnostics: Default::default(),
@@ -427,6 +443,7 @@ impl MusicSourceEngine {
                 play_url: ctx.play_url.clone(),
                 detail_url: ctx.detail_url.clone(),
                 format: ctx.play_url.as_deref().and_then(infer_audio_format),
+                ..Default::default()
             },
         };
 

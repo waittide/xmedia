@@ -96,6 +96,10 @@ pub(super) fn track_item_to_dto(
         cover_id: item.cover_id,
         qualities: qualities.to_vec(),
         format: item.format,
+        item_type: item.item_type,
+        track_count: item.track_count,
+        play_count: item.play_count,
+        description: item.description,
     }
 }
 

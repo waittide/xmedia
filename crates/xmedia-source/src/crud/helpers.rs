@@ -73,7 +73,7 @@ pub fn build_source_summary(
         id: rec.id,
         domain: rec.domain,
         plugin_id: meta.plugin_id,
-        name: rec.name.to_string(),
+        name: clean_plugin_display_name(rec.name),
         version: meta.version,
         source_url: rec.source_url.to_string(),
         group_name: rec.group_name.to_string(),
@@ -94,6 +94,35 @@ pub fn build_source_summary(
         last_test_ok: rec.last_test_ok,
         last_test_msg: rec.last_test_msg.map(ToString::to_string),
         updated_at: rec.updated_at,
+    }
+}
+
+/// Strips parenthesized annotations (`(...)` and `（...）`) from plugin display names,
+/// collapsing extra whitespace and falling back to the trimmed original if stripping empties it.
+pub fn clean_plugin_display_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(trimmed.len());
+    let mut depth: usize = 0;
+    for ch in trimmed.chars() {
+        match ch {
+            '(' | '（' => {
+                depth += 1;
+            }
+            ')' | '）' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        trimmed.to_string()
+    } else {
+        collapsed
     }
 }
 

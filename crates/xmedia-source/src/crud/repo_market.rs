@@ -387,7 +387,7 @@ pub async fn fetch_repo_catalogs(
 
             plugins_out.push(RepoPluginEntryDto {
                 id: entry.id.trim().to_string(),
-                name: entry.name.trim().to_string(),
+                name: super::helpers::clean_plugin_display_name(&entry.name),
                 version: entry.version.trim().to_string(),
                 domain: entry.domain,
                 base_url: entry.base_url.trim().to_string(),

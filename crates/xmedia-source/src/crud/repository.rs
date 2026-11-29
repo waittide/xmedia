@@ -116,7 +116,7 @@ impl CoreUserPluginSourceRepository {
             id: row.id,
             user_id: row.user_id,
             domain: row.media_kind,
-            name: row.name,
+            name: super::helpers::clean_plugin_display_name(&row.name),
             source_url: row.source_url,
             group_name: row.group_name,
             enabled: row.enabled,

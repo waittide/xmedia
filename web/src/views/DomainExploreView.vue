@@ -259,7 +259,7 @@ function applyRouteQuery(hasLoadedSources: boolean): void {
     activeScope.value = 'online'
     if (rawSource && enabledOnlineSources.value.some((s) => s.id === rawSource)) {
       selectedOnlineSourceId.value = rawSource
-    } else if (rawQ || domain.value === 'music') {
+    } else if (rawQ) {
       selectedOnlineSourceId.value = null
     } else {
       selectedOnlineSourceId.value = enabledOnlineSources.value[0]?.id ?? null

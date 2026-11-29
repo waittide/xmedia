@@ -49,6 +49,10 @@ export interface OnlineMusicTrackDto {
   cover_id: string | null
   qualities: string[]
   format: string | null
+  item_type?: 'track' | 'playlist' | string | null
+  track_count?: number | null
+  play_count?: number | null
+  description?: string | null
 }
 
 export interface MusicExploreCategoryDto {

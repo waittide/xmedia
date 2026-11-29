@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
-import { LuCompass, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
+import { computed, ref, toRef, watch } from 'vue'
+import { LuArrowLeft, LuCompass, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
+import MediaItemCard from '@/components/domain/MediaItemCard.vue'
+import { mediaGridClassFor } from '@/components/domain/mediaLayout'
 import OnlineMediaSearchShell from '@/components/online-sources/OnlineMediaSearchShell.vue'
 import {
   useOnlineSearchBrowse,
   type OnlineBrowseCategory,
   type UseOnlineSearchBrowseReturn,
 } from '@/components/online-sources/useOnlineSearchBrowse'
-import { MdButton, MdEmptyState } from '@/components/ui'
+import { MdButton, MdEmptyState, MdSkeleton, MediaCoverImage } from '@/components/ui'
+import { type MediaItemVM } from '@/sources'
 import { useMusicI18n as useI18n } from '../i18n'
 import {
   onlineMusicApi,
@@ -17,7 +20,6 @@ import {
 } from '../onlineApi'
 import { onlineTrackToTrackedRef } from '../onlineTrackRef'
 import { buildOnlineTrackKey, usePlayerStore } from '../player'
-import { type MediaItemVM } from '@/sources'
 import OnlineTrackTable from './OnlineTrackTable.vue'
 
 const props = withDefaults(
@@ -45,12 +47,148 @@ const playerStore = usePlayerStore()
 const pageLimit = 20
 let cachedEnabledCount = 0
 
+function isPlaylistItem(item: OnlineMusicTrackDto): boolean {
+  return item.item_type === 'playlist'
+}
+
+function formatPlayCount(count?: number | null): string {
+  if (!count || !Number.isFinite(count) || count <= 0) return ''
+  if (count >= 100_000_000) return `${(count / 100_000_000).toFixed(1)}亿`
+  if (count >= 10_000) return `${(count / 10_000).toFixed(1)}万`
+  return String(Math.floor(count))
+}
+
+function buildPlaylistSubtitle(item: OnlineMusicTrackDto): string | undefined {
+  const parts: string[] = []
+  if (item.artist) parts.push(item.artist)
+  if (item.track_count && item.track_count > 0) parts.push(`${item.track_count} 首`)
+  const plays = formatPlayCount(item.play_count)
+  if (plays) parts.push(`${plays} 播放`)
+  if (parts.length === 0 && item.album) parts.push(item.album)
+  return parts.join(' · ') || undefined
+}
+
+const activePlaylist = ref<OnlineMusicTrackDto | null>(null)
+const playlistTracks = ref<OnlineMusicTrackDto[]>([])
+const playlistLoading = ref(false)
+const playlistLoadingMore = ref(false)
+const playlistError = ref<string | null>(null)
+const playlistPage = ref(1)
+const playlistHasMore = ref(false)
+let playlistReqSeq = 0
+let playlistAbort: AbortController | null = null
+
+function closePlaylist(): void {
+  playlistAbort?.abort()
+  playlistAbort = null
+  playlistReqSeq += 1
+  activePlaylist.value = null
+  playlistTracks.value = []
+  playlistLoading.value = false
+  playlistLoadingMore.value = false
+  playlistError.value = null
+  playlistPage.value = 1
+  playlistHasMore.value = false
+}
+
+async function fetchPlaylistPage(playlist: OnlineMusicTrackDto, page: number): Promise<void> {
+  playlistAbort?.abort()
+  const controller = new AbortController()
+  playlistAbort = controller
+  const seq = ++playlistReqSeq
+  const isAppend = page > 1
+  if (isAppend) {
+    playlistLoadingMore.value = true
+  } else {
+    playlistLoading.value = true
+    playlistError.value = null
+    playlistTracks.value = []
+  }
+
+  try {
+    const res = await onlineMusicApi.explore(playlist.source_id, playlist.track_id, page, 50, {
+      signal: controller.signal,
+    })
+    if (seq !== playlistReqSeq || controller.signal.aborted) return
+    const incoming = (res.results ?? []).filter((tr) => !isPlaylistItem(tr))
+    if (isAppend) {
+      const seen = new Set(playlistTracks.value.map((tr) => buildOnlineTrackKey(tr)))
+      playlistTracks.value = [
+        ...playlistTracks.value,
+        ...incoming.filter((tr) => !seen.has(buildOnlineTrackKey(tr))),
+      ]
+    } else {
+      playlistTracks.value = incoming
+    }
+    playlistPage.value = page
+    playlistHasMore.value = incoming.length >= 50
+  } catch (err) {
+    if (seq !== playlistReqSeq || controller.signal.aborted) return
+    playlistError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (seq === playlistReqSeq) {
+      playlistLoading.value = false
+      playlistLoadingMore.value = false
+    }
+  }
+}
+
+function openPlaylist(playlist: OnlineMusicTrackDto): void {
+  activePlaylist.value = playlist
+  void fetchPlaylistPage(playlist, 1)
+}
+
+function loadMorePlaylistTracks(): void {
+  if (!activePlaylist.value || playlistLoadingMore.value || !playlistHasMore.value) return
+  void fetchPlaylistPage(activePlaylist.value, playlistPage.value + 1)
+}
+
+const activePlaylistCover = computed(() => {
+  const pl = activePlaylist.value
+  if (!pl) return null
+  return (
+    resolveOnlineMusicCoverUrl(
+      pl.proxy_cover_url,
+      pl.cover_url,
+      pl.source_id,
+      pl.cover_id,
+      pl.track_id,
+    ) || null
+  )
+})
+
+function mapOnlineMusicItemToVM(tr: OnlineMusicTrackDto): MediaItemVM {
+  const ref = onlineTrackToTrackedRef(tr)
+  const cover =
+    resolveOnlineMusicCoverUrl(
+      tr.proxy_cover_url,
+      tr.cover_url,
+      tr.source_id,
+      tr.cover_id,
+      tr.track_id,
+    ) || undefined
+  const playlist = isPlaylistItem(tr)
+  return {
+    ref,
+    title: tr.title,
+    subtitle: playlist
+      ? buildPlaylistSubtitle(tr)
+      : [tr.artist, tr.album].filter(Boolean).join(' · ') || undefined,
+    cover,
+    badge: {
+      source: tr.source_name || undefined,
+      sourceKind: 'online',
+      status: playlist ? '歌单' : undefined,
+    },
+  }
+}
+
 const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummaryDto> =
   useOnlineSearchBrowse<OnlineMusicTrackDto, MusicSourceSummaryDto>(
     {
       domain: 'music',
-      autoExploreOnEmpty: false,
-      defaultExploreFirstSource: false,
+      autoExploreOnEmpty: true,
+      defaultExploreFirstSource: true,
       listSources: async () => {
         const list = await onlineMusicApi.listSources()
         cachedEnabledCount = list.filter((s) => s.enabled).length
@@ -112,27 +250,7 @@ const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummar
         onlineMusicApi.resolvePluginUrl(url, sourceId, { signal }),
       getItemKey: (tr) => buildOnlineTrackKey(tr),
       toTrackedRef: (tr) => onlineTrackToTrackedRef(tr),
-      toMediaItemVM: (tr): MediaItemVM => {
-        const ref = onlineTrackToTrackedRef(tr)
-        const cover =
-          resolveOnlineMusicCoverUrl(
-            tr.proxy_cover_url,
-            tr.cover_url,
-            tr.source_id,
-            tr.cover_id,
-            tr.track_id,
-          ) || undefined
-        return {
-          ref,
-          title: tr.title,
-          subtitle: [tr.artist, tr.album].filter(Boolean).join(' · ') || undefined,
-          cover,
-          badge: {
-            source: tr.source_name || undefined,
-            sourceKind: 'online',
-          },
-        }
-      },
+      toMediaItemVM: mapOnlineMusicItemToVM,
     },
     {
       keyword: toRef(props, 'keyword'),
@@ -142,7 +260,26 @@ const browse: UseOnlineSearchBrowseReturn<OnlineMusicTrackDto, MusicSourceSummar
     },
   )
 
-const displayTracks = computed(() => browse.displayItems.value)
+watch(
+  () => [
+    browse.activeCategoryId.value,
+    browse.lastSearchKeyword.value,
+    browse.selectedSourceIds.value.join(','),
+  ],
+  () => {
+    if (activePlaylist.value) {
+      closePlaylist()
+    }
+  },
+)
+
+const displayItems = computed(() => browse.displayItems.value)
+const displayPlaylists = computed(() => displayItems.value.filter(isPlaylistItem))
+const displayTracks = computed(() => displayItems.value.filter((tr) => !isPlaylistItem(tr)))
+const displayPlaylistVMs = computed(() =>
+  displayPlaylists.value.map((pl) => ({ raw: pl, vm: mapOnlineMusicItemToVM(pl) })),
+)
+
 const exploreTargetSourceId = computed(
   () =>
     (browse.selectedSourceIds.value.length === 1
@@ -151,32 +288,58 @@ const exploreTargetSourceId = computed(
 )
 
 function handleTriggerExplore(): void {
+  closePlaylist()
   const target = exploreTargetSourceId.value
   if (!target) return
   void browse.triggerExplore(target)
 }
 
-function handleSelectHomeTrack(vm: MediaItemVM): void {
+function handleSelectHomeItem(vm: MediaItemVM): void {
   if (vm.ref.scope !== 'online') return
   const { sourceId, ref: trackRef } = vm.ref
-  const idx = displayTracks.value.findIndex(
-    (tr) =>
-      tr.source_id === sourceId &&
-      (tr.track_id === trackRef ||
-        tr.play_url === trackRef ||
-        tr.detail_url === trackRef ||
-        buildOnlineTrackKey(tr) === `${sourceId}:${trackRef}`),
-  )
-  if (idx >= 0) {
-    playerStore.playOnlineTracks(displayTracks.value, idx)
+  const matchItem = (tr: OnlineMusicTrackDto): boolean =>
+    tr.source_id === sourceId &&
+    (tr.track_id === trackRef ||
+      tr.play_url === trackRef ||
+      tr.detail_url === trackRef ||
+      buildOnlineTrackKey(tr) === `${sourceId}:${trackRef}`)
+
+  for (const sec of browse.homeSections.value) {
+    const found = sec.items.find(matchItem)
+    if (found) {
+      if (isPlaylistItem(found)) {
+        openPlaylist(found)
+        return
+      }
+      const playableSectionTracks = sec.items.filter((tr) => !isPlaylistItem(tr))
+      const secIdx = playableSectionTracks.findIndex(matchItem)
+      if (secIdx >= 0) {
+        playerStore.playOnlineTracks(playableSectionTracks, secIdx)
+        return
+      }
+    }
+  }
+
+  const foundInDisplay = displayItems.value.find(matchItem)
+  if (foundInDisplay) {
+    if (isPlaylistItem(foundInDisplay)) {
+      openPlaylist(foundInDisplay)
+      return
+    }
+    const idx = displayTracks.value.findIndex(matchItem)
+    if (idx >= 0) {
+      playerStore.playOnlineTracks(displayTracks.value, idx)
+    }
   }
 }
 
 function submitSearch(kw?: string): Promise<void> {
+  closePlaylist()
   return browse.submitSearch(kw)
 }
 
 function clearSearch(): void {
+  closePlaylist()
   browse.clearSearch()
 }
 
@@ -188,7 +351,96 @@ defineExpose({
 </script>
 
 <template>
+  <!-- Active Online Playlist Drill-Down View -->
+  <div v-if="activePlaylist" class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <MdButton variant="text" :icon="LuArrowLeft" @click="closePlaylist">
+        {{ t('common.back') }}
+      </MdButton>
+      <div v-if="playlistTracks.length > 0" class="flex items-center gap-2">
+        <MdButton
+          variant="tonal"
+          :icon="LuPlay"
+          @click="playerStore.playOnlineTracks(playlistTracks, 0)"
+        >
+          {{ t('common.playAllBtn') }}
+        </MdButton>
+        <MdButton
+          variant="text"
+          :icon="LuShuffle"
+          @click="playerStore.shuffleAndPlayOnline(playlistTracks)"
+        >
+          {{ t('common.shufflePlayBtn') }}
+        </MdButton>
+      </div>
+    </div>
+
+    <div
+      class="flex flex-col gap-4 rounded-corner-lg bg-surface-container-low p-4 sm:flex-row sm:items-center"
+    >
+      <MediaCoverImage
+        :src="activePlaylistCover"
+        :alt="activePlaylist.title"
+        aspect-class="aspect-square h-24 w-24 shrink-0 sm:h-28 sm:w-28"
+        rounded-class="rounded-corner-md"
+        :icon="LuListMusic"
+      />
+      <div class="min-w-0 flex-1 space-y-1">
+        <h2 class="text-title-large font-semibold text-on-surface">
+          {{ activePlaylist.title }}
+        </h2>
+        <p v-if="buildPlaylistSubtitle(activePlaylist)" class="text-body-medium text-on-surface-variant">
+          {{ buildPlaylistSubtitle(activePlaylist) }}
+        </p>
+        <p
+          v-if="activePlaylist.description"
+          class="text-body-small line-clamp-2 text-on-surface-variant/80"
+        >
+          {{ activePlaylist.description }}
+        </p>
+      </div>
+    </div>
+
+    <div v-if="playlistLoading" class="space-y-2">
+      <MdSkeleton v-for="i in 6" :key="i" variant="rect" class="h-14 w-full rounded-corner-md" />
+    </div>
+
+    <MdEmptyState
+      v-else-if="playlistError"
+      compact
+      :icon="LuMusic"
+      :title="playlistError"
+    >
+      <template #action>
+        <MdButton variant="tonal" @click="fetchPlaylistPage(activePlaylist, 1)">
+          {{ t('common.retry') }}
+        </MdButton>
+      </template>
+    </MdEmptyState>
+
+    <MdEmptyState
+      v-else-if="playlistTracks.length === 0"
+      compact
+      :icon="LuListMusic"
+      :title="t('common.noData')"
+    />
+
+    <template v-else>
+      <OnlineTrackTable :tracks="playlistTracks" />
+      <div v-if="playlistHasMore" class="flex justify-center pt-2">
+        <MdButton
+          variant="tonal"
+          :loading="playlistLoadingMore"
+          @click="loadMorePlaylistTracks"
+        >
+          {{ t('common.loadMore') }}
+        </MdButton>
+      </div>
+    </template>
+  </div>
+
   <OnlineMediaSearchShell
+    v-else
     domain="music"
     :keyword="browse.keyword.value"
     :show-search-input="showSearchInput"
@@ -213,7 +465,7 @@ defineExpose({
     :browse-categories="browse.browseCategories.value"
     :active-category-id="browse.activeCategoryId.value"
     :browse-error="browse.browseError.value"
-    :item-count="displayTracks.length"
+    :item-count="displayItems.length"
     :has-more="browse.activeHasMore.value"
     :loading-more="browse.activeLoadingMore.value"
     :idle-hint="t('online.promptToSearch')"
@@ -227,7 +479,7 @@ defineExpose({
     @retry-browse="browse.retryBrowse()"
     @retry-search="browse.retrySearch()"
     @load-more="browse.loadMore()"
-    @select-item="handleSelectHomeTrack"
+    @select-item="handleSelectHomeItem"
     @update-filter="browse.setFilterValue"
     @reset-filters="browse.resetFilters()"
     @apply-filters="browse.applyFilters()"
@@ -249,7 +501,7 @@ defineExpose({
 
     <template #summary-actions>
       <MdButton
-        v-if="exploreTargetSourceId"
+        v-if="exploreTargetSourceId && !browse.showBrowseView.value"
         variant="text"
         :icon="LuCompass"
         :loading="browse.browsing.value"
@@ -257,24 +509,39 @@ defineExpose({
       >
         {{ t('online.exploreBtn') }}
       </MdButton>
-      <MdButton
-        variant="tonal"
-        :icon="LuPlay"
-        @click="playerStore.playOnlineTracks(displayTracks, 0)"
-      >
-        {{ t('common.playAllBtn') }}
-      </MdButton>
-      <MdButton
-        variant="text"
-        :icon="LuShuffle"
-        @click="playerStore.shuffleAndPlayOnline(displayTracks)"
-      >
-        {{ t('common.shufflePlayBtn') }}
-      </MdButton>
+      <template v-if="displayTracks.length > 0">
+        <MdButton
+          variant="tonal"
+          :icon="LuPlay"
+          @click="playerStore.playOnlineTracks(displayTracks, 0)"
+        >
+          {{ t('common.playAllBtn') }}
+        </MdButton>
+        <MdButton
+          variant="text"
+          :icon="LuShuffle"
+          @click="playerStore.shuffleAndPlayOnline(displayTracks)"
+        >
+          {{ t('common.shufflePlayBtn') }}
+        </MdButton>
+      </template>
     </template>
 
     <template #results>
-      <OnlineTrackTable :tracks="displayTracks" />
+      <div class="space-y-4">
+        <div v-if="displayPlaylistVMs.length > 0" :class="mediaGridClassFor('square')">
+          <MediaItemCard
+            v-for="entry in displayPlaylistVMs"
+            :key="buildOnlineTrackKey(entry.raw)"
+            :item="entry.vm"
+            aspect="square"
+            :fallback-icon="LuListMusic"
+            :show-source-badge="true"
+            @select="openPlaylist(entry.raw)"
+          />
+        </div>
+        <OnlineTrackTable v-if="displayTracks.length > 0" :tracks="displayTracks" />
+      </div>
     </template>
   </OnlineMediaSearchShell>
 </template>

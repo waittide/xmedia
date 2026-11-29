@@ -91,6 +91,7 @@ impl MusicOnlineService {
                     play_url: ctx.play_url.clone(),
                     detail_url: ctx.detail_url.clone(),
                     format: None,
+                    ..Default::default()
                 };
 
                 let track_item = if parsed.has_rule(MusicRuleKind::TrackDetail)

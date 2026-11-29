@@ -406,10 +406,9 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
     let name = obj
         .get("name")
         .and_then(|v| v.as_str())
-        .map(str::trim)
+        .map(crate::crud::clean_plugin_display_name)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "JS 插件缺少非空 name 字段".to_string())?
-        .to_string();
+        .ok_or_else(|| "JS 插件缺少非空 name 字段".to_string())?;
     let base_url = obj
         .get("baseUrl")
         .and_then(|v| v.as_str())

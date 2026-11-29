@@ -966,7 +966,10 @@ function handleKeywordClear(): void {
               :src="item.cover"
               alt=""
               loading="lazy"
-              class="h-16 w-12 shrink-0 rounded-corner-sm object-cover"
+              :class="[
+                'shrink-0 rounded-corner-sm object-cover',
+                resolvedAspect === 'square' ? 'h-12 w-12' : 'h-16 w-12',
+              ]"
             />
             <div class="min-w-0 flex-1">
               <p class="text-title-small truncate text-on-surface">{{ item.title }}</p>

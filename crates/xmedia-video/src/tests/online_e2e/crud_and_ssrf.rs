@@ -286,7 +286,7 @@ async fn video_online_sources_crud_rbac_v2_plugins_and_proxies_e2e() {
     let adm_sources = adm_imp["sources"].as_array().unwrap();
     let apple_id = find_id(adm_sources, "Mock VOD Main");
     let suoni_id = find_id(adm_sources, "Mock Suoni NoSearch");
-    let peertube_id = find_id(adm_sources, "PeerTube (Framatube)");
+    let peertube_id = find_id(adm_sources, "PeerTube");
     let archive_id = find_id(adm_sources, "Internet Archive Video");
 
     // Admin sets secret settings & auth state
@@ -346,7 +346,7 @@ async fn video_online_sources_crud_rbac_v2_plugins_and_proxies_e2e() {
 
     let m_apple_id = find_id(&member_sources2, "Mock VOD Main");
     let m_suoni_id = find_id(&member_sources2, "Mock Suoni NoSearch");
-    let m_peertube_id = find_id(&member_sources2, "PeerTube (Framatube)");
+    let m_peertube_id = find_id(&member_sources2, "PeerTube");
     let m_archive_id = find_id(&member_sources2, "Internet Archive Video");
     assert_ne!(m_apple_id, apple_id);
 
@@ -446,7 +446,7 @@ async fn video_online_sources_crud_rbac_v2_plugins_and_proxies_e2e() {
     assert!(search_res["errors"].as_array().unwrap().is_empty());
     let pt_hit = results
         .iter()
-        .find(|r| r["source_name"] == "PeerTube (Framatube)")
+        .find(|r| r["source_name"] == "PeerTube")
         .unwrap();
     assert_eq!(pt_hit["remarks"], "2:05");
 
