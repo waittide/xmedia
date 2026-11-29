@@ -92,7 +92,7 @@ const {
 </script>
 
 <template>
-  <div class="px-4 pt-1.5 pb-5 sm:px-6 sm:py-6 md:px-8">
+  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="comic"
       :title="headerTitle"
@@ -161,7 +161,7 @@ const {
         </MdButton>
       </template>
 
-      <template v-if="!isRemoteBrowseView" #toolbar-trailing>
+      <template v-if="scope === 'local'" #toolbar-trailing>
         <MdIconButton
           variant="standard"
           size="sm"

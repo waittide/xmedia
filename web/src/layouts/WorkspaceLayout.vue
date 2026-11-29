@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  watch,
+  type Component,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -44,6 +53,9 @@ import { extractFilesFromDataTransfer } from '@/utils/fileDrop'
 import NavigationBar, { type MobileDomainSubTab } from './NavigationBar.vue'
 import NavigationDrawer from './NavigationDrawer.vue'
 import NavigationRail, { type DomainNavTab } from './NavigationRail.vue'
+import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from './topBarHost'
+
+provide(WORKSPACE_TOP_BAR_HOST_KEY, true)
 
 const { t } = useI18n()
 const route = useRoute()
@@ -299,9 +311,19 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
   ]
 })
 
-const topBarTitle = computed(() =>
-  isSettingsRoute.value ? t('settings.title') : t(`app.domains.${domainStore.activeDomain}`),
-)
+const topBarTitle = computed(() => {
+  if (isSettingsRoute.value) return t('settings.title')
+  const d = domainStore.activeDomain
+  if (isCompactViewport.value) {
+    if (route.path === `/${d}/history`) {
+      return t(`history.domainTitle.${d}`)
+    }
+    if (route.path.startsWith(`/${d}/settings`)) {
+      return t(`settings.domainSettingsTitle.${d}`)
+    }
+  }
+  return t(`app.domains.${d}`)
+})
 
 async function switchDomain(kind: MediaKind): Promise<void> {
   const alreadyInDomain =
@@ -432,13 +454,13 @@ onBeforeUnmount(() => {
       @switch-domain="switchDomain"
     />
 
-    <!-- Top Region: Minimal MD3 Top App Bar + Desktop Domain Sub-Navigation -->
+    <!-- Top Region: Single Unified MD3 Top App Bar (Inline sub-nav on >=600px + Page Action Host) -->
     <div
       class="safe-pt safe-px col-start-1 row-start-1 z-20 shrink-0 transition-colors duration-150 ease-standard select-none sm:col-start-2 sm:pl-0"
       :class="isContentScrolled ? 'bg-surface-container' : 'bg-surface'"
     >
-      <header class="flex h-14 items-center justify-between gap-3 px-4 sm:h-16 md:px-6">
-        <div class="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+      <header class="flex h-14 items-center justify-between gap-2 px-4 sm:h-15 md:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <MdIconButton
             v-if="domainTabs.length > 0"
             data-mobile-drawer-trigger
@@ -450,10 +472,43 @@ onBeforeUnmount(() => {
           <h1 class="text-title-large shrink-0 truncate text-on-surface">
             {{ topBarTitle }}
           </h1>
+
+          <!-- Desktop (>=600px) Inline Domain Sub-Navigation Pills -->
+          <nav
+            v-if="!isSettingsRoute && domainSubTabs.length > 0"
+            :aria-label="t('nav.navigation')"
+            class="no-scrollbar ml-1 hidden items-center gap-0.5 overflow-x-auto rounded-corner-full bg-surface-container-low p-1 sm:inline-flex"
+          >
+            <button
+              v-for="tab in domainSubTabs"
+              :key="tab.key"
+              type="button"
+              :data-nav="!isCompactViewport ? tab.key : undefined"
+              :aria-label="tab.label"
+              :title="!themeStore.showNavLabels ? tab.label : undefined"
+              :aria-current="tab.active ? 'page' : undefined"
+              class="md-state text-label-large inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-corner-full whitespace-nowrap transition-colors duration-150 ease-standard"
+              :class="[
+                themeStore.showNavLabels ? 'px-3.5' : 'px-2.5',
+                tab.active
+                  ? 'bg-secondary-container font-medium text-on-secondary-container'
+                  : 'text-on-surface-variant hover:text-on-surface',
+              ]"
+              @click="navigateTab(tab)"
+            >
+              <component :is="tab.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span v-if="themeStore.showNavLabels">{{ tab.label }}</span>
+            </button>
+          </nav>
         </div>
 
-        <!-- Right Actions: Account Panel -->
-        <div class="flex shrink-0 items-center gap-1">
+        <!-- Right Actions: Page-Contributed Actions + Account Panel -->
+        <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
+          <div
+            :id="WORKSPACE_TOP_BAR_ACTIONS_ID"
+            class="flex min-w-0 items-center gap-0.5 sm:gap-1.5"
+          />
+
           <MdMenu
             placement="bottom-end"
             :min-width="284"
@@ -466,7 +521,7 @@ onBeforeUnmount(() => {
                 v-bind="triggerAttrs"
                 data-account-menu
                 :aria-label="accountButtonLabel"
-                class="md-state md-touch-target text-label-large relative inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container"
+                class="md-state md-touch-target text-label-large relative ml-0.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container sm:h-10 sm:w-10"
                 @click="toggle"
               >
                 {{ userInitials }}
@@ -525,7 +580,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <hr class="mx-1.5 my-1.5 border-outline-variant" />
+              <hr class="mx-1.5 my-1.5 border-outline-variant/50" />
 
               <MdMenuItem
                 :icon="LuListChecks"
@@ -551,45 +606,6 @@ onBeforeUnmount(() => {
           </MdMenu>
         </div>
       </header>
-
-      <!-- Desktop (>=600px) Domain Sub-Navigation (mobile uses bottom NavigationBar) -->
-      <div
-        v-if="!isSettingsRoute && domainSubTabs.length > 0"
-        class="hidden sm:block"
-      >
-        <nav
-          :aria-label="t('nav.navigation')"
-          class="no-scrollbar flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b border-outline-variant px-4 md:px-6"
-        >
-          <button
-            v-for="tab in domainSubTabs"
-            :key="tab.key"
-            type="button"
-            :data-nav="!isCompactViewport ? tab.key : undefined"
-            :aria-label="tab.label"
-            :title="!themeStore.showNavLabels ? tab.label : undefined"
-            :aria-current="tab.active ? 'page' : undefined"
-            class="md-state text-title-small relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap transition-colors duration-150 ease-standard"
-            :class="[
-              themeStore.showNavLabels ? 'h-16 px-5' : 'h-12 px-4',
-              tab.active
-                ? 'text-primary'
-                : 'text-on-surface-variant hover:text-on-surface',
-            ]"
-            @click="navigateTab(tab)"
-          >
-            <span class="relative inline-flex h-full flex-col items-center justify-center gap-1">
-              <component :is="tab.icon" class="h-5 w-5 shrink-0 sm:h-6 sm:w-6" aria-hidden="true" />
-              <span v-if="themeStore.showNavLabels">{{ tab.label }}</span>
-              <span
-                v-if="tab.active"
-                aria-hidden="true"
-                class="pointer-events-none absolute right-0 bottom-0 left-0 mx-auto h-[3px] min-w-6 rounded-t-[3px] bg-primary"
-              />
-            </span>
-          </button>
-        </nav>
-      </div>
     </div>
 
     <!-- Main Scrollable Route Viewport -->

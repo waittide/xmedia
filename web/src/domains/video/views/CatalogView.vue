@@ -88,7 +88,7 @@ const {
 </script>
 
 <template>
-  <div class="px-4 pt-1.5 pb-5 sm:px-6 sm:py-6 lg:px-8">
+  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="video"
       :title="pageTitle"
@@ -157,7 +157,7 @@ const {
         />
       </template>
 
-      <template v-if="showVideoSort || activeScope !== 'remote'" #toolbar-trailing>
+      <template v-if="activeScope === 'local'" #toolbar-trailing>
         <div v-if="showVideoSort" class="hidden w-40 sm:block">
           <MdSelect
             :model-value="sortKey"
@@ -168,7 +168,6 @@ const {
           />
         </div>
         <MdIconButton
-          v-if="activeScope !== 'remote'"
           variant="standard"
           size="sm"
           :icon="LuRefreshCw"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useSlots, type Component } from 'vue'
+import { computed, inject, nextTick, ref, useSlots, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuSearch, LuSlidersHorizontal, LuUpload, LuX } from 'vue-icons-plus/lu'
 import {
+  MdBadge,
   MdButton,
   MdChip,
   MdEmptyState,
@@ -12,6 +13,7 @@ import {
   MdTextField,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { useSourceFilter, type SourceScope } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { UPLOAD_EXTENSIONS_BY_KIND, useUploadStore } from '@/stores/uploads'
@@ -117,6 +119,7 @@ const emit = defineEmits<{
 
 const slots = useSlots()
 const { t } = useI18n()
+const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 const authStore = useAuthStore()
 const uploadStore = useUploadStore()
 const fallbackSourceFilter = useSourceFilter(() => props.domain, { autoLoad: false })
@@ -174,15 +177,6 @@ const resetLabel = computed(() => t('common.reset'))
 const doneLabel = computed(() => t('common.done'))
 
 const hasFilterSheet = computed(() => Boolean(slots['filter-sheet']))
-const hasToolbarRow = computed(
-  () =>
-    props.showScopeBar ||
-    props.showSearch ||
-    Boolean(slots['toolbar-chips']) ||
-    hasFilterSheet.value ||
-    Boolean(slots['toolbar-trailing']) ||
-    showLocalUploadBtn.value,
-)
 
 const skeletonGridClass = computed(() =>
   resolvedAspect.value === 'video'
@@ -206,6 +200,14 @@ function openMobileSearch(): void {
 
 function closeMobileSearch(): void {
   mobileSearchOpen.value = false
+}
+
+function toggleMobileSearch(): void {
+  if (isMobileSearchExpanded.value && !props.searchQuery.trim() && resolvedScope.value !== 'online') {
+    mobileSearchOpen.value = false
+  } else {
+    openMobileSearch()
+  }
 }
 
 function handleScopeUpdate(next: SourceScope): void {
@@ -248,70 +250,122 @@ defineExpose({
 </script>
 
 <template>
-  <div class="mx-auto w-full space-y-2.5 sm:space-y-4" :class="maxWidthClass">
-    <div class="flex flex-col gap-2 sm:gap-4">
-      <!-- Row 1 (>=600px): Title + Upload (left of SourceScopeBar) + SourceScopeBar (rightmost, h-10) -->
-      <header
-        class="order-1 items-center justify-between gap-2 sm:flex sm:flex-wrap sm:gap-3"
-        :class="$slots['header-trailing'] ? 'flex flex-wrap' : 'hidden sm:flex'"
-      >
-        <div class="flex min-w-0 items-baseline gap-2">
-          <h1 class="text-title-large sm:text-headline-small truncate text-on-surface">
-            {{ resolvedTitle }}
-          </h1>
-          <span
-            v-if="count !== null && count !== undefined"
-            class="text-body-small shrink-0 tabular-nums text-on-surface-variant"
-          >
-            {{ count }}
-          </span>
-        </div>
+  <div class="mx-auto w-full space-y-3 sm:space-y-4" :class="maxWidthClass">
+    <!-- Contribute Search / Filter / Upload actions into the single unified TopAppBar -->
+    <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
+      <MdIconButton
+        v-if="showSearch"
+        class="sm:hidden"
+        size="sm"
+        :variant="isMobileSearchExpanded || resolvedScope === 'online' ? 'tonal' : 'standard'"
+        :icon="LuSearch"
+        :aria-label="resolvedSearchPlaceholder"
+        @click="toggleMobileSearch"
+      />
 
-        <div
-          class="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto overflow-y-hidden sm:flex-wrap sm:gap-2"
-        >
-          <slot name="header-leading" />
-          <MdButton
-            v-if="showLocalUploadBtn"
-            class="hidden sm:inline-flex"
-            variant="tonal"
-            :icon="LuUpload"
-            @click="triggerUpload"
-          >
-            {{ t('common.upload') }}
-          </MdButton>
-          <div v-if="showScopeBar" class="hidden sm:inline-flex">
-            <SourceScopeBar
-              :model-value="scope"
-              :domain="domain"
-              :sync-url="syncScopeUrl"
-              :show-remote="showRemoteScope"
-              size="md"
-              @update:model-value="handleScopeUpdate"
-            />
-          </div>
-          <slot name="header-trailing" />
-        </div>
-      </header>
-
-      <!-- Single Compact Control Bar (1-row horizontal strip on <600px / flexible toolbar on >=600px) -->
-      <div
-        v-if="hasToolbarRow"
-        class="order-2 flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2"
-      >
+      <span v-if="hasFilterSheet" class="relative inline-flex sm:hidden">
         <MdIconButton
-          v-if="showSearch && !isMobileSearchExpanded"
-          class="shrink-0 sm:hidden"
           size="sm"
-          :icon="LuSearch"
-          :aria-label="resolvedSearchPlaceholder"
-          @click="openMobileSearch"
+          :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
+          :icon="LuSlidersHorizontal"
+          :aria-label="resolvedFilterLabel"
+          @click="emit('update:filterSheetOpen', !filterSheetOpen)"
+        />
+        <MdBadge
+          v-if="activeFilterCount > 0"
+          :value="activeFilterCount"
+          :max="9"
+          tone="primary"
+          class="pointer-events-none absolute -top-0.5 -right-0.5"
+        />
+      </span>
+
+      <MdIconButton
+        v-if="showLocalUploadBtn"
+        class="sm:hidden"
+        size="sm"
+        :icon="LuUpload"
+        :aria-label="t('common.upload')"
+        :tooltip="t('common.upload')"
+        @click="triggerUpload"
+      />
+
+      <MdButton
+        v-if="showLocalUploadBtn"
+        class="hidden sm:inline-flex"
+        size="sm"
+        variant="tonal"
+        :icon="LuUpload"
+        @click="triggerUpload"
+      >
+        {{ t('common.upload') }}
+      </MdButton>
+    </Teleport>
+
+    <!-- Fallback Header when rendered standalone outside WorkspaceLayout -->
+    <header
+      v-if="!hasTopBarHost"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      <div class="flex min-w-0 items-baseline gap-2">
+        <h1 class="text-title-large truncate text-on-surface">
+          {{ resolvedTitle }}
+        </h1>
+        <span
+          v-if="count !== null && count !== undefined"
+          class="text-body-small shrink-0 tabular-nums text-on-surface-variant"
+        >
+          {{ count }}
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <slot name="header-leading" />
+        <MdButton
+          v-if="showLocalUploadBtn"
+          size="sm"
+          variant="tonal"
+          :icon="LuUpload"
+          @click="triggerUpload"
+        >
+          {{ t('common.upload') }}
+        </MdButton>
+        <slot name="header-trailing" />
+      </div>
+    </header>
+
+    <div
+      v-if="
+        showScopeBar ||
+        showSearch ||
+        $slots['toolbar-chips'] ||
+        hasFilterSheet ||
+        $slots['toolbar-trailing']
+      "
+      class="flex flex-col gap-2.5 sm:gap-3"
+    >
+      <!-- Tier 1: Clean MD3 Scope Tabs + Capsule Search Bar -->
+      <div
+        v-if="showScopeBar || showSearch"
+        class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+      >
+        <SourceScopeBar
+          v-if="showScopeBar"
+          mode="tabs"
+          :model-value="scope"
+          :domain="domain"
+          :sync-url="syncScopeUrl"
+          :show-remote="showRemoteScope"
+          @update:model-value="handleScopeUpdate"
         />
 
         <form
           v-if="showSearch"
-          class="items-center gap-1.5 sm:block sm:min-w-48 sm:max-w-sm sm:flex-1"
-          :class="isMobileSearchExpanded ? 'flex min-w-0 flex-1' : 'hidden sm:block'"
+          class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 md:w-72 lg:w-80"
+          :class="
+            isMobileSearchExpanded || resolvedScope === 'online'
+              ? 'flex w-full'
+              : 'hidden sm:block'
+          "
           @submit.prevent="handleSearchSubmit"
           @keydown.esc="
             !searchQuery.trim() && isMobileSearchExpanded ? closeMobileSearch() : undefined
@@ -330,7 +384,7 @@ defineExpose({
             />
           </div>
           <MdIconButton
-            v-if="isMobileSearchExpanded && !searchQuery.trim()"
+            v-if="isMobileSearchExpanded && resolvedScope !== 'online' && !searchQuery.trim()"
             class="shrink-0 sm:hidden"
             size="sm"
             :icon="LuX"
@@ -338,52 +392,35 @@ defineExpose({
             @click="closeMobileSearch"
           />
         </form>
+      </div>
+
+      <!-- Tier 2: Pure Content View Chips + Desktop Filter & Trailing Sort/Refresh -->
+      <div
+        v-if="$slots['toolbar-chips'] || hasFilterSheet || $slots['toolbar-trailing']"
+        class="flex min-w-0 items-center justify-between gap-2"
+        :class="!$slots['toolbar-chips'] && !$slots['toolbar-trailing'] ? 'hidden sm:flex' : ''"
+      >
+        <div
+          v-if="$slots['toolbar-chips']"
+          class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:py-0"
+        >
+          <slot name="toolbar-chips" />
+        </div>
 
         <div
-          v-if="showScopeBar || $slots['toolbar-chips'] || hasFilterSheet"
-          class="no-scrollbar min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex sm:flex-wrap sm:gap-2 sm:overflow-visible sm:py-0"
-          :class="isMobileSearchExpanded ? 'hidden sm:flex' : 'flex'"
+          v-if="hasFilterSheet || $slots['toolbar-trailing']"
+          class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5"
+          :class="!$slots['toolbar-trailing'] ? 'hidden sm:flex' : ''"
         >
-          <div v-if="showScopeBar" class="inline-flex shrink-0 sm:hidden">
-            <SourceScopeBar
-              mode="chip-menu"
-              :model-value="scope"
-              :domain="domain"
-              :sync-url="syncScopeUrl"
-              :show-remote="showRemoteScope"
-              @update:model-value="handleScopeUpdate"
-            />
-          </div>
           <MdChip
             v-if="hasFilterSheet"
-            class="shrink-0"
+            class="hidden shrink-0 sm:inline-flex"
             variant="filter"
             :icon="LuSlidersHorizontal"
             :label="resolvedFilterLabel"
             :selected="activeFilterCount > 0"
             hide-check
             @click="emit('update:filterSheetOpen', !filterSheetOpen)"
-          />
-          <slot name="toolbar-chips" />
-        </div>
-
-        <div
-          v-if="$slots['toolbar-trailing'] || (showLocalUploadBtn && !empty)"
-          class="shrink-0 items-center gap-1 sm:ml-auto sm:gap-1.5"
-          :class="[
-            isMobileSearchExpanded ? 'hidden sm:flex' : 'flex',
-            !$slots['toolbar-trailing'] ? 'sm:hidden' : '',
-          ]"
-        >
-          <MdIconButton
-            v-if="showLocalUploadBtn && !empty"
-            class="sm:hidden"
-            size="sm"
-            variant="tonal"
-            :icon="LuUpload"
-            :aria-label="t('common.upload')"
-            :tooltip="t('common.upload')"
-            @click="triggerUpload"
           />
           <slot name="toolbar-trailing" />
         </div>

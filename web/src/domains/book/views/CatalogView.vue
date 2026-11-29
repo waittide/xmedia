@@ -97,7 +97,7 @@ function triggerUpload(): void {
 </script>
 
 <template>
-  <div class="px-4 pt-1.5 pb-5 sm:px-6 sm:py-6">
+  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       ref="templateRef"
       domain="book"
