@@ -2,9 +2,11 @@ import { buildCoverUrl } from '../api'
 import type { PlayerTrackDisplay } from './queueHelpers'
 
 export interface MediaSessionActions {
-  onPlayPause: () => void
+  onPlay: () => void
+  onPause: () => void
   onPrev: () => void
   onNext: () => void
+  onSeekTo?: (seconds: number) => void
 }
 
 export interface PlayerAudioEngineCallbacks {
@@ -13,15 +15,22 @@ export interface PlayerAudioEngineCallbacks {
   onPlay: () => void
   onPause: () => void
   onEnded: () => void
+  onStalled?: (audio: HTMLAudioElement) => void
   onError: (audio: HTMLAudioElement) => void
 }
 
 export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   const audio = new Audio()
   audio.preload = 'auto'
-  audio.hidden = true
   audio.setAttribute('aria-hidden', 'true')
   audio.dataset.musicPlayerAudio = '1'
+  // Keep visually offscreen without `display: none` so mobile WebViews do not
+  // aggressively suspend the media element when backgrounded.
+  audio.style.cssText =
+    'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;'
+  if (typeof document !== 'undefined' && document.body && !audio.parentElement) {
+    document.body.appendChild(audio)
+  }
 
   let pendingSeekHandler: (() => void) | null = null
 
@@ -46,6 +55,12 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   }
 
   function attachAudioElement(host: HTMLElement | null): void {
+    if (typeof document !== 'undefined' && document.body) {
+      if (audio.parentElement !== document.body) {
+        document.body.appendChild(audio)
+      }
+      return
+    }
     if (!host) return
     if (audio.parentElement !== host) {
       host.appendChild(audio)
@@ -53,6 +68,11 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   }
 
   function detachAudioElement(host?: HTMLElement | null): void {
+    // Keep `<audio>` mounted on `document.body` across view/PlayerBar unmounts
+    // so playback is never interrupted during route transitions.
+    if (typeof document !== 'undefined' && audio.parentElement === document.body) {
+      return
+    }
     if (!audio.parentElement) return
     if (host && audio.parentElement !== host) return
     audio.parentElement.removeChild(audio)
@@ -63,10 +83,44 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     audio.muted = muted
   }
 
+  function setMediaSessionPlaybackState(state: MediaSessionPlaybackState): void {
+    if (!('mediaSession' in navigator)) return
+    try {
+      navigator.mediaSession.playbackState = state
+    } catch {
+      // Ignore MediaSession errors on restricted contexts
+    }
+  }
+
+  function setMediaSessionPositionState(
+    positionSecs: number,
+    durationSecs: number,
+    playbackRate = 1,
+  ): void {
+    if (
+      !('mediaSession' in navigator) ||
+      typeof navigator.mediaSession.setPositionState !== 'function'
+    ) {
+      return
+    }
+    if (!Number.isFinite(durationSecs) || durationSecs <= 0) return
+    const pos = Math.max(0, Math.min(durationSecs, Number.isFinite(positionSecs) ? positionSecs : 0))
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: durationSecs,
+        playbackRate,
+        position: pos,
+      })
+    } catch {
+      // Ignore invalid position state errors on older browsers
+    }
+  }
+
   function resetSource(reload = false): void {
     clearPendingSeek()
     audio.pause()
     audio.removeAttribute('src')
+    setMediaSessionPlaybackState('none')
     if (reload) {
       audio.load()
     }
@@ -80,10 +134,12 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     try {
       if (!track) {
         navigator.mediaSession.metadata = null
+        navigator.mediaSession.playbackState = 'none'
         navigator.mediaSession.setActionHandler('play', null)
         navigator.mediaSession.setActionHandler('pause', null)
         navigator.mediaSession.setActionHandler('previoustrack', null)
         navigator.mediaSession.setActionHandler('nexttrack', null)
+        navigator.mediaSession.setActionHandler('seekto', null)
         return
       }
       const relCover =
@@ -103,10 +159,20 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
         album: track.album_title || undefined,
         artwork: absCover ? [{ src: absCover, sizes: '512x512' }] : [],
       })
-      navigator.mediaSession.setActionHandler('play', actions.onPlayPause)
-      navigator.mediaSession.setActionHandler('pause', actions.onPlayPause)
+      navigator.mediaSession.setActionHandler('play', actions.onPlay)
+      navigator.mediaSession.setActionHandler('pause', actions.onPause)
       navigator.mediaSession.setActionHandler('previoustrack', actions.onPrev)
       navigator.mediaSession.setActionHandler('nexttrack', actions.onNext)
+      navigator.mediaSession.setActionHandler(
+        'seekto',
+        actions.onSeekTo
+          ? (details) => {
+              if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+                actions.onSeekTo?.(details.seekTime)
+              }
+            }
+          : null,
+      )
     } catch {
       // Ignore MediaSession errors on restricted/non-HTTPS contexts
     }
@@ -121,10 +187,12 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   }
 
   const handleAudioPlay = (): void => {
+    setMediaSessionPlaybackState('playing')
     callbacks.onPlay()
   }
 
   const handleAudioPause = (): void => {
+    setMediaSessionPlaybackState('paused')
     callbacks.onPause()
   }
 
@@ -132,7 +200,12 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     callbacks.onEnded()
   }
 
+  const handleAudioStalled = (): void => {
+    callbacks.onStalled?.(audio)
+  }
+
   const handleAudioError = (): void => {
+    setMediaSessionPlaybackState('paused')
     callbacks.onError(audio)
   }
 
@@ -141,6 +214,7 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   audio.addEventListener('play', handleAudioPlay)
   audio.addEventListener('pause', handleAudioPause)
   audio.addEventListener('ended', handleAudioEnded)
+  audio.addEventListener('stalled', handleAudioStalled)
   audio.addEventListener('error', handleAudioError)
 
   function dispose(): void {
@@ -150,10 +224,14 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     audio.removeEventListener('play', handleAudioPlay)
     audio.removeEventListener('pause', handleAudioPause)
     audio.removeEventListener('ended', handleAudioEnded)
+    audio.removeEventListener('stalled', handleAudioStalled)
     audio.removeEventListener('error', handleAudioError)
     audio.pause()
     audio.removeAttribute('src')
-    detachAudioElement()
+    setMediaSessionPlaybackState('none')
+    if (audio.parentElement) {
+      audio.parentElement.removeChild(audio)
+    }
   }
 
   return {
@@ -165,6 +243,8 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     scheduleMetadataSeek,
     resetSource,
     updateMediaSession,
+    setMediaSessionPlaybackState,
+    setMediaSessionPositionState,
     dispose,
   }
 }

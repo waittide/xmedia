@@ -16,7 +16,6 @@ use super::dto::app_error;
 use crate::opds_client::same_origin_redirect_policy;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const READ_TIMEOUT: Duration = Duration::from_secs(45);
 
 fn is_blocked_metadata_or_link_local(ip: IpAddr) -> bool {
     match ip {
@@ -83,10 +82,12 @@ impl Resolve for NoMetadataResolver {
 pub(super) fn build_remote_http_client(
     allow_insecure_tls: bool,
 ) -> anyhow::Result<reqwest::Client> {
+    // Non-streaming metadata/API calls apply explicit per-request `.timeout(...)`, while
+    // long-lived audio/video streams must not be truncated by a client-level `read_timeout`
+    // when the player pauses or buffers ahead under TCP backpressure.
     let client = reqwest::Client::builder()
         .use_rustls_tls()
         .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
         .dns_resolver(Arc::new(NoMetadataResolver))
         .redirect(same_origin_redirect_policy())
         .danger_accept_invalid_certs(allow_insecure_tls)

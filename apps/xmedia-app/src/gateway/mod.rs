@@ -199,6 +199,10 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
             put(handlers_sources::set_app_appearance),
         )
         .route(
+            "/_app/media-session",
+            put(handlers_sources::set_app_media_session),
+        )
+        .route(
             "/_app/system-font/{slot}",
             get(handlers_sources::get_app_system_font),
         )

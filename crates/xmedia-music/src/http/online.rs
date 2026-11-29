@@ -4,7 +4,8 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
-    CONTENT_SECURITY_POLICY, CONTENT_TYPE, IF_RANGE, RANGE, X_CONTENT_TYPE_OPTIONS,
+    CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE,
+    X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
@@ -511,7 +512,8 @@ async fn online_audio_proxy(
     if let Ok(hv) = HeaderValue::from_str(&proxy_resp.content_type) {
         resp.headers_mut().insert(CONTENT_TYPE, hv);
     }
-    if is_truthy_query_flag(q.download.as_deref()) {
+    let is_download = is_truthy_query_flag(q.download.as_deref());
+    if is_download {
         let ext = infer_audio_extension(&proxy_resp.content_type, q.format.as_deref(), &q.url);
         let base_name = q
             .filename
@@ -538,13 +540,29 @@ async fn online_audio_proxy(
     {
         resp.headers_mut().insert(ACCEPT_RANGES, hv);
     }
+    if let Some(etag) = proxy_resp.etag
+        && let Ok(hv) = HeaderValue::from_str(&etag)
+    {
+        resp.headers_mut().insert(ETAG, hv);
+    }
+    if let Some(last_modified) = proxy_resp.last_modified
+        && let Ok(hv) = HeaderValue::from_str(&last_modified)
+    {
+        resp.headers_mut().insert(LAST_MODIFIED, hv);
+    }
     resp.headers_mut()
         .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     resp.headers_mut().insert(
         CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("sandbox; default-src 'none'; media-src 'self'"),
     );
-    resp.headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    resp.headers_mut().insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static(if is_download {
+            "private, no-store"
+        } else {
+            "private, max-age=300"
+        }),
+    );
     Ok(resp)
 }

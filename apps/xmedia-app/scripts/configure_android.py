@@ -247,6 +247,39 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     app.set(attr_key("icon"), "@mipmap/ic_launcher_cobalt")
     app.set(attr_key("roundIcon"), "@mipmap/ic_launcher_cobalt_round")
 
+    required_permissions = [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK",
+        "android.permission.POST_NOTIFICATIONS",
+    ]
+    existing_permissions = {
+        child.attrib.get(attr_key("name"))
+        for child in root.findall("uses-permission")
+    }
+    app_idx = list(root).index(app)
+    for perm in required_permissions:
+        if perm not in existing_permissions:
+            perm_el = ET.Element("uses-permission", {attr_key("name"): perm})
+            root.insert(app_idx, perm_el)
+            app_idx += 1
+
+    has_media_service = any(
+        child.tag == "service"
+        and child.attrib.get(attr_key("name"), "").endswith("MediaPlaybackService")
+        for child in list(app)
+    )
+    if not has_media_service:
+        service_el = ET.Element(
+            "service",
+            {
+                attr_key("name"): ".MediaPlaybackService",
+                attr_key("exported"): "false",
+                attr_key("foregroundServiceType"): "mediaPlayback",
+            },
+        )
+        app.append(service_el)
+
     main_activity = None
     main_activity_idx = 0
     children = list(app)
@@ -314,6 +347,316 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     manifest_path.write_text(f'<?xml version="1.0" encoding="utf-8"?>\n{xml_out}\n', encoding="utf-8")
 
 
+def build_media_playback_service_kotlin(pkg_name: str) -> str:
+    return f"""package {pkg_name}
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+
+class MediaPlaybackService : Service() {{
+  private var wakeLock: PowerManager.WakeLock? = null
+  private var wifiLock: WifiManager.WifiLock? = null
+  private var audioManager: AudioManager? = null
+  private var audioFocusRequest: AudioFocusRequest? = null
+  private var mediaSession: MediaSession? = null
+
+  private val audioFocusListener = AudioManager.OnAudioFocusChangeListener {{ _ ->
+    // Keep foreground service lifecycle controlled by the web player session state.
+  }}
+
+  override fun onCreate() {{
+    super.onCreate()
+    audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    ensureNotificationChannel()
+    initMediaSession()
+  }}
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {{
+    val action = intent?.action ?: ACTION_UPDATE
+    if (action == ACTION_STOP) {{
+      stopPlaybackService()
+      return START_NOT_STICKY
+    }}
+
+    val playing = intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false
+    val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank {{ "XMedia" }}
+    val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty()
+    val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
+
+    if (!playing) {{
+      stopPlaybackService()
+      return START_NOT_STICKY
+    }}
+
+    acquireLocks()
+    requestAudioFocus()
+    updateMediaSession(title, artist, album, true)
+    val notification = buildNotification(title, artist)
+    try {{
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        )
+      }} else {{
+        startForeground(NOTIFICATION_ID, notification)
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore foreground promotion restrictions on OEMs when starting from background.
+    }}
+    return START_NOT_STICKY
+  }}
+
+  override fun onDestroy() {{
+    releaseLocks()
+    abandonAudioFocus()
+    try {{
+      mediaSession?.isActive = false
+      mediaSession?.release()
+    }} catch (_: Throwable) {{
+      // Ignore release errors.
+    }}
+    mediaSession = null
+    super.onDestroy()
+  }}
+
+  private fun stopPlaybackService() {{
+    updateMediaSession("", "", "", false)
+    releaseLocks()
+    abandonAudioFocus()
+    try {{
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
+        stopForeground(STOP_FOREGROUND_REMOVE)
+      }} else {{
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore non-fatal foreground stop errors.
+    }}
+    stopSelf()
+  }}
+
+  private fun ensureNotificationChannel() {{
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+    val channel = NotificationChannel(
+      CHANNEL_ID,
+      "Media Playback",
+      NotificationManager.IMPORTANCE_LOW,
+    ).apply {{
+      description = "Keeps audio playback active in the background"
+      setShowBadge(false)
+    }}
+    nm.createNotificationChannel(channel)
+  }}
+
+  private fun initMediaSession() {{
+    try {{
+      val session = MediaSession(this, "XMediaPlayback")
+      session.isActive = true
+      mediaSession = session
+    }} catch (_: Throwable) {{
+      mediaSession = null
+    }}
+  }}
+
+  private fun updateMediaSession(
+    title: String,
+    artist: String,
+    album: String,
+    playing: Boolean,
+  ) {{
+    val session = mediaSession ?: return
+    try {{
+      if (title.isNotEmpty() || artist.isNotEmpty() || album.isNotEmpty()) {{
+        session.setMetadata(
+          MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+            .build()
+        )
+      }}
+      val state = PlaybackState.Builder()
+        .setState(
+          if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+          PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+          if (playing) 1.0f else 0.0f,
+        )
+        .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE)
+        .build()
+      session.setPlaybackState(state)
+      session.isActive = playing
+    }} catch (_: Throwable) {{
+      // Ignore MediaSession errors.
+    }}
+  }}
+
+  private fun buildNotification(title: String, artist: String): Notification {{
+    val launchIntent = Intent(this, MainActivity::class.java).apply {{
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }}
+    val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+      (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+    val contentIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
+
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+      Notification.Builder(this, CHANNEL_ID)
+    }} else {{
+      @Suppress("DEPRECATION")
+      Notification.Builder(this)
+    }}
+
+    val iconRes = applicationInfo.icon.takeIf {{ it != 0 }} ?: android.R.drawable.ic_media_play
+    builder
+      .setSmallIcon(iconRes)
+      .setContentTitle(title)
+      .setContentText(artist.ifBlank {{ "Playing in background" }})
+      .setContentIntent(contentIntent)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+
+    val token = mediaSession?.sessionToken
+    if (token != null) {{
+      builder.style = Notification.MediaStyle().setMediaSession(token)
+    }}
+    return builder.build()
+  }}
+
+  private fun acquireLocks() {{
+    try {{
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      if (pm != null) {{
+        val wl = wakeLock ?: pm.newWakeLock(
+          PowerManager.PARTIAL_WAKE_LOCK,
+          "$packageName:MediaPlaybackWakeLock",
+        ).apply {{
+          setReferenceCounted(false)
+          wakeLock = this
+        }}
+        if (!wl.isHeld) {{
+          wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+        }}
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore WakeLock errors on restricted devices.
+    }}
+    try {{
+      val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+      if (wm != null) {{
+        val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+          WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        }} else {{
+          @Suppress("DEPRECATION")
+          WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }}
+        val fl = wifiLock ?: wm.createWifiLock(
+          lockMode,
+          "$packageName:MediaPlaybackWifiLock",
+        ).apply {{
+          setReferenceCounted(false)
+          wifiLock = this
+        }}
+        if (!fl.isHeld) {{
+          fl.acquire()
+        }}
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore WifiLock errors.
+    }}
+  }}
+
+  private fun releaseLocks() {{
+    try {{
+      if (wakeLock?.isHeld == true) wakeLock?.release()
+    }} catch (_: Throwable) {{
+      // Ignore release errors.
+    }}
+    try {{
+      if (wifiLock?.isHeld == true) wifiLock?.release()
+    }} catch (_: Throwable) {{
+      // Ignore release errors.
+    }}
+  }}
+
+  private fun requestAudioFocus() {{
+    val am = audioManager ?: return
+    try {{
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+          .setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
+          )
+          .setOnAudioFocusChangeListener(audioFocusListener)
+          .build()
+          .also {{ audioFocusRequest = it }}
+        am.requestAudioFocus(req)
+      }} else {{
+        @Suppress("DEPRECATION")
+        am.requestAudioFocus(
+          audioFocusListener,
+          AudioManager.STREAM_MUSIC,
+          AudioManager.AUDIOFOCUS_GAIN,
+        )
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore audio focus failures.
+    }}
+  }}
+
+  private fun abandonAudioFocus() {{
+    val am = audioManager ?: return
+    try {{
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+        audioFocusRequest?.let {{ am.abandonAudioFocusRequest(it) }}
+      }} else {{
+        @Suppress("DEPRECATION")
+        am.abandonAudioFocus(audioFocusListener)
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore audio focus release failures.
+    }}
+  }}
+
+  companion object {{
+    const val ACTION_UPDATE = "app.xmedia.client.action.MEDIA_UPDATE"
+    const val ACTION_STOP = "app.xmedia.client.action.MEDIA_STOP"
+    const val EXTRA_PLAYING = "playing"
+    const val EXTRA_TITLE = "title"
+    const val EXTRA_ARTIST = "artist"
+    const val EXTRA_ALBUM = "album"
+    private const val CHANNEL_ID = "xmedia_media_playback"
+    private const val NOTIFICATION_ID = 0x584D01
+    private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
+  }}
+}}
+"""
+
+
 def build_main_activity_kotlin(pkg_name: str, has_edge_to_edge: bool) -> str:
     edge_import = "\nimport androidx.activity.enableEdgeToEdge" if has_edge_to_edge else ""
     edge_call = "\n    enableEdgeToEdge()" if has_edge_to_edge else ""
@@ -321,15 +664,46 @@ def build_main_activity_kotlin(pkg_name: str, has_edge_to_edge: bool) -> str:
 
 import android.app.ActivityManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Bundle{edge_import}
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView{edge_import}
 
 class MainActivity : TauriActivity() {{
   @Volatile private var pendingIconVariant: String? = null
+  @Volatile private var mediaPlaybackActive: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {{{edge_call}
     super.onCreate(savedInstanceState)
+  }}
+
+  fun setMediaPlaybackState(playing: Boolean, title: String, artist: String, album: String) {{
+    mediaPlaybackActive = playing
+    runOnUiThread {{
+      try {{
+        val intent = Intent(this, MediaPlaybackService::class.java).apply {{
+          action = if (playing) MediaPlaybackService.ACTION_UPDATE else MediaPlaybackService.ACTION_STOP
+          putExtra(MediaPlaybackService.EXTRA_PLAYING, playing)
+          putExtra(MediaPlaybackService.EXTRA_TITLE, title)
+          putExtra(MediaPlaybackService.EXTRA_ARTIST, artist)
+          putExtra(MediaPlaybackService.EXTRA_ALBUM, album)
+        }}
+        if (playing) {{
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+            startForegroundService(intent)
+          }} else {{
+            startService(intent)
+          }}
+        }} else {{
+          stopService(intent)
+        }}
+      }} catch (_: Throwable) {{
+        // Ignore service start/stop restrictions on backgrounded OEM devices.
+      }}
+    }}
   }}
 
   fun setLauncherIconVariant(variant: String) {{
@@ -344,9 +718,46 @@ class MainActivity : TauriActivity() {{
     }}
   }}
 
+  override fun onPause() {{
+    super.onPause()
+    if (mediaPlaybackActive) {{
+      // WryActivity.onPause() pauses the WebView, which throttles JS timers and media
+      // buffering callbacks while backgrounded. Keep the WebView active while foreground
+      // media playback is running so audio streams do not underrun.
+      findWebView(window.decorView)?.let {{ wv ->
+        wv.onResume()
+        wv.resumeTimers()
+      }}
+    }}
+  }}
+
   override fun onStop() {{
     super.onStop()
     applyPendingLauncherAlias()
+  }}
+
+  override fun onDestroy() {{
+    if (mediaPlaybackActive) {{
+      mediaPlaybackActive = false
+      try {{
+        stopService(Intent(this, MediaPlaybackService::class.java))
+      }} catch (_: Throwable) {{
+        // Ignore shutdown errors.
+      }}
+    }}
+    super.onDestroy()
+  }}
+
+  private fun findWebView(view: View?): WebView? {{
+    if (view == null) return null
+    if (view is WebView) return view
+    if (view is ViewGroup) {{
+      for (i in 0 until view.childCount) {{
+        val found = findWebView(view.getChildAt(i))
+        if (found != null) return found
+      }}
+    }}
+    return null
   }}
 
   private fun applyTaskDescriptionIcon(variant: String) {{
@@ -446,6 +857,11 @@ def patch_main_activity(main_dir: pathlib.Path) -> None:
     has_edge_to_edge = "enableEdgeToEdge" in existing or "setLauncherIconVariant" in existing
     kt_path.write_text(
         build_main_activity_kotlin(pkg_name, has_edge_to_edge),
+        encoding="utf-8",
+    )
+    service_path = kt_path.parent / "MediaPlaybackService.kt"
+    service_path.write_text(
+        build_media_playback_service_kotlin(pkg_name),
         encoding="utf-8",
     )
 

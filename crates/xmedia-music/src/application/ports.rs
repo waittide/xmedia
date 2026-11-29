@@ -391,6 +391,8 @@ pub struct AudioProxyResponse {
     pub content_length: Option<u64>,
     pub content_range: Option<String>,
     pub accept_ranges: Option<String>,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
     pub stream: ByteChunkStream,
 }
 

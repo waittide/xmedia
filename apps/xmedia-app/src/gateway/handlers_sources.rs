@@ -9,13 +9,14 @@ use axum::response::{IntoResponse, Response};
 use url::Url;
 
 use super::dto::{
-    AppAppearanceResponse, AppHealthResponse, AppIconResponse, MutatedRemoteSourceResponse,
-    RemoteSourcesListResponse, SetAppAppearanceRequest, SetAppIconRequest, TestRemoteSourceRequest,
+    AppAppearanceResponse, AppHealthResponse, AppIconResponse, AppMediaSessionResponse,
+    MutatedRemoteSourceResponse, RemoteSourcesListResponse, SetAppAppearanceRequest,
+    SetAppIconRequest, SetAppMediaSessionRequest, TestRemoteSourceRequest,
     TestRemoteSourceResponse, app_error, mark_source_ok, store_error_response, with_app_headers,
 };
 use super::{APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, StandaloneGatewayState};
 use crate::app_icon::AppIconVariant;
-use crate::mobile_ui::SystemFontSource;
+use crate::mobile_ui::{MediaPlaybackStateDto, SystemFontSource};
 use crate::remote_sources::{
     CreateRemoteSourceInput, PendingSourceMutation, RemoteProtocol, RemoteSourceStore,
     RemoteSourceSummaryDto, SourceStoreError, UpdateRemoteSourceInput, is_same_origin,
@@ -99,6 +100,27 @@ pub(super) async fn set_app_appearance(
         })
         .into_response(),
     )
+}
+
+pub(super) async fn set_app_media_session(
+    State(state): State<StandaloneGatewayState>,
+    headers: HeaderMap,
+    Json(input): Json<SetAppMediaSessionRequest>,
+) -> Response {
+    if !has_valid_standalone_header(&headers) {
+        return app_error(
+            StatusCode::FORBIDDEN,
+            "missing_app_header",
+            "Media session sync requires the X-XMedia-App: standalone header",
+        );
+    }
+    state.mobile_ui.sync_media_playback(MediaPlaybackStateDto {
+        playing: input.playing,
+        title: input.title,
+        artist: input.artist,
+        album: input.album,
+    });
+    with_app_headers(Json(AppMediaSessionResponse { ok: true }).into_response())
 }
 
 pub(super) async fn get_app_system_font(

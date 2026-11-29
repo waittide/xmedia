@@ -61,9 +61,11 @@ const matchedTranslations = computed<Array<string | null>>(() => {
 })
 
 async function scrollToActiveLyric(behavior: ScrollBehavior = 'smooth'): Promise<void> {
+  if (typeof document !== 'undefined' && document.hidden) return
   const activeIdx = playerStore.activeLyricIndex
   if (!props.active || activeIdx < 0 || autoScrollPaused.value) return
   await nextTick()
+  if (typeof document !== 'undefined' && document.hidden) return
   const container = lyricsContainerRef.value
   const targetEl = lineRefs.value[activeIdx]
   if (!container || !targetEl) return

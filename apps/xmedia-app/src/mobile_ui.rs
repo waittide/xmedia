@@ -26,6 +26,17 @@ impl SafeAreaInsetsDto {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MediaPlaybackStateDto {
+    pub playing: bool,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemFontFaceDto {
     pub slot: usize,
@@ -174,16 +185,22 @@ type AndroidSyncFn = Arc<
 #[cfg(target_os = "android")]
 type AndroidIconFn = Arc<dyn Fn(AppIconVariant) + Send + Sync>;
 
+#[cfg(target_os = "android")]
+type AndroidMediaFn = Arc<dyn Fn(MediaPlaybackStateDto) + Send + Sync>;
+
 #[derive(Default)]
 struct MobileUiBridgeInner {
     cached_insets: RwLock<Option<SafeAreaInsetsDto>>,
     system_fonts: RwLock<Vec<SystemFontEntry>>,
     last_dark: RwLock<Option<bool>>,
     desired_icon: RwLock<Option<AppIconVariant>>,
+    media_playback: RwLock<MediaPlaybackStateDto>,
     #[cfg(target_os = "android")]
     android_sync: RwLock<Option<AndroidSyncFn>>,
     #[cfg(target_os = "android")]
     android_icon_sync: RwLock<Option<AndroidIconFn>>,
+    #[cfg(target_os = "android")]
+    android_media_sync: RwLock<Option<AndroidMediaFn>>,
 }
 
 #[derive(Clone, Default)]
@@ -236,6 +253,22 @@ impl MobileUiBridge {
         }
     }
 
+    pub fn sync_media_playback(&self, state: MediaPlaybackStateDto) {
+        if let Ok(mut guard) = self.inner.media_playback.write() {
+            *guard = state.clone();
+        }
+        #[cfg(target_os = "android")]
+        if let Some(media_fn) = self
+            .inner
+            .android_media_sync
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+        {
+            media_fn(state);
+        }
+    }
+
     pub async fn query_safe_area(&self) -> Option<SafeAreaInsetsDto> {
         let dark = self.inner.last_dark.read().ok().and_then(|g| *g);
         self.dispatch_sync(dark).await
@@ -284,8 +317,15 @@ impl MobileUiBridge {
         let _ = window.with_webview(move |wv| {
             let jni_handle = wv.jni_handle();
             let icon_jni_handle = wv.jni_handle();
+            let media_jni_handle = wv.jni_handle();
             let initial_dark = inner.last_dark.read().ok().and_then(|g| *g);
             let initial_icon = inner.desired_icon.read().ok().and_then(|g| *g);
+            let initial_media = inner
+                .media_playback
+                .read()
+                .ok()
+                .map(|g| g.clone())
+                .unwrap_or_default();
             let init_inner = Arc::clone(&inner);
             jni_handle.exec(move |env, activity, webview| {
                 let (insets, fonts) =
@@ -300,6 +340,9 @@ impl MobileUiBridge {
                 }
                 if let Some(variant) = initial_icon {
                     sync_android_launcher_icon(env, activity, variant);
+                }
+                if initial_media.playing {
+                    sync_android_media_playback(env, activity, &initial_media);
                 }
             });
 
@@ -328,6 +371,15 @@ impl MobileUiBridge {
             });
             if let Ok(mut guard) = inner.android_icon_sync.write() {
                 *guard = Some(icon_fn);
+            }
+
+            let media_fn: AndroidMediaFn = Arc::new(move |state| {
+                media_jni_handle.exec(move |env, activity, _webview| {
+                    sync_android_media_playback(env, activity, &state);
+                });
+            });
+            if let Ok(mut guard) = inner.android_media_sync.write() {
+                *guard = Some(media_fn);
             }
         });
     }
@@ -358,6 +410,35 @@ fn sync_android_launcher_icon(
             "setLauncherIconVariant",
             "(Ljava/lang/String;)V",
             &[(&jvariant).into()],
+        );
+    }
+    clear_jni_exception(env);
+}
+
+#[cfg(target_os = "android")]
+fn sync_android_media_playback(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    state: &MediaPlaybackStateDto,
+) {
+    if activity.is_null() {
+        return;
+    }
+    if let (Ok(jtitle), Ok(jartist), Ok(jalbum)) = (
+        env.new_string(state.title.trim()),
+        env.new_string(state.artist.trim()),
+        env.new_string(state.album.trim()),
+    ) {
+        let _ = env.call_method(
+            activity,
+            "setMediaPlaybackState",
+            "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                state.playing.into(),
+                (&jtitle).into(),
+                (&jartist).into(),
+                (&jalbum).into(),
+            ],
         );
     }
     clear_jni_exception(env);

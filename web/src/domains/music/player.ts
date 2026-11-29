@@ -1,6 +1,8 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { appHostApi } from '@/api/appHost'
 import { claimMediaFocus, registerMediaFocus, releaseMediaFocus } from '@/composables/useMediaFocus'
+import { useAppClientStore } from '@/stores/appServers'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api } from './api'
@@ -131,13 +133,59 @@ export const usePlayerStore = defineStore('player', () => {
     },
   })
 
+  const appClientStore = useAppClientStore()
+  let lastKnownTimeSecs = 0
+  let lastStandaloneMediaKey = ''
+  let streamRecoveryAtMs = 0
+  let streamRecoveryCount = 0
+
+  function syncStandaloneMediaSession(playing: boolean, track: PlayerTrackDisplay | null): void {
+    if (!appClientStore.isStandaloneApp) return
+    const title = track?.title ?? ''
+    const artist = track?.artist_name ?? ''
+    const album = track?.album_title ?? ''
+    const key = `${playing ? '1' : '0'}|${title}|${artist}|${album}`
+    if (key === lastStandaloneMediaKey) return
+    lastStandaloneMediaKey = key
+    void appHostApi.syncMediaSession({ playing, title, artist, album })
+  }
+
+  function syncPositionToMediaSession(el: HTMLAudioElement): void {
+    const pos = streamOffsetSecs.value + (el.currentTime || 0)
+    lastKnownTimeSecs = pos
+    audioEngine.setMediaSessionPositionState(pos, durationSecs.value, el.playbackRate || 1)
+  }
+
+  function attemptStreamRecovery(el: HTMLAudioElement): boolean {
+    const item = currentItem.value
+    if (!item || onlineResolving.value) return false
+    const now = Date.now()
+    if (now - streamRecoveryAtMs > 20_000) {
+      streamRecoveryCount = 0
+    }
+    if (streamRecoveryCount >= 2) return false
+    streamRecoveryAtMs = now
+    streamRecoveryCount += 1
+    const resumeAt = Math.max(lastKnownTimeSecs, streamOffsetSecs.value + (el.currentTime || 0))
+    if (item.kind === 'online') {
+      item.resolved = null
+      item.resolvedAtMs = null
+    }
+    void trackLoader.loadAndPlayCurrent(resumeAt, true)
+    return true
+  }
+
   const audioEngine = createPlayerAudioEngine({
     onTimeUpdate: (el) => {
       const t = streamOffsetSecs.value + (el.currentTime || 0)
-      currentTimeSecs.value = t
-      if (el.buffered.length > 0 && durationSecs.value > 0) {
-        const end = streamOffsetSecs.value + el.buffered.end(el.buffered.length - 1)
-        bufferedRatio.value = Math.max(0, Math.min(1, end / durationSecs.value))
+      lastKnownTimeSecs = t
+      const isHidden = typeof document !== 'undefined' && document.hidden
+      if (!isHidden) {
+        currentTimeSecs.value = t
+        if (el.buffered.length > 0 && durationSecs.value > 0) {
+          const end = streamOffsetSecs.value + el.buffered.end(el.buffered.length - 1)
+          bufferedRatio.value = Math.max(0, Math.min(1, end / durationSecs.value))
+        }
       }
       const item = currentItem.value
       if (item?.kind === 'local' && !scrobbledCurrent && durationSecs.value > 0) {
@@ -151,15 +199,22 @@ export const usePlayerStore = defineStore('player', () => {
     },
     onDurationChange: (duration) => {
       rawAudioDuration.value = duration
+      syncPositionToMediaSession(audio)
     },
     onPlay: () => {
       isPlaying.value = true
       playbackError.value = null
+      streamRecoveryCount = 0
       claimMediaFocus('music')
+      syncPositionToMediaSession(audio)
+      syncStandaloneMediaSession(true, currentTrack.value)
     },
     onPause: () => {
       isPlaying.value = false
+      currentTimeSecs.value = streamOffsetSecs.value + (audio.currentTime || 0)
+      lastKnownTimeSecs = currentTimeSecs.value
       releaseMediaFocus('music')
+      syncStandaloneMediaSession(false, currentTrack.value)
       cloudSync.scheduleQueueSync()
     },
     onEnded: () => {
@@ -169,12 +224,23 @@ export const usePlayerStore = defineStore('player', () => {
         return
       }
       releaseMediaFocus('music')
+      syncStandaloneMediaSession(false, currentTrack.value)
       playNext()
+    },
+    onStalled: (el) => {
+      if (!isPlaying.value || el.paused || el.ended) return
+      if (el.readyState <= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        attemptStreamRecovery(el)
+      }
     },
     onError: (el) => {
       if (!el.src || !currentItem.value) return
+      if (isPlaying.value && attemptStreamRecovery(el)) {
+        return
+      }
       isPlaying.value = false
       releaseMediaFocus('music')
+      syncStandaloneMediaSession(false, currentTrack.value)
       const msg = el.error?.message || tMusic('player.playbackError')
       playbackError.value = msg
       if (currentItem.value.kind !== 'online') {
@@ -186,16 +252,38 @@ export const usePlayerStore = defineStore('player', () => {
   const { audio, attachAudioElement, detachAudioElement } = audioEngine
   const unregisterMediaFocus = registerMediaFocus('music', () => pause())
 
+  const handleVisibilityChange = (): void => {
+    if (typeof document === 'undefined' || document.hidden) return
+    const t = streamOffsetSecs.value + (audio.currentTime || 0)
+    lastKnownTimeSecs = t
+    currentTimeSecs.value = t
+    if (audio.buffered.length > 0 && durationSecs.value > 0) {
+      const end = streamOffsetSecs.value + audio.buffered.end(audio.buffered.length - 1)
+      bufferedRatio.value = Math.max(0, Math.min(1, end / durationSecs.value))
+    }
+    syncPositionToMediaSession(audio)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+
   function syncAudioGain(): void {
     audioEngine.syncGain(volume.value, muted.value)
   }
 
   function refreshMediaSession(track: PlayerTrackDisplay | null): void {
     audioEngine.updateMediaSession(track, {
-      onPlayPause: () => void togglePlay(),
+      onPlay: () => void resumePlay(),
+      onPause: () => pause(),
       onPrev: () => playPrev(),
       onNext: () => playNext(),
+      onSeekTo: (secs) => seekTo(secs),
     })
+    if (isPlaying.value) {
+      syncStandaloneMediaSession(true, track)
+    } else if (!track) {
+      syncStandaloneMediaSession(false, null)
+    }
   }
 
   const trackLoader = createPlayerTrackLoader({
@@ -322,12 +410,10 @@ export const usePlayerStore = defineStore('player', () => {
     if (isPlaying.value || !audio.paused) audio.pause()
   }
 
-  async function togglePlay(): Promise<void> {
+  async function resumePlay(): Promise<void> {
     const item = currentItem.value
-    if (!item || onlineResolving.value) return
-    if (isPlaying.value) {
-      audio.pause()
-    } else if (
+    if (!item || onlineResolving.value || isPlaying.value) return
+    if (
       (item.kind === 'online' && (!item.resolved || isOnlineItemExpired(item))) ||
       !audio.src ||
       audio.error
@@ -344,6 +430,16 @@ export const usePlayerStore = defineStore('player', () => {
           isPlaying.value = false
         }
       }
+    }
+  }
+
+  async function togglePlay(): Promise<void> {
+    const item = currentItem.value
+    if (!item || onlineResolving.value) return
+    if (isPlaying.value) {
+      audio.pause()
+    } else {
+      await resumePlay()
     }
   }
 
@@ -388,10 +484,12 @@ export const usePlayerStore = defineStore('player', () => {
   function seekTo(targetSecs: number): void {
     if (!currentTrack.value) return
     const clamped = Math.max(0, Math.min(durationSecs.value || targetSecs, targetSecs))
+    lastKnownTimeSecs = clamped
     if (!currentStreamIsTranscoded.value) {
       streamOffsetSecs.value = 0
       audio.currentTime = clamped
       currentTimeSecs.value = clamped
+      audioEngine.setMediaSessionPositionState(clamped, durationSecs.value, audio.playbackRate || 1)
     } else {
       void trackLoader.loadAndPlayCurrent(clamped, isPlaying.value)
     }
@@ -511,6 +609,10 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   onScopeDispose(() => {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+    syncStandaloneMediaSession(false, null)
     unregisterMediaFocus()
     cloudSync.dispose()
     trackLoader.abortTrackResolve()

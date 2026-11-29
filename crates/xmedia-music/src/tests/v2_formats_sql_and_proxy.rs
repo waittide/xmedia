@@ -681,6 +681,8 @@ impl MusicMediaProxyPort for OversizedMockMediaProxy {
             content_length: None,
             content_range: None,
             accept_ranges: None,
+            etag: None,
+            last_modified: None,
             stream: MpscByteStream::into_boxed(rx),
         })
     }

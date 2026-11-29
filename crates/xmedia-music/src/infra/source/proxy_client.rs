@@ -32,6 +32,7 @@ use crate::domain::online::MusicSourceSpec;
 
 const AUDIO_PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const AUDIO_PROXY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const AUDIO_PROXY_SNIFF_TIMEOUT: Duration = Duration::from_secs(15);
 const AUDIO_SNIFF_PREFIX_MAX_BYTES: usize = 4096;
 const AUDIO_SNIFF_MIN_NON_WS_BYTES: usize = 16;
 
@@ -48,9 +49,11 @@ fn get_or_build_audio_streaming_client(allow_private_ips: bool) -> DomainResult<
         }
     }
 
+    // Do not set a per-chunk `read_timeout` on long-lived audio streams: browsers/WebViews
+    // buffer ahead and pause TCP reads while playing or backgrounded, which otherwise triggers
+    // spurious upstream stream truncation under TCP backpressure.
     let mut builder = reqwest::Client::builder()
         .connect_timeout(AUDIO_PROXY_CONNECT_TIMEOUT)
-        .read_timeout(AUDIO_PROXY_READ_TIMEOUT)
         .user_agent(DEFAULT_WEBVIEW_UA)
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(90))
@@ -319,8 +322,30 @@ impl MusicMediaProxyPort for HttpMusicMediaProxy {
             .and_then(|v| v.to_str().ok())
             .map(|s| s.trim().to_string())
             .or_else(|| (status == StatusCode::PARTIAL_CONTENT).then(|| "bytes".to_string()));
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let last_modified = resp
+            .headers()
+            .get("last-modified")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
-        let prefix = read_audio_sniff_prefix(&mut resp, AUDIO_SNIFF_PREFIX_MAX_BYTES).await?;
+        let prefix = match tokio::time::timeout(
+            AUDIO_PROXY_SNIFF_TIMEOUT,
+            read_audio_sniff_prefix(&mut resp, AUDIO_SNIFF_PREFIX_MAX_BYTES),
+        )
+        .await
+        {
+            Ok(res) => res?,
+            Err(_) => {
+                return Err(DomainError::Validation("读取上游音频首包超时".into()));
+            }
+        };
         if looks_like_html_or_svg_bytes(&prefix) {
             return Err(DomainError::Validation(
                 "拒绝转发伪装为音频的 HTML/SVG 内容".into(),
@@ -328,7 +353,7 @@ impl MusicMediaProxyPort for HttpMusicMediaProxy {
         }
 
         let initial = (!prefix.is_empty()).then_some(prefix);
-        let (tx, rx) = tokio::sync::mpsc::channel::<DomainResult<Bytes>>(16);
+        let (tx, rx) = tokio::sync::mpsc::channel::<DomainResult<Bytes>>(64);
         tokio::spawn(async move {
             if let Some(first) = initial
                 && tx.send(Ok(first)).await.is_err()
@@ -367,6 +392,8 @@ impl MusicMediaProxyPort for HttpMusicMediaProxy {
             content_length,
             content_range,
             accept_ranges,
+            etag,
+            last_modified,
             stream: limit_byte_stream(MpscByteStream::new(rx), req.max_bytes),
         })
     }

@@ -669,6 +669,27 @@ export const appHostApi = {
     return res
   },
 
+  syncMediaSession: async (payload: {
+    playing: boolean
+    title?: string
+    artist?: string
+    album?: string
+  }): Promise<void> => {
+    try {
+      await requestAppJson<{ ok: boolean }>('/media-session', {
+        method: 'PUT',
+        body: JSON.stringify({
+          playing: payload.playing,
+          title: payload.title ?? '',
+          artist: payload.artist ?? '',
+          album: payload.album ?? '',
+        }),
+      })
+    } catch {
+      // Best-effort standalone host notification
+    }
+  },
+
   setAppIcon: (icon: string) =>
     requestAppJson<{ icon: string }>('/icon', {
       method: 'PUT',

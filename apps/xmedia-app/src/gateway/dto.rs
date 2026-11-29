@@ -50,6 +50,22 @@ pub struct SetAppAppearanceRequest {
     pub dark: bool,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SetAppMediaSessionRequest {
+    pub playing: bool,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AppMediaSessionResponse {
+    pub ok: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AppIconResponse {
     pub icon: String,
