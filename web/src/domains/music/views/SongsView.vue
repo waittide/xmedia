@@ -4,14 +4,9 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuPlay, LuRadio, LuRefreshCw, LuShuffle, LuTag } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
 import { MdButton, MdChip, MdIconButton } from '@/components/ui'
-import type { LibraryTab } from '@/sources'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
 import LibraryArtistPanel from '../components/LibraryArtistPanel.vue'
-import LibraryCollectionsPanel from '../components/LibraryCollectionsPanel.vue'
-import LibraryContinuePanel from '../components/LibraryContinuePanel.vue'
-import LibraryFavoritesPanel from '../components/LibraryFavoritesPanel.vue'
-import LibraryPlaylistPanel from '../components/LibraryPlaylistPanel.vue'
 import MusicCatalogFilterSheet from '../components/MusicCatalogFilterSheet.vue'
 import OnlineMusicSearchSection from '../components/OnlineMusicSearchSection.vue'
 import RemoteSubsonicSection from '../components/RemoteSubsonicSection.vue'
@@ -30,8 +25,6 @@ const playerStore = usePlayerStore()
 
 const onlineSearchRef = ref<InstanceType<typeof OnlineMusicSearchSection> | null>(null)
 const remoteSearchRef = ref<InstanceType<typeof RemoteSubsonicSection> | null>(null)
-const continuePanelRef = ref<InstanceType<typeof LibraryContinuePanel> | null>(null)
-const favoritesPanelRef = ref<InstanceType<typeof LibraryFavoritesPanel> | null>(null)
 const manualRefreshing = ref(false)
 
 const {
@@ -40,9 +33,7 @@ const {
   activeScope,
   activeSourceId,
   activeArtistId,
-  activeCollectionId,
   isSubDetailView,
-  activeTab,
   activeView,
   selectedLibrary,
   selectedGenre,
@@ -59,7 +50,6 @@ const {
   albums,
   artists,
   isLocalCatalogMode,
-  tabs,
   viewChips,
   activeLibraryName,
   filteredGenres,
@@ -81,18 +71,6 @@ const {
   handleSearchInputUpdate,
   fetchLocalCatalog,
 } = useMusicLibraryCatalog()
-
-function handleTabChange(nextTab: string): void {
-  const tab = nextTab as LibraryTab
-  updateQuery(
-    {
-      tab: tab === 'all' ? null : tab,
-      artist: null,
-      collection: null,
-    },
-    true,
-  )
-}
 
 function handleViewChange(nextView: MusicViewMode): void {
   const patch: Record<string, string | null> = {
@@ -138,12 +116,12 @@ function resetAllFilters(): void {
 function handleSearchSubmit(val: string): void {
   clearDebounce()
   const trimmed = val.trim()
-  if (activeScope.value === 'online' && activeTab.value === 'all') {
+  if (activeScope.value === 'online') {
     updateQuery({ q: trimmed || null }, true)
     void onlineSearchRef.value?.submitSearch(trimmed)
   } else if (trimmed !== committedQuery.value) {
     updateQuery({ q: trimmed || null }, true)
-  } else if (activeScope.value === 'remote' && activeTab.value === 'all') {
+  } else if (activeScope.value === 'remote') {
     remoteSearchRef.value?.reload()
   } else if (isLocalCatalogMode.value) {
     void fetchLocalCatalog()
@@ -154,7 +132,7 @@ function handleSearchClear(): void {
   clearDebounce()
   searchInput.value = ''
   updateQuery({ q: null }, true)
-  if (activeScope.value === 'online' && activeTab.value === 'all') {
+  if (activeScope.value === 'online') {
     onlineSearchRef.value?.clearSearch()
   }
 }
@@ -170,14 +148,6 @@ async function handleRefresh(): Promise<void> {
   if (manualRefreshing.value) return
   manualRefreshing.value = true
   try {
-    if (activeTab.value === 'continue') {
-      await continuePanelRef.value?.refresh()
-      return
-    }
-    if (activeTab.value === 'favorites') {
-      await favoritesPanelRef.value?.refresh()
-      return
-    }
     if (activeScope.value === 'online') {
       await onlineSearchRef.value?.retryInit()
       return
@@ -214,8 +184,6 @@ function handlePoolChanged(): void {
       :show-search="!isSubDetailView"
       :search-query="searchInput"
       :search-placeholder="searchPlaceholder"
-      :tabs="tabs"
-      :active-tab="activeTab"
       :loading="isLocalCatalogMode ? loading : false"
       :skeleton-mode="activeView === 'tracks' ? 'list' : 'grid'"
       skeleton-aspect="square"
@@ -230,7 +198,6 @@ function handlePoolChanged(): void {
       @update:search-query="handleSearchInputUpdate"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
-      @update:active-tab="handleTabChange"
       @update:page="updateQuery({ page: $event > 1 ? String($event) : null })"
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="resetAllFilters"
@@ -344,30 +311,6 @@ function handlePoolChanged(): void {
         v-if="activeArtistId"
         :artist-id="activeArtistId"
         @back="updateQuery({ artist: null, view: 'artists' }, true)"
-      />
-
-      <LibraryPlaylistPanel
-        v-else-if="activeCollectionId"
-        :playlist-id="activeCollectionId"
-        @back="updateQuery({ collection: null, tab: 'collections' }, true)"
-        @deleted="updateQuery({ collection: null, tab: 'collections' }, true)"
-      />
-
-      <LibraryContinuePanel
-        v-else-if="activeTab === 'continue'"
-        ref="continuePanelRef"
-        :query="searchInput"
-      />
-
-      <LibraryFavoritesPanel
-        v-else-if="activeTab === 'favorites'"
-        ref="favoritesPanelRef"
-        :query="searchInput"
-      />
-
-      <LibraryCollectionsPanel
-        v-else-if="activeScope === 'local' && activeTab === 'collections'"
-        :query="searchInput"
       />
 
       <DomainPoolSection

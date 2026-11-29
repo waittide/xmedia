@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookOpen,
-  LuPlus,
   LuRefreshCw,
   LuSettings2,
   LuTag,
@@ -19,18 +18,11 @@ import {
   MdMenuItem,
 } from '@/components/ui'
 import ComicCatalogFilterSheet from '@/domains/comic/components/catalog/ComicCatalogFilterSheet.vue'
-import ComicCollectionsSection from '@/domains/comic/components/catalog/ComicCollectionsSection.vue'
-import ComicMergedShelfSection from '@/domains/comic/components/catalog/ComicMergedShelfSection.vue'
-import ComicShelfFormDialog from '@/domains/comic/components/catalog/ComicShelfFormDialog.vue'
 import OnlineComicSearchSection from '@/domains/comic/components/OnlineComicSearchSection.vue'
 import { useComicLibraryCatalog } from '@/domains/comic/composables/useComicLibraryCatalog'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
-
-const props = defineProps<{
-  presetMode?: 'all' | 'continue' | 'favorites'
-}>()
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
@@ -43,39 +35,28 @@ const {
   scope,
   activeSourceId,
   showRemoteScope,
-  activeTab,
   activeView,
   queryFromRoute,
   searchInput,
   libraryId,
-  collectionId,
   statusFilter,
   readStatusFilter,
   sortBy,
   sortOrder,
-  activeCollection,
   isLocalItemsView,
   isTaxonomyView,
-  isCollectionsView,
-  isMergedTab,
   isPoolBrowseView,
   isOnlineBrowseView,
   isRemoteBrowseView,
-  mergedShelf,
   seriesList,
   manualRefreshing,
   selectedRemoteSourceId,
   filterSheetOpen,
-  shelfDialogOpen,
-  editingShelf,
-  tabs,
   viewOptions,
   activeFilterCount,
   activeFilterChips,
   localSeriesVMs,
   taxonomyItems,
-  filteredShelves,
-  filteredBookmarks,
   headerTitle,
   headerCount,
   templateLoading,
@@ -84,7 +65,6 @@ const {
   templateEmptyTitle,
   updateQuery,
   handleScopeChange,
-  handleTabChange,
   handleViewChange,
   selectTaxonomyValue,
   handleSearchSubmit,
@@ -94,17 +74,11 @@ const {
   removeFilterChip,
   resetLocalFilters,
   refreshActiveView,
-  toggleLocalSeriesFavorite,
   handleUnbindLocalSeries,
   handlePoolChanged,
-  openCreateShelf,
-  openEditShelf,
-  handleDeleteShelf,
-  openCollection,
   onRemoteSourceSelect,
   goRemoteSettings,
 } = useComicLibraryCatalog({
-  presetMode: () => props.presetMode,
   submitOnlineSearch: (q) => {
     void onlineSearchRef.value?.submitSearch(q)
   },
@@ -136,8 +110,6 @@ const {
             : globalT('common.searchComic')
       "
       :show-search="!isRemoteBrowseView"
-      :tabs="tabs"
-      :active-tab="activeTab"
       :loading="templateLoading"
       skeleton-aspect="poster"
       :error="templateError"
@@ -147,7 +119,6 @@ const {
       :filter-sheet-title="t('library.filterSheetTitle')"
       :active-filter-count="activeFilterCount"
       @scope-change="handleScopeChange"
-      @update:active-tab="handleTabChange"
       @update:search-query="searchInput = $event"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
@@ -155,19 +126,17 @@ const {
       @reset-filters="resetLocalFilters"
       @retry="refreshActiveView"
     >
-      <template v-if="scope === 'local' && activeTab === 'all'" #toolbar-chips>
-        <template v-if="!collectionId">
-          <MdChip
-            v-for="opt in viewOptions"
-            :key="opt.value"
-            class="shrink-0"
-            variant="filter"
-            :label="opt.label"
-            :selected="activeView === opt.value"
-            hide-check
-            @click="handleViewChange(opt.value)"
-          />
-        </template>
+      <template v-if="scope === 'local'" #toolbar-chips>
+        <MdChip
+          v-for="opt in viewOptions"
+          :key="opt.value"
+          class="shrink-0"
+          variant="filter"
+          :label="opt.label"
+          :selected="activeView === opt.value"
+          hide-check
+          @click="handleViewChange(opt.value)"
+        />
 
         <MdChip
           v-for="chip in activeFilterChips"
@@ -192,19 +161,8 @@ const {
         </MdButton>
       </template>
 
-      <template v-if="isCollectionsView || !isRemoteBrowseView" #toolbar-trailing>
-        <MdButton
-          v-if="isCollectionsView"
-          :class="templateEmpty ? 'hidden sm:inline-flex' : ''"
-          size="sm"
-          variant="tonal"
-          :icon="LuPlus"
-          @click="openCreateShelf"
-        >
-          {{ t('shelves.newShelf') }}
-        </MdButton>
+      <template v-if="!isRemoteBrowseView" #toolbar-trailing>
         <MdIconButton
-          v-if="!isRemoteBrowseView"
           variant="standard"
           size="sm"
           :icon="LuRefreshCw"
@@ -212,16 +170,6 @@ const {
           :aria-label="globalT('common.refresh')"
           :tooltip="globalT('common.refresh')"
           @click="refreshActiveView"
-        />
-      </template>
-
-      <template v-if="activeCollection && scope === 'local'" #subheader>
-        <ComicCollectionsSection
-          mode="subheader"
-          :active-collection="activeCollection"
-          @back="updateQuery({ collection: null, tab: 'collections' })"
-          @edit="openEditShelf"
-          @delete="handleDeleteShelf"
         />
       </template>
 
@@ -236,12 +184,7 @@ const {
         />
       </template>
 
-      <template v-if="isCollectionsView" #empty-actions>
-        <MdButton variant="tonal" :icon="LuPlus" @click="openCreateShelf">
-          {{ t('shelves.newShelf') }}
-        </MdButton>
-      </template>
-      <template v-else-if="isLocalItemsView && activeFilterChips.length > 0" #empty-actions>
+      <template v-if="isLocalItemsView && activeFilterChips.length > 0" #empty-actions>
         <MdButton variant="tonal" :icon="LuX" @click="resetLocalFilters">
           {{ t('series.clearFilters') }}
         </MdButton>
@@ -286,22 +229,6 @@ const {
         </MdEmptyState>
       </template>
 
-      <ComicMergedShelfSection
-        v-else-if="isMergedTab"
-        :items="mergedShelf.items.value"
-        :bookmarks="filteredBookmarks"
-        :prefer-play-route="activeTab === 'continue'"
-      />
-
-      <ComicCollectionsSection
-        v-else-if="isCollectionsView"
-        mode="grid"
-        :shelves="filteredShelves"
-        @select="openCollection"
-        @edit="openEditShelf"
-        @delete="handleDeleteShelf"
-      />
-
       <div
         v-else-if="isTaxonomyView"
         class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
@@ -336,9 +263,6 @@ const {
           aspect="poster"
           cover-style="book"
           :fallback-icon="LuBookOpen"
-          :show-favorite="seriesList[idx]?.is_favorite"
-          :favorite="seriesList[idx]?.is_favorite ? true : undefined"
-          @toggle-favorite="seriesList[idx] && toggleLocalSeriesFavorite(seriesList[idx]!)"
         >
           <template v-if="seriesList[idx]" #menu="{ close }">
             <MdMenuItem
@@ -354,11 +278,5 @@ const {
         </MediaItemCard>
       </div>
     </DomainLibraryTemplate>
-
-    <ComicShelfFormDialog
-      :open="shelfDialogOpen"
-      :editing-shelf="editingShelf"
-      @close="shelfDialogOpen = false"
-    />
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LuHeart, LuTag } from 'vue-icons-plus/lu'
+import { LuTag } from 'vue-icons-plus/lu'
 import { MdButton } from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
@@ -17,21 +17,6 @@ const authStore = useAuthStore()
 const catalogStore = useCatalogStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
-
-async function batchFavorite(fav: boolean): Promise<void> {
-  const ids = Array.from(catalogStore.selectedBookIds)
-  if (ids.length === 0) return
-  try {
-    await api.batchBooks({ book_ids: ids, set_favorite: fav })
-    catalogStore.clearSelection()
-    emit('changed', false)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  }
-}
 
 async function batchAddTag(): Promise<void> {
   const ids = Array.from(catalogStore.selectedBookIds)
@@ -67,12 +52,6 @@ async function batchAddTag(): Promise<void> {
       {{ t('catalog.selectedCount', { count: catalogStore.selectedBookIds.size }) }}
     </span>
     <div class="flex flex-wrap items-center gap-1.5">
-      <MdButton variant="elevated" :icon="LuHeart" @click="batchFavorite(true)">
-        {{ t('catalog.batchStar') }}
-      </MdButton>
-      <MdButton variant="elevated" @click="batchFavorite(false)">
-        {{ t('catalog.batchUnstar') }}
-      </MdButton>
       <MdButton
         v-if="authStore.isAdmin"
         variant="elevated"

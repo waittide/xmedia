@@ -168,12 +168,6 @@ export const router = createRouter({
           path: 'comic/library',
           name: 'comic-library',
           component: () => import('@/domains/comic/views/SeriesListView.vue'),
-          props: (route) => {
-            if (route.query.scope === 'online') return { presetMode: 'all' }
-            if (route.query.tab === 'continue') return { presetMode: 'continue' }
-            if (route.query.tab === 'favorites') return { presetMode: 'favorites' }
-            return { presetMode: 'all' }
-          },
           meta: { domain: 'comic' as MediaKind },
         },
         {

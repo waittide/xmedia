@@ -2,7 +2,7 @@ import type { ComputedRef, Ref } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCatalogStore } from '@/domains/book/store'
 import { isBookFormat } from '@/domains/book/types'
-import type { LibraryTab, SourceScope } from '@/sources'
+import type { SourceScope } from '@/sources'
 
 export type BookBrowseView = 'items' | 'authors' | 'tags'
 
@@ -25,11 +25,6 @@ function readQueryList(val: unknown): string[] {
   return []
 }
 
-export function parseBookTab(raw: string): LibraryTab {
-  if (raw === 'continue' || raw === 'favorites' || raw === 'collections') return raw
-  return 'all'
-}
-
 export function parseBookView(raw: string): BookBrowseView {
   if (raw === 'authors' || raw === 'tags') return raw
   return 'items'
@@ -47,9 +42,7 @@ function queryValuesEqual(a: unknown, b: unknown): boolean {
 export function useBookCatalogQuerySync(options: {
   activeScope: ComputedRef<SourceScope>
   getSourceId: () => string | null
-  activeTab: Ref<LibraryTab>
   activeView: Ref<BookBrowseView>
-  activeCollectionId: Ref<string>
   searchInput: Ref<string>
 }) {
   const route = useRoute()
@@ -69,13 +62,7 @@ export function useBookCatalogQuerySync(options: {
       return q
     }
 
-    if (options.activeTab.value !== 'all') q.tab = options.activeTab.value
-    if (options.activeCollectionId.value) q.collection = options.activeCollectionId.value
-    if (
-      options.activeTab.value === 'all' &&
-      !options.activeCollectionId.value &&
-      options.activeView.value !== 'items'
-    ) {
+    if (options.activeView.value !== 'items') {
       q.view = options.activeView.value
     }
     if (options.searchInput.value.trim()) q.q = options.searchInput.value.trim()
@@ -126,8 +113,6 @@ export function useBookCatalogQuerySync(options: {
   }
 
   function applyRouteQuery(): void {
-    const qTab = readQueryString(route.query.tab)
-    const qCollection = readQueryString(route.query.collection)
     const qView = readQueryString(route.query.view)
     const qKeyword = readQueryString(route.query.q)
     const qLibraries = readQueryList(route.query.library)
@@ -140,14 +125,12 @@ export function useBookCatalogQuerySync(options: {
     const qOrder = readQueryString(route.query.order)
     const qPage = Number.parseInt(readQueryString(route.query.page), 10)
 
-    options.activeTab.value = qCollection && qTab === 'collections' ? 'all' : parseBookTab(qTab)
-    options.activeCollectionId.value = qCollection
-    options.activeView.value = qCollection ? 'items' : parseBookView(qView)
+    options.activeView.value = parseBookView(qView)
     options.searchInput.value = qKeyword
 
-    catalogStore.activeSection = qCollection ? 'shelf' : 'all'
+    catalogStore.activeSection = 'all'
     catalogStore.activeLibraryId = ''
-    catalogStore.activeShelfId = qCollection
+    catalogStore.activeShelfId = ''
     catalogStore.keyword = qKeyword
     catalogStore.filterLibraryIds = qLibraries
     catalogStore.filterAuthors = qAuthors

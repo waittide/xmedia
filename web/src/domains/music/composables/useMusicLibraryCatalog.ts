@@ -8,8 +8,8 @@ import {
   LuRadio,
   LuTag,
 } from 'vue-icons-plus/lu'
-import type { MdTabItem, SelectOption } from '@/components/ui'
-import { useSourceFilter, type LibraryTab, type SourceScope } from '@/sources'
+import type { SelectOption } from '@/components/ui'
+import { useSourceFilter, type SourceScope } from '@/sources'
 import { useUploadStore } from '@/stores/uploads'
 import { api } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
@@ -26,7 +26,6 @@ import type {
 
 export type MusicViewMode = 'items' | 'tracks' | 'artists' | 'genres' | 'tags'
 
-const VALID_TABS: readonly LibraryTab[] = ['all', 'continue', 'favorites', 'collections']
 const VALID_VIEWS: readonly MusicViewMode[] = ['items', 'tracks', 'artists', 'genres', 'tags']
 const TRACKS_PAGE_SIZE = 50
 const ALBUMS_PAGE_SIZE = 36
@@ -57,18 +56,7 @@ export function useMusicLibraryCatalog() {
   const activeArtistId = computed(() =>
     activeScope.value === 'local' ? readSingleQuery('artist') : '',
   )
-  const activeCollectionId = computed(() =>
-    activeScope.value === 'local' && !activeArtistId.value ? readSingleQuery('collection') : '',
-  )
-  const isSubDetailView = computed(
-    () => Boolean(activeArtistId.value || activeCollectionId.value),
-  )
-
-  const activeTab = computed<LibraryTab>(() => {
-    if (activeScope.value !== 'local') return 'all'
-    const raw = readSingleQuery('tab') as LibraryTab
-    return VALID_TABS.includes(raw) ? raw : 'all'
-  })
+  const isSubDetailView = computed(() => Boolean(activeArtistId.value))
 
   const activeView = computed<MusicViewMode>(() => {
     const raw = readSingleQuery('view') as MusicViewMode
@@ -104,7 +92,6 @@ export function useMusicLibraryCatalog() {
       'recent',
       'frequent',
       'random',
-      'starred',
       'alphabeticalByName',
       'alphabeticalByArtist',
       'byYear',
@@ -129,18 +116,8 @@ export function useMusicLibraryCatalog() {
   const artistsTotal = ref(0)
 
   const isLocalCatalogMode = computed(
-    () => activeScope.value === 'local' && activeTab.value === 'all' && !isSubDetailView.value,
+    () => activeScope.value === 'local' && !isSubDetailView.value,
   )
-
-  const tabs = computed<MdTabItem<string>[]>(() => {
-    if (isSubDetailView.value || activeScope.value !== 'local') return []
-    return [
-      { value: 'all', label: t('nav.all') },
-      { value: 'continue', label: t('nav.continueListening') },
-      { value: 'favorites', label: t('nav.favorites') },
-      { value: 'collections', label: t('nav.collections') },
-    ]
-  })
 
   const viewChips = computed<Array<{ value: MusicViewMode; label: string; icon: typeof LuDisc3 }>>(
     () => [
@@ -239,7 +216,6 @@ export function useMusicLibraryCatalog() {
     { value: 'random', label: t('catalog.albumSortRandom') },
     { value: 'alphabeticalByName', label: t('catalog.albumSortAlphaName') },
     { value: 'alphabeticalByArtist', label: t('catalog.albumSortAlphaArtist') },
-    { value: 'starred', label: t('catalog.albumSortStarred') },
   ])
 
   const artistRoleOptions = computed<SelectOption[]>(() => [
@@ -298,7 +274,9 @@ export function useMusicLibraryCatalog() {
   function updateQuery(patch: Record<string, string | null | undefined>, resetPage = false): void {
     const next: LocationQueryRaw = {}
     for (const [k, v] of Object.entries(route.query)) {
-      if (v !== undefined && v !== null) next[k] = v
+      if (v !== undefined && v !== null && k !== 'tab' && k !== 'collection') {
+        next[k] = v
+      }
     }
     for (const [k, v] of Object.entries(patch)) {
       if (v === null || v === undefined || v === '') {
@@ -402,10 +380,8 @@ export function useMusicLibraryCatalog() {
   watch(
     () => [
       activeScope.value,
-      activeTab.value,
       activeView.value,
       activeArtistId.value,
-      activeCollectionId.value,
       selectedLibrary.value,
       selectedGenre.value,
       selectedTag.value,
@@ -441,9 +417,7 @@ export function useMusicLibraryCatalog() {
     activeScope,
     activeSourceId,
     activeArtistId,
-    activeCollectionId,
     isSubDetailView,
-    activeTab,
     activeView,
     selectedLibrary,
     selectedGenre,
@@ -460,7 +434,6 @@ export function useMusicLibraryCatalog() {
     albums,
     artists,
     isLocalCatalogMode,
-    tabs,
     viewChips,
     activeLibraryName,
     filteredGenres,

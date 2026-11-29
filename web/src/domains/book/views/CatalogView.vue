@@ -6,13 +6,12 @@ import {
   LuArrowUp,
   LuLayoutGrid,
   LuList,
-  LuPlus,
   LuRefreshCw,
   LuTag,
   LuUpload,
   LuUser,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection, MediaItemCard } from '@/components/domain'
+import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
 import RemoteOpdsBrowser from '@/components/remote/RemoteOpdsBrowser.vue'
 import {
   MdButton,
@@ -21,11 +20,9 @@ import {
   MdSelect,
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
-import BookCatalogContinueSection from '@/domains/book/components/catalog/BookCatalogContinueSection.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
 import BookCatalogListTable from '@/domains/book/components/catalog/BookCatalogListTable.vue'
 import BookCatalogSelectionBar from '@/domains/book/components/catalog/BookCatalogSelectionBar.vue'
-import BookCatalogShelvesSection from '@/domains/book/components/catalog/BookCatalogShelvesSection.vue'
 import OnlineBookSearchSection from '@/domains/book/components/OnlineBookSearchSection.vue'
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
@@ -44,9 +41,7 @@ const {
   sourceFilter,
   activeScope,
   onlineSourceId,
-  activeTab,
   activeView,
-  activeCollectionId,
   searchInput,
   filterSheetOpen,
   manualRefreshing,
@@ -54,20 +49,14 @@ const {
   isPoolScope,
   isOnlineScope,
   isRemoteScope,
-  continueShelf,
-  favoritesShelf,
   selectedRemoteSourceId,
-  libraryTabs,
   viewModeOptions,
   sortOptions,
-  activeShelf,
   isShowingBooksGrid,
   activeFilterCount,
   totalPages,
   filteredAuthors,
   filteredTags,
-  filteredShelves,
-  filteredBookmarks,
   headerCount,
   templateLoading,
   templateError,
@@ -75,11 +64,7 @@ const {
   emptyTitle,
   emptyDescription,
   resolveLibraryName,
-  handleCreateShelf,
-  handleRenameShelf,
-  handleDeleteShelf,
   handleScopeChange,
-  handleTabChange,
   handleViewChange,
   handleLayoutModeChange,
   handleSearchSubmit,
@@ -94,14 +79,11 @@ const {
   handleResetFilters,
   selectDimensionAuthor,
   selectDimensionTag,
-  selectShelfCollection,
-  handleBackToShelves,
   removeFormatChip,
   removeLibraryChip,
   removeAuthorChip,
   removeTagChip,
   toggleSortOrder,
-  toggleBookFavorite,
   handleCardMutated,
   handlePoolChanged,
   handleSelectionBatchChanged,
@@ -177,8 +159,6 @@ function triggerUpload(): void {
             : undefined
       "
       :show-search="!isRemoteScope"
-      :tabs="libraryTabs"
-      :active-tab="activeTab"
       :loading="templateLoading"
       :skeleton-mode="isShowingBooksGrid && catalogStore.viewMode === 'list' ? 'list' : 'grid'"
       skeleton-aspect="poster"
@@ -196,34 +176,23 @@ function triggerUpload(): void {
       @update:search-query="searchInput = $event"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
-      @update:active-tab="handleTabChange"
       @update:page="handlePageChange"
       @retry="handleRefresh"
       @reset-filters="handleResetFilters"
     >
-      <template v-if="isLocalScope && activeTab === 'all'" #toolbar-chips>
-        <template v-if="!activeCollectionId">
-          <MdChip
-            v-for="opt in viewModeOptions"
-            :key="opt.value"
-            class="shrink-0"
-            variant="filter"
-            :label="opt.label"
-            :selected="activeView === opt.value"
-            hide-check
-            @click="handleViewChange(opt.value)"
-          />
-        </template>
+      <template v-if="isLocalScope" #toolbar-chips>
+        <MdChip
+          v-for="opt in viewModeOptions"
+          :key="opt.value"
+          class="shrink-0"
+          variant="filter"
+          :label="opt.label"
+          :selected="activeView === opt.value"
+          hide-check
+          @click="handleViewChange(opt.value)"
+        />
 
         <template v-if="isShowingBooksGrid">
-          <MdChip
-            v-if="activeShelf"
-            class="shrink-0"
-            variant="input"
-            selected
-            :label="activeShelf.name"
-            @remove="selectShelfCollection('')"
-          />
           <MdChip
             v-for="fmt in catalogStore.filterFormats"
             :key="`fmt-${fmt}`"
@@ -280,17 +249,6 @@ function triggerUpload(): void {
       </template>
 
       <template v-if="isLocalScope" #toolbar-trailing>
-        <MdButton
-          v-if="activeTab === 'collections' && !activeCollectionId"
-          :class="templateEmpty ? 'hidden sm:inline-flex' : ''"
-          size="sm"
-          variant="tonal"
-          :icon="LuPlus"
-          @click="handleCreateShelf"
-        >
-          {{ t('collections.createShelfBtn') }}
-        </MdButton>
-
         <template v-if="isShowingBooksGrid">
           <div class="hidden w-36 sm:block">
             <MdSelect
@@ -359,51 +317,29 @@ function triggerUpload(): void {
         <BookCatalogSelectionBar @changed="handleSelectionBatchChanged" />
       </template>
 
-      <template v-if="isLocalScope && activeShelf" #subheader>
-        <BookCatalogShelvesSection
-          mode="subheader"
-          :active-shelf="activeShelf"
-          @back="handleBackToShelves"
-          @rename="handleRenameShelf"
-          @delete="handleDeleteShelf"
-        />
-      </template>
-
       <template v-if="isShowingBooksGrid" #filter-sheet>
         <BookCatalogFilterSheet
-          :active-collection-id="activeCollectionId"
           @refetch="triggerRefetch"
-          @select-shelf="selectShelfCollection"
           @layout-change="handleLayoutModeChange"
         />
       </template>
 
-      <template #empty-actions>
+      <template v-if="isShowingBooksGrid" #empty-actions>
         <MdButton
-          v-if="isLocalScope && activeTab === 'collections'"
-          variant="filled"
-          :icon="LuPlus"
-          @click="handleCreateShelf"
+          v-if="activeFilterCount > 0 || searchInput.trim()"
+          variant="tonal"
+          @click="handleResetFilters"
         >
-          {{ t('collections.createShelfBtn') }}
+          {{ t('search.reset') }}
         </MdButton>
-        <template v-else-if="isShowingBooksGrid">
-          <MdButton
-            v-if="activeFilterCount > 0 || searchInput.trim()"
-            variant="tonal"
-            @click="handleResetFilters"
-          >
-            {{ t('search.reset') }}
-          </MdButton>
-          <MdButton
-            v-if="authStore.isAdmin"
-            variant="filled"
-            :icon="LuUpload"
-            @click="triggerUpload"
-          >
-            {{ t('catalog.uploadBooks') }}
-          </MdButton>
-        </template>
+        <MdButton
+          v-if="authStore.isAdmin"
+          variant="filled"
+          :icon="LuUpload"
+          @click="triggerUpload"
+        >
+          {{ t('catalog.uploadBooks') }}
+        </MdButton>
       </template>
 
       <DomainPoolSection
@@ -432,35 +368,7 @@ function triggerUpload(): void {
       />
 
       <template v-else>
-        <BookCatalogContinueSection
-          v-if="activeTab === 'continue'"
-          :items="continueShelf.items.value"
-          :bookmarks="filteredBookmarks"
-        />
-
-        <div
-          v-else-if="activeTab === 'favorites'"
-          class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
-        >
-          <MediaItemCard
-            v-for="(item, idx) in favoritesShelf.items.value"
-            :key="`fav-${idx}-${item.title}`"
-            :item="item"
-            aspect="poster"
-            cover-style="book"
-          />
-        </div>
-
-        <BookCatalogShelvesSection
-          v-else-if="activeTab === 'collections' && !activeCollectionId"
-          mode="grid"
-          :shelves="filteredShelves"
-          @select="selectShelfCollection"
-          @rename="handleRenameShelf"
-          @delete="handleDeleteShelf"
-        />
-
-        <div v-else-if="activeView === 'authors'" class="flex flex-wrap gap-2">
+        <div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
           <MdChip
             v-for="author in filteredAuthors"
             :key="author.name"
@@ -485,14 +393,12 @@ function triggerUpload(): void {
         <BookCatalogBooksGrid
           v-else-if="catalogStore.viewMode === 'grid'"
           :books="catalogStore.books"
-          @toggle-favorite="toggleBookFavorite"
           @mutated="handleCardMutated"
         />
 
         <BookCatalogListTable
           v-else
           :books="catalogStore.books"
-          @toggle-favorite="toggleBookFavorite"
         />
       </template>
     </DomainLibraryTemplate>

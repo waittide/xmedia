@@ -2,24 +2,19 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  LuCheck,
-  LuFilm,
   LuRefreshCw,
   LuSparkles,
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection, MediaItemCard } from '@/components/domain'
+import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
 import {
   MdButton,
   MdChip,
   MdIconButton,
-  MdMenuItem,
   MdSelect,
 } from '@/components/ui'
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
-import VideoCollectionSubheader from '../components/catalog/VideoCollectionSubheader.vue'
-import VideoWatchlistsGrid from '../components/catalog/VideoWatchlistsGrid.vue'
 import OnlineVideoSearchSection from '../components/OnlineVideoSearchSection.vue'
 import ShowCard from '../components/ShowCard.vue'
 import VideoCard from '../components/VideoCard.vue'
@@ -37,12 +32,9 @@ const {
   editingVideo,
   videos,
   shows,
-  shelfDetail,
   manualRefreshing,
   activeScope,
   onlineSourceId,
-  activeCollectionId,
-  activeTab,
   activeView,
   selectedLibrary,
   selectedGenre,
@@ -51,9 +43,6 @@ const {
   sortKey,
   routeQueryQ,
   searchInput,
-  isShelfTab,
-  mergedShelfItems,
-  primaryTabs,
   viewChipOptions,
   sortOptions,
   activeLibraryName,
@@ -62,8 +51,6 @@ const {
   showVideoSort,
   filteredGenres,
   filteredTags,
-  filteredShelves,
-  filteredShelfVideos,
   pageTitle,
   isPoolBrowseMode,
   isOnlineSearchMode,
@@ -76,7 +63,6 @@ const {
   skeletonAspect,
   updateLibraryQuery,
   handleScopeChange,
-  handleTabChange,
   handleViewChange,
   handleSortChange,
   handleResetFilters,
@@ -87,12 +73,7 @@ const {
   handleOnlineSourceSync,
   fetchActiveData,
   handleRefresh,
-  handleRenameShelf,
-  handleDeleteShelf,
-  handleRemoveVideoFromShelf,
   handlePoolChanged,
-  handleMergedRemoveFavorite,
-  handleMergedClearContinue,
 } = useVideoLibraryCatalog({
   submitOnlineKeyword: (kw) => {
     onlineSearchRef.value?.submitKeyword(kw)
@@ -119,8 +100,6 @@ const {
       :search-placeholder="
         activeScope === 'online' ? t('online.searchPlaceholder') : t('common.filterPlaceholder')
       "
-      :tabs="primaryTabs"
-      :active-tab="activeTab"
       :loading="templateLoading"
       :skeleton-aspect="skeletonAspect"
       :error="templateError"
@@ -130,7 +109,6 @@ const {
       :filter-sheet-open="filterSheetOpen"
       :active-filter-count="activeFilterCount"
       @scope-change="handleScopeChange"
-      @update:active-tab="handleTabChange"
       @update:search-query="handleSearchUpdate"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
@@ -139,7 +117,7 @@ const {
       @reset-filters="handleResetFilters"
     >
       <template
-        v-if="activeScope === 'local' && activeTab === 'all' && !activeCollectionId"
+        v-if="activeScope === 'local'"
         #toolbar-chips
       >
         <MdChip
@@ -216,18 +194,6 @@ const {
         />
       </template>
 
-      <template #subheader>
-        <VideoCollectionSubheader
-          :active-scope="activeScope"
-          :active-tab="activeTab"
-          :active-collection-id="activeCollectionId"
-          :shelf-detail="shelfDetail"
-          @back="updateLibraryQuery({ collection: null, tab: 'collections' })"
-          @rename="handleRenameShelf"
-          @delete="handleDeleteShelf"
-        />
-      </template>
-
       <DomainPoolSection
         v-if="isPoolBrowseMode"
         domain="video"
@@ -243,58 +209,6 @@ const {
         :show-search-input="false"
         @update:keyword="handleOnlineKeywordSync"
         @update:source-id="handleOnlineSourceSync"
-      />
-
-      <div
-        v-else-if="isShelfTab"
-        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-      >
-        <MediaItemCard
-          v-for="(item, idx) in mergedShelfItems"
-          :key="
-            item.ref.scope === 'local'
-              ? `shelf-local-${item.ref.id}-${idx}`
-              : `shelf-online-${item.ref.sourceId}-${item.ref.ref}-${idx}`
-          "
-          :item="item"
-          aspect="video"
-          cover-style="plain"
-          :prefer-play-route="activeTab === 'continue'"
-          :show-favorite="activeTab === 'favorites'"
-          :favorite="activeTab === 'favorites' ? true : undefined"
-          @toggle-favorite="handleMergedRemoveFavorite"
-        >
-          <template v-if="activeTab === 'continue'" #menu="{ close }">
-            <MdMenuItem
-              :icon="LuCheck"
-              :label="t('detail.clearProgress')"
-              @select="handleMergedClearContinue(item, close)"
-            />
-          </template>
-        </MediaItemCard>
-      </div>
-
-      <div
-        v-else-if="activeCollectionId"
-        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-      >
-        <VideoCard
-          v-for="v in filteredShelfVideos"
-          :key="v.id"
-          :video="v"
-          removable-from-shelf
-          @remove-from-shelf="handleRemoveVideoFromShelf"
-          @edit="editingVideo = $event"
-          @deleted="fetchActiveData"
-        />
-      </div>
-
-      <VideoWatchlistsGrid
-        v-else-if="activeTab === 'collections'"
-        :shelves="filteredShelves"
-        @open="updateLibraryQuery({ collection: $event, tab: null })"
-        @rename="handleRenameShelf"
-        @delete="handleDeleteShelf"
       />
 
       <div
@@ -348,12 +262,6 @@ const {
           "
         >
           {{ globalT('common.clearFilters') }}
-        </MdButton>
-      </template>
-
-      <template v-else-if="activeTab === 'continue'" #empty-actions>
-        <MdButton variant="tonal" :icon="LuFilm" @click="handleTabChange('all')">
-          {{ t('continueView.browseCatalog') }}
         </MdButton>
       </template>
     </DomainLibraryTemplate>

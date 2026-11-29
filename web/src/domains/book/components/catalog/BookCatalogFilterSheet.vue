@@ -19,13 +19,8 @@ import {
   type TagMatchMode,
 } from '@/domains/book/types'
 
-defineProps<{
-  activeCollectionId: string
-}>()
-
 const emit = defineEmits<{
   refetch: []
-  selectShelf: [shelfId: string]
   layoutChange: [mode: 'grid' | 'list']
 }>()
 
@@ -99,14 +94,6 @@ const libraryOptions = computed(() =>
   })),
 )
 
-const shelfOptions = computed(() => [
-  { value: '', label: t('search.allShelves') },
-  ...catalogStore.shelves.map((sh) => ({
-    value: sh.id,
-    label: `${sh.name} (${sh.book_count})`,
-  })),
-])
-
 function onUpdateFormats(vals: string[]): void {
   catalogStore.filterFormats = vals.filter(isBookFormat)
   emit('refetch')
@@ -178,18 +165,6 @@ function onUpdateFormats(vals: string[]): void {
         }
       "
     />
-
-    <div class="space-y-1.5">
-      <label class="text-label-medium block text-on-surface-variant">
-        {{ t('search.shelf') }}
-      </label>
-      <MdSelect
-        :model-value="activeCollectionId"
-        :options="shelfOptions"
-        size="sm"
-        @update:model-value="emit('selectShelf', String($event))"
-      />
-    </div>
 
     <AppMultiSelect
       :model-value="catalogStore.filterAuthors"

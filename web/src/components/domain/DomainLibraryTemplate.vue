@@ -9,9 +9,7 @@ import {
   MdIconButton,
   MdSheet,
   MdSkeleton,
-  MdTabs,
   MdTextField,
-  type MdTabItem,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useSourceFilter, type SourceScope } from '@/sources'
@@ -46,8 +44,6 @@ const props = withDefaults(
     searchQuery?: string
     searchPlaceholder?: string
     showSearch?: boolean
-    tabs?: MdTabItem<string>[]
-    activeTab?: string
     loading?: boolean
     skeletonCount?: number
     skeletonAspect?: MediaItemCardAspect
@@ -82,8 +78,6 @@ const props = withDefaults(
     searchQuery: '',
     searchPlaceholder: '',
     showSearch: true,
-    tabs: () => [],
-    activeTab: '',
     loading: false,
     skeletonCount: 12,
     skeletonAspect: undefined,
@@ -113,7 +107,6 @@ const emit = defineEmits<{
   'update:searchQuery': [query: string]
   'search-submit': [query: string]
   'search-clear': []
-  'update:activeTab': [tab: string]
   'update:page': [page: number]
   'load-more': []
   retry: []
@@ -301,21 +294,10 @@ defineExpose({
         </div>
       </header>
 
-      <!-- MD3 Primary Content Tabs (directly beneath Top App Bar on <600px / Row 2 on >=600px) -->
-      <MdTabs
-        v-if="tabs.length > 1"
-        class="order-2"
-        :model-value="activeTab"
-        :tabs="tabs"
-        :mobile-equal="tabs.length <= 4"
-        variant="primary"
-        @update:model-value="emit('update:activeTab', $event)"
-      />
-
       <!-- Single Compact Control Bar (1-row horizontal strip on <600px / flexible toolbar on >=600px) -->
       <div
         v-if="hasToolbarRow"
-        class="order-3 flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2"
+        class="order-2 flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2"
       >
         <MdIconButton
           v-if="showSearch && !isMobileSearchExpanded"
