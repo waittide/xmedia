@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, inject, nextTick, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LuBookOpen,
+  LuCalendar,
+  LuChevronRight,
   LuClapperboard,
   LuCompass,
   LuDisc3,
-  LuHistory,
   LuLayers,
   LuLibrary,
   LuPlay,
   LuRefreshCw,
+  LuSearch,
+  LuX,
 } from 'vue-icons-plus/lu'
 import {
   activityApi,
@@ -27,21 +30,37 @@ import {
   MdEmptyState,
   MdIconButton,
   MdLinearProgress,
+  MdSheet,
   MdSkeleton,
+  MdTextField,
   MediaCoverImage,
 } from '@/components/ui'
 import { activityFlushRevision, livePendingSeconds } from '@/composables/useActivityTracker'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { libraryRoute, useMergedShelf, type MediaItemVM } from '@/sources'
 import { useDomainStore } from '@/stores/domain'
 import type { MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainHistoryView' })
 
+interface HistoryTimelineGroup {
+  key: string
+  label: string
+  isToday: boolean
+  durationSecs: number
+  items: MediaItemVM[]
+}
+
+const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六']
+const WEEKDAY_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTH_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
 const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const domainStore = useDomainStore()
+const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const isZh = computed(() => String(locale.value).startsWith('zh'))
 
@@ -63,11 +82,17 @@ const heatmap = ref<ActivityHeatmapDto | null>(null)
 const loading = ref(true)
 const manualRefreshing = ref(false)
 const error = ref<string | null>(null)
+const calendarOpen = ref(false)
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
 let fetchSeq = 0
 
-const showSkeleton = useDelayedLoading(() => loading.value && !heatmap.value)
+const showSkeleton = useDelayedLoading(
+  () => (loading.value && !heatmap.value) || (recentShelf.loading.value && recentShelf.items.value.length === 0),
+)
 
-const recentShelf = useMergedShelf(domain, 'continue', { limit: 36 })
+const recentShelf = useMergedShelf(domain, 'continue', { limit: 48 })
 
 const DOMAIN_ICONS: Record<MediaKind, Component> = {
   book: LuBookOpen,
@@ -77,16 +102,19 @@ const DOMAIN_ICONS: Record<MediaKind, Component> = {
 }
 
 const domainIcon = computed(() => DOMAIN_ICONS[domain.value])
-
 const pageTitle = computed(() => t(`history.domainTitle.${domain.value}`))
-
 const todayStr = computed(() => heatmap.value?.today || formatLocalDate())
+
+const yesterdayStr = computed(() => {
+  const parts = todayStr.value.split('-').map(Number)
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return ''
+  const d = new Date(parts[0]!, parts[1]! - 1, parts[2]! - 1)
+  return formatLocalDate(d)
+})
 
 const includesTodayInRange = computed(() => {
   if (!heatmap.value) return true
-  return (
-    todayStr.value >= heatmap.value.start_date && todayStr.value <= heatmap.value.end_date
-  )
+  return todayStr.value >= heatmap.value.start_date && todayStr.value <= heatmap.value.end_date
 })
 
 const liveTodayDelta = computed(() =>
@@ -130,22 +158,119 @@ const availableYears = computed<number[]>(() => {
   return years.length > 0 ? years : [currentYear]
 })
 
+const dayDurationMap = computed<Map<string, number>>(() => {
+  const map = new Map<string, number>()
+  if (heatmap.value) {
+    for (const d of heatmap.value.days) {
+      map.set(d.date, d.duration_secs)
+    }
+  }
+  const todayLive = Math.max(0, Math.floor(livePendingSeconds[domain.value]))
+  if (todayLive > 0) {
+    map.set(todayStr.value, (map.get(todayStr.value) ?? 0) + todayLive)
+  }
+  return map
+})
+
+const summaryCoverItems = computed<MediaItemVM[]>(() =>
+  recentShelf.items.value.slice(0, 3),
+)
+
+const isSearchExpanded = computed(() => searchOpen.value || searchQuery.value.trim().length > 0)
+
+const filteredRecentItems = computed<MediaItemVM[]>(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return recentShelf.items.value
+  return recentShelf.items.value.filter(
+    (item) =>
+      item.title.toLowerCase().includes(q) ||
+      Boolean(item.subtitle && item.subtitle.toLowerCase().includes(q)) ||
+      Boolean(item.badge?.source && item.badge.source.toLowerCase().includes(q)),
+  )
+})
+
+function formatGroupDateLabel(ymd: string): string {
+  if (ymd === todayStr.value) return t('history.todayLabel')
+  if (ymd === yesterdayStr.value) return t('history.yesterdayLabel')
+
+  const parts = ymd.split('-').map(Number)
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return ymd
+  const d = new Date(parts[0]!, parts[1]! - 1, parts[2]!)
+  const nowYear = new Date().getFullYear()
+  const wd = d.getDay()
+
+  if (isZh.value) {
+    if (d.getFullYear() === nowYear) {
+      return `${d.getMonth() + 1}月${d.getDate()}日 · 周${WEEKDAY_ZH[wd]}`
+    }
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+  }
+
+  const m = MONTH_EN[d.getMonth()] ?? ''
+  if (d.getFullYear() === nowYear) {
+    return `${WEEKDAY_EN[wd]}, ${m} ${d.getDate()}`
+  }
+  return `${m} ${d.getDate()}, ${d.getFullYear()}`
+}
+
+const timelineGroups = computed<HistoryTimelineGroup[]>(() => {
+  const groups = new Map<string, MediaItemVM[]>()
+  for (const item of filteredRecentItems.value) {
+    const ts = item.sortTimestamp
+    const key = ts && ts > 0 ? formatLocalDate(new Date(ts)) : '__recent__'
+    const bucket = groups.get(key)
+    if (bucket) {
+      bucket.push(item)
+    } else {
+      groups.set(key, [item])
+    }
+  }
+
+  const out: HistoryTimelineGroup[] = []
+  for (const [key, items] of groups.entries()) {
+    const isRecentFallback = key === '__recent__'
+    out.push({
+      key,
+      label: isRecentFallback ? t('history.recentGroupLabel') : formatGroupDateLabel(key),
+      isToday: key === todayStr.value,
+      durationSecs: isRecentFallback ? 0 : (dayDurationMap.value.get(key) ?? 0),
+      items,
+    })
+  }
+  return out
+})
+
 function formatHeroDuration(secs: number): string {
   return formatActivityDuration(secs, isZh.value)
 }
 
-function formatRelativeTime(tsMs: number | undefined): string {
+function formatItemTimestamp(tsMs: number | undefined, groupKey: string): string {
   if (!tsMs || tsMs <= 0) return ''
   const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000))
   if (diffSec < 60) return t('history.justNow')
-  const mins = Math.floor(diffSec / 60)
-  if (mins < 60) return t('history.minutesAgo', { count: mins })
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return t('history.hoursAgo', { count: hours })
-  const days = Math.floor(hours / 24)
-  if (days < 30) return t('history.daysAgo', { count: days })
+  if (groupKey === todayStr.value && diffSec < 3600) {
+    return t('history.minutesAgo', { count: Math.floor(diffSec / 60) })
+  }
   const d = new Date(tsMs)
-  return `${d.getMonth() + 1}/${d.getDate()}`
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+function toggleSearch(): void {
+  if (isSearchExpanded.value && !searchQuery.value.trim()) {
+    searchOpen.value = false
+  } else {
+    searchOpen.value = true
+    void nextTick(() => {
+      searchFieldRef.value?.focus()
+    })
+  }
+}
+
+function clearSearch(): void {
+  searchQuery.value = ''
+  searchOpen.value = false
 }
 
 async function fetchHeatmap(silent = false): Promise<void> {
@@ -195,9 +320,15 @@ function openRecentItem(item: MediaItemVM): void {
 }
 
 function itemAspectClass(): string {
-  if (domain.value === 'video') return 'aspect-video w-20'
+  if (domain.value === 'video') return 'aspect-video w-20 sm:w-24'
   if (domain.value === 'music') return 'aspect-square w-12'
-  return 'aspect-[2/3] w-10'
+  return 'aspect-[2/3] w-10 sm:w-11'
+}
+
+function itemAspectValue(): string {
+  if (domain.value === 'video') return 'aspect-video'
+  if (domain.value === 'music') return 'aspect-square'
+  return 'aspect-[2/3]'
 }
 
 watch(
@@ -205,6 +336,8 @@ watch(
   () => {
     selectedYear.value = null
     heatmap.value = null
+    searchQuery.value = ''
+    searchOpen.value = false
     void fetchHeatmap(false)
   },
   { immediate: true },
@@ -216,118 +349,342 @@ watch(activityFlushRevision, () => {
 </script>
 
 <template>
-  <div class="px-4 pt-2 pb-5 sm:px-6 sm:py-6">
-    <div class="mx-auto w-full max-w-7xl space-y-3.5 sm:space-y-5">
-      <!-- Page Header + Period Filter Chips -->
-      <header class="flex items-center justify-between gap-3">
-        <h1 class="text-headline-small hidden truncate text-on-surface sm:block">
+  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
+    <div class="mx-auto w-full max-w-4xl space-y-4 sm:space-y-5">
+      <!-- Contribute Search / Calendar Heatmap / Refresh actions to single TopAppBar -->
+      <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
+        <MdIconButton
+          v-if="recentShelf.items.value.length > 0 || isSearchExpanded"
+          size="sm"
+          :variant="isSearchExpanded ? 'tonal' : 'standard'"
+          :icon="LuSearch"
+          :aria-label="t('history.searchPlaceholder')"
+          @click="toggleSearch"
+        />
+
+        <MdIconButton
+          size="sm"
+          :variant="calendarOpen ? 'tonal' : 'standard'"
+          :icon="LuCalendar"
+          :aria-label="t('history.heatmapTitle')"
+          :tooltip="t('history.heatmapTitle')"
+          @click="calendarOpen = true"
+        />
+
+        <MdIconButton
+          variant="standard"
+          size="sm"
+          :icon="LuRefreshCw"
+          :loading="manualRefreshing"
+          :aria-label="t('common.refresh')"
+          :tooltip="t('common.refresh')"
+          @click="handleManualRefresh"
+        />
+      </Teleport>
+
+      <!-- Standalone Fallback Header (only when rendered outside WorkspaceLayout) -->
+      <header v-if="!hasTopBarHost" class="flex items-center justify-between gap-3">
+        <h1 class="text-title-large truncate text-on-surface">
           {{ pageTitle }}
         </h1>
-
-        <div class="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-initial sm:justify-end">
-          <div
-            role="group"
-            :aria-label="t('history.periodSelector')"
-            class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:flex-initial"
-          >
-            <MdChip
-              variant="filter"
-              :label="t('history.periodRolling')"
-              :selected="selectedYear === null"
-              hide-check
-              @click="selectPeriod(null)"
-            />
-            <MdChip
-              v-for="yr in availableYears"
-              :key="yr"
-              variant="filter"
-              :label="String(yr)"
-              :selected="selectedYear === yr"
-              hide-check
-              @click="selectPeriod(yr)"
-            />
-          </div>
-
+        <div class="flex items-center gap-1">
           <MdIconButton
-            variant="standard"
+            size="sm"
+            :icon="LuSearch"
+            :aria-label="t('history.searchPlaceholder')"
+            @click="toggleSearch"
+          />
+          <MdIconButton
+            size="sm"
+            :icon="LuCalendar"
+            :aria-label="t('history.heatmapTitle')"
+            @click="calendarOpen = true"
+          />
+          <MdIconButton
             size="sm"
             :icon="LuRefreshCw"
             :loading="manualRefreshing"
             :aria-label="t('common.refresh')"
-            :tooltip="t('common.refresh')"
-            class="shrink-0"
             @click="handleManualRefresh"
           />
         </div>
       </header>
 
+      <!-- Collapsible Capsule Search Bar -->
+      <div v-if="isSearchExpanded" class="flex items-center gap-1.5">
+        <div class="min-w-0 flex-1">
+          <MdTextField
+            ref="searchFieldRef"
+            v-model="searchQuery"
+            type="search"
+            size="sm"
+            clearable
+            :placeholder="t('history.searchPlaceholder')"
+            @clear="clearSearch"
+          />
+        </div>
+        <MdIconButton
+          v-if="!searchQuery.trim()"
+          size="sm"
+          :icon="LuX"
+          :aria-label="t('common.close')"
+          @click="clearSearch"
+        />
+      </div>
+
       <!-- Error State -->
       <MediaErrorState
-        v-if="error && !heatmap"
+        v-if="error && !heatmap && recentShelf.items.value.length === 0"
         :message="error"
         :retrying="loading"
         @retry="fetchHeatmap(false)"
       />
 
       <!-- Delayed Initial Skeleton -->
-      <div v-else-if="loading && !heatmap" class="space-y-3.5 sm:space-y-5" aria-busy="true">
+      <div
+        v-else-if="(loading && !heatmap) && recentShelf.items.value.length === 0"
+        class="space-y-4"
+        aria-busy="true"
+      >
         <template v-if="showSkeleton">
-          <MdSkeleton variant="rect" height="4.5rem" class="rounded-corner-xl" />
-          <MdSkeleton variant="rect" height="14.5rem" class="rounded-corner-xl" />
-          <MdSkeleton variant="rect" height="16rem" class="rounded-corner-xl" />
+          <MdSkeleton variant="rect" height="5.25rem" class="rounded-corner-xl" />
+          <MdSkeleton variant="rect" height="16rem" class="rounded-corner-lg" />
         </template>
       </div>
 
-      <!-- Loaded Content -->
-      <template v-else-if="heatmap">
-        <!-- Unified Equal-Grid Summary Bar (2x2 on mobile, 1x4 on >=600px) -->
-        <section
-          class="grid grid-cols-2 gap-px overflow-hidden rounded-corner-xl bg-outline-variant/30 sm:grid-cols-4"
-          :aria-label="t('history.summaryTitle')"
+      <template v-else>
+        <!-- Legado-with-MD3 Compact Summary Banner (tapping opens Calendar Heatmap Sheet) -->
+        <button
+          type="button"
+          class="md-state group flex w-full cursor-pointer items-center justify-between gap-4 rounded-corner-xl bg-surface-container-low px-4 py-3.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5 sm:py-4"
+          :aria-label="`${t('history.summaryTitle')} · ${t('history.heatmapTitle')}`"
+          @click="calendarOpen = true"
         >
-          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
-            <span class="text-label-medium truncate text-on-surface-variant">
+          <div class="min-w-0 flex-1">
+            <p class="text-label-medium text-on-surface-variant">
               {{
                 selectedYear === null
                   ? t('history.kpiTotalRolling')
                   : t('history.kpiTotalYear', { year: selectedYear })
               }}
-            </span>
-            <span class="text-title-medium truncate font-semibold tabular-nums text-primary">
+            </p>
+            <p class="text-headline-small mt-0.5 truncate font-semibold tabular-nums text-primary">
               {{ formatHeroDuration(effectiveTotalSecs) }}
-            </span>
+            </p>
+            <p class="text-body-small mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-on-surface-variant">
+              <span>{{ t('history.kpiToday') }} {{ formatHeroDuration(effectiveTodaySecs) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ t('history.kpiStreak') }} {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ t('history.kpiActiveDays') }} {{ t('history.daysUnit', { count: effectiveActiveDays }) }}</span>
+            </p>
           </div>
 
-          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
-            <span class="text-label-medium truncate text-on-surface-variant">
-              {{ t('history.kpiToday') }}
-            </span>
-            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
-              {{ formatHeroDuration(effectiveTodaySecs) }}
+          <div class="flex shrink-0 items-center gap-2.5">
+            <!-- Stacked miniature covers of up to 3 recent items -->
+            <div v-if="summaryCoverItems.length > 0" class="hidden items-center -space-x-2.5 xs:flex sm:flex">
+              <div
+                v-for="(item, cIdx) in summaryCoverItems"
+                :key="`sum-cov-${cIdx}-${item.title}`"
+                class="w-9 overflow-hidden rounded-corner-xs ring-2 ring-surface-container-low transition-transform duration-150 group-hover:translate-x-0"
+                :style="{ zIndex: 3 - cIdx }"
+              >
+                <MediaCoverImage
+                  :src="item.cover ?? null"
+                  :alt="item.title"
+                  aspect-class="aspect-[2/3]"
+                  rounded="rounded-corner-xs"
+                  bg-class="bg-surface-container-high"
+                  :fallback-icon="domainIcon"
+                  fallback-icon-class="h-3.5 w-3.5 text-on-surface-variant/60"
+                />
+              </div>
+            </div>
+
+            <span
+              class="inline-flex h-9 w-9 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-secondary-container group-hover:text-on-secondary-container"
+            >
+              <LuCalendar v-if="summaryCoverItems.length === 0" class="h-4 w-4" aria-hidden="true" />
+              <LuChevronRight v-else class="h-4 w-4" aria-hidden="true" />
             </span>
           </div>
+        </button>
 
-          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
-            <span class="text-label-medium truncate text-on-surface-variant">
-              {{ t('history.kpiStreak') }}
-            </span>
-            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
-              {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}
-            </span>
-          </div>
+        <!-- Chronological Date-Grouped Timeline (SplicedColumnGroup per date) -->
+        <div v-if="timelineGroups.length > 0" class="space-y-4">
+          <section
+            v-for="group in timelineGroups"
+            :key="group.key"
+            class="space-y-1.5"
+            :aria-label="group.label"
+          >
+            <!-- Clean minimal date heading + daily total duration -->
+            <div class="flex items-center justify-between gap-2 px-1">
+              <div class="flex items-center gap-2">
+                <span
+                  class="h-1.5 w-1.5 rounded-corner-full"
+                  :class="group.isToday ? 'bg-primary' : 'bg-outline-variant'"
+                  aria-hidden="true"
+                />
+                <h2
+                  class="text-label-large"
+                  :class="group.isToday ? 'font-semibold text-primary' : 'text-on-surface-variant'"
+                >
+                  {{ group.label }}
+                </h2>
+              </div>
 
-          <div class="flex flex-col gap-1 bg-surface-container-low px-4 py-3">
-            <span class="text-label-medium truncate text-on-surface-variant">
-              {{ t('history.kpiActiveDays') }}
-            </span>
-            <span class="text-title-medium truncate font-semibold tabular-nums text-on-surface">
-              {{ t('history.daysUnit', { count: effectiveActiveDays }) }}
-            </span>
-          </div>
-        </section>
+              <span
+                v-if="group.durationSecs > 0"
+                class="text-label-small tabular-nums text-on-surface-variant"
+              >
+                {{ formatHeroDuration(group.durationSecs) }}
+              </span>
+            </div>
 
-        <!-- Primary 52-Week Dynamic MD3 Heatmap -->
+            <!-- Spliced Column Group of items for this date -->
+            <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-lg bg-surface-container-low">
+              <button
+                v-for="(item, idx) in group.items"
+                :key="`${group.key}-${idx}-${item.title}`"
+                type="button"
+                class="md-state group flex w-full cursor-pointer items-center gap-3.5 px-3.5 py-3 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
+                @click="openRecentItem(item)"
+              >
+                <div class="shrink-0 overflow-hidden rounded-corner-sm" :class="itemAspectClass()">
+                  <MediaCoverImage
+                    :src="item.cover ?? null"
+                    :alt="item.title"
+                    :aspect-class="itemAspectValue()"
+                    rounded="rounded-corner-sm"
+                    bg-class="bg-surface-container-high"
+                    :fallback-icon="domainIcon"
+                    fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
+                  />
+                </div>
+
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <p class="text-title-small truncate text-on-surface group-hover:text-primary">
+                      {{ item.title }}
+                    </p>
+                    <span
+                      v-if="item.badge?.source"
+                      class="text-label-small hidden shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant sm:inline"
+                    >
+                      {{ item.badge.source }}
+                    </span>
+                  </div>
+
+                  <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
+                    {{ item.subtitle }}
+                  </p>
+
+                  <div
+                    v-if="item.badge?.progressPercent !== undefined"
+                    class="mt-1.5 flex items-center gap-2"
+                  >
+                    <MdLinearProgress
+                      :value="item.badge.progressPercent"
+                      class="max-w-40 flex-1"
+                    />
+                    <span class="text-label-small tabular-nums text-primary">
+                      {{ Math.round(item.badge.progressPercent) }}%
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex shrink-0 items-center gap-2.5">
+                  <span
+                    v-if="item.sortTimestamp"
+                    class="text-label-small tabular-nums text-on-surface-variant"
+                  >
+                    {{ formatItemTimestamp(item.sortTimestamp, group.key) }}
+                  </span>
+                  <span
+                    class="flex h-8 w-8 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
+                  >
+                    <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Empty Search Filter Match -->
+        <MdEmptyState
+          v-else-if="searchQuery.trim() && recentShelf.items.value.length > 0"
+          compact
+          :icon="LuSearch"
+          :title="t('history.noSearchMatch')"
+          class="py-10"
+        >
+          <template #action>
+            <MdButton variant="tonal" @click="clearSearch">
+              {{ t('common.reset') }}
+            </MdButton>
+          </template>
+        </MdEmptyState>
+
+        <!-- Empty Domain History State -->
+        <MdEmptyState
+          v-else-if="!recentShelf.loading.value"
+          compact
+          :icon="domainIcon"
+          :title="t('history.emptyRecentTitle')"
+          :description="t('history.emptyRecentDesc')"
+          class="py-12"
+        >
+          <template #action>
+            <MdButton variant="tonal" :icon="LuLibrary" :to="`/${domain}/library`">
+              {{ t('nav.library') }}
+            </MdButton>
+            <MdButton
+              variant="text"
+              :icon="LuCompass"
+              :to="libraryRoute(domain, { scope: 'online' })"
+            >
+              {{ t('domainUi.exploreOnlineBtn') }}
+            </MdButton>
+          </template>
+        </MdEmptyState>
+      </template>
+    </div>
+
+    <!-- On-Demand Activity Heatmap Calendar Sheet (aligned with legado-with-MD3 ReadRecordScreen) -->
+    <MdSheet
+      :open="calendarOpen"
+      :title="t('history.heatmapTitle')"
+      size="lg"
+      @close="calendarOpen = false"
+    >
+      <div class="space-y-4">
+        <div
+          role="group"
+          :aria-label="t('history.periodSelector')"
+          class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
+        >
+          <MdChip
+            variant="filter"
+            :label="t('history.periodRolling')"
+            :selected="selectedYear === null"
+            hide-check
+            @click="selectPeriod(null)"
+          />
+          <MdChip
+            v-for="yr in availableYears"
+            :key="yr"
+            variant="filter"
+            :label="String(yr)"
+            :selected="selectedYear === yr"
+            hide-check
+            @click="selectPeriod(yr)"
+          />
+        </div>
+
         <ActivityHeatmapCard
+          v-if="heatmap"
           :start-date="heatmap.start_date"
           :end-date="heatmap.end_date"
           :today="heatmap.today"
@@ -336,133 +693,13 @@ watch(activityFlushRevision, () => {
           :peak-day="heatmap.summary.peak_day"
         />
 
-        <!-- Full Recent Domain Activity / Quick Resume List -->
-        <section
-          class="flex flex-col rounded-corner-xl bg-surface-container-low p-4 sm:p-5"
-          :aria-label="t('history.recentItemsTitle')"
-        >
-          <div class="mb-4 flex items-center justify-between gap-2.5">
-            <div class="flex items-center gap-2.5">
-              <div
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-md bg-tertiary-container text-on-tertiary-container"
-              >
-                <LuHistory class="h-[18px] w-[18px]" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 class="text-title-medium text-on-surface">
-                  {{ t('history.recentItemsTitle') }}
-                </h2>
-                <p class="text-body-small text-on-surface-variant">
-                  {{ t('history.recentItemsDesc') }}
-                </p>
-              </div>
-            </div>
-
-            <span
-              v-if="recentShelf.items.value.length > 0"
-              class="text-label-medium rounded-corner-full bg-surface-container px-2.5 py-0.5 tabular-nums text-on-surface-variant"
-            >
-              {{ recentShelf.items.value.length }}
-            </span>
-          </div>
-
-          <div
-            v-if="recentShelf.items.value.length > 0"
-            class="grid grid-cols-1 gap-2.5 lg:grid-cols-2"
-          >
-            <button
-              v-for="(item, idx) in recentShelf.items.value"
-              :key="`recent-${idx}-${item.title}`"
-              type="button"
-              class="md-state group flex w-full cursor-pointer items-center gap-3.5 rounded-corner-lg bg-surface-container/65 px-3 py-2.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
-              @click="openRecentItem(item)"
-            >
-              <div class="shrink-0 overflow-hidden rounded-corner-sm" :class="itemAspectClass()">
-                <MediaCoverImage
-                  :src="item.cover ?? null"
-                  :alt="item.title"
-                  :aspect-class="
-                    domain === 'video'
-                      ? 'aspect-video'
-                      : domain === 'music'
-                        ? 'aspect-square'
-                        : 'aspect-[2/3]'
-                  "
-                  rounded="rounded-corner-sm"
-                  bg-class="bg-surface-container-high"
-                  :fallback-icon="domainIcon"
-                  fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
-                />
-              </div>
-
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <p class="text-title-small truncate text-on-surface group-hover:text-primary">
-                    {{ item.title }}
-                  </p>
-                  <span
-                    v-if="item.badge?.source"
-                    class="text-label-small hidden shrink-0 rounded-corner-full bg-secondary-container px-2 py-0.5 text-on-secondary-container sm:inline"
-                  >
-                    {{ item.badge.source }}
-                  </span>
-                </div>
-                <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                  {{ item.subtitle }}
-                </p>
-                <div
-                  v-if="item.badge?.progressPercent !== undefined"
-                  class="mt-1.5 flex items-center gap-2"
-                >
-                  <MdLinearProgress
-                    :value="item.badge.progressPercent"
-                    class="max-w-44 flex-1"
-                  />
-                  <span class="text-label-small tabular-nums text-primary">
-                    {{ Math.round(item.badge.progressPercent) }}%
-                  </span>
-                </div>
-              </div>
-
-              <div class="flex shrink-0 items-center gap-2">
-                <span
-                  v-if="item.sortTimestamp"
-                  class="text-label-small hidden tabular-nums text-on-surface-variant sm:inline"
-                >
-                  {{ formatRelativeTime(item.sortTimestamp) }}
-                </span>
-                <span
-                  class="flex h-8 w-8 items-center justify-center rounded-corner-full bg-surface-container-high text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
-                >
-                  <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              </div>
-            </button>
-          </div>
-
-          <MdEmptyState
-            v-else-if="!recentShelf.loading.value"
-            compact
-            :icon="domainIcon"
-            :title="t('history.emptyRecentTitle')"
-            :description="t('history.emptyRecentDesc')"
-            class="my-auto py-8"
-          >
-            <template #action>
-              <MdButton variant="tonal" :icon="LuLibrary" :to="`/${domain}/library`">
-                {{ t('nav.library') }}
-              </MdButton>
-              <MdButton
-                variant="text"
-                :icon="LuCompass"
-                :to="libraryRoute(domain, { scope: 'online' })"
-              >
-                {{ t('domainUi.exploreOnlineBtn') }}
-              </MdButton>
-            </template>
-          </MdEmptyState>
-        </section>
-      </template>
-    </div>
+        <MdSkeleton
+          v-else-if="loading"
+          variant="rect"
+          height="13rem"
+          class="rounded-corner-lg"
+        />
+      </div>
+    </MdSheet>
   </div>
 </template>

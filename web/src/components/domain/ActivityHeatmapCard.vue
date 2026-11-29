@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuAward, LuCalendar, LuSparkles } from 'vue-icons-plus/lu'
 import { formatActivityDuration, type ActivityDayDto } from '@/api/activity'
 
 interface HeatmapCell {
@@ -444,53 +443,30 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
 <template>
   <section
-    class="relative rounded-corner-xl bg-surface-container-low p-4 sm:p-6"
+    class="relative rounded-corner-lg bg-surface-container-low p-4"
     :aria-label="t('history.heatmapTitle')"
   >
-    <!-- Card Header -->
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-md bg-primary-container text-on-primary-container"
-        >
-          <LuCalendar class="h-[18px] w-[18px]" aria-hidden="true" />
-        </div>
-        <div>
-          <h2 class="text-title-medium text-on-surface">
-            {{ t('history.heatmapTitle') }}
-          </h2>
-          <p class="text-body-small tabular-nums text-on-surface-variant">
-            {{ startDate }} — {{ endDate }}
-          </p>
-        </div>
-      </div>
+    <!-- Compact Date Range & Selected Day Bar (no SaaS icon badge) -->
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <p class="text-label-medium tabular-nums text-on-surface-variant">
+        {{ startDate }} — {{ endDate }}
+      </p>
 
-      <!-- Selected Day Inspector Bar (flush on mobile, compact inline on desktop) -->
       <div
         v-if="selectedCell"
-        class="flex w-full flex-wrap items-center justify-between gap-2 rounded-corner-md bg-surface-container px-3.5 py-2 sm:w-auto sm:justify-start"
+        class="flex flex-wrap items-center gap-2 rounded-corner-full bg-surface-container px-3 py-1"
       >
-        <div class="flex items-center gap-2">
-          <span
-            class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-            :style="cellBackgroundStyle(selectedCell.level)"
-            aria-hidden="true"
-          />
-          <span class="text-label-medium text-on-surface-variant">
-            {{ formatDateHeading(selectedCell.date, selectedCell.weekdayIndex) }}
-          </span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <span class="text-label-medium font-semibold tabular-nums text-primary">
-            {{ formatCellDuration(selectedCell.durationSecs) }}
-          </span>
-          <span
-            v-if="selectedCell.lastItemTitle"
-            class="text-label-small hidden max-w-44 truncate text-on-surface-variant sm:inline"
-          >
-            · {{ selectedCell.lastItemTitle }}
-          </span>
-        </div>
+        <span
+          class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+          :style="cellBackgroundStyle(selectedCell.level)"
+          aria-hidden="true"
+        />
+        <span class="text-label-small text-on-surface-variant">
+          {{ formatDateHeading(selectedCell.date, selectedCell.weekdayIndex) }}
+        </span>
+        <span class="text-label-small font-semibold tabular-nums text-primary">
+          {{ formatCellDuration(selectedCell.durationSecs) }}
+        </span>
       </div>
     </div>
 
@@ -586,15 +562,10 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
     <!-- Footer: Peak Day Highlight + MD3 5-Level Intensity Legend -->
     <div
-      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-corner-md bg-surface-container px-3.5 py-2.5"
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 text-label-small text-on-surface-variant"
     >
-      <div class="flex items-center gap-2 text-body-small text-on-surface-variant">
+      <div>
         <template v-if="effectivePeakDay">
-          <span
-            class="inline-flex h-6 w-6 items-center justify-center rounded-corner-full bg-tertiary-container text-on-tertiary-container"
-          >
-            <LuAward class="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
           <span>
             {{ t('history.peakDayLabel') }}
             <strong class="font-medium text-on-surface">
@@ -607,14 +578,13 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
           </span>
         </template>
         <template v-else>
-          <LuSparkles class="h-4 w-4 text-primary" aria-hidden="true" />
           <span>{{ t('history.trackingAutoHint') }}</span>
         </template>
       </div>
 
       <!-- 5-Step Swatch Scale -->
       <div class="flex items-center gap-1.5 select-none">
-        <span class="text-label-small text-on-surface-variant">{{ t('history.legendLess') }}</span>
+        <span>{{ t('history.legendLess') }}</span>
         <span
           v-for="lv in LEGEND_LEVELS"
           :key="`lg-${lv}`"
@@ -622,7 +592,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
           :style="cellBackgroundStyle(lv)"
           aria-hidden="true"
         />
-        <span class="text-label-small text-on-surface-variant">{{ t('history.legendMore') }}</span>
+        <span>{{ t('history.legendMore') }}</span>
       </div>
     </div>
 
