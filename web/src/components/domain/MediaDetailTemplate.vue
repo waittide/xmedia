@@ -214,11 +214,11 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 
     <!-- Loading Skeleton (delayed to avoid flash on fast navigations) -->
     <div v-else-if="loading" class="space-y-6" aria-busy="true">
-      <div v-if="showSkeleton" class="flex flex-col gap-5 sm:flex-row">
+      <div v-if="showSkeleton" class="flex flex-col gap-5 sm:flex-row sm:items-start">
         <MdSkeleton
           variant="rect"
           :aspect="aspect"
-          class="shrink-0 rounded-corner-md"
+          class="shrink-0 self-start rounded-corner-md"
           :class="coverSizeClass"
         />
         <div class="flex-1 space-y-3 pt-1">
@@ -260,7 +260,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
           :class="aspect === 'video' ? 'flex-col' : 'flex-row items-start'"
         >
           <div
-            class="shrink-0 overflow-hidden rounded-corner-md bg-surface-container-high"
+            class="shrink-0 self-start overflow-hidden rounded-corner-md bg-surface-container-high"
             :class="[coverSizeClass, coverEffectClass]"
           >
             <MediaCoverImage
