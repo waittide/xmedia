@@ -108,10 +108,3 @@ export {
   type PoolTrackItemVM,
   type TranslateFn,
 } from './domainRegistry'
-
-export {
-  SEARCH_RECENT_STORAGE_KEY,
-  useUnifiedSearch,
-  type UseUnifiedSearchOptions,
-  type UseUnifiedSearchReturn,
-} from './useUnifiedSearch'

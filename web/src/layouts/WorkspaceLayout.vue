@@ -10,13 +10,11 @@ import {
   LuMenu,
   LuMonitor,
   LuMoon,
-  LuSearch,
   LuSettings,
   LuSun,
   LuUpload,
 } from 'vue-icons-plus/lu'
 import BackgroundTasksDrawer from '@/components/BackgroundTasksDrawer.vue'
-import GlobalSearchModal from '@/components/GlobalSearchModal.vue'
 import { MdBadge, MdIconButton, MdMenu, MdMenuItem } from '@/components/ui'
 import {
   clearAllBrowseSessions,
@@ -63,7 +61,6 @@ const uploadStore = useUploadStore()
 const showMusicBar = useShowMusicBar()
 const mobileDrawerOpen = ref(false)
 const tasksDrawerOpen = ref(false)
-const searchOpen = ref(false)
 const dragDepth = ref(0)
 const mainScrollRef = ref<HTMLElement | null>(null)
 const isContentScrolled = ref(false)
@@ -306,14 +303,6 @@ const topBarTitle = computed(() =>
   isSettingsRoute.value ? t('settings.title') : t(`app.domains.${domainStore.activeDomain}`),
 )
 
-const searchPlaceholder = computed(() => {
-  const d = domainStore.activeDomain
-  if (d === 'book') return t('common.searchBook')
-  if (d === 'comic') return t('common.searchComic')
-  if (d === 'music') return t('common.searchMusic')
-  return t('common.searchVideo')
-})
-
 async function switchDomain(kind: MediaKind): Promise<void> {
   const alreadyInDomain =
     !isSettingsRoute.value && domainStore.activeDomain === kind && route.meta.domain === kind
@@ -394,17 +383,7 @@ async function handleSignOut(): Promise<void> {
   await router.replace('/login')
 }
 
-function handleGlobalKeydown(ev: KeyboardEvent): void {
-  if (ev.isComposing || playerStore.lyricsOpen) return
-  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
-    if (document.querySelector('[aria-modal="true"]') && !searchOpen.value) return
-    ev.preventDefault()
-    searchOpen.value = !searchOpen.value
-  }
-}
-
 onMounted(() => {
-  window.addEventListener('keydown', handleGlobalKeydown)
   compactViewportMedia?.addEventListener('change', onCompactViewportChange)
   const prevWorkspaceFullPath = getLastWorkspaceRoute()
   syncScrollForRoute(route.fullPath, prevWorkspaceFullPath)
@@ -412,7 +391,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPendingScrollRestore()
-  window.removeEventListener('keydown', handleGlobalKeydown)
   compactViewportMedia?.removeEventListener('change', onCompactViewportChange)
 })
 </script>
@@ -474,33 +452,8 @@ onBeforeUnmount(() => {
           </h1>
         </div>
 
-        <!-- Desktop Single Search Entry (opens unified SearchView) -->
-        <button
-          type="button"
-          class="md-state hidden h-11 max-w-md flex-1 cursor-pointer items-center gap-3 rounded-corner-full bg-surface-container-high px-4 text-left text-on-surface-variant hover:text-on-surface sm:flex"
-          :aria-label="t('common.search')"
-          @click="searchOpen = true"
-        >
-          <LuSearch class="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span class="text-body-medium min-w-0 flex-1 truncate">
-            {{ searchPlaceholder }}
-          </span>
-          <span
-            class="text-label-small shrink-0 rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
-          >
-            ⌘K
-          </span>
-        </button>
-
-        <!-- Right Actions (<=2): Mobile Search Icon + Account Panel -->
+        <!-- Right Actions: Account Panel -->
         <div class="flex shrink-0 items-center gap-1">
-          <MdIconButton
-            class="sm:hidden"
-            :icon="LuSearch"
-            :aria-label="t('common.search')"
-            @click="searchOpen = true"
-          />
-
           <MdMenu
             placement="bottom-end"
             :min-width="284"
@@ -686,12 +639,6 @@ onBeforeUnmount(() => {
     <BackgroundTasksDrawer
       :open="tasksDrawerOpen"
       @close="tasksDrawerOpen = false"
-    />
-
-    <!-- Unified MD3 Search View (Top Bar / Mobile Search / ⌘K) -->
-    <GlobalSearchModal
-      :open="searchOpen"
-      @close="searchOpen = false"
     />
   </div>
 </template>
