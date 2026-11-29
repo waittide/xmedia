@@ -52,6 +52,8 @@ pub struct SetAppAppearanceRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct SetAppMediaSessionRequest {
+    #[serde(default)]
+    pub active: Option<bool>,
     pub playing: bool,
     #[serde(default)]
     pub title: String,
@@ -59,6 +61,18 @@ pub struct SetAppMediaSessionRequest {
     pub artist: String,
     #[serde(default)]
     pub album: String,
+    #[serde(default)]
+    pub duration_ms: i64,
+    #[serde(default)]
+    pub position_ms: i64,
+    #[serde(default = "default_media_playback_rate")]
+    pub playback_rate: f32,
+    #[serde(default)]
+    pub artwork_url: String,
+}
+
+fn default_media_playback_rate() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Serialize, Deserialize)]

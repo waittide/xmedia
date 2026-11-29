@@ -40,6 +40,7 @@ export interface CreatePlayerTrackLoaderDeps {
   trackedOnlineKeys: Ref<Record<string, boolean>>
   syncAudioGain: () => void
   refreshMediaSession: (track: PlayerTrackDisplay | null) => void
+  onTrackSwitching?: (switching: boolean) => void
   tMusic: (key: string, params?: Record<string, unknown>) => string
 }
 
@@ -142,17 +143,25 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
       audio.src = buildStreamUrl(track.id, profile, deps.streamOffsetSecs.value, track.format)
       audio.load()
 
-      if (!useServerOffset && startAtSecs > 0) {
-        deps.audioEngine.scheduleMetadataSeek(
-          startAtSecs,
-          () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
-        )
-      }
-
       deps.refreshMediaSession(deps.currentTrack.value)
       deps.lyricsCtrl.clearForPendingTrack(targetKey)
       if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
         void deps.lyricsCtrl.fetchLyricsFor(item)
+      }
+
+      if (!useServerOffset && startAtSecs > 0) {
+        if (autoPlay) {
+          await deps.audioEngine.waitForMetadataAndSeek(
+            startAtSecs,
+            () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+          )
+          if (seq !== loadSeq) return
+        } else {
+          deps.audioEngine.scheduleMetadataSeek(
+            startAtSecs,
+            () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+          )
+        }
       }
 
       if (autoPlay) {
@@ -196,17 +205,25 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         item.song.stream_url || buildRemoteSubsonicStreamUrl(item.source_id, item.song.id)
       audio.load()
 
-      if (startAtSecs > 0) {
-        deps.audioEngine.scheduleMetadataSeek(
-          startAtSecs,
-          () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
-        )
-      }
-
       deps.refreshMediaSession(deps.currentTrack.value)
       deps.lyricsCtrl.clearForPendingTrack(targetKey)
       if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
         void deps.lyricsCtrl.fetchLyricsFor(item)
+      }
+
+      if (startAtSecs > 0) {
+        if (autoPlay) {
+          await deps.audioEngine.waitForMetadataAndSeek(
+            startAtSecs,
+            () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+          )
+          if (seq !== loadSeq) return
+        } else {
+          deps.audioEngine.scheduleMetadataSeek(
+            startAtSecs,
+            () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+          )
+        }
       }
 
       if (autoPlay) {
@@ -235,7 +252,9 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
     deps.bufferedRatio.value = 0
     deps.onlineResolving.value = false
     deps.playbackError.value = null
+    deps.onTrackSwitching?.(true)
     deps.audioEngine.resetSource(true)
+    deps.onTrackSwitching?.(false)
     deps.lyricsCtrl.clearForPendingTrack(targetKey)
     deps.refreshMediaSession(deps.currentTrack.value)
 
@@ -361,14 +380,22 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
     audio.src = streamUrl
     audio.load()
 
-    if (startAtSecs > 0) {
-      deps.audioEngine.scheduleMetadataSeek(
-        startAtSecs,
-        () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
-      )
-    }
-
     deps.refreshMediaSession(deps.currentTrack.value)
+
+    if (startAtSecs > 0) {
+      if (autoPlay) {
+        await deps.audioEngine.waitForMetadataAndSeek(
+          startAtSecs,
+          () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+        )
+        if (seq !== loadSeq) return
+      } else {
+        deps.audioEngine.scheduleMetadataSeek(
+          startAtSecs,
+          () => seq === loadSeq && deps.currentItem.value?.key === targetKey,
+        )
+      }
+    }
 
     if (autoPlay) {
       try {

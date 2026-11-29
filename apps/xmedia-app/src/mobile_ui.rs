@@ -26,8 +26,10 @@ impl SafeAreaInsetsDto {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaPlaybackStateDto {
+    #[serde(default)]
+    pub active: bool,
     pub playing: bool,
     #[serde(default)]
     pub title: String,
@@ -35,6 +37,34 @@ pub struct MediaPlaybackStateDto {
     pub artist: String,
     #[serde(default)]
     pub album: String,
+    #[serde(default)]
+    pub duration_ms: i64,
+    #[serde(default)]
+    pub position_ms: i64,
+    #[serde(default = "default_media_playback_rate")]
+    pub playback_rate: f32,
+    #[serde(default)]
+    pub artwork_url: String,
+}
+
+fn default_media_playback_rate() -> f32 {
+    1.0
+}
+
+impl Default for MediaPlaybackStateDto {
+    fn default() -> Self {
+        Self {
+            active: false,
+            playing: false,
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            duration_ms: 0,
+            position_ms: 0,
+            playback_rate: 1.0,
+            artwork_url: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,7 +371,7 @@ impl MobileUiBridge {
                 if let Some(variant) = initial_icon {
                     sync_android_launcher_icon(env, activity, variant);
                 }
-                if initial_media.playing {
+                if initial_media.active || initial_media.playing {
                     sync_android_media_playback(env, activity, &initial_media);
                 }
             });
@@ -404,13 +434,24 @@ fn sync_android_launcher_icon(
     if activity.is_null() {
         return;
     }
-    if let Ok(jvariant) = env.new_string(variant.as_str()) {
-        let _ = env.call_method(
-            activity,
-            "setLauncherIconVariant",
-            "(Ljava/lang/String;)V",
-            &[(&jvariant).into()],
-        );
+    match env.new_string(variant.as_str()) {
+        Ok(jvariant) => {
+            if let Err(err) = env.call_method(
+                activity,
+                "setLauncherIconVariant",
+                "(Ljava/lang/String;)V",
+                &[(&jvariant).into()],
+            ) {
+                tracing::warn!(
+                    variant = variant.as_str(),
+                    error = %err,
+                    "failed to invoke MainActivity.setLauncherIconVariant via JNI"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to allocate JNI string for launcher icon");
+        }
     }
     clear_jni_exception(env);
 }
@@ -424,22 +465,40 @@ fn sync_android_media_playback(
     if activity.is_null() {
         return;
     }
-    if let (Ok(jtitle), Ok(jartist), Ok(jalbum)) = (
+    match (
         env.new_string(state.title.trim()),
         env.new_string(state.artist.trim()),
         env.new_string(state.album.trim()),
+        env.new_string(state.artwork_url.trim()),
     ) {
-        let _ = env.call_method(
-            activity,
-            "setMediaPlaybackState",
-            "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
-            &[
-                state.playing.into(),
-                (&jtitle).into(),
-                (&jartist).into(),
-                (&jalbum).into(),
-            ],
-        );
+        (Ok(jtitle), Ok(jartist), Ok(jalbum), Ok(jartwork)) => {
+            if let Err(err) = env.call_method(
+                activity,
+                "setMediaPlaybackState",
+                "(ZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJFLjava/lang/String;)V",
+                &[
+                    state.active.into(),
+                    state.playing.into(),
+                    (&jtitle).into(),
+                    (&jartist).into(),
+                    (&jalbum).into(),
+                    state.duration_ms.into(),
+                    state.position_ms.into(),
+                    state.playback_rate.into(),
+                    (&jartwork).into(),
+                ],
+            ) {
+                tracing::warn!(
+                    active = state.active,
+                    playing = state.playing,
+                    error = %err,
+                    "failed to invoke MainActivity.setMediaPlaybackState via JNI"
+                );
+            }
+        }
+        _ => {
+            tracing::warn!("failed to allocate JNI strings for media playback state");
+        }
     }
     clear_jni_exception(env);
 }

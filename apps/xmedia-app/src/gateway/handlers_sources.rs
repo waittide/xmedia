@@ -114,11 +114,22 @@ pub(super) async fn set_app_media_session(
             "Media session sync requires the X-XMedia-App: standalone header",
         );
     }
+    let active = input.active.unwrap_or(input.playing);
+    let playback_rate = if input.playback_rate.is_finite() && input.playback_rate > 0.0 {
+        input.playback_rate.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
     state.mobile_ui.sync_media_playback(MediaPlaybackStateDto {
-        playing: input.playing,
+        active,
+        playing: active && input.playing,
         title: input.title,
         artist: input.artist,
         album: input.album,
+        duration_ms: input.duration_ms.max(0),
+        position_ms: input.position_ms.max(0),
+        playback_rate,
+        artwork_url: input.artwork_url,
     });
     with_app_headers(Json(AppMediaSessionResponse { ok: true }).into_response())
 }
@@ -188,7 +199,11 @@ pub(super) async fn set_app_icon(
     headers: HeaderMap,
     Json(input): Json<SetAppIconRequest>,
 ) -> Response {
-    if let Some(err_res) = super::security::check_app_session_error(&state, &headers).await {
+    let trusted_standalone =
+        has_valid_standalone_header(&headers) && has_valid_launch_token(&state, &headers);
+    if !trusted_standalone
+        && let Some(err_res) = super::security::check_app_session_error(&state, &headers).await
+    {
         return err_res;
     }
     let Some(variant) = AppIconVariant::parse(&input.icon) else {

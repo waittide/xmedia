@@ -33,11 +33,16 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   }
 
   let pendingSeekHandler: (() => void) | null = null
+  let pendingSeekCancel: (() => void) | null = null
 
   function clearPendingSeek(): void {
     if (pendingSeekHandler) {
       audio.removeEventListener('loadedmetadata', pendingSeekHandler)
       pendingSeekHandler = null
+    }
+    if (pendingSeekCancel) {
+      pendingSeekCancel()
+      pendingSeekCancel = null
     }
   }
 
@@ -52,6 +57,56 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     }
     pendingSeekHandler = handler
     audio.addEventListener('loadedmetadata', handler, { once: true })
+  }
+
+  function waitForMetadataAndSeek(
+    startAtSecs: number,
+    shouldApply: () => boolean,
+    timeoutMs = 3000,
+  ): Promise<void> {
+    clearPendingSeek()
+    if (startAtSecs <= 0) return Promise.resolve()
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      if (shouldApply()) {
+        audio.currentTime = startAtSecs
+      }
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false
+      const finish = (applySeek: boolean): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        audio.removeEventListener('loadedmetadata', onMeta)
+        audio.removeEventListener('error', onErr)
+        pendingSeekHandler = null
+        pendingSeekCancel = null
+        if (applySeek && shouldApply()) {
+          try {
+            audio.currentTime = startAtSecs
+          } catch {
+            // Ignore seek failure before seekable ranges are ready
+          }
+        }
+        resolve()
+      }
+      const onMeta = (): void => finish(true)
+      const onErr = (): void => finish(false)
+      const timer = setTimeout(() => {
+        // Fallback: if metadata hasn't arrived yet, keep listener scheduled and allow play()
+        if (!settled) {
+          finish(false)
+          if (shouldApply()) {
+            scheduleMetadataSeek(startAtSecs, shouldApply)
+          }
+        }
+      }, timeoutMs)
+      pendingSeekHandler = onMeta
+      pendingSeekCancel = () => finish(false)
+      audio.addEventListener('loadedmetadata', onMeta, { once: true })
+      audio.addEventListener('error', onErr, { once: true })
+    })
   }
 
   function attachAudioElement(host: HTMLElement | null): void {
@@ -241,6 +296,7 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     syncGain,
     clearPendingSeek,
     scheduleMetadataSeek,
+    waitForMetadataAndSeek,
     resetSource,
     updateMediaSession,
     setMediaSessionPlaybackState,

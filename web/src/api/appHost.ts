@@ -670,19 +670,34 @@ export const appHostApi = {
   },
 
   syncMediaSession: async (payload: {
+    active?: boolean
     playing: boolean
     title?: string
     artist?: string
     album?: string
+    duration_ms?: number
+    position_ms?: number
+    playback_rate?: number
+    artwork_url?: string
   }): Promise<void> => {
     try {
       await requestAppJson<{ ok: boolean }>('/media-session', {
         method: 'PUT',
         body: JSON.stringify({
+          active: payload.active ?? payload.playing,
           playing: payload.playing,
           title: payload.title ?? '',
           artist: payload.artist ?? '',
           album: payload.album ?? '',
+          duration_ms: Math.max(0, Math.round(payload.duration_ms ?? 0)),
+          position_ms: Math.max(0, Math.round(payload.position_ms ?? 0)),
+          playback_rate:
+            typeof payload.playback_rate === 'number' &&
+            Number.isFinite(payload.playback_rate) &&
+            payload.playback_rate > 0
+              ? payload.playback_rate
+              : 1,
+          artwork_url: payload.artwork_url ?? '',
         }),
       })
     } catch {

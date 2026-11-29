@@ -358,31 +358,45 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class MediaPlaybackService : Service() {{
   private var wakeLock: PowerManager.WakeLock? = null
   private var wifiLock: WifiManager.WifiLock? = null
-  private var audioManager: AudioManager? = null
-  private var audioFocusRequest: AudioFocusRequest? = null
   private var mediaSession: MediaSession? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val artworkExecutor = Executors.newSingleThreadExecutor()
 
-  private val audioFocusListener = AudioManager.OnAudioFocusChangeListener {{ _ ->
-    // Keep foreground service lifecycle controlled by the web player session state.
-  }}
+  private var currentActive: Boolean = false
+  private var currentPlaying: Boolean = false
+  private var currentTitle: String = "XMedia"
+  private var currentArtist: String = ""
+  private var currentAlbum: String = ""
+  private var currentDurationMs: Long = 0L
+  private var currentPositionMs: Long = 0L
+  private var currentPlaybackRate: Float = 1.0f
+  private var currentArtworkUrl: String = ""
+  private var cachedArtworkUrl: String = ""
+  private var cachedArtworkBitmap: Bitmap? = null
+  private var isForeground: Boolean = false
 
   override fun onCreate() {{
     super.onCreate()
-    audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    isRunning = true
     ensureNotificationChannel()
     initMediaSession()
   }}
@@ -391,44 +405,77 @@ class MediaPlaybackService : Service() {{
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {{
     val action = intent?.action ?: ACTION_UPDATE
-    if (action == ACTION_STOP) {{
-      stopPlaybackService()
-      return START_NOT_STICKY
+    when (action) {{
+      ACTION_STOP -> {{
+        stopPlaybackService()
+        return START_NOT_STICKY
+      }}
+      ACTION_CMD_PREV -> {{
+        MainActivity.dispatchMediaControl("prev", -1L)
+        return START_NOT_STICKY
+      }}
+      ACTION_CMD_PLAY_PAUSE -> {{
+        MainActivity.dispatchMediaControl(if (currentPlaying) "pause" else "play", -1L)
+        return START_NOT_STICKY
+      }}
+      ACTION_CMD_NEXT -> {{
+        MainActivity.dispatchMediaControl("next", -1L)
+        return START_NOT_STICKY
+      }}
     }}
 
-    val playing = intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false
+    val active = intent?.getBooleanExtra(EXTRA_ACTIVE, false) ?: false
+    val playing = active && (intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false)
     val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank {{ "XMedia" }}
     val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty()
     val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
+    val durationMs = (intent?.getLongExtra(EXTRA_DURATION_MS, 0L) ?: 0L).coerceAtLeast(0L)
+    val positionMs = (intent?.getLongExtra(EXTRA_POSITION_MS, 0L) ?: 0L).coerceAtLeast(0L)
+    val rawRate = intent?.getFloatExtra(EXTRA_PLAYBACK_RATE, 1.0f) ?: 1.0f
+    val playbackRate = if (rawRate.isFinite() && rawRate > 0f) rawRate else 1.0f
+    val artworkUrl = intent?.getStringExtra(EXTRA_ARTWORK_URL).orEmpty().trim()
 
-    if (!playing) {{
+    if (!active) {{
       stopPlaybackService()
       return START_NOT_STICKY
     }}
 
-    acquireLocks()
-    requestAudioFocus()
-    updateMediaSession(title, artist, album, true)
-    val notification = buildNotification(title, artist)
-    try {{
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
-        startForeground(
-          NOTIFICATION_ID,
-          notification,
-          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
-      }} else {{
-        startForeground(NOTIFICATION_ID, notification)
+    currentActive = true
+    currentPlaying = playing
+    currentTitle = title
+    currentArtist = artist
+    currentAlbum = album
+    currentDurationMs = durationMs
+    currentPositionMs = positionMs
+    currentPlaybackRate = playbackRate
+
+    if (artworkUrl != currentArtworkUrl) {{
+      currentArtworkUrl = artworkUrl
+      if (artworkUrl.isEmpty()) {{
+        cachedArtworkUrl = ""
+        cachedArtworkBitmap = null
+      }} else if (artworkUrl != cachedArtworkUrl) {{
+        cachedArtworkBitmap = null
+        loadArtworkAsync(artworkUrl)
       }}
-    }} catch (_: Throwable) {{
-      // Ignore foreground promotion restrictions on OEMs when starting from background.
     }}
+
+    if (playing) {{
+      acquireLocks()
+    }} else {{
+      releaseLocks()
+    }}
+
+    updateMediaSession()
+    publishNotification(playing)
     return START_NOT_STICKY
   }}
 
   override fun onDestroy() {{
+    isRunning = false
+    isForeground = false
     releaseLocks()
-    abandonAudioFocus()
+    artworkExecutor.shutdownNow()
     try {{
       mediaSession?.isActive = false
       mediaSession?.release()
@@ -440,9 +487,10 @@ class MediaPlaybackService : Service() {{
   }}
 
   private fun stopPlaybackService() {{
-    updateMediaSession("", "", "", false)
+    currentActive = false
+    currentPlaying = false
+    updateMediaSession()
     releaseLocks()
-    abandonAudioFocus()
     try {{
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -453,6 +501,7 @@ class MediaPlaybackService : Service() {{
     }} catch (_: Throwable) {{
       // Ignore non-fatal foreground stop errors.
     }}
+    isForeground = false
     stopSelf()
   }}
 
@@ -465,8 +514,9 @@ class MediaPlaybackService : Service() {{
       "Media Playback",
       NotificationManager.IMPORTANCE_LOW,
     ).apply {{
-      description = "Keeps audio playback active in the background"
+      description = "Media playback controls and progress"
       setShowBadge(false)
+      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }}
     nm.createNotificationChannel(channel)
   }}
@@ -474,6 +524,34 @@ class MediaPlaybackService : Service() {{
   private fun initMediaSession() {{
     try {{
       val session = MediaSession(this, "XMediaPlayback")
+      session.setCallback(object : MediaSession.Callback() {{
+        override fun onPlay() {{
+          MainActivity.dispatchMediaControl("play", -1L)
+        }}
+
+        override fun onPause() {{
+          MainActivity.dispatchMediaControl("pause", -1L)
+        }}
+
+        override fun onSkipToPrevious() {{
+          MainActivity.dispatchMediaControl("prev", -1L)
+        }}
+
+        override fun onSkipToNext() {{
+          MainActivity.dispatchMediaControl("next", -1L)
+        }}
+
+        override fun onSeekTo(pos: Long) {{
+          val clamped = pos.coerceAtLeast(0L)
+          currentPositionMs = clamped
+          updateMediaSession()
+          MainActivity.dispatchMediaControl("seek", clamped)
+        }}
+
+        override fun onStop() {{
+          MainActivity.dispatchMediaControl("pause", -1L)
+        }}
+      }})
       session.isActive = true
       mediaSession = session
     }} catch (_: Throwable) {{
@@ -481,39 +559,158 @@ class MediaPlaybackService : Service() {{
     }}
   }}
 
-  private fun updateMediaSession(
-    title: String,
-    artist: String,
-    album: String,
-    playing: Boolean,
-  ) {{
+  private fun loadArtworkAsync(url: String) {{
+    artworkExecutor.execute {{
+      val bmp = fetchBitmap(url)
+      mainHandler.post {{
+        if (!currentActive || currentArtworkUrl != url) return@post
+        cachedArtworkUrl = url
+        cachedArtworkBitmap = bmp
+        updateMediaSession()
+        publishNotification(currentPlaying)
+      }}
+    }}
+  }}
+
+  private fun fetchBitmap(rawUrl: String): Bitmap? {{
+    if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) return null
+    var conn: HttpURLConnection? = null
+    return try {{
+      conn = (URL(rawUrl).openConnection() as? HttpURLConnection) ?: return null
+      conn.connectTimeout = 5000
+      conn.readTimeout = 5000
+      conn.instanceFollowRedirects = true
+      if (conn.responseCode !in 200..299) return null
+      conn.inputStream.use {{ stream ->
+        val raw = BitmapFactory.decodeStream(stream) ?: return null
+        val maxSide = 512
+        if (raw.width > maxSide || raw.height > maxSide) {{
+          val scale = maxSide.toFloat() / maxOf(raw.width, raw.height).toFloat()
+          val scaled = Bitmap.createScaledBitmap(
+            raw,
+            (raw.width * scale).toInt().coerceAtLeast(1),
+            (raw.height * scale).toInt().coerceAtLeast(1),
+            true,
+          )
+          if (scaled != raw) raw.recycle()
+          scaled
+        }} else {{
+          raw
+        }}
+      }}
+    }} catch (_: Throwable) {{
+      null
+    }} finally {{
+      try {{
+        conn?.disconnect()
+      }} catch (_: Throwable) {{
+        // Ignore disconnect errors.
+      }}
+    }}
+  }}
+
+  private fun updateMediaSession() {{
     val session = mediaSession ?: return
     try {{
-      if (title.isNotEmpty() || artist.isNotEmpty() || album.isNotEmpty()) {{
-        session.setMetadata(
-          MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-            .build()
-        )
+      if (currentActive) {{
+        val metaBuilder = MediaMetadata.Builder()
+          .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+          .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+          .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+        if (currentDurationMs > 0L) {{
+          metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs)
+        }}
+        val art = cachedArtworkBitmap
+        if (art != null && !art.isRecycled) {{
+          metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+        }}
+        session.setMetadata(metaBuilder.build())
       }}
+
+      val pbState = when {{
+        !currentActive -> PlaybackState.STATE_STOPPED
+        currentPlaying -> PlaybackState.STATE_PLAYING
+        else -> PlaybackState.STATE_PAUSED
+      }}
+      val actions = PlaybackState.ACTION_PLAY or
+        PlaybackState.ACTION_PAUSE or
+        PlaybackState.ACTION_PLAY_PAUSE or
+        PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+        PlaybackState.ACTION_SKIP_TO_NEXT or
+        PlaybackState.ACTION_SEEK_TO or
+        PlaybackState.ACTION_STOP
       val state = PlaybackState.Builder()
         .setState(
-          if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-          PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-          if (playing) 1.0f else 0.0f,
+          pbState,
+          currentPositionMs.coerceAtLeast(0L),
+          if (currentPlaying) currentPlaybackRate else 0.0f,
+          SystemClock.elapsedRealtime(),
         )
-        .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE)
+        .setActions(actions)
         .build()
       session.setPlaybackState(state)
-      session.isActive = playing
+      session.isActive = currentActive
     }} catch (_: Throwable) {{
       // Ignore MediaSession errors.
     }}
   }}
 
-  private fun buildNotification(title: String, artist: String): Notification {{
+  private fun publishNotification(playing: Boolean) {{
+    val notification = buildNotification(playing)
+    if (playing) {{
+      try {{
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+          startForeground(
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+          )
+        }} else {{
+          startForeground(NOTIFICATION_ID, notification)
+        }}
+        isForeground = true
+      }} catch (_: Throwable) {{
+        // Fallback to posting notification directly if foreground promotion is restricted.
+        try {{
+          val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+          nm?.notify(NOTIFICATION_ID, notification)
+        }} catch (_: Throwable) {{
+          // Ignore notification errors.
+        }}
+      }}
+    }} else {{
+      if (isForeground) {{
+        try {{
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
+            stopForeground(STOP_FOREGROUND_DETACH)
+          }} else {{
+            @Suppress("DEPRECATION")
+            stopForeground(false)
+          }}
+        }} catch (_: Throwable) {{
+          // Ignore detach errors.
+        }}
+        isForeground = false
+      }}
+      try {{
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIFICATION_ID, notification)
+      }} catch (_: Throwable) {{
+        // Ignore notification errors.
+      }}
+    }}
+  }}
+
+  private fun serviceActionPendingIntent(action: String, requestCode: Int): PendingIntent {{
+    val intent = Intent(this, MediaPlaybackService::class.java).apply {{
+      this.action = action
+    }}
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+      (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+    return PendingIntent.getService(this, requestCode, intent, flags)
+  }}
+
+  private fun buildNotification(playing: Boolean): Notification {{
     val launchIntent = Intent(this, MainActivity::class.java).apply {{
       flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }}
@@ -528,18 +725,49 @@ class MediaPlaybackService : Service() {{
       Notification.Builder(this)
     }}
 
-    val iconRes = applicationInfo.icon.takeIf {{ it != 0 }} ?: android.R.drawable.ic_media_play
+    val smallIconRes = resources.getIdentifier("ic_stat_xmedia_music", "drawable", packageName)
+      .takeIf {{ it != 0 }}
+      ?: android.R.drawable.ic_media_play
+
+    val prevAction = Notification.Action.Builder(
+      android.R.drawable.ic_media_previous,
+      "Previous",
+      serviceActionPendingIntent(ACTION_CMD_PREV, 101),
+    ).build()
+    val playPauseAction = Notification.Action.Builder(
+      if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+      if (playing) "Pause" else "Play",
+      serviceActionPendingIntent(ACTION_CMD_PLAY_PAUSE, 102),
+    ).build()
+    val nextAction = Notification.Action.Builder(
+      android.R.drawable.ic_media_next,
+      "Next",
+      serviceActionPendingIntent(ACTION_CMD_NEXT, 103),
+    ).build()
+
     builder
-      .setSmallIcon(iconRes)
-      .setContentTitle(title)
-      .setContentText(artist.ifBlank {{ "Playing in background" }})
+      .setSmallIcon(smallIconRes)
+      .setContentTitle(currentTitle)
+      .setContentText(currentArtist.ifBlank {{ currentAlbum.ifBlank {{ "XMedia" }} }})
+      .setSubText(currentAlbum.takeIf {{ it.isNotBlank() && it != currentArtist }})
       .setContentIntent(contentIntent)
-      .setOngoing(true)
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
+      .setOngoing(playing)
       .setOnlyAlertOnce(true)
+      .addAction(prevAction)
+      .addAction(playPauseAction)
+      .addAction(nextAction)
+
+    val art = cachedArtworkBitmap
+    if (art != null && !art.isRecycled) {{
+      builder.setLargeIcon(art)
+    }}
 
     val token = mediaSession?.sessionToken
     if (token != null) {{
-      builder.style = Notification.MediaStyle().setMediaSession(token)
+      builder.style = Notification.MediaStyle()
+        .setMediaSession(token)
+        .setShowActionsInCompactView(0, 1, 2)
     }}
     return builder.build()
   }}
@@ -600,55 +828,22 @@ class MediaPlaybackService : Service() {{
     }}
   }}
 
-  private fun requestAudioFocus() {{
-    val am = audioManager ?: return
-    try {{
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
-        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-          .setAudioAttributes(
-            AudioAttributes.Builder()
-              .setUsage(AudioAttributes.USAGE_MEDIA)
-              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-              .build()
-          )
-          .setOnAudioFocusChangeListener(audioFocusListener)
-          .build()
-          .also {{ audioFocusRequest = it }}
-        am.requestAudioFocus(req)
-      }} else {{
-        @Suppress("DEPRECATION")
-        am.requestAudioFocus(
-          audioFocusListener,
-          AudioManager.STREAM_MUSIC,
-          AudioManager.AUDIOFOCUS_GAIN,
-        )
-      }}
-    }} catch (_: Throwable) {{
-      // Ignore audio focus failures.
-    }}
-  }}
-
-  private fun abandonAudioFocus() {{
-    val am = audioManager ?: return
-    try {{
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
-        audioFocusRequest?.let {{ am.abandonAudioFocusRequest(it) }}
-      }} else {{
-        @Suppress("DEPRECATION")
-        am.abandonAudioFocus(audioFocusListener)
-      }}
-    }} catch (_: Throwable) {{
-      // Ignore audio focus release failures.
-    }}
-  }}
-
   companion object {{
+    @Volatile var isRunning: Boolean = false
     const val ACTION_UPDATE = "app.xmedia.client.action.MEDIA_UPDATE"
     const val ACTION_STOP = "app.xmedia.client.action.MEDIA_STOP"
+    const val ACTION_CMD_PREV = "app.xmedia.client.action.MEDIA_CMD_PREV"
+    const val ACTION_CMD_PLAY_PAUSE = "app.xmedia.client.action.MEDIA_CMD_PLAY_PAUSE"
+    const val ACTION_CMD_NEXT = "app.xmedia.client.action.MEDIA_CMD_NEXT"
+    const val EXTRA_ACTIVE = "active"
     const val EXTRA_PLAYING = "playing"
     const val EXTRA_TITLE = "title"
     const val EXTRA_ARTIST = "artist"
     const val EXTRA_ALBUM = "album"
+    const val EXTRA_DURATION_MS = "duration_ms"
+    const val EXTRA_POSITION_MS = "position_ms"
+    const val EXTRA_PLAYBACK_RATE = "playback_rate"
+    const val EXTRA_ARTWORK_URL = "artwork_url"
     private const val CHANNEL_ID = "xmedia_media_playback"
     private const val NOTIFICATION_ID = 0x584D01
     private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
@@ -662,6 +857,7 @@ def build_main_activity_kotlin(pkg_name: str, has_edge_to_edge: bool) -> str:
     edge_call = "\n    enableEdgeToEdge()" if has_edge_to_edge else ""
     return f"""package {pkg_name}
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
@@ -671,28 +867,57 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView{edge_import}
+import java.lang.ref.WeakReference
 
 class MainActivity : TauriActivity() {{
   @Volatile private var pendingIconVariant: String? = null
   @Volatile private var mediaPlaybackActive: Boolean = false
+  @Volatile private var mediaSessionAlive: Boolean = false
+  @Volatile private var notificationPermissionRequested: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {{{edge_call}
     super.onCreate(savedInstanceState)
+    activeRef = WeakReference(this)
   }}
 
-  fun setMediaPlaybackState(playing: Boolean, title: String, artist: String, album: String) {{
-    mediaPlaybackActive = playing
+  override fun onResume() {{
+    super.onResume()
+    activeRef = WeakReference(this)
+  }}
+
+  fun setMediaPlaybackState(
+    active: Boolean,
+    playing: Boolean,
+    title: String,
+    artist: String,
+    album: String,
+    durationMs: Long,
+    positionMs: Long,
+    playbackRate: Float,
+    artworkUrl: String,
+  ) {{
+    mediaSessionAlive = active
+    mediaPlaybackActive = active && playing
     runOnUiThread {{
+      if (active && playing) {{
+        requestNotificationPermissionIfNeeded()
+      }}
+      updateWebViewRendererPriority(active)
       try {{
         val intent = Intent(this, MediaPlaybackService::class.java).apply {{
-          action = if (playing) MediaPlaybackService.ACTION_UPDATE else MediaPlaybackService.ACTION_STOP
-          putExtra(MediaPlaybackService.EXTRA_PLAYING, playing)
+          action = if (active) MediaPlaybackService.ACTION_UPDATE else MediaPlaybackService.ACTION_STOP
+          putExtra(MediaPlaybackService.EXTRA_ACTIVE, active)
+          putExtra(MediaPlaybackService.EXTRA_PLAYING, active && playing)
           putExtra(MediaPlaybackService.EXTRA_TITLE, title)
           putExtra(MediaPlaybackService.EXTRA_ARTIST, artist)
           putExtra(MediaPlaybackService.EXTRA_ALBUM, album)
+          putExtra(MediaPlaybackService.EXTRA_DURATION_MS, durationMs)
+          putExtra(MediaPlaybackService.EXTRA_POSITION_MS, positionMs)
+          putExtra(MediaPlaybackService.EXTRA_PLAYBACK_RATE, playbackRate)
+          putExtra(MediaPlaybackService.EXTRA_ARTWORK_URL, artworkUrl)
         }}
-        if (playing) {{
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+        if (active) {{
+          if (playing && !MediaPlaybackService.isRunning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
             startForegroundService(intent)
           }} else {{
             startService(intent)
@@ -711,10 +936,12 @@ class MainActivity : TauriActivity() {{
     if (ALIAS_SPECS.none {{ it.id == normalized }}) {{
       return
     }}
-    pendingIconVariant = normalized
-    applyTaskDescriptionIcon(normalized)
-    if (isFinishing || isDestroyed || !window.decorView.isShown) {{
-      applyPendingLauncherAlias()
+    runOnUiThread {{
+      pendingIconVariant = normalized
+      applyTaskDescriptionIcon(normalized)
+      if (isFinishing || isDestroyed || !window.decorView.isShown) {{
+        applyPendingLauncherAlias()
+      }}
     }}
   }}
 
@@ -722,9 +949,10 @@ class MainActivity : TauriActivity() {{
     super.onPause()
     if (mediaPlaybackActive) {{
       // WryActivity.onPause() pauses the WebView, which throttles JS timers and media
-      // buffering callbacks while backgrounded. Keep the WebView active while foreground
-      // media playback is running so audio streams do not underrun.
+      // decoding while backgrounded. Keep WebView and its renderer process active while
+      // media playback is running so audio streams do not glitch or underrun.
       findWebView(window.decorView)?.let {{ wv ->
+        updateWebViewRendererPriority(true, wv)
         wv.onResume()
         wv.resumeTimers()
       }}
@@ -737,7 +965,8 @@ class MainActivity : TauriActivity() {{
   }}
 
   override fun onDestroy() {{
-    if (mediaPlaybackActive) {{
+    if (mediaSessionAlive || mediaPlaybackActive) {{
+      mediaSessionAlive = false
       mediaPlaybackActive = false
       try {{
         stopService(Intent(this, MediaPlaybackService::class.java))
@@ -745,7 +974,51 @@ class MainActivity : TauriActivity() {{
         // Ignore shutdown errors.
       }}
     }}
+    if (activeRef?.get() === this) {{
+      activeRef = null
+    }}
     super.onDestroy()
+  }}
+
+  private fun requestNotificationPermissionIfNeeded() {{
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (notificationPermissionRequested) return
+    try {{
+      if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {{
+        return
+      }}
+      notificationPermissionRequested = true
+      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+    }} catch (_: Throwable) {{
+      // Ignore permission request failures when activity is not foregrounded.
+    }}
+  }}
+
+  private fun updateWebViewRendererPriority(keepImportant: Boolean, target: WebView? = null) {{
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    try {{
+      val wv = target ?: findWebView(window.decorView) ?: return
+      if (keepImportant) {{
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+      }} else {{
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+      }}
+    }} catch (_: Throwable) {{
+      // Ignore renderer priority policy errors on older WebView builds.
+    }}
+  }}
+
+  private fun dispatchMediaControlToWebView(action: String, positionMs: Long) {{
+    runOnUiThread {{
+      if (isDestroyed) return@runOnUiThread
+      val wv = findWebView(window.decorView) ?: return@runOnUiThread
+      val js = "window.__xmediaMediaControl && window.__xmediaMediaControl('$action', $positionMs);"
+      try {{
+        wv.evaluateJavascript(js, null)
+      }} catch (_: Throwable) {{
+        // Ignore evaluateJavascript errors.
+      }}
+    }}
   }}
 
   private fun findWebView(view: View?): WebView? {{
@@ -781,7 +1054,6 @@ class MainActivity : TauriActivity() {{
 
   private fun applyPendingLauncherAlias() {{
     val target = pendingIconVariant ?: return
-    pendingIconVariant = null
     try {{
       val pm = packageManager
       val pkg = packageName
@@ -809,8 +1081,9 @@ class MainActivity : TauriActivity() {{
           )
         }}
       }}
+      pendingIconVariant = null
     }} catch (_: Throwable) {{
-      // Ignore non-fatal PackageManager errors.
+      // Keep pendingIconVariant so the next onStop() can retry.
     }}
   }}
 
@@ -835,6 +1108,13 @@ class MainActivity : TauriActivity() {{
   )
 
   companion object {{
+    @Volatile private var activeRef: WeakReference<MainActivity>? = null
+    private const val REQ_POST_NOTIFICATIONS = 0x584D10
+
+    fun dispatchMediaControl(action: String, positionMs: Long) {{
+      activeRef?.get()?.dispatchMediaControlToWebView(action, positionMs)
+    }}
+
     private val ALIAS_SPECS = listOf(
       AliasSpec("cobalt", ".LauncherCobalt", true),
       AliasSpec("porcelain", ".LauncherPorcelain", false),
@@ -844,6 +1124,51 @@ class MainActivity : TauriActivity() {{
   }}
 }}
 """
+
+
+def write_notification_small_icon(main_dir: pathlib.Path) -> None:
+    drawable_dir = main_dir / "res" / "drawable"
+    drawable_dir.mkdir(parents=True, exist_ok=True)
+    icon_xml = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
+</vector>
+"""
+    (drawable_dir / "ic_stat_xmedia_music.xml").write_text(icon_xml, encoding="utf-8")
+
+
+def write_proguard_rules(main_dir: pathlib.Path, pkg_name: str) -> None:
+    app_dir = main_dir.parent.parent
+    marker_start = "# BEGIN XMEDIA JNI KEEP RULES"
+    marker_end = "# END XMEDIA JNI KEEP RULES"
+    rules_block = f"""{marker_start}
+# Preserve JNI entrypoints invoked from Rust mobile_ui.rs and Android MediaPlaybackService.
+-keep class {pkg_name}.MainActivity {{
+    public void setLauncherIconVariant(java.lang.String);
+    public void setMediaPlaybackState(boolean, boolean, java.lang.String, java.lang.String, java.lang.String, long, long, float, java.lang.String);
+    public static void dispatchMediaControl(java.lang.String, long);
+}}
+-keep class {pkg_name}.MediaPlaybackService {{ *; }}
+{marker_end}
+"""
+    if app_dir.is_dir():
+        (app_dir / "proguard-xmedia.pro").write_text(rules_block, encoding="utf-8")
+        default_pro = app_dir / "proguard-rules.pro"
+        if default_pro.is_file():
+            existing = default_pro.read_text(encoding="utf-8")
+            pattern = re.compile(
+                rf"{re.escape(marker_start)}.*?{re.escape(marker_end)}\n?",
+                re.DOTALL,
+            )
+            cleaned = pattern.sub("", existing).rstrip()
+            merged = f"{cleaned}\n\n{rules_block}" if cleaned else rules_block
+            default_pro.write_text(merged, encoding="utf-8")
 
 
 def patch_main_activity(main_dir: pathlib.Path) -> None:
@@ -864,6 +1189,8 @@ def patch_main_activity(main_dir: pathlib.Path) -> None:
         build_media_playback_service_kotlin(pkg_name),
         encoding="utf-8",
     )
+    write_notification_small_icon(main_dir)
+    write_proguard_rules(main_dir, pkg_name)
 
 
 def main() -> None:

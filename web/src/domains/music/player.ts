@@ -7,7 +7,7 @@ import { recordOnlineItemProgress } from '@/sources/useOnlineItemState'
 import { useAppClientStore } from '@/stores/appServers'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSnackbarStore } from '@/stores/snackbar'
-import { api } from './api'
+import { api, buildCoverUrl } from './api'
 import { useMusicI18n } from './i18n'
 import {
   onlineTrackToItemMeta,
@@ -148,6 +148,16 @@ export const usePlayerStore = defineStore('player', () => {
   let lastRecordedOnlineMusicAtMs = 0
   let streamRecoveryAtMs = 0
   let streamRecoveryCount = 0
+  let stalledTimer: ReturnType<typeof setTimeout> | null = null
+  let stalledAtTimeSecs = 0
+  let isSwitchingTrack = false
+
+  function clearStalledTimer(): void {
+    if (stalledTimer !== null) {
+      clearTimeout(stalledTimer)
+      stalledTimer = null
+    }
+  }
 
   function recordOnlineOrRemoteMusicHistory(
     item: PlayerQueueItem | null,
@@ -201,15 +211,60 @@ export const usePlayerStore = defineStore('player', () => {
       .catch(() => {})
   }
 
-  function syncStandaloneMediaSession(playing: boolean, track: PlayerTrackDisplay | null): void {
+  function resolveStandaloneArtworkUrl(track: PlayerTrackDisplay | null): string {
+    if (!track || typeof window === 'undefined') return ''
+    const relCover =
+      track.kind === 'local'
+        ? track.cover_key && track.cover_id
+          ? buildCoverUrl(track.cover_id, 512)
+          : null
+        : track.cover_url
+    if (!relCover || relCover.startsWith('data:')) return ''
+    try {
+      return new URL(relCover, window.location.origin).href
+    } catch {
+      return ''
+    }
+  }
+
+  function syncStandaloneMediaSession(
+    active: boolean,
+    playing: boolean,
+    track: PlayerTrackDisplay | null,
+    force = false,
+  ): void {
     if (!appClientStore.isStandaloneApp) return
+    const effectiveActive = active && Boolean(track)
+    const effectivePlaying = effectiveActive && playing
     const title = track?.title ?? ''
     const artist = track?.artist_name ?? ''
     const album = track?.album_title ?? ''
-    const key = `${playing ? '1' : '0'}|${title}|${artist}|${album}`
-    if (key === lastStandaloneMediaKey) return
+    const durationMs =
+      effectiveActive && Number.isFinite(durationSecs.value) && durationSecs.value > 0
+        ? Math.round(durationSecs.value * 1000)
+        : 0
+    const positionMs = effectiveActive
+      ? Math.max(0, Math.round(lastKnownTimeSecs * 1000))
+      : 0
+    const playbackRate =
+      effectivePlaying && Number.isFinite(audio.playbackRate) && audio.playbackRate > 0
+        ? audio.playbackRate
+        : 1
+    const artworkUrl = effectiveActive ? resolveStandaloneArtworkUrl(track) : ''
+    const key = `${effectiveActive ? '1' : '0'}|${effectivePlaying ? '1' : '0'}|${title}|${artist}|${album}|${durationMs}|${artworkUrl}`
+    if (!force && key === lastStandaloneMediaKey) return
     lastStandaloneMediaKey = key
-    void appHostApi.syncMediaSession({ playing, title, artist, album })
+    void appHostApi.syncMediaSession({
+      active: effectiveActive,
+      playing: effectivePlaying,
+      title,
+      artist,
+      album,
+      duration_ms: durationMs,
+      position_ms: positionMs,
+      playback_rate: playbackRate,
+      artwork_url: artworkUrl,
+    })
   }
 
   function syncPositionToMediaSession(el: HTMLAudioElement): void {
@@ -240,6 +295,9 @@ export const usePlayerStore = defineStore('player', () => {
   const audioEngine = createPlayerAudioEngine({
     onTimeUpdate: (el) => {
       const t = streamOffsetSecs.value + (el.currentTime || 0)
+      if (stalledTimer !== null && Math.abs(t - stalledAtTimeSecs) > 0.2) {
+        clearStalledTimer()
+      }
       lastKnownTimeSecs = t
       const isHidden = typeof document !== 'undefined' && document.hidden
       if (!isHidden) {
@@ -255,26 +313,33 @@ export const usePlayerStore = defineStore('player', () => {
     onDurationChange: (duration) => {
       rawAudioDuration.value = duration
       syncPositionToMediaSession(audio)
+      if (currentTrack.value) {
+        syncStandaloneMediaSession(true, isPlaying.value, currentTrack.value)
+      }
     },
     onPlay: () => {
+      clearStalledTimer()
       isPlaying.value = true
       playbackError.value = null
       streamRecoveryCount = 0
       claimMediaFocus('music')
       syncPositionToMediaSession(audio)
-      syncStandaloneMediaSession(true, currentTrack.value)
+      syncStandaloneMediaSession(true, true, currentTrack.value, true)
       recordOnlineOrRemoteMusicHistory(currentItem.value, lastKnownTimeSecs, false, true)
     },
     onPause: () => {
+      clearStalledTimer()
+      if (isSwitchingTrack) return
       isPlaying.value = false
       currentTimeSecs.value = streamOffsetSecs.value + (audio.currentTime || 0)
       lastKnownTimeSecs = currentTimeSecs.value
       releaseMediaFocus('music')
-      syncStandaloneMediaSession(false, currentTrack.value)
+      syncStandaloneMediaSession(Boolean(currentTrack.value), false, currentTrack.value, true)
       recordOnlineOrRemoteMusicHistory(currentItem.value, lastKnownTimeSecs, false, true)
       cloudSync.scheduleQueueSync()
     },
     onEnded: () => {
+      clearStalledTimer()
       recordLocalScrobbleIfNeeded(currentItem.value, lastKnownTimeSecs, true)
       recordOnlineOrRemoteMusicHistory(
         currentItem.value,
@@ -287,24 +352,42 @@ export const usePlayerStore = defineStore('player', () => {
         void trackLoader.loadAndPlayCurrent(0, true)
         return
       }
+      if (queue.value.length > 0) {
+        // Keep the foreground media session alive seamlessly across automatic track transitions
+        // so Android 12+ never rejects restarting the foreground service in the background.
+        playNext()
+        return
+      }
       releaseMediaFocus('music')
-      syncStandaloneMediaSession(false, currentTrack.value)
-      playNext()
+      syncStandaloneMediaSession(false, false, null, true)
     },
     onStalled: (el) => {
-      if (!isPlaying.value || el.paused || el.ended) return
-      if (el.readyState <= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        attemptStreamRecovery(el)
-      }
+      if (!isPlaying.value || el.paused || el.ended || stalledTimer !== null) return
+      if (el.readyState > HTMLMediaElement.HAVE_CURRENT_DATA) return
+      stalledAtTimeSecs = streamOffsetSecs.value + (el.currentTime || 0)
+      const targetKey = currentItem.value?.key
+      stalledTimer = setTimeout(() => {
+        stalledTimer = null
+        if (!isPlaying.value || el.paused || el.ended) return
+        if (currentItem.value?.key !== targetKey) return
+        const nowPos = streamOffsetSecs.value + (el.currentTime || 0)
+        if (
+          el.readyState <= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          Math.abs(nowPos - stalledAtTimeSecs) < 0.25
+        ) {
+          attemptStreamRecovery(el)
+        }
+      }, 5000)
     },
     onError: (el) => {
+      clearStalledTimer()
       if (!el.src || !currentItem.value) return
       if (isPlaying.value && attemptStreamRecovery(el)) {
         return
       }
       isPlaying.value = false
       releaseMediaFocus('music')
-      syncStandaloneMediaSession(false, currentTrack.value)
+      syncStandaloneMediaSession(Boolean(currentTrack.value), false, currentTrack.value, true)
       const msg = el.error?.message || tMusic('player.playbackError')
       playbackError.value = msg
       if (currentItem.value.kind !== 'online') {
@@ -326,9 +409,41 @@ export const usePlayerStore = defineStore('player', () => {
       bufferedRatio.value = Math.max(0, Math.min(1, end / durationSecs.value))
     }
     syncPositionToMediaSession(audio)
+    if (currentTrack.value) {
+      syncStandaloneMediaSession(true, isPlaying.value, currentTrack.value, true)
+    }
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+
+  const standaloneMediaControlHandler = (action: string, positionMs = -1): void => {
+    switch (action) {
+      case 'play':
+        void resumePlay()
+        break
+      case 'pause':
+        pause()
+        break
+      case 'prev':
+        playPrev()
+        break
+      case 'next':
+        playNext()
+        break
+      case 'seek':
+        if (typeof positionMs === 'number' && Number.isFinite(positionMs) && positionMs >= 0) {
+          seekTo(positionMs / 1000)
+        }
+        break
+    }
+  }
+  if (typeof window !== 'undefined') {
+    ;(
+      window as unknown as {
+        __xmediaMediaControl?: (action: string, positionMs?: number) => void
+      }
+    ).__xmediaMediaControl = standaloneMediaControlHandler
   }
 
   function syncAudioGain(): void {
@@ -343,10 +458,10 @@ export const usePlayerStore = defineStore('player', () => {
       onNext: () => playNext(),
       onSeekTo: (secs) => seekTo(secs),
     })
-    if (isPlaying.value) {
-      syncStandaloneMediaSession(true, track)
-    } else if (!track) {
-      syncStandaloneMediaSession(false, null)
+    if (track) {
+      syncStandaloneMediaSession(true, isPlaying.value, track)
+    } else {
+      syncStandaloneMediaSession(false, false, null, true)
     }
   }
 
@@ -372,6 +487,10 @@ export const usePlayerStore = defineStore('player', () => {
     trackedOnlineKeys,
     syncAudioGain,
     refreshMediaSession,
+    onTrackSwitching: (switching) => {
+      clearStalledTimer()
+      isSwitchingTrack = switching
+    },
     tMusic: (key, params) => tMusic(key, params as never),
   })
 
@@ -554,6 +673,7 @@ export const usePlayerStore = defineStore('player', () => {
       audio.currentTime = clamped
       currentTimeSecs.value = clamped
       audioEngine.setMediaSessionPositionState(clamped, durationSecs.value, audio.playbackRate || 1)
+      syncStandaloneMediaSession(true, isPlaying.value, currentTrack.value, true)
     } else {
       void trackLoader.loadAndPlayCurrent(clamped, isPlaying.value)
     }
@@ -606,6 +726,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function clearStoppedRuntimeState(closeOverlays = false): void {
+    clearStalledTimer()
     audioEngine.resetSource(closeOverlays)
     currentIndex.value = -1
     currentTimeSecs.value = 0
@@ -615,6 +736,7 @@ export const usePlayerStore = defineStore('player', () => {
     playbackError.value = null
     lyricsCtrl.resetLyrics(closeOverlays)
     shuffleTracker.reset()
+    syncStandaloneMediaSession(false, false, null, true)
   }
 
   function removeQueueAt(idx: number): void {
@@ -673,10 +795,19 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   onScopeDispose(() => {
+    clearStalledTimer()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-    syncStandaloneMediaSession(false, null)
+    if (typeof window !== 'undefined') {
+      const win = window as unknown as {
+        __xmediaMediaControl?: (action: string, positionMs?: number) => void
+      }
+      if (win.__xmediaMediaControl === standaloneMediaControlHandler) {
+        delete win.__xmediaMediaControl
+      }
+    }
+    syncStandaloneMediaSession(false, false, null, true)
     unregisterMediaFocus()
     cloudSync.dispose()
     trackLoader.abortTrackResolve()
