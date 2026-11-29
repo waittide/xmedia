@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   LuBan,
@@ -9,6 +9,7 @@ import {
   LuClipboardPaste,
   LuFileCode,
   LuFolder,
+  LuLink2,
   LuListChecks,
   LuLoader2,
   LuPlus,
@@ -40,7 +41,9 @@ const props = defineProps<{
   batchBusy: boolean
   showImportBox: boolean
   importJsonText: string
+  subscriptionUrl: string
   importing: boolean
+  urlImporting: boolean
   importError: string | null
   hasRepoMarket?: boolean
 }>()
@@ -51,10 +54,12 @@ const emit = defineEmits<{
   'update:groupFilter': [value: string]
   'update:showImportBox': [value: boolean]
   'update:importJsonText': [value: string]
+  'update:subscriptionUrl': [value: string]
   'toggle-selection-mode': []
   'open-repo-market': []
   'file-selected': [ev: Event]
   'submit-import': []
+  'submit-url-import': []
   'toggle-select-all': []
   'invert-select': []
   'batch-enable': [enabled: boolean]
@@ -64,6 +69,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const urlInputRef = ref<HTMLInputElement | null>(null)
 const importMenuOpen = ref(false)
 const groupSheetOpen = ref(false)
 const groupSearchQuery = ref('')
@@ -104,6 +110,14 @@ function selectGroupFromSheet(grp: string): void {
 function openPasteImportBox(): void {
   importMenuOpen.value = false
   emit('update:showImportBox', true)
+}
+
+function openUrlImportBox(): void {
+  importMenuOpen.value = false
+  emit('update:showImportBox', true)
+  void nextTick(() => {
+    urlInputRef.value?.focus()
+  })
 }
 
 function triggerFileImport(): void {
@@ -215,6 +229,13 @@ function triggerRepoMarket(): void {
             :label="t('onlineSources.toolbar.importJsonFileOption')"
             :title="t('onlineSources.toolbar.uploadFileTitle', { domain: domainLabel })"
             @select="triggerFileImport"
+          />
+
+          <MdMenuItem
+            :icon="LuLink2"
+            :label="t('settings.urlImportTitle')"
+            :title="t('settings.urlImportDesc')"
+            @select="openUrlImportBox"
           />
 
           <MdMenuItem
@@ -539,17 +560,50 @@ function triggerRepoMarket(): void {
       >
         {{ importError }}
       </div>
+
+      <div class="flex items-center gap-2">
+        <div class="relative min-w-0 flex-1">
+          <LuLink2
+            class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant"
+            aria-hidden="true"
+          />
+          <input
+            ref="urlInputRef"
+            :value="subscriptionUrl"
+            type="url"
+            inputmode="url"
+            placeholder="https://example.com/plugin.js"
+            :aria-label="t('settings.urlImportTitle')"
+            :disabled="importing || urlImporting"
+            class="sm:text-body-small h-10 w-full rounded-corner-full bg-surface-container-highest pr-3.5 pl-9 text-base text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+            @input="emit('update:subscriptionUrl', ($event.target as HTMLInputElement).value)"
+            @keydown.enter.prevent="emit('submit-url-import')"
+          />
+        </div>
+        <button
+          type="button"
+          :disabled="!subscriptionUrl.trim() || importing || urlImporting"
+          class="md-btn md-btn-tonal md-state shrink-0"
+          @click="emit('submit-url-import')"
+        >
+          <LuLoader2 v-if="urlImporting" class="h-4 w-4 animate-spin" />
+          <span>{{ t('settings.fetchAndAddBtn') }}</span>
+        </button>
+      </div>
+
       <textarea
         :value="importJsonText"
         rows="7"
         :placeholder="t('onlineSources.toolbar.importPlaceholder', { domain: domainLabel })"
         :aria-label="t('onlineSources.toolbar.importPlaceholder', { domain: domainLabel })"
-        class="sm:text-body-small w-full rounded-corner-xs bg-surface-container-highest px-3.5 py-2.5 font-mono text-base text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:ring-2 focus:ring-primary"
+        :disabled="importing || urlImporting"
+        class="sm:text-body-small w-full rounded-corner-xs bg-surface-container-highest px-3.5 py-2.5 font-mono text-base text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
         @input="emit('update:importJsonText', ($event.target as HTMLTextAreaElement).value)"
       />
       <div class="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
+          :disabled="importing || urlImporting"
           class="md-btn md-btn-text md-state"
           @click="triggerFileImport"
         >
@@ -560,6 +614,7 @@ function triggerRepoMarket(): void {
         <div class="flex items-center gap-2">
           <button
             type="button"
+            :disabled="importing || urlImporting"
             class="md-btn md-btn-text md-state"
             @click="emit('update:showImportBox', false)"
           >
@@ -567,7 +622,7 @@ function triggerRepoMarket(): void {
           </button>
           <button
             type="submit"
-            :disabled="!importJsonText.trim() || importing"
+            :disabled="!importJsonText.trim() || importing || urlImporting"
             class="md-btn md-btn-filled md-state"
           >
             <LuLoader2 v-if="importing" class="h-4 w-4 animate-spin" />

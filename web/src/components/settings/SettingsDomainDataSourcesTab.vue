@@ -16,13 +16,12 @@ import {
   extractApiError,
   type OnlineSourceSummaryDto,
 } from '@/components/online-sources/types'
-import { MdChip, MdSwitch } from '@/components/ui'
+import { MdChip } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { getDomainPlugin } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import type { MediaKind } from '@/types/api'
-import SettingsOnlineSourcesBasicList from './SettingsOnlineSourcesBasicList.vue'
 import { DOMAIN_ICONS } from './sections'
 
 const RemoteSourcesView = defineAsyncComponent(() => import('@/views/RemoteSourcesView.vue'))
@@ -30,12 +29,10 @@ const RemoteSourcesView = defineAsyncComponent(() => import('@/views/RemoteSourc
 const props = withDefaults(
   defineProps<{
     domain: MediaKind
-    advanced?: boolean
     focusKind?: string
     hideDomainSelector?: boolean
   }>(),
   {
-    advanced: false,
     focusKind: '',
     hideDomainSelector: false,
   },
@@ -44,7 +41,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   error: [message: string]
   'update:domain': [domain: MediaKind]
-  'update:advanced': [value: boolean]
 }>()
 
 const { t } = useI18n()
@@ -52,8 +48,6 @@ const authStore = useAuthStore()
 const appClientStore = useAppClientStore()
 
 const remoteSectionRef = ref<HTMLElement | null>(null)
-const basicEditSource = ref<OnlineSourceSummaryDto | null>(null)
-const basicDebugSource = ref<OnlineSourceSummaryDto | null>(null)
 const asyncEditSheetCache = new Map<MediaKind, Component>()
 const asyncDebugSheetCache = new Map<MediaKind, Component>()
 
@@ -153,38 +147,22 @@ watch(
 <template>
   <!-- IMPORTANT: Avoid `.space-y-4` on outer wrapper so E2E `[role="dialog"], form, .space-y-4` never collides -->
   <div class="flex flex-col gap-6">
-    <!-- Single-row domain chips + Progressive disclosure "Advanced" switch -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div
-        v-if="!hideDomainSelector"
-        role="group"
-        :aria-label="t('settings.sourceDomainFilter')"
-        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
-      >
-        <MdChip
-          v-for="kind in authStore.enabledModules"
-          :key="kind"
-          variant="filter"
-          hide-check
-          :icon="DOMAIN_ICONS[kind]"
-          :label="t(`app.domains.${kind}`)"
-          :selected="domain === kind"
-          @click="emit('update:domain', kind)"
-        />
-      </div>
-      <div v-else class="min-w-0">
-        <h2 class="text-title-medium text-on-surface">
-          {{ t('settings.navDomainDataSources') }}
-        </h2>
-        <p class="text-body-small text-on-surface-variant">
-          {{ t('settings.summarySources') }}
-        </p>
-      </div>
-
-      <MdSwitch
-        :model-value="advanced"
-        :label="t('settings.advancedModeLabel')"
-        @update:model-value="emit('update:advanced', $event)"
+    <!-- Optional single-row domain chips when rendered without locked domain -->
+    <div
+      v-if="!hideDomainSelector"
+      role="group"
+      :aria-label="t('settings.sourceDomainFilter')"
+      class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
+    >
+      <MdChip
+        v-for="kind in authStore.enabledModules"
+        :key="kind"
+        variant="filter"
+        hide-check
+        :icon="DOMAIN_ICONS[kind]"
+        :label="t(`app.domains.${kind}`)"
+        :selected="domain === kind"
+        @click="emit('update:domain', kind)"
       />
     </div>
 
@@ -199,38 +177,6 @@ watch(
       </template>
     </div>
 
-    <!-- Basic Mode (Progressive Disclosure Default) -->
-    <template v-else-if="!advanced">
-      <SettingsOnlineSourcesBasicList
-        :sources="sourcesByDomain[domain]"
-        :adapter="activeAdapter"
-        @refresh="refreshDomainSources(domain)"
-        @enable-advanced="emit('update:advanced', true)"
-        @edit="basicEditSource = $event"
-        @debug="basicDebugSource = $event"
-      />
-      <component
-        :is="activeEditSheet"
-        :open="basicEditSource !== null"
-        :source="basicEditSource"
-        @close="basicEditSource = null"
-        @saved="refreshDomainSources(domain)"
-        @saved-and-debug="
-          basicEditSource = null;
-          basicDebugSource = $event;
-          refreshDomainSources(domain)
-        "
-      />
-      <component
-        :is="activeDebugSheet"
-        :open="basicDebugSource !== null"
-        :source="basicDebugSource"
-        @close="basicDebugSource = null"
-        @tested="refreshDomainSources(domain)"
-      />
-    </template>
-
-    <!-- Advanced Mode: Full Rule Authoring / Debug / Paste JSON / Batch / Login Variables -->
     <OnlineSourceManagerPanel
       v-else
       :key="domain"

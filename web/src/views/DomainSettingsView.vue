@@ -16,7 +16,6 @@ import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue
 import {
   DOMAIN_ICONS,
   readSingleQuery,
-  SOURCES_ADVANCED_STORAGE_KEY,
 } from '@/components/settings/sections'
 import { MdChip } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -53,22 +52,6 @@ const domain = computed<MediaKind>(() => {
   return domainStore.activeDomain
 })
 
-function readStoredAdvanced(): boolean {
-  try {
-    return localStorage.getItem(SOURCES_ADVANCED_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeStoredAdvanced(val: boolean): void {
-  try {
-    localStorage.setItem(SOURCES_ADVANCED_STORAGE_KEY, val ? '1' : '0')
-  } catch {
-    // ignore storage errors
-  }
-}
-
 function resolveTabFromQuery(): DomainSettingsTab {
   const raw = readSingleQuery(route.query, 'tab').toLowerCase()
   if (raw === 'libraries' || raw === 'domain-libraries') return 'libraries'
@@ -77,15 +60,7 @@ function resolveTabFromQuery(): DomainSettingsTab {
   return 'preferences'
 }
 
-function resolveAdvancedFromQuery(): boolean {
-  const rawAdv = readSingleQuery(route.query, 'advanced')
-  if (rawAdv === '1' || rawAdv === 'true') return true
-  if (rawAdv === '0' || rawAdv === 'false') return false
-  return readStoredAdvanced()
-}
-
 const activeTab = ref<DomainSettingsTab>(resolveTabFromQuery())
-const sourcesAdvanced = ref<boolean>(resolveAdvancedFromQuery())
 const focusKind = ref<string>(readSingleQuery(route.query, 'kind'))
 const errorMsg = ref('')
 
@@ -124,14 +99,10 @@ const pageSubtitle = computed(() =>
     : t('settings.domainSettingsSubtitle'),
 )
 
-function syncRoute(tab: DomainSettingsTab, opts?: { advanced?: boolean }): void {
+function syncRoute(tab: DomainSettingsTab): void {
   const query: LocationQueryRaw = {}
   if (tab !== 'preferences') {
     query.tab = tab
-  }
-  if (tab === 'sources') {
-    const adv = opts?.advanced ?? sourcesAdvanced.value
-    if (adv) query.advanced = '1'
   }
   void router.replace({
     path: `/${domain.value}/settings`,
@@ -143,24 +114,13 @@ function selectTab(tab: DomainSettingsTab): void {
   activeTab.value = tab
   focusKind.value = ''
   errorMsg.value = ''
-  if (tab === 'sources') {
-    sourcesAdvanced.value = readStoredAdvanced()
-  }
   syncRoute(tab)
 }
 
-function handleAdvancedChange(nextAdvanced: boolean): void {
-  sourcesAdvanced.value = nextAdvanced
-  writeStoredAdvanced(nextAdvanced)
-  errorMsg.value = ''
-  syncRoute('sources', { advanced: nextAdvanced })
-}
-
 watch(
-  () => [route.path, route.query.tab, route.query.advanced, route.query.kind] as const,
+  () => [route.path, route.query.tab, route.query.kind] as const,
   () => {
     activeTab.value = resolveTabFromQuery()
-    sourcesAdvanced.value = resolveAdvancedFromQuery()
     focusKind.value = readSingleQuery(route.query, 'kind')
     errorMsg.value = ''
   },
@@ -232,10 +192,8 @@ watch(
       <SettingsDomainDataSourcesTab
         v-else-if="activeTab === 'sources'"
         :domain="domain"
-        :advanced="sourcesAdvanced"
         :focus-kind="focusKind"
         hide-domain-selector
-        @update:advanced="handleAdvancedChange"
         @error="errorMsg = $event"
       />
 

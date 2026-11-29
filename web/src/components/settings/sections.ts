@@ -68,8 +68,6 @@ export const DOMAIN_ICONS: Record<MediaKind, Component> = {
   video: LuClapperboard,
 }
 
-export const SOURCES_ADVANCED_STORAGE_KEY = 'xmedia.sources.advanced'
-
 const SECTION_SET = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id))
 
 export function isSettingsSection(value: unknown): value is SettingsSection {

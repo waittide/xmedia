@@ -31,7 +31,9 @@ const {
   domainLabel,
   showImportBox,
   importJsonText,
+  subscriptionUrl,
   importing,
+  urlImporting,
   importError,
   searchQuery,
   statusFilter,
@@ -74,6 +76,7 @@ const {
   handleBatchDelete,
   handleFileSelected,
   handleImportSubmit,
+  handleUrlImportSubmit,
   handleToggleEnabled,
   handlePinSource,
   handleOpenLogin,
@@ -128,7 +131,9 @@ function closeDebugSheet(): void {
       :batch-busy="batchBusy"
       :show-import-box="showImportBox"
       :import-json-text="importJsonText"
+      :subscription-url="subscriptionUrl"
       :importing="importing"
+      :url-importing="urlImporting"
       :import-error="importError"
       :has-repo-market="hasRepoMarket"
       @update:search-query="searchQuery = $event"
@@ -136,10 +141,12 @@ function closeDebugSheet(): void {
       @update:group-filter="groupFilter = $event"
       @update:show-import-box="showImportBox = $event"
       @update:import-json-text="importJsonText = $event"
+      @update:subscription-url="subscriptionUrl = $event"
       @toggle-selection-mode="toggleSelectionMode"
       @open-repo-market="repoModalOpen = true"
       @file-selected="handleFileSelected"
       @submit-import="handleImportSubmit"
+      @submit-url-import="handleUrlImportSubmit"
       @toggle-select-all="toggleSelectAllFiltered"
       @invert-select="invertSelectFiltered"
       @batch-enable="handleBatchEnable"

@@ -22,7 +22,9 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
 
   const showImportBox = ref(false)
   const importJsonText = ref('')
+  const subscriptionUrl = ref('')
   const importing = ref(false)
+  const urlImporting = ref(false)
   const importError = ref<string | null>(null)
 
   const searchQuery = ref('')
@@ -472,12 +474,82 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
         }),
       })
       importJsonText.value = ''
+      subscriptionUrl.value = ''
       showImportBox.value = false
       onRefresh()
     } catch (err) {
       importError.value = extractApiError(err)
     } finally {
       importing.value = false
+    }
+  }
+
+  async function handleUrlImportSubmit(): Promise<void> {
+    const raw = subscriptionUrl.value.trim()
+    if (!raw || urlImporting.value || importing.value) return
+    importError.value = null
+
+    let parsed: URL
+    try {
+      parsed = new URL(raw)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('protocol')
+      }
+    } catch {
+      importError.value = t('settings.sourceUrlInvalid')
+      return
+    }
+
+    urlImporting.value = true
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15_000)
+
+    let text = ''
+    try {
+      const res = await fetch(parsed.toString(), {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        headers: { Accept: 'text/javascript, text/plain, */*' },
+        signal: controller.signal,
+      })
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+      }
+      text = await res.text()
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError'
+      const detail = isAbort ? 'Timeout (15s)' : extractApiError(err)
+      importError.value = t('settings.sourceUrlImportFailed', { detail })
+      urlImporting.value = false
+      clearTimeout(timeoutId)
+      return
+    } finally {
+      clearTimeout(timeoutId)
+    }
+
+    try {
+      const trimmed = text.trim()
+      if (!trimmed) {
+        throw new Error(t('onlineSources.edit.jsonEmptyError'))
+      }
+      const report = await adapterProp.value.importSources(trimmed)
+      snackbar.show({
+        message: t('onlineSources.messages.importSuccess', {
+          domain: domainLabel.value,
+          imported: report.imported_count,
+          updated: report.updated_count,
+        }),
+      })
+      subscriptionUrl.value = ''
+      importJsonText.value = ''
+      showImportBox.value = false
+      onRefresh()
+    } catch (err) {
+      importError.value = extractApiError(err)
+    } finally {
+      urlImporting.value = false
     }
   }
 
@@ -621,7 +693,9 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     domainLabel,
     showImportBox,
     importJsonText,
+    subscriptionUrl,
     importing,
+    urlImporting,
     importError,
     searchQuery,
     statusFilter,
@@ -664,6 +738,7 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     handleBatchDelete,
     handleFileSelected,
     handleImportSubmit,
+    handleUrlImportSubmit,
     handleToggleEnabled,
     handlePinSource,
     handleOpenLogin,
