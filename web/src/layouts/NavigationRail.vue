@@ -35,7 +35,7 @@ const themeStore = useThemeStore()
     <div class="flex w-full flex-col items-center gap-3">
       <!-- Brand mark -->
       <RouterLink
-        :to="'/' + activeDomain"
+        :to="'/' + activeDomain + '/library'"
         :aria-label="t('app.name')"
         class="md-state md-touch-target mb-1 flex h-10 w-10 items-center justify-center rounded-corner-md"
       >

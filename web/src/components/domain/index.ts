@@ -15,7 +15,6 @@ export {
   type MediaItemCoverStyle,
 } from './mediaLayout'
 
-export { default as DomainHomeTemplate } from './DomainHomeTemplate.vue'
 export { default as DomainLibraryTemplate } from './DomainLibraryTemplate.vue'
 export { default as DomainPoolSection } from './DomainPoolSection.vue'
 export { default as MediaDetailTemplate } from './MediaDetailTemplate.vue'

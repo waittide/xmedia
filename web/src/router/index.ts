@@ -106,15 +106,15 @@ export const router = createRouter({
               domainStore.activeDomain,
               auth.enabledModules,
             )
-            return target ? `/${target}` : '/settings'
+            return target ? `/${target}/library` : '/settings'
           },
         },
 
-        // 1. Book Domain (/book)
+        // 1. Book Domain (/book -> /book/library)
         {
           path: 'book',
           name: 'book-home',
-          component: () => import('@/domains/book/views/HomeView.vue'),
+          redirect: (to) => ({ path: '/book/library', query: to.query }),
           meta: { domain: 'book' as MediaKind },
         },
         {
@@ -157,11 +157,11 @@ export const router = createRouter({
           meta: { domain: 'book' as MediaKind },
         },
 
-        // 2. Comic Domain (/comic)
+        // 2. Comic Domain (/comic -> /comic/library)
         {
           path: 'comic',
           name: 'comic-home',
-          component: () => import('@/domains/comic/views/HomeView.vue'),
+          redirect: (to) => ({ path: '/comic/library', query: to.query }),
           meta: { domain: 'comic' as MediaKind },
         },
         {
@@ -201,11 +201,11 @@ export const router = createRouter({
           meta: { domain: 'comic' as MediaKind },
         },
 
-        // 3. Music Domain (/music)
+        // 3. Music Domain (/music -> /music/library)
         {
           path: 'music',
           name: 'music-home',
-          component: () => import('@/domains/music/views/HomeView.vue'),
+          redirect: (to) => ({ path: '/music/library', query: to.query }),
           meta: { domain: 'music' as MediaKind },
         },
         {
@@ -247,11 +247,11 @@ export const router = createRouter({
           meta: { domain: 'music' as MediaKind },
         },
 
-        // 4. Video Domain (/video)
+        // 4. Video Domain (/video -> /video/library)
         {
           path: 'video',
           name: 'video-home',
-          component: () => import('@/domains/video/views/HomeView.vue'),
+          redirect: (to) => ({ path: '/video/library', query: to.query }),
           meta: { domain: 'video' as MediaKind },
         },
         {
@@ -402,7 +402,7 @@ router.beforeEach(async (to) => {
   if (routeDomain && !auth.hasModule(routeDomain)) {
     const fallback = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
     if (fallback && fallback !== routeDomain) {
-      return `/${fallback}`
+      return `/${fallback}/library`
     }
     if (!fallback && !isSettingsTarget) {
       return { name: 'settings' }

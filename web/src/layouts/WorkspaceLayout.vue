@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   LuHistory,
-  LuHome,
   LuLibrary,
   LuListChecks,
   LuLogOut,
@@ -268,24 +267,17 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
   const d = domainStore.activeDomain
   const inDomain = !isSettingsRoute.value
 
-  const isHome = inDomain && route.path === `/${d}`
   const isHistory = inDomain && route.path === `/${d}/history`
   const isDomainSettings = inDomain && route.path.startsWith(`/${d}/settings`)
   const isLibrary =
     inDomain &&
-    !isHome &&
     !isHistory &&
     !isDomainSettings &&
-    (route.path.startsWith(`/${d}/library`) || route.path.startsWith(`/${d}/item/`))
+    (route.path === `/${d}` ||
+      route.path.startsWith(`/${d}/library`) ||
+      route.path.startsWith(`/${d}/item/`))
 
   return [
-    {
-      key: 'home',
-      label: t('nav.home'),
-      icon: LuHome,
-      active: isHome,
-      to: `/${d}`,
-    },
     {
       key: 'library',
       label: t('nav.library'),
@@ -325,7 +317,7 @@ const searchPlaceholder = computed(() => {
 async function switchDomain(kind: MediaKind): Promise<void> {
   const alreadyInDomain =
     !isSettingsRoute.value && domainStore.activeDomain === kind && route.meta.domain === kind
-  const target = alreadyInDomain ? `/${kind}` : domainStore.getLastRoute(kind)
+  const target = alreadyInDomain ? `/${kind}/library` : domainStore.getLastRoute(kind)
   await ensureDomainLocale(kind)
   domainStore.setActiveDomain(kind)
   themeStore.rememberActiveDomain(kind)
@@ -654,9 +646,7 @@ onBeforeUnmount(() => {
       @scroll.passive="onMainScroll"
     >
       <RouterView v-slot="{ Component }">
-        <KeepAlive :include="['BookHomeView', 'ComicHomeView', 'MusicHomeView', 'VideoHomeView']">
-          <component :is="Component" />
-        </KeepAlive>
+        <component :is="Component" />
       </RouterView>
     </main>
 

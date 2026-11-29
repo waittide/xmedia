@@ -43,11 +43,11 @@ export const useDomainStore = defineStore('domain', () => {
   }
 
   /**
-   * Switching domains always enters that domain's canonical home page (`/${kind}`)
-   * rather than restoring stale filtered sub-routes (see IA contract §1.2).
+   * Switching domains always enters that domain's canonical library page (`/${kind}/library`)
+   * rather than restoring stale filtered sub-routes.
    */
   function getLastRoute(kind: MediaKind): string {
-    return `/${kind}`
+    return `/${kind}/library`
   }
 
   function syncFromPath(fullPath: string): void {
