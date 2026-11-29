@@ -75,6 +75,7 @@ pub struct XMediaInitOptions {
     pub allow_permissive_cors: bool,
     pub cors_allow_origins: Vec<String>,
     pub allow_private_ips: bool,
+    pub disable_open_protocols: bool,
 }
 
 pub struct XMediaApp {
@@ -280,8 +281,10 @@ impl XMediaApp {
                 book_services,
             );
             api_v1 = api_v1.nest("/book", xmedia_book::http::rest_router(book_state.clone()));
-            root_protocols =
-                root_protocols.nest("/opds/book", xmedia_book::http::opds_router(book_state));
+            if !opts.disable_open_protocols {
+                root_protocols =
+                    root_protocols.nest("/opds/book", xmedia_book::http::opds_router(book_state));
+            }
         }
 
         #[cfg(feature = "comic")]
@@ -320,8 +323,10 @@ impl XMediaApp {
                 "/comic",
                 xmedia_comic::http::rest_router(comic_state.clone()),
             );
-            root_protocols =
-                root_protocols.nest("/opds/comic", xmedia_comic::http::opds_router(comic_state));
+            if !opts.disable_open_protocols {
+                root_protocols = root_protocols
+                    .nest("/opds/comic", xmedia_comic::http::opds_router(comic_state));
+            }
         }
 
         #[cfg(feature = "music")]
@@ -364,8 +369,10 @@ impl XMediaApp {
                 "/music",
                 xmedia_music::http::rest_router(music_state.clone()),
             );
-            root_protocols =
-                root_protocols.nest("/rest", xmedia_music::http::subsonic_router(music_state));
+            if !opts.disable_open_protocols {
+                root_protocols =
+                    root_protocols.nest("/rest", xmedia_music::http::subsonic_router(music_state));
+            }
         }
 
         #[cfg(feature = "video")]
@@ -407,10 +414,12 @@ impl XMediaApp {
                 "/video",
                 xmedia_video::http::rest_router(video_state.clone()),
             );
-            root_protocols = root_protocols.nest(
-                "/jellyfin",
-                xmedia_video::http::jellyfin_router(video_state),
-            );
+            if !opts.disable_open_protocols {
+                root_protocols = root_protocols.nest(
+                    "/jellyfin",
+                    xmedia_video::http::jellyfin_router(video_state),
+                );
+            }
         }
 
         let plugin_registry = Arc::new(PluginRegistry::new(plugin_handlers));

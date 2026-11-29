@@ -211,8 +211,8 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- Open Protocols (OPDS / OpenSubsonic / Jellyfin endpoints) -->
-    <SettingsDomainProtocolsTab />
+    <!-- Open Protocols (Server mode only; standalone app acts strictly as client) -->
+    <SettingsDomainProtocolsTab v-if="!appClientStore.isStandaloneApp" />
 
     <!-- Admin Online SQLite Hot Backup & Safe Restore -->
     <section

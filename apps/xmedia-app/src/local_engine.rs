@@ -11,7 +11,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use xmedia::{XMediaApp, XMediaConfig};
+use xmedia::{XMediaApp, XMediaConfig, XMediaInitOptions};
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{AuthCredential, AuthSessionDto, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
@@ -150,14 +150,20 @@ impl LocalEngine {
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| "ffmpeg".to_string());
 
-        let app = XMediaApp::init(XMediaConfig {
-            data_dir: data_dir.clone(),
-            database_url: format!("sqlite:{}", db_path.display()),
-            secret: identity.jwt_secret.clone(),
-            jwt_ttl_secs: LOCAL_JWT_TTL_SECS,
-            ffmpeg_bin,
-            external_web_dir,
-        })
+        let app = XMediaApp::init_with_options(
+            XMediaConfig {
+                data_dir: data_dir.clone(),
+                database_url: format!("sqlite:{}", db_path.display()),
+                secret: identity.jwt_secret.clone(),
+                jwt_ttl_secs: LOCAL_JWT_TTL_SECS,
+                ffmpeg_bin,
+                external_web_dir,
+            },
+            XMediaInitOptions {
+                disable_open_protocols: true,
+                ..Default::default()
+            },
+        )
         .await?;
 
         let setup_status = app
@@ -407,5 +413,51 @@ mod tests {
             .unwrap();
         assert!(!imported.id.is_empty());
         assert_eq!(imported.title, "Sample Novel");
+    }
+
+    #[tokio::test]
+    async fn local_engine_disables_open_protocol_server_routes() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower_service::Service;
+
+        let tmp = TempDir::new().unwrap();
+        let (_engine, mut router) = LocalEngine::start(tmp.path().to_path_buf(), None)
+            .await
+            .unwrap();
+
+        let ping_res = router
+            .call(
+                Request::builder()
+                    .uri("/api/v1/ping")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ping_res.status(), StatusCode::OK);
+
+        for disabled_uri in [
+            "/opds/book/v1.2",
+            "/opds/book/v2",
+            "/opds/comic/v1.2",
+            "/rest/ping.view",
+            "/jellyfin/System/Info/Public",
+        ] {
+            let res = router
+                .call(
+                    Request::builder()
+                        .uri(disabled_uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::NOT_FOUND,
+                "standalone local engine must not expose server protocol route {disabled_uri}"
+            );
+        }
     }
 }
