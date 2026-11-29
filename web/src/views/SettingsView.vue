@@ -15,16 +15,22 @@ import {
   type SettingsSectionDef,
 } from '@/components/settings/sections'
 import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
+import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const appClientStore = useAppClientStore()
 const authStore = useAuthStore()
 const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const visibleSections = computed<SettingsSectionDef[]>(() =>
-  SETTINGS_SECTIONS.filter((item) => !item.adminOnly || authStore.isAdmin),
+  SETTINGS_SECTIONS.filter((item) => {
+    if (item.adminOnly && !authStore.isAdmin) return false
+    if (appClientStore.isStandaloneApp && item.id === 'account') return false
+    return true
+  }),
 )
 
 const activeSection = ref<SettingsSection>(resolveSectionFromRoute(route))
@@ -44,7 +50,7 @@ function sectionSummary(item: SettingsSectionDef): string {
 }
 
 function syncRoute(section: SettingsSection): void {
-  void router.replace({ path: `/settings/${section}` })
+  void router.push({ path: `/settings/${section}` })
 }
 
 function applyRouteState(): void {
@@ -171,8 +177,11 @@ function selectSection(section: SettingsSection): void {
             <AppearanceSettingsPanel />
           </div>
 
-          <!-- 2. Account & Security -->
-          <div v-else-if="activeSection === 'account'" class="flex flex-col gap-4 sm:gap-5">
+          <!-- 2. Account & Security (Web mode only; omitted in Standalone App) -->
+          <div
+            v-else-if="activeSection === 'account' && !appClientStore.isStandaloneApp"
+            class="flex flex-col gap-4 sm:gap-5"
+          >
             <SettingsAccountTab @error="errorMsg = $event" />
             <SettingsUsersTab v-if="authStore.isAdmin" @error="errorMsg = $event" />
           </div>

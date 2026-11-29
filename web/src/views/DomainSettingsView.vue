@@ -8,17 +8,10 @@ import {
   LuCloud,
   LuGlobe,
   LuHistory,
-  LuInfo,
-  LuKeyRound,
   LuLibrary,
-  LuPalette,
 } from 'vue-icons-plus/lu'
-import AppearanceSettingsPanel from '@/components/AppearanceSettingsPanel.vue'
-import SettingsAccountTab from '@/components/settings/SettingsAccountTab.vue'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
-import SettingsGeneralTab from '@/components/settings/SettingsGeneralTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
-import SettingsUsersTab from '@/components/settings/SettingsUsersTab.vue'
 import { readSingleQuery } from '@/components/settings/sections'
 import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind } from '@/sources'
@@ -31,34 +24,24 @@ defineOptions({ name: 'DomainSettingsView' })
 
 const DomainHistoryView = defineAsyncComponent(() => import('@/views/DomainHistoryView.vue'))
 
-export type UnifiedSettingsSection =
-  | 'history'
-  | 'sources'
-  | 'remote'
-  | 'libraries'
-  | 'appearance'
-  | 'account'
-  | 'about'
+export type DomainSettingsSection = 'history' | 'sources' | 'remote' | 'libraries'
 
 interface SettingsListItem {
-  id: UnifiedSettingsSection
+  id: DomainSettingsSection
   label: string
   summary: string
   icon: Component
 }
 
-const VALID_SECTIONS = new Set<UnifiedSettingsSection>([
+const VALID_SECTIONS = new Set<DomainSettingsSection>([
   'history',
   'sources',
   'remote',
   'libraries',
-  'appearance',
-  'account',
-  'about',
 ])
 
-function isValidSection(raw: string): raw is UnifiedSettingsSection {
-  return VALID_SECTIONS.has(raw as UnifiedSettingsSection)
+function isValidSection(raw: string): raw is DomainSettingsSection {
+  return VALID_SECTIONS.has(raw as DomainSettingsSection)
 }
 
 const { t } = useI18n()
@@ -115,33 +98,7 @@ const domainItems = computed<SettingsListItem[]>(() => {
   return items
 })
 
-const generalItems = computed<SettingsListItem[]>(() => [
-  {
-    id: 'appearance',
-    label: t('settings.navAppearance'),
-    summary: t('settings.summaryAppearance'),
-    icon: LuPalette,
-  },
-  {
-    id: 'account',
-    label: t('settings.navAccountSecurity'),
-    summary: t('settings.summaryAccount'),
-    icon: LuKeyRound,
-  },
-  {
-    id: 'about',
-    label: t('settings.navAbout'),
-    summary: t('settings.summaryAbout'),
-    icon: LuInfo,
-  },
-])
-
-const allVisibleItems = computed<SettingsListItem[]>(() => [
-  ...domainItems.value,
-  ...generalItems.value,
-])
-
-function resolveExplicitSectionFromRoute(): UnifiedSettingsSection | null {
+function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   const paramRaw = typeof route.params.section === 'string' ? route.params.section.trim() : ''
   if (paramRaw && isValidSection(paramRaw)) {
     if (paramRaw === 'libraries' && !authStore.isAdmin) return null
@@ -160,32 +117,29 @@ function resolveExplicitSectionFromRoute(): UnifiedSettingsSection | null {
   }
   if (rawTab === 'sources') return 'sources'
   if (rawTab === 'history') return 'history'
-  if (rawTab === 'appearance') return 'appearance'
-  if (rawTab === 'account' || rawTab === 'profile' || rawTab === 'users') return 'account'
-  if (rawTab === 'about' || rawTab === 'general' || rawTab === 'protocols') return 'about'
 
   return null
 }
 
-const explicitSection = computed<UnifiedSettingsSection | null>(() =>
+const explicitSection = computed<DomainSettingsSection | null>(() =>
   resolveExplicitSectionFromRoute(),
 )
 
 const mobileShowDetail = computed<boolean>(() => explicitSection.value !== null)
 
-const activeSection = computed<UnifiedSettingsSection>(
+const activeSection = computed<DomainSettingsSection>(
   () => explicitSection.value ?? 'sources',
 )
 
 const activeItem = computed<SettingsListItem>(
   () =>
-    allVisibleItems.value.find((item) => item.id === activeSection.value) ??
+    domainItems.value.find((item) => item.id === activeSection.value) ??
     domainItems.value[0]!,
 )
 
 const errorMsg = ref('')
 
-function openSection(section: UnifiedSettingsSection): void {
+function openSection(section: DomainSettingsSection): void {
   errorMsg.value = ''
   void router.push({ path: `/${domain.value}/settings/${section}` })
 }
@@ -206,129 +160,60 @@ watch(
         {{ mobileShowDetail ? activeItem.label : t(`settings.domainSettingsTitle.${domain}`) }}
       </h1>
 
-      <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[248px_minmax(0,1fr)] md:gap-8">
-        <!-- Left / Mobile Master List (Grouped SplicedColumnGroups on <840px, Sticky Rail on >=840px) -->
+      <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[240px_minmax(0,1fr)] md:gap-8">
+        <!-- Left / Mobile Master List (SplicedColumnGroup on <840px, Sticky Rail on >=840px) -->
         <nav
           :aria-label="t('settings.navLabel')"
           class="md:sticky md:top-4 md:self-start"
           :class="mobileShowDetail ? 'hidden md:block' : 'block'"
         >
-          <!-- Mobile / Compact Tablet Grouped List (<840px) -->
-          <div class="space-y-5 md:hidden">
-            <!-- Group 1: Active Domain (History, Online Plugins, Remote, Libraries) -->
-            <section class="space-y-2">
-              <h2 class="text-label-medium px-2 font-medium text-primary">
-                {{ t('settings.groupDomain', { domain: t(`app.domains.${domain}`) }) }}
-              </h2>
-              <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
-                <button
-                  v-for="item in domainItems"
-                  :key="`m-dom-${item.id}`"
-                  type="button"
-                  :data-domain-settings-tab="item.id"
-                  class="md-state flex min-h-[64px] w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-surface-container"
-                  @click="openSection(item.id)"
-                >
-                  <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-md bg-secondary-container/70 text-on-secondary-container">
-                    <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-body-large truncate font-medium text-on-surface">
-                      {{ item.label }}
-                    </p>
-                    <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                      {{ item.summary }}
-                    </p>
-                  </div>
-                  <LuChevronRight
-                    class="h-4 w-4 shrink-0 text-on-surface-variant"
-                    aria-hidden="true"
-                  />
-                </button>
+          <!-- Mobile / Compact Tablet List (<840px) -->
+          <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
+            <button
+              v-for="item in domainItems"
+              :key="`m-dom-${item.id}`"
+              type="button"
+              :data-domain-settings-tab="item.id"
+              class="md-state flex min-h-[64px] w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-surface-container"
+              @click="openSection(item.id)"
+            >
+              <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-md bg-secondary-container/70 text-on-secondary-container">
+                <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="text-body-large truncate font-medium text-on-surface">
+                  {{ item.label }}
+                </p>
+                <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
+                  {{ item.summary }}
+                </p>
               </div>
-            </section>
-
-            <!-- Group 2: General & System (Appearance, Account, About) -->
-            <section class="space-y-2">
-              <h2 class="text-label-medium px-2 font-medium text-primary">
-                {{ t('settings.groupGeneral') }}
-              </h2>
-              <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
-                <button
-                  v-for="item in generalItems"
-                  :key="`m-gen-${item.id}`"
-                  type="button"
-                  :data-settings-tab="item.id"
-                  class="md-state flex min-h-[64px] w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-surface-container"
-                  @click="openSection(item.id)"
-                >
-                  <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-md bg-surface-container-high text-on-surface-variant">
-                    <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-body-large truncate font-medium text-on-surface">
-                      {{ item.label }}
-                    </p>
-                    <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                      {{ item.summary }}
-                    </p>
-                  </div>
-                  <LuChevronRight
-                    class="h-4 w-4 shrink-0 text-on-surface-variant"
-                    aria-hidden="true"
-                  />
-                </button>
-              </div>
-            </section>
+              <LuChevronRight
+                class="h-4 w-4 shrink-0 text-on-surface-variant"
+                aria-hidden="true"
+              />
+            </button>
           </div>
 
-          <!-- Desktop (>=840px) Grouped Navigation Rail -->
-          <div class="hidden flex-col gap-5 md:flex">
-            <div class="flex flex-col gap-1">
-              <p class="text-label-medium mb-1 px-3 font-medium text-primary">
-                {{ t('settings.groupDomain', { domain: t(`app.domains.${domain}`) }) }}
-              </p>
-              <button
-                v-for="item in domainItems"
-                :key="`d-dom-${item.id}`"
-                type="button"
-                :data-domain-settings-tab="item.id"
-                :aria-current="activeSection === item.id ? 'page' : undefined"
-                class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
-                :class="
-                  activeSection === item.id
-                    ? 'bg-secondary-container font-medium text-on-secondary-container'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                "
-                @click="openSection(item.id)"
-              >
-                <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                <span class="truncate">{{ item.label }}</span>
-              </button>
-            </div>
-
-            <div class="flex flex-col gap-1">
-              <p class="text-label-medium mb-1 px-3 font-medium text-primary">
-                {{ t('settings.groupGeneral') }}
-              </p>
-              <button
-                v-for="item in generalItems"
-                :key="`d-gen-${item.id}`"
-                type="button"
-                :data-settings-tab="item.id"
-                :aria-current="activeSection === item.id ? 'page' : undefined"
-                class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
-                :class="
-                  activeSection === item.id
-                    ? 'bg-secondary-container font-medium text-on-secondary-container'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                "
-                @click="openSection(item.id)"
-              >
-                <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                <span class="truncate">{{ item.label }}</span>
-              </button>
-            </div>
+          <!-- Desktop (>=840px) Single-Level Domain Rail -->
+          <div class="hidden flex-col gap-1 md:flex">
+            <button
+              v-for="item in domainItems"
+              :key="`d-dom-${item.id}`"
+              type="button"
+              :data-domain-settings-tab="item.id"
+              :aria-current="activeSection === item.id ? 'page' : undefined"
+              class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
+              :class="
+                activeSection === item.id
+                  ? 'bg-secondary-container font-medium text-on-secondary-container'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              "
+              @click="openSection(item.id)"
+            >
+              <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ item.label }}</span>
+            </button>
           </div>
         </nav>
 
@@ -386,20 +271,6 @@ watch(
             :locked-domain="domain"
             @error="errorMsg = $event"
           />
-
-          <!-- 5. Appearance & Theme -->
-          <div v-else-if="activeSection === 'appearance'" class="flex flex-col gap-4 sm:gap-5">
-            <AppearanceSettingsPanel />
-          </div>
-
-          <!-- 6. Account & Users -->
-          <div v-else-if="activeSection === 'account'" class="flex flex-col gap-4 sm:gap-5">
-            <SettingsAccountTab @error="errorMsg = $event" />
-            <SettingsUsersTab v-if="authStore.isAdmin" @error="errorMsg = $event" />
-          </div>
-
-          <!-- 7. About & System -->
-          <SettingsGeneralTab v-else-if="activeSection === 'about'" />
         </div>
       </div>
     </div>

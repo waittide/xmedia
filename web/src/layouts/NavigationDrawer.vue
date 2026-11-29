@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuPanelLeftClose } from 'vue-icons-plus/lu'
-import { MdDomainIcons, MdIconButton } from '@/components/ui'
+import { LuListChecks, LuPanelLeftClose, LuSettings } from 'vue-icons-plus/lu'
+import { MdBadge, MdDomainIcons, MdIconButton } from '@/components/ui'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { useThemeStore } from '@/stores/theme'
@@ -10,16 +10,26 @@ import type { MediaKind } from '@/types/api'
 import { stripAriaModalOnLeave } from '@/utils/dom'
 import type { DomainNavTab } from './NavigationRail.vue'
 
-const props = defineProps<{
-  open: boolean
-  domainTabs: DomainNavTab[]
-  activeDomain: MediaKind
-  isSettingsRoute: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    domainTabs: DomainNavTab[]
+    activeDomain: MediaKind
+    isSettingsRoute: boolean
+    activeTaskCount?: number
+    failedTaskCount?: number
+  }>(),
+  {
+    activeTaskCount: 0,
+    failedTaskCount: 0,
+  },
+)
 
 const emit = defineEmits<{
   close: []
   switchDomain: [kind: MediaKind]
+  openSettings: []
+  openTasks: []
 }>()
 
 const { t } = useI18n()
@@ -38,6 +48,16 @@ escapeStack.register(
 function selectDomain(kind: MediaKind): void {
   emit('close')
   emit('switchDomain', kind)
+}
+
+function handleOpenSettings(): void {
+  emit('close')
+  emit('openSettings')
+}
+
+function handleOpenTasks(): void {
+  emit('close')
+  emit('openTasks')
 }
 </script>
 
@@ -134,6 +154,79 @@ function selectDomain(kind: MediaKind): void {
                 </span>
               </button>
             </nav>
+
+            <!-- Global Footer Entries: Background Tasks & System Settings -->
+            <div
+              class="border-t border-outline-variant/25 px-3 pt-2"
+              :class="themeStore.showSidebarLabels ? 'space-y-1' : 'flex w-full flex-col items-center gap-2'"
+            >
+              <button
+                type="button"
+                :aria-label="t('transfers.openTasks')"
+                :title="!themeStore.showSidebarLabels ? t('transfers.openTasks') : undefined"
+                class="md-state relative cursor-pointer rounded-corner-full text-on-surface-variant transition-colors duration-150 ease-standard hover:text-on-surface outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+                :class="
+                  themeStore.showSidebarLabels
+                    ? 'text-label-large flex h-12 w-full items-center gap-3 px-4 text-left'
+                    : 'flex h-12 w-12 items-center justify-center'
+                "
+                @click="handleOpenTasks"
+              >
+                <span class="relative inline-flex shrink-0">
+                  <LuListChecks class="h-5 w-5" aria-hidden="true" />
+                  <MdBadge
+                    v-if="!themeStore.showSidebarLabels && activeTaskCount > 0"
+                    :value="activeTaskCount"
+                    :max="99"
+                    tone="primary"
+                    class="pointer-events-none absolute -top-1.5 -right-2"
+                  />
+                  <MdBadge
+                    v-else-if="!themeStore.showSidebarLabels && failedTaskCount > 0"
+                    dot
+                    tone="error"
+                    class="pointer-events-none absolute -top-0.5 -right-0.5"
+                  />
+                </span>
+                <span v-if="themeStore.showSidebarLabels" class="min-w-0 flex-1 truncate">
+                  {{ t('transfers.openTasks') }}
+                </span>
+                <MdBadge
+                  v-if="themeStore.showSidebarLabels && activeTaskCount > 0"
+                  :value="activeTaskCount"
+                  :max="99"
+                  tone="primary"
+                />
+                <MdBadge
+                  v-else-if="themeStore.showSidebarLabels && failedTaskCount > 0"
+                  dot
+                  tone="error"
+                />
+              </button>
+
+              <button
+                type="button"
+                data-drawer-settings
+                :aria-label="t('nav.settings')"
+                :title="!themeStore.showSidebarLabels ? t('nav.settings') : undefined"
+                :aria-current="isSettingsRoute ? 'page' : undefined"
+                class="md-state cursor-pointer rounded-corner-full transition-colors duration-150 ease-standard outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+                :class="[
+                  themeStore.showSidebarLabels
+                    ? 'text-label-large flex h-12 w-full items-center gap-3 px-4 text-left'
+                    : 'flex h-12 w-12 items-center justify-center',
+                  isSettingsRoute
+                    ? 'bg-secondary-container font-semibold text-on-secondary-container'
+                    : 'text-on-surface-variant hover:text-on-surface',
+                ]"
+                @click="handleOpenSettings"
+              >
+                <LuSettings class="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span v-if="themeStore.showSidebarLabels" class="min-w-0 flex-1 truncate">
+                  {{ t('nav.settings') }}
+                </span>
+              </button>
+            </div>
           </aside>
         </Transition>
       </div>

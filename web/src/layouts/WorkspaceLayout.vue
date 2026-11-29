@@ -288,8 +288,7 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
     inDomain &&
     (route.path.startsWith(`/${d}/explore`) || route.path.startsWith(`/${d}/item/online`))
   const isDomainSettings =
-    isSettingsRoute.value ||
-    (inDomain && (route.path === `/${d}/history` || route.path.startsWith(`/${d}/settings`)))
+    inDomain && (route.path === `/${d}/history` || route.path.startsWith(`/${d}/settings`))
   const isLibrary =
     inDomain &&
     !isExplore &&
@@ -346,7 +345,6 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
 
 const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>(() => {
   const d = domainStore.activeDomain
-  const fallbackSettingsRoot = domainTabs.value.length > 0 ? `/${d}/settings` : '/settings'
 
   if (route.path === `/${d}/history`) {
     return {
@@ -377,7 +375,7 @@ const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>
     if (label) {
       return {
         title: label,
-        backTo: fallbackSettingsRoot,
+        backTo: '/settings',
       }
     }
   }
@@ -531,6 +529,7 @@ onBeforeUnmount(() => {
       :active-domain="domainStore.activeDomain"
       :is-settings-route="isSettingsRoute"
       @switch-domain="switchDomain"
+      @open-settings="router.push('/settings')"
     />
 
     <!-- Top Region: Single Unified MD3 Top App Bar (Inline sub-nav on >=600px + Page Action Host) -->
@@ -561,7 +560,7 @@ onBeforeUnmount(() => {
 
           <!-- Desktop (>=600px) Inline Domain Sub-Navigation Pills -->
           <nav
-            v-if="domainSubTabs.length > 0 && !(isSubpageViewport && activeSettingsSubpage)"
+            v-if="!isSettingsRoute && domainSubTabs.length > 0 && !(isSubpageViewport && activeSettingsSubpage)"
             :aria-label="t('nav.navigation')"
             class="no-scrollbar ml-1 hidden items-center gap-0.5 overflow-x-auto rounded-corner-full bg-surface-container-low p-1 sm:inline-flex"
           >
@@ -595,101 +594,137 @@ onBeforeUnmount(() => {
             class="flex min-w-0 items-center gap-0.5 sm:gap-1.5"
           />
 
-          <MdMenu
-            placement="bottom-end"
-            :min-width="284"
-            :max-width="320"
-            :aria-label="accountButtonLabel"
+          <!-- Standalone / Mobile Task Indicator (replaces user avatar when account UI is hidden) -->
+          <span
+            v-if="
+              (appClientStore.isStandaloneApp || isCompactViewport) &&
+              (globalActiveTaskCount > 0 || globalFailedTaskCount > 0)
+            "
+            class="relative inline-flex"
           >
-            <template #trigger="{ toggle, triggerAttrs }">
-              <button
-                type="button"
-                v-bind="triggerAttrs"
-                data-account-menu
-                :aria-label="accountButtonLabel"
-                class="md-state md-touch-target text-label-large relative ml-0.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container sm:h-10 sm:w-10"
-                @click="toggle"
-              >
-                {{ userInitials }}
-                <MdBadge
-                  v-if="globalActiveTaskCount > 0"
-                  :value="globalActiveTaskCount"
-                  :max="99"
-                  tone="primary"
-                  class="pointer-events-none absolute -top-0.5 -right-0.5"
-                />
-                <MdBadge
-                  v-else-if="globalFailedTaskCount > 0"
-                  dot
-                  tone="error"
-                  class="pointer-events-none absolute top-0.5 right-0.5"
-                />
-              </button>
-            </template>
+            <MdIconButton
+              size="sm"
+              variant="standard"
+              :icon="LuListChecks"
+              :aria-label="t('transfers.openTasks')"
+              :tooltip="t('transfers.openTasks')"
+              @click="openTasksDrawer"
+            />
+            <MdBadge
+              v-if="globalActiveTaskCount > 0"
+              :value="globalActiveTaskCount"
+              :max="99"
+              tone="primary"
+              class="pointer-events-none absolute -top-0.5 -right-0.5"
+            />
+            <MdBadge
+              v-else-if="globalFailedTaskCount > 0"
+              dot
+              tone="error"
+              class="pointer-events-none absolute top-0.5 right-0.5"
+            />
+          </span>
 
-            <template #default>
-              <div class="px-2.5 pt-1.5 pb-2">
-                <p class="text-title-small truncate text-on-surface">
-                  {{ authStore.user?.display_name || authStore.user?.username }}
-                </p>
-                <p class="text-body-small truncate text-on-surface-variant">
-                  @{{ authStore.user?.username }} ·
-                  {{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}
-                </p>
-              </div>
-
-              <!-- Compact 3-state Theme Mode Switcher -->
-              <div class="px-2 pb-2">
-                <div
-                  role="radiogroup"
-                  :aria-label="t('theme.modeTitle')"
-                  class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1 rounded-corner-full bg-surface-container-high p-1"
+          <!-- Web Desktop (>=600px) User Account Menu (omitted in Standalone App & Mobile) -->
+          <div
+            v-if="!appClientStore.isStandaloneApp"
+            class="hidden sm:inline-flex"
+          >
+            <MdMenu
+              placement="bottom-end"
+              :min-width="284"
+              :max-width="320"
+              :aria-label="accountButtonLabel"
+            >
+              <template #trigger="{ toggle, triggerAttrs }">
+                <button
+                  type="button"
+                  v-bind="triggerAttrs"
+                  data-account-menu
+                  :aria-label="accountButtonLabel"
+                  class="md-state md-touch-target text-label-large relative ml-0.5 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container"
+                  @click="toggle"
                 >
-                  <button
-                    v-for="opt in themeModeOptions"
-                    :key="opt.value"
-                    type="button"
-                    role="radio"
-                    :aria-checked="themeStore.themeMode === opt.value"
-                    :title="opt.label"
-                    class="md-state text-label-small flex cursor-pointer items-center justify-center gap-1 rounded-corner-full px-1.5 py-1.5 whitespace-nowrap"
-                    :class="
-                      themeStore.themeMode === opt.value
-                        ? 'bg-secondary-container text-on-secondary-container'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    "
-                    @click="themeStore.setThemeMode(opt.value)"
-                  >
-                    <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{{ opt.label }}</span>
-                  </button>
+                  {{ userInitials }}
+                  <MdBadge
+                    v-if="globalActiveTaskCount > 0"
+                    :value="globalActiveTaskCount"
+                    :max="99"
+                    tone="primary"
+                    class="pointer-events-none absolute -top-0.5 -right-0.5"
+                  />
+                  <MdBadge
+                    v-else-if="globalFailedTaskCount > 0"
+                    dot
+                    tone="error"
+                    class="pointer-events-none absolute top-0.5 right-0.5"
+                  />
+                </button>
+              </template>
+
+              <template #default>
+                <div class="px-2.5 pt-1.5 pb-2">
+                  <p class="text-title-small truncate text-on-surface">
+                    {{ authStore.user?.display_name || authStore.user?.username }}
+                  </p>
+                  <p class="text-body-small truncate text-on-surface-variant">
+                    @{{ authStore.user?.username }} ·
+                    {{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}
+                  </p>
                 </div>
-              </div>
 
-              <hr class="mx-1.5 my-1.5 border-outline-variant/50" />
+                <!-- Compact 3-state Theme Mode Switcher -->
+                <div class="px-2 pb-2">
+                  <div
+                    role="radiogroup"
+                    :aria-label="t('theme.modeTitle')"
+                    class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1 rounded-corner-full bg-surface-container-high p-1"
+                  >
+                    <button
+                      v-for="opt in themeModeOptions"
+                      :key="opt.value"
+                      type="button"
+                      role="radio"
+                      :aria-checked="themeStore.themeMode === opt.value"
+                      :title="opt.label"
+                      class="md-state text-label-small flex cursor-pointer items-center justify-center gap-1 rounded-corner-full px-1.5 py-1.5 whitespace-nowrap"
+                      :class="
+                        themeStore.themeMode === opt.value
+                          ? 'bg-secondary-container text-on-secondary-container'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      "
+                      @click="themeStore.setThemeMode(opt.value)"
+                    >
+                      <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{{ opt.label }}</span>
+                    </button>
+                  </div>
+                </div>
 
-              <MdMenuItem
-                :icon="LuListChecks"
-                :label="t('transfers.openTasks')"
-                :trailing-text="globalActiveTaskCount > 0 ? String(globalActiveTaskCount) : ''"
-                @select="openTasksDrawer"
-              />
+                <hr class="mx-1.5 my-1.5 border-outline-variant/50" />
 
-              <MdMenuItem
-                :icon="LuSettings"
-                :label="t('nav.settings')"
-                :to="domainTabs.length > 0 ? `/${domainStore.activeDomain}/settings` : '/settings'"
-              />
+                <MdMenuItem
+                  :icon="LuListChecks"
+                  :label="t('transfers.openTasks')"
+                  :trailing-text="globalActiveTaskCount > 0 ? String(globalActiveTaskCount) : ''"
+                  @select="openTasksDrawer"
+                />
 
-              <MdMenuItem
-                v-if="!appClientStore.isStandaloneApp"
-                :icon="LuLogOut"
-                :label="t('auth.signOut')"
-                destructive
-                @select="handleSignOut"
-              />
-            </template>
-          </MdMenu>
+                <MdMenuItem
+                  :icon="LuSettings"
+                  :label="t('nav.settings')"
+                  to="/settings"
+                />
+
+                <MdMenuItem
+                  :icon="LuLogOut"
+                  :label="t('auth.signOut')"
+                  destructive
+                  @select="handleSignOut"
+                />
+              </template>
+            </MdMenu>
+          </div>
         </div>
       </header>
     </div>
@@ -713,8 +748,9 @@ onBeforeUnmount(() => {
       <PlayerBar />
     </div>
 
-    <!-- Compact (<600px): MD3 Bottom Navigation Bar (Domain Sub-Tabs) -->
+    <!-- Compact (<600px): MD3 Bottom Navigation Bar (Domain Sub-Tabs, omitted on Global Settings) -->
     <NavigationBar
+      v-if="!isSettingsRoute"
       class="col-start-1 row-start-4"
       :tabs="domainSubTabs"
       :bind-data-nav="isCompactViewport"
@@ -727,14 +763,18 @@ onBeforeUnmount(() => {
       <LyricsOverlay />
     </template>
 
-    <!-- Compact (<600px): MD3 Modal Navigation Drawer (Domain Switcher) -->
+    <!-- Compact (<600px): MD3 Modal Navigation Drawer (Domain Switcher + Global Settings) -->
     <NavigationDrawer
       :open="mobileDrawerOpen"
       :domain-tabs="domainTabs"
       :active-domain="domainStore.activeDomain"
       :is-settings-route="isSettingsRoute"
+      :active-task-count="globalActiveTaskCount"
+      :failed-task-count="globalFailedTaskCount"
       @close="mobileDrawerOpen = false"
       @switch-domain="switchDomain"
+      @open-settings="router.push('/settings')"
+      @open-tasks="openTasksDrawer"
     />
 
     <!-- Global Background Tasks Sheet -->

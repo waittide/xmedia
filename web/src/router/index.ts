@@ -317,18 +317,12 @@ export const router = createRouter({
           meta: { domain: 'video' as MediaKind },
         },
 
-        // 5. Unified Settings (/settings redirects into active domain settings when modules exist)
+        // 5. Global System Settings (/settings & /settings/:section, entered via Sidebar)
         {
           path: 'settings',
           name: 'settings',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: () => {
-            const auth = useAuthStore()
-            const domainStore = useDomainStore()
-            const target = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
-            if (target) {
-              return { path: `/${target}/settings`, replace: true }
-            }
             if (
               typeof window !== 'undefined' &&
               typeof window.matchMedia === 'function' &&
@@ -344,11 +338,9 @@ export const router = createRouter({
           name: 'settings-section',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: (to) => {
-            const auth = useAuthStore()
-            const domainStore = useDomainStore()
-            const target = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
-            if (target && typeof to.params.section === 'string') {
-              return { path: `/${target}/settings/${to.params.section}`, replace: true }
+            const appClient = useAppClientStore()
+            if (appClient.isStandaloneApp && to.params.section === 'account') {
+              return { path: '/settings', replace: true }
             }
             return true
           },
