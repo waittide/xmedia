@@ -44,6 +44,15 @@ import type { MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainHistoryView' })
 
+withDefaults(
+  defineProps<{
+    embedded?: boolean
+  }>(),
+  {
+    embedded: false,
+  },
+)
+
 interface HistoryTimelineGroup {
   key: string
   label: string
@@ -349,8 +358,8 @@ watch(activityFlushRevision, () => {
 </script>
 
 <template>
-  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
-    <div class="mx-auto w-full max-w-4xl space-y-4 sm:space-y-5">
+  <div :class="embedded ? '' : 'px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8'">
+    <div :class="embedded ? 'w-full space-y-4 sm:space-y-5' : 'mx-auto w-full max-w-4xl space-y-4 sm:space-y-5'">
       <!-- Contribute Search / Calendar Heatmap / Refresh actions to single TopAppBar -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
         <MdIconButton

@@ -162,7 +162,7 @@ const allTasks = computed<UnifiedTaskItem[]>(() => {
       metaText,
       errorText,
       progress,
-      targetRoute: `/${sc.media_kind}/settings?tab=libraries`,
+      targetRoute: `/${sc.media_kind}/settings/libraries`,
       canCancel: false,
       canRetry: false,
       canDelete: false,

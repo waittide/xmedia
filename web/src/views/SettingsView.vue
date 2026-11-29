@@ -2,7 +2,7 @@
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { LuAlertCircle, LuArrowLeft, LuChevronRight } from 'vue-icons-plus/lu'
+import { LuAlertCircle, LuChevronRight } from 'vue-icons-plus/lu'
 import AppearanceSettingsPanel from '@/components/AppearanceSettingsPanel.vue'
 import SettingsAccountTab from '@/components/settings/SettingsAccountTab.vue'
 import SettingsGeneralTab from '@/components/settings/SettingsGeneralTab.vue'
@@ -14,7 +14,6 @@ import {
   type SettingsSection,
   type SettingsSectionDef,
 } from '@/components/settings/sections'
-import { MdIconButton } from '@/components/ui'
 import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { useAuthStore } from '@/stores/auth'
 
@@ -70,12 +69,6 @@ function selectSection(section: SettingsSection): void {
   errorMsg.value = ''
   syncRoute(section)
 }
-
-function handleMobileBack(): void {
-  mobileShowDetail.value = false
-  errorMsg.value = ''
-  void router.replace({ path: '/settings' })
-}
 </script>
 
 <template>
@@ -86,24 +79,6 @@ function handleMobileBack(): void {
         <h1 class="text-headline-small text-on-surface">
           {{ t('settings.title') }}
         </h1>
-      </div>
-
-      <!-- Mobile Detail Top Back Bar (<840px only) -->
-      <div
-        v-if="mobileShowDetail"
-        class="mb-3 flex items-center gap-2 md:hidden"
-      >
-        <MdIconButton
-          size="sm"
-          :icon="LuArrowLeft"
-          :aria-label="t('settings.backToList')"
-          @click="handleMobileBack"
-        />
-        <div class="min-w-0">
-          <h1 class="text-title-medium truncate text-on-surface">
-            {{ sectionLabel(activeSectionDef) }}
-          </h1>
-        </div>
       </div>
 
       <!-- MD3 Single-Level List-Detail Grid -->

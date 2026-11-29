@@ -417,7 +417,7 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
   }
 
   function goRemoteSettings(): void {
-    void router.push({ path: '/comic/settings', query: { tab: 'sources', kind: 'remote' } })
+    void router.push('/comic/settings/remote')
   }
 
   watch(queryFromRoute, (next) => {

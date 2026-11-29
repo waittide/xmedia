@@ -29,10 +29,12 @@ const RemoteSourcesView = defineAsyncComponent(() => import('@/views/RemoteSourc
 const props = withDefaults(
   defineProps<{
     domain: MediaKind
+    mode?: 'all' | 'online' | 'remote'
     focusKind?: string
     hideDomainSelector?: boolean
   }>(),
   {
+    mode: 'all',
     focusKind: '',
     hideDomainSelector: false,
   },
@@ -121,14 +123,16 @@ function scrollToRemoteIfNeeded(): void {
 }
 
 onMounted(() => {
-  void refreshDomainSources(props.domain)
+  if (props.mode !== 'remote') {
+    void refreshDomainSources(props.domain)
+  }
   scrollToRemoteIfNeeded()
 })
 
 watch(
-  () => props.domain,
-  (next) => {
-    if (!loadedByDomain[next] && !loadingByDomain[next]) {
+  () => [props.domain, props.mode] as const,
+  ([next, nextMode]) => {
+    if (nextMode !== 'remote' && !loadedByDomain[next] && !loadingByDomain[next]) {
       void refreshDomainSources(next)
     }
   },
@@ -167,47 +171,49 @@ watch(
     </div>
 
     <!-- Group 1: Online Sources -->
-    <div
-      v-if="isActiveLoading && !isActiveLoaded"
-      class="text-body-small flex items-center justify-center gap-2 py-16 text-on-surface-variant"
-    >
-      <template v-if="showLoadingSpinner">
-        <LuLoader2 class="h-4 w-4 animate-spin" />
-        <span>{{ t('common.loading') }}</span>
-      </template>
-    </div>
+    <template v-if="mode !== 'remote'">
+      <div
+        v-if="isActiveLoading && !isActiveLoaded"
+        class="text-body-small flex items-center justify-center gap-2 py-16 text-on-surface-variant"
+      >
+        <template v-if="showLoadingSpinner">
+          <LuLoader2 class="h-4 w-4 animate-spin" />
+          <span>{{ t('common.loading') }}</span>
+        </template>
+      </div>
 
-    <OnlineSourceManagerPanel
-      v-else
-      :key="domain"
-      :sources="sourcesByDomain[domain]"
-      :adapter="activeAdapter"
-      @refresh="refreshDomainSources(domain)"
-    >
-      <template #edit-sheet="{ open, source, close, saved, savedAndDebug }">
-        <component
-          :is="activeEditSheet"
-          :open="open"
-          :source="source"
-          @close="close"
-          @saved="saved"
-          @saved-and-debug="savedAndDebug"
-        />
-      </template>
-      <template #debug-sheet="{ open, source, close, tested }">
-        <component
-          :is="activeDebugSheet"
-          :open="open"
-          :source="source"
-          @close="close"
-          @tested="tested"
-        />
-      </template>
-    </OnlineSourceManagerPanel>
+      <OnlineSourceManagerPanel
+        v-else
+        :key="domain"
+        :sources="sourcesByDomain[domain]"
+        :adapter="activeAdapter"
+        @refresh="refreshDomainSources(domain)"
+      >
+        <template #edit-sheet="{ open, source, close, saved, savedAndDebug }">
+          <component
+            :is="activeEditSheet"
+            :open="open"
+            :source="source"
+            @close="close"
+            @saved="saved"
+            @saved-and-debug="savedAndDebug"
+          />
+        </template>
+        <template #debug-sheet="{ open, source, close, tested }">
+          <component
+            :is="activeDebugSheet"
+            :open="open"
+            :source="source"
+            @close="close"
+            @tested="tested"
+          />
+        </template>
+      </OnlineSourceManagerPanel>
+    </template>
 
     <!-- Group 2: Remote Servers (Standalone mode only; no embedded browser) -->
     <div
-      v-if="appClientStore.isStandaloneApp && remoteProtocol"
+      v-if="mode !== 'online' && appClientStore.isStandaloneApp && remoteProtocol"
       id="remote-servers"
       ref="remoteSectionRef"
       class="scroll-mt-20"

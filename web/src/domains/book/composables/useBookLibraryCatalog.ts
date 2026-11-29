@@ -238,7 +238,7 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   }
 
   function goRemoteSettings(): void {
-    void router.push({ path: '/book/settings', query: { tab: 'sources', kind: 'remote' } })
+    void router.push('/book/settings/remote')
   }
 
   function triggerRefetch(): void {

@@ -143,7 +143,7 @@ export const router = createRouter({
         {
           path: 'book/history',
           name: 'book-history',
-          component: () => import('@/views/DomainHistoryView.vue'),
+          redirect: '/book/settings/history',
           meta: { domain: 'book' as MediaKind },
         },
         {
@@ -197,7 +197,7 @@ export const router = createRouter({
         {
           path: 'comic/history',
           name: 'comic-history',
-          component: () => import('@/views/DomainHistoryView.vue'),
+          redirect: '/comic/settings/history',
           meta: { domain: 'comic' as MediaKind },
         },
         {
@@ -242,7 +242,7 @@ export const router = createRouter({
         {
           path: 'music/history',
           name: 'music-history',
-          component: () => import('@/views/DomainHistoryView.vue'),
+          redirect: '/music/settings/history',
           meta: { domain: 'music' as MediaKind },
         },
         {
@@ -295,7 +295,7 @@ export const router = createRouter({
         {
           path: 'video/history',
           name: 'video-history',
-          component: () => import('@/views/DomainHistoryView.vue'),
+          redirect: '/video/settings/history',
           meta: { domain: 'video' as MediaKind },
         },
         {
@@ -317,12 +317,18 @@ export const router = createRouter({
           meta: { domain: 'video' as MediaKind },
         },
 
-        // 5. Unified Single-Level Settings (/settings & /settings/:section)
+        // 5. Unified Settings (/settings redirects into active domain settings when modules exist)
         {
           path: 'settings',
           name: 'settings',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: () => {
+            const auth = useAuthStore()
+            const domainStore = useDomainStore()
+            const target = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
+            if (target) {
+              return { path: `/${target}/settings`, replace: true }
+            }
             if (
               typeof window !== 'undefined' &&
               typeof window.matchMedia === 'function' &&
@@ -337,6 +343,15 @@ export const router = createRouter({
           path: 'settings/:section(appearance|account|about)',
           name: 'settings-section',
           component: () => import('@/views/SettingsView.vue'),
+          beforeEnter: (to) => {
+            const auth = useAuthStore()
+            const domainStore = useDomainStore()
+            const target = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
+            if (target && typeof to.params.section === 'string') {
+              return { path: `/${target}/settings/${to.params.section}`, replace: true }
+            }
+            return true
+          },
         },
       ],
     },
