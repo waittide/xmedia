@@ -4,8 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LuActivity,
-  LuArrowUpRight,
-  LuBarChart3,
   LuBookOpen,
   LuCalendarCheck2,
   LuClapperboard,
@@ -73,7 +71,7 @@ let fetchSeq = 0
 
 const showSkeleton = useDelayedLoading(() => loading.value && !heatmap.value)
 
-const recentShelf = useMergedShelf(domain, 'continue', { limit: 6 })
+const recentShelf = useMergedShelf(domain, 'continue', { limit: 36 })
 
 const DOMAIN_ICONS: Record<MediaKind, Component> = {
   book: LuBookOpen,
@@ -109,18 +107,6 @@ const effectiveTodaySecs = computed(
     Math.max(0, Math.floor(livePendingSeconds[domain.value])),
 )
 
-const effectiveWeekSecs = computed(
-  () =>
-    (heatmap.value?.summary.week_secs ?? 0) +
-    Math.max(0, Math.floor(livePendingSeconds[domain.value])),
-)
-
-const effectiveMonthSecs = computed(
-  () =>
-    (heatmap.value?.summary.month_secs ?? 0) +
-    Math.max(0, Math.floor(livePendingSeconds[domain.value])),
-)
-
 const hasTodayInPersisted = computed(() => {
   if (!heatmap.value) return false
   return heatmap.value.days.some((d) => d.date === todayStr.value && d.duration_secs > 0)
@@ -142,62 +128,14 @@ const effectiveCurrentStreak = computed(() => {
   return base
 })
 
-const effectiveLongestStreak = computed(() =>
-  Math.max(heatmap.value?.summary.longest_streak ?? 0, effectiveCurrentStreak.value),
-)
-
-const effectiveAvgActiveSecs = computed(() => {
-  if (effectiveActiveDays.value <= 0) return 0
-  return Math.floor(effectiveTotalSecs.value / effectiveActiveDays.value)
-})
-
 const availableYears = computed<number[]>(() => {
   const currentYear = new Date().getFullYear()
   const years = heatmap.value?.summary.available_years ?? [currentYear]
   return years.length > 0 ? years : [currentYear]
 })
 
-const weekdayStats = computed(() => {
-  const base = heatmap.value?.weekday_totals ?? [0, 0, 0, 0, 0, 0, 0]
-  const totals = [...base]
-  if (includesTodayInRange.value && liveTodayDelta.value > 0) {
-    const todayIdx = (new Date().getDay() + 6) % 7
-    totals[todayIdx] = (totals[todayIdx] ?? 0) + liveTodayDelta.value
-  }
-  const maxVal = Math.max(0, ...totals)
-  const labels = isZh.value
-    ? ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-    : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-  const shortLabels = isZh.value
-    ? ['一', '二', '三', '四', '五', '六', '日']
-    : ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-
-  return totals.map((secs, idx) => ({
-    idx,
-    label: labels[idx] ?? '',
-    shortLabel: shortLabels[idx] ?? '',
-    secs,
-    ratio: maxVal > 0 ? secs / maxVal : 0,
-    isPeak: maxVal > 0 && secs === maxVal,
-  }))
-})
-
-const topWeekday = computed(() => {
-  const peak = weekdayStats.value.find((w) => w.isPeak)
-  return peak && peak.secs > 0 ? peak : null
-})
-
 function formatHeroDuration(secs: number): string {
   return formatActivityDuration(secs, isZh.value)
-}
-
-function formatShortBarDuration(secs: number): string {
-  if (secs <= 0) return ''
-  if (secs < 60) return `${secs}s`
-  const mins = Math.round(secs / 60)
-  if (mins < 60) return `${mins}m`
-  const h = (secs / 3600).toFixed(secs >= 36_000 ? 0 : 1).replace(/\.0$/, '')
-  return `${h}h`
 }
 
 function formatRelativeTime(tsMs: number | undefined): string {
@@ -357,137 +295,65 @@ watch(activityFlushRevision, () => {
       />
 
       <!-- Delayed Initial Skeleton -->
-      <div v-else-if="loading && !heatmap" class="space-y-4 sm:space-y-6" aria-busy="true">
+      <div v-else-if="loading && !heatmap" class="space-y-4 sm:space-y-5" aria-busy="true">
         <template v-if="showSkeleton">
-          <div class="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
-            <MdSkeleton v-for="i in 4" :key="`kpi-sk-${i}`" variant="rect" height="6.75rem" class="rounded-corner-xl" />
-          </div>
+          <MdSkeleton variant="rect" height="2.5rem" class="rounded-corner-full" />
           <MdSkeleton variant="rect" height="14.5rem" class="rounded-corner-xl" />
-          <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <MdSkeleton variant="rect" height="14rem" class="rounded-corner-xl lg:col-span-5" />
-            <MdSkeleton variant="rect" height="14rem" class="rounded-corner-xl lg:col-span-7" />
-          </div>
+          <MdSkeleton variant="rect" height="16rem" class="rounded-corner-xl" />
         </template>
       </div>
 
       <!-- Loaded Content -->
       <template v-else-if="heatmap">
-        <!-- 4-Card MD3 Expressive Bento Metric Strip -->
+        <!-- Compact Single-Row Summary Strip -->
         <section
-          class="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4"
+          class="flex flex-wrap items-center gap-2"
           :aria-label="t('history.summaryTitle')"
         >
-          <!-- Hero Primary Tonal Card: Total Time -->
           <div
-            class="flex flex-col justify-between gap-2.5 rounded-corner-xl bg-primary-container/55 p-3.5 sm:gap-3 sm:p-5"
+            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-primary-container/60 px-3.5 py-1.5 text-on-primary-container"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-label-large truncate text-on-primary-container/85">
-                {{
-                  selectedYear === null
-                    ? t('history.kpiTotalRolling')
-                    : t('history.kpiTotalYear', { year: selectedYear })
-                }}
-              </span>
-              <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-corner-md bg-primary text-on-primary"
-              >
-                <LuClock class="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-            <div class="min-w-0">
-              <p class="text-title-large sm:text-headline-medium truncate font-medium tabular-nums text-on-primary-container">
-                {{ formatHeroDuration(effectiveTotalSecs) }}
-              </p>
-              <p class="text-body-small mt-1 truncate tabular-nums text-on-primary-container/75">
-                {{
-                  t('history.kpiWeekMonthSub', {
-                    week: formatHeroDuration(effectiveWeekSecs),
-                    month: formatHeroDuration(effectiveMonthSecs),
-                  })
-                }}
-              </p>
-            </div>
+            <LuClock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span class="text-on-primary-container/80">
+              {{
+                selectedYear === null
+                  ? t('history.kpiTotalRolling')
+                  : t('history.kpiTotalYear', { year: selectedYear })
+              }}:
+            </span>
+            <span class="font-semibold tabular-nums">
+              {{ formatHeroDuration(effectiveTotalSecs) }}
+            </span>
           </div>
 
-          <!-- Today Live Card -->
           <div
-            class="flex flex-col justify-between gap-2.5 rounded-corner-xl bg-surface-container-low p-3.5 sm:gap-3 sm:p-5"
+            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-label-large truncate text-on-surface-variant">
-                {{ t('history.kpiToday') }}
-              </span>
-              <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-corner-md bg-secondary-container text-on-secondary-container"
-              >
-                <LuActivity class="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-            <div class="min-w-0">
-              <p class="text-title-large sm:text-headline-medium truncate font-medium tabular-nums text-on-surface">
-                {{ formatHeroDuration(effectiveTodaySecs) }}
-              </p>
-              <p class="text-body-small mt-1 flex items-center gap-1.5 text-on-surface-variant">
-                <span
-                  class="inline-block h-2 w-2 shrink-0 rounded-corner-full bg-primary"
-                  aria-hidden="true"
-                />
-                <span class="truncate">{{ t('history.liveTrackingLabel') }}</span>
-              </p>
-            </div>
+            <LuActivity class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span class="text-on-surface-variant">{{ t('history.kpiToday') }}:</span>
+            <span class="font-medium tabular-nums">
+              {{ formatHeroDuration(effectiveTodaySecs) }}
+            </span>
           </div>
 
-          <!-- Streak Card -->
           <div
-            class="flex flex-col justify-between gap-2.5 rounded-corner-xl bg-surface-container-low p-3.5 sm:gap-3 sm:p-5"
+            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-label-large truncate text-on-surface-variant">
-                {{ t('history.kpiStreak') }}
-              </span>
-              <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-corner-md bg-tertiary-container text-on-tertiary-container"
-              >
-                <LuFlame class="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-            <div class="min-w-0">
-              <p class="text-title-large sm:text-headline-medium truncate font-medium tabular-nums text-on-surface">
-                {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}
-              </p>
-              <p class="text-body-small mt-1 truncate tabular-nums text-on-surface-variant">
-                {{ t('history.kpiLongestStreakSub', { count: effectiveLongestStreak }) }}
-              </p>
-            </div>
+            <LuFlame class="h-3.5 w-3.5 shrink-0 text-tertiary" aria-hidden="true" />
+            <span class="text-on-surface-variant">{{ t('history.kpiStreak') }}:</span>
+            <span class="font-medium tabular-nums">
+              {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}
+            </span>
           </div>
 
-          <!-- Active Days Card -->
           <div
-            class="flex flex-col justify-between gap-2.5 rounded-corner-xl bg-surface-container-low p-3.5 sm:gap-3 sm:p-5"
+            class="text-label-large inline-flex items-center gap-2 rounded-corner-full bg-surface-container-low px-3.5 py-1.5 text-on-surface"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-label-large truncate text-on-surface-variant">
-                {{ t('history.kpiActiveDays') }}
-              </span>
-              <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-corner-md bg-surface-container-high text-primary"
-              >
-                <LuCalendarCheck2 class="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-            <div class="min-w-0">
-              <p class="text-title-large sm:text-headline-medium truncate font-medium tabular-nums text-on-surface">
-                {{ t('history.daysUnit', { count: effectiveActiveDays }) }}
-              </p>
-              <p class="text-body-small mt-1 truncate tabular-nums text-on-surface-variant">
-                {{
-                  t('history.kpiAvgActiveDaySub', {
-                    duration: formatHeroDuration(effectiveAvgActiveSecs),
-                  })
-                }}
-              </p>
-            </div>
+            <LuCalendarCheck2 class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span class="text-on-surface-variant">{{ t('history.kpiActiveDays') }}:</span>
+            <span class="font-medium tabular-nums">
+              {{ t('history.daysUnit', { count: effectiveActiveDays }) }}
+            </span>
           </div>
         </section>
 
@@ -501,217 +367,132 @@ watch(activityFlushRevision, () => {
           :peak-day="heatmap.summary.peak_day"
         />
 
-        <!-- Secondary Insights Row: Weekly Rhythm + Recent Items -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <!-- Weekly Rhythm Capsule Bar Chart -->
-          <section
-            class="flex flex-col justify-between rounded-corner-xl bg-surface-container-low p-4 sm:p-5 lg:col-span-5"
-            :aria-label="t('history.weeklyRhythmTitle')"
-          >
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:mb-5 sm:gap-3">
-              <div class="flex items-center gap-2.5">
-                <div
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-md bg-secondary-container text-on-secondary-container"
-                >
-                  <LuBarChart3 class="h-[18px] w-[18px]" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 class="text-title-medium text-on-surface">
-                    {{ t('history.weeklyRhythmTitle') }}
-                  </h2>
-                  <p class="text-body-small text-on-surface-variant">
-                    {{ t('history.weeklyRhythmDesc') }}
-                  </p>
-                </div>
-              </div>
-
-              <span
-                v-if="topWeekday"
-                class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2.5 py-1 text-on-primary-container"
-              >
-                {{ t('history.mostActiveWeekday', { day: topWeekday.label }) }}
-              </span>
-            </div>
-
-            <!-- 7 Vertical MD3 Pill Bars -->
-            <div class="grid h-44 grid-cols-7 items-end gap-2.5 pt-4 sm:gap-3">
+        <!-- Full Recent Domain Activity / Quick Resume List -->
+        <section
+          class="flex flex-col rounded-corner-xl bg-surface-container-low p-4 sm:p-5"
+          :aria-label="t('history.recentItemsTitle')"
+        >
+          <div class="mb-4 flex items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2.5">
               <div
-                v-for="bar in weekdayStats"
-                :key="bar.idx"
-                class="group flex h-full flex-col items-center justify-end gap-2"
-                :title="`${bar.label}: ${formatHeroDuration(bar.secs)}`"
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-md bg-tertiary-container text-on-tertiary-container"
               >
-                <span
-                  class="text-label-small tabular-nums transition-opacity duration-150"
-                  :class="
-                    bar.isPeak
-                      ? 'font-semibold text-primary'
-                      : bar.secs > 0
-                        ? 'text-on-surface-variant'
-                        : 'opacity-0'
-                  "
-                >
-                  {{ formatShortBarDuration(bar.secs) || '·' }}
-                </span>
-
-                <div
-                  class="flex w-full max-w-9 flex-1 items-end rounded-corner-full bg-surface-container p-1"
-                >
-                  <div
-                    class="w-full rounded-corner-full transition-all duration-300 ease-emphasized-decel"
-                    :class="
-                      bar.isPeak
-                        ? 'bg-primary'
-                        : bar.secs > 0
-                          ? 'bg-primary/45 group-hover:bg-primary/70'
-                          : 'bg-surface-container-highest'
-                    "
-                    :style="{
-                      height: bar.secs > 0 ? `${Math.max(14, Math.round(bar.ratio * 100))}%` : '10%',
-                    }"
-                  />
-                </div>
-
-                <span
-                  class="text-label-medium select-none"
-                  :class="bar.isPeak ? 'font-semibold text-primary' : 'text-on-surface-variant'"
-                >
-                  {{ bar.shortLabel }}
-                </span>
+                <LuHistory class="h-[18px] w-[18px]" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 class="text-title-medium text-on-surface">
+                  {{ t('history.recentItemsTitle') }}
+                </h2>
+                <p class="text-body-small text-on-surface-variant">
+                  {{ t('history.recentItemsDesc') }}
+                </p>
               </div>
             </div>
-          </section>
 
-          <!-- Recent Domain Activity / Quick Resume -->
-          <section
-            class="flex flex-col rounded-corner-xl bg-surface-container-low p-4 sm:p-5 lg:col-span-7"
-            :aria-label="t('history.recentItemsTitle')"
+            <span
+              v-if="recentShelf.items.value.length > 0"
+              class="text-label-medium rounded-corner-full bg-surface-container px-2.5 py-0.5 tabular-nums text-on-surface-variant"
+            >
+              {{ recentShelf.items.value.length }}
+            </span>
+          </div>
+
+          <div
+            v-if="recentShelf.items.value.length > 0"
+            class="grid grid-cols-1 gap-2.5 lg:grid-cols-2"
           >
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-              <div class="flex items-center gap-2.5">
-                <div
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-md bg-tertiary-container text-on-tertiary-container"
-                >
-                  <LuHistory class="h-[18px] w-[18px]" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 class="text-title-medium text-on-surface">
-                    {{ t('history.recentItemsTitle') }}
-                  </h2>
-                  <p class="text-body-small text-on-surface-variant">
-                    {{ t('history.recentItemsDesc') }}
+            <button
+              v-for="(item, idx) in recentShelf.items.value"
+              :key="`recent-${idx}-${item.title}`"
+              type="button"
+              class="md-state group flex w-full cursor-pointer items-center gap-3.5 rounded-corner-lg bg-surface-container/65 px-3 py-2.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
+              @click="openRecentItem(item)"
+            >
+              <div class="shrink-0 overflow-hidden rounded-corner-sm" :class="itemAspectClass()">
+                <MediaCoverImage
+                  :src="item.cover ?? null"
+                  :alt="item.title"
+                  :aspect-class="
+                    domain === 'video'
+                      ? 'aspect-video'
+                      : domain === 'music'
+                        ? 'aspect-square'
+                        : 'aspect-[2/3]'
+                  "
+                  rounded="rounded-corner-sm"
+                  bg-class="bg-surface-container-high"
+                  :fallback-icon="domainIcon"
+                  fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
+                />
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <p class="text-title-small truncate text-on-surface group-hover:text-primary">
+                    {{ item.title }}
                   </p>
+                  <span
+                    v-if="item.badge?.source"
+                    class="text-label-small hidden shrink-0 rounded-corner-full bg-secondary-container px-2 py-0.5 text-on-secondary-container sm:inline"
+                  >
+                    {{ item.badge.source }}
+                  </span>
+                </div>
+                <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
+                  {{ item.subtitle }}
+                </p>
+                <div
+                  v-if="item.badge?.progressPercent !== undefined"
+                  class="mt-1.5 flex items-center gap-2"
+                >
+                  <MdLinearProgress
+                    :value="item.badge.progressPercent"
+                    class="max-w-44 flex-1"
+                  />
+                  <span class="text-label-small tabular-nums text-primary">
+                    {{ Math.round(item.badge.progressPercent) }}%
+                  </span>
                 </div>
               </div>
 
+              <div class="flex shrink-0 items-center gap-2">
+                <span
+                  v-if="item.sortTimestamp"
+                  class="text-label-small hidden tabular-nums text-on-surface-variant sm:inline"
+                >
+                  {{ formatRelativeTime(item.sortTimestamp) }}
+                </span>
+                <span
+                  class="flex h-8 w-8 items-center justify-center rounded-corner-full bg-surface-container-high text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
+                >
+                  <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <MdEmptyState
+            v-else-if="!recentShelf.loading.value"
+            compact
+            :icon="domainIcon"
+            :title="t('history.emptyRecentTitle')"
+            :description="t('history.emptyRecentDesc')"
+            class="my-auto py-8"
+          >
+            <template #action>
+              <MdButton variant="tonal" :icon="LuLibrary" :to="`/${domain}/library`">
+                {{ t('nav.library') }}
+              </MdButton>
               <MdButton
                 variant="text"
-                :to="{ path: `/${domain}/library`, query: { tab: 'continue' } }"
+                :icon="LuCompass"
+                :to="libraryRoute(domain, { scope: 'online' })"
               >
-                <span>{{ t('history.viewAllRecent') }}</span>
-                <template #trailing>
-                  <LuArrowUpRight class="h-4 w-4" aria-hidden="true" />
-                </template>
+                {{ t('domainUi.exploreOnlineBtn') }}
               </MdButton>
-            </div>
-
-            <div
-              v-if="recentShelf.items.value.length > 0"
-              class="flex flex-col gap-2"
-            >
-              <button
-                v-for="(item, idx) in recentShelf.items.value"
-                :key="`recent-${idx}-${item.title}`"
-                type="button"
-                class="md-state group flex w-full cursor-pointer items-center gap-3.5 rounded-corner-lg bg-surface-container/65 px-3 py-2.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
-                @click="openRecentItem(item)"
-              >
-                <div class="shrink-0 overflow-hidden rounded-corner-sm" :class="itemAspectClass()">
-                  <MediaCoverImage
-                    :src="item.cover ?? null"
-                    :alt="item.title"
-                    :aspect-class="
-                      domain === 'video'
-                        ? 'aspect-video'
-                        : domain === 'music'
-                          ? 'aspect-square'
-                          : 'aspect-[2/3]'
-                    "
-                    rounded="rounded-corner-sm"
-                    bg-class="bg-surface-container-high"
-                    :fallback-icon="domainIcon"
-                    fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
-                  />
-                </div>
-
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <p class="text-title-small truncate text-on-surface group-hover:text-primary">
-                      {{ item.title }}
-                    </p>
-                    <span
-                      v-if="item.badge?.source"
-                      class="text-label-small hidden shrink-0 rounded-corner-full bg-secondary-container px-2 py-0.5 text-on-secondary-container sm:inline"
-                    >
-                      {{ item.badge.source }}
-                    </span>
-                  </div>
-                  <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                    {{ item.subtitle }}
-                  </p>
-                  <div
-                    v-if="item.badge?.progressPercent !== undefined"
-                    class="mt-1.5 flex items-center gap-2"
-                  >
-                    <MdLinearProgress
-                      :value="item.badge.progressPercent"
-                      class="max-w-44 flex-1"
-                    />
-                    <span class="text-label-small tabular-nums text-primary">
-                      {{ Math.round(item.badge.progressPercent) }}%
-                    </span>
-                  </div>
-                </div>
-
-                <div class="flex shrink-0 items-center gap-2">
-                  <span
-                    v-if="item.sortTimestamp"
-                    class="text-label-small hidden tabular-nums text-on-surface-variant sm:inline"
-                  >
-                    {{ formatRelativeTime(item.sortTimestamp) }}
-                  </span>
-                  <span
-                    class="flex h-8 w-8 items-center justify-center rounded-corner-full bg-surface-container-high text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
-                  >
-                    <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </div>
-              </button>
-            </div>
-
-            <MdEmptyState
-              v-else-if="!recentShelf.loading.value"
-              compact
-              :icon="domainIcon"
-              :title="t('history.emptyRecentTitle')"
-              :description="t('history.emptyRecentDesc')"
-              class="my-auto py-8"
-            >
-              <template #action>
-                <MdButton variant="tonal" :icon="LuLibrary" :to="`/${domain}/library`">
-                  {{ t('nav.library') }}
-                </MdButton>
-                <MdButton
-                  variant="text"
-                  :icon="LuCompass"
-                  :to="libraryRoute(domain, { scope: 'online' })"
-                >
-                  {{ t('domainUi.exploreOnlineBtn') }}
-                </MdButton>
-              </template>
-            </MdEmptyState>
-          </section>
-        </div>
+            </template>
+          </MdEmptyState>
+        </section>
       </template>
     </div>
   </div>
