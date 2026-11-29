@@ -32,8 +32,6 @@ export function useBookDetailActions() {
 
   const refreshingToc = ref(false)
   const syncingEpub = ref(false)
-  const togglingFavorite = ref(false)
-  const togglingShelfIds = ref<Set<string>>(new Set())
   const deletingBook = ref(false)
   const unbindingBook = ref(false)
   const deletingBookmarkIds = ref<Set<string>>(new Set())
@@ -72,10 +70,6 @@ export function useBookDetailActions() {
       book.value = b
       bookmarks.value = bms
       catalogStore.activeBookId = b.id
-
-      if (catalogStore.shelves.length === 0) {
-        void catalogStore.refreshSidebarData().catch(() => {})
-      }
 
       if (b.online_tracking) {
         const trackedToc = await onlineBookApi.getTrackedToc(id, false).catch(() => null)
@@ -132,52 +126,6 @@ export function useBookDetailActions() {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-  }
-
-  async function toggleFavorite(): Promise<void> {
-    if (!book.value || togglingFavorite.value) return
-    const targetId = book.value.id
-    const next = !book.value.is_favorite
-    togglingFavorite.value = true
-    try {
-      await api.setFavorite(targetId, next)
-      if (book.value?.id === targetId) {
-        book.value = { ...book.value, is_favorite: next }
-        catalogStore.updateBookInList(book.value)
-      }
-    } catch (err) {
-      snackbarStore.show({
-        message: err instanceof Error ? err.message : String(err),
-        tone: 'error',
-      })
-    } finally {
-      togglingFavorite.value = false
-    }
-  }
-
-  async function toggleShelf(shelfId: string, inShelf: boolean): Promise<void> {
-    if (!book.value || togglingShelfIds.value.has(shelfId)) return
-    const targetId = book.value.id
-    const nextSet = new Set(togglingShelfIds.value)
-    nextSet.add(shelfId)
-    togglingShelfIds.value = nextSet
-    try {
-      if (inShelf) {
-        await api.removeBookFromShelf(shelfId, targetId)
-      } else {
-        await api.addBookToShelf(shelfId, targetId)
-      }
-      await catalogStore.refreshSidebarData()
-    } catch (err) {
-      snackbarStore.show({
-        message: err instanceof Error ? err.message : String(err),
-        tone: 'error',
-      })
-    } finally {
-      const done = new Set(togglingShelfIds.value)
-      done.delete(shelfId)
-      togglingShelfIds.value = done
-    }
   }
 
   function handleMetadataSaved(updated: BookSummaryDto): void {
@@ -490,8 +438,6 @@ export function useBookDetailActions() {
     trackedSourceName,
     refreshingToc,
     syncingEpub,
-    togglingFavorite,
-    togglingShelfIds,
     deletingBook,
     unbindingBook,
     deletingBookmarkIds,
@@ -505,8 +451,6 @@ export function useBookDetailActions() {
     loadDetail,
     goBack,
     triggerFileDownload,
-    toggleFavorite,
-    toggleShelf,
     handleMetadataSaved,
     onCoverChange,
     handleRefreshTrackedToc,

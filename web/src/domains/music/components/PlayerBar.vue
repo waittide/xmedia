@@ -5,7 +5,6 @@ import {
   LuCheck,
   LuChevronUp,
   LuDisc3,
-  LuHeart,
   LuLibrary,
   LuListMusic,
   LuMic2,
@@ -41,12 +40,10 @@ const {
   savingBookmark,
   downloadingCurrent,
   displayTimeSecs,
-  isCurrentStarred,
   playModeTitle,
   qualityOptions,
   onlineQualityOptions,
   hasQualityMenuItems,
-  handleToggleFavorite,
   saveCurrentBookmark,
   handleDownloadCurrent,
 } = usePlayerTransportControls()
@@ -333,21 +330,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div v-if="playerStore.currentLocalTrack" class="hidden sm:flex">
-          <MdIconButton
-            size="sm"
-            :selected="isCurrentStarred"
-            :aria-label="isCurrentStarred ? t('common.unfavorite') : t('common.favorite')"
-            :title="isCurrentStarred ? t('common.unfavorite') : t('common.favorite')"
-            @click="handleToggleFavorite"
-          >
-            <LuHeart
-              class="h-4 w-4"
-              :class="isCurrentStarred ? 'fill-error text-error' : 'text-on-surface-variant'"
-            />
-          </MdIconButton>
-        </div>
-        <div v-else-if="playerStore.isCurrentOnline" class="hidden sm:flex">
+        <div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
           <MdIconButton
             size="sm"
             :selected="playerStore.isCurrentOnlineTracked"

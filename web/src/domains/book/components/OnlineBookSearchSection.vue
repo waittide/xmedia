@@ -399,7 +399,6 @@ defineExpose({
       item-aspect="poster"
       item-cover-style="book"
       :item-states="searchState.itemStates"
-      :show-favorite-on-cards="false"
       :has-more="searchState.activeHasMore.value"
       :loading-more="searchState.activeLoadingMore.value"
       :idle-hint="t('online.idleHint')"

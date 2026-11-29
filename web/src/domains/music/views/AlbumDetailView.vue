@@ -40,7 +40,6 @@ const snackbarStore = useSnackbarStore()
 const detail = ref<AlbumDetailDto | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
-const favoriteLoading = ref(false)
 let loadSeq = 0
 
 async function loadAlbum(): Promise<void> {
@@ -127,21 +126,6 @@ function handleBack(): void {
   navigateBackOrFallback(router, { path: '/music/library', query: { view: 'items' } })
 }
 
-async function handleToggleFavorite(): Promise<void> {
-  if (!detail.value || favoriteLoading.value) return
-  favoriteLoading.value = true
-  try {
-    await musicStore.toggleAlbumStar(detail.value.album)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    favoriteLoading.value = false
-  }
-}
-
 function handleAddAlbumToQueue(): void {
   if (!detail.value || detail.value.tracks.length === 0) return
   playerStore.enqueueTracks(detail.value.tracks)
@@ -210,16 +194,12 @@ watch(() => route.params.id, loadAlbum)
       :secondary-action-label="t('common.shufflePlayBtn')"
       :secondary-action-icon="LuShuffle"
       :secondary-action-disabled="!detail || detail.tracks.length === 0"
-      :show-favorite="Boolean(detail)"
-      :favorite="Boolean(detail?.album.starred_at)"
-      :favorite-loading="favoriteLoading"
       :tags="albumTags"
       :specs="albumSpecs"
       @back="handleBack"
       @retry="loadAlbum"
       @primary-action="detail && playerStore.playQueue(detail.tracks, 0)"
       @secondary-action="detail && playerStore.shuffleAndPlay(detail.tracks)"
-      @toggle-favorite="handleToggleFavorite"
     >
       <template #overflow-menu>
         <MdMenuItem

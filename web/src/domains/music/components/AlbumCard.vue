@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { LuDisc3, LuHeart, LuPlay } from 'vue-icons-plus/lu'
+import { LuDisc3, LuPlay } from 'vue-icons-plus/lu'
 import { MdIconButton, MediaCoverImage } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildCoverUrl } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
 import { usePlayerStore } from '../player'
-import { useMusicStore } from '../store'
 import type { AlbumDto } from '../types'
 
 const props = defineProps<{
@@ -15,7 +14,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const musicStore = useMusicStore()
 const playerStore = usePlayerStore()
 const snackbarStore = useSnackbarStore()
 
@@ -47,19 +45,6 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
     })
   } finally {
     playingLoading.value = false
-  }
-}
-
-async function onStar(ev: MouseEvent): Promise<void> {
-  ev.preventDefault()
-  ev.stopPropagation()
-  try {
-    await musicStore.toggleAlbumStar(props.album)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
   }
 }
 </script>
@@ -105,30 +90,14 @@ async function onStar(ev: MouseEvent): Promise<void> {
         </h3>
       </RouterLink>
 
-      <div class="text-body-small mt-0.5 flex items-center justify-between gap-1 text-on-surface-variant">
-        <div class="flex min-w-0 flex-1 items-center gap-1.5">
-          <RouterLink
-            :to="artistTo"
-            class="relative z-10 min-w-0 truncate hover:text-primary hover:underline"
-          >
-            {{ album.album_artist_name }}
-          </RouterLink>
-          <span v-if="album.year" class="shrink-0 tabular-nums">· {{ album.year }}</span>
-        </div>
-
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :selected="Boolean(album.starred_at)"
-          :aria-label="album.starred_at ? t('common.unfavorite') : t('common.favorite')"
-          class="relative z-20 -mr-1.5 shrink-0"
-          @click="onStar"
+      <div class="text-body-small mt-0.5 flex items-center gap-1.5 text-on-surface-variant">
+        <RouterLink
+          :to="artistTo"
+          class="relative z-10 min-w-0 truncate hover:text-primary hover:underline"
         >
-          <LuHeart
-            class="h-4 w-4"
-            :class="album.starred_at ? 'fill-error text-error' : ''"
-          />
-        </MdIconButton>
+          {{ album.album_artist_name }}
+        </RouterLink>
+        <span v-if="album.year" class="shrink-0 tabular-nums">· {{ album.year }}</span>
       </div>
     </div>
   </article>

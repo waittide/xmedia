@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { LuArrowLeft, LuHeart, LuMic, LuPlay, LuRefreshCw, LuShuffle } from 'vue-icons-plus/lu'
+import { LuArrowLeft, LuMic, LuPlay, LuRefreshCw, LuShuffle } from 'vue-icons-plus/lu'
 import { MediaErrorState } from '@/components/domain'
 import { MdButton, MdIconButton, MdSkeleton, MediaCoverImage } from '@/components/ui'
-import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildCoverUrl } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
 import { usePlayerStore } from '../player'
-import { useMusicStore } from '../store'
 import type { ArtistDetailDto, TrackDto } from '../types'
 import AlbumCard from './AlbumCard.vue'
 import TrackTable from './TrackTable.vue'
@@ -21,14 +19,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const musicStore = useMusicStore()
 const playerStore = usePlayerStore()
-const snackbarStore = useSnackbarStore()
 
 const detail = ref<ArtistDetailDto | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
-const favoriteLoading = ref(false)
 let loadSeq = 0
 
 async function loadArtist(): Promise<void> {
@@ -60,21 +55,6 @@ const playableTracks = computed<TrackDto[]>(() => {
   if (detail.value.top_tracks.length > 0) return detail.value.top_tracks
   return detail.value.appears_on_tracks
 })
-
-async function handleToggleFavorite(): Promise<void> {
-  if (!detail.value || favoriteLoading.value) return
-  favoriteLoading.value = true
-  try {
-    await musicStore.toggleArtistStar(detail.value.artist)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    favoriteLoading.value = false
-  }
-}
 
 onMounted(loadArtist)
 watch(() => props.artistId, loadArtist)
@@ -153,19 +133,6 @@ watch(() => props.artistId, loadArtist)
             >
               {{ t('common.shufflePlayBtn') }}
             </MdButton>
-
-            <MdIconButton
-              variant="tonal"
-              :selected="Boolean(detail.artist.starred_at)"
-              :loading="favoriteLoading"
-              :aria-label="detail.artist.starred_at ? t('common.unfavorite') : t('common.favorite')"
-              @click="handleToggleFavorite"
-            >
-              <LuHeart
-                class="h-5 w-5"
-                :class="detail.artist.starred_at ? 'fill-error text-error' : ''"
-              />
-            </MdIconButton>
 
             <MdIconButton
               variant="standard"

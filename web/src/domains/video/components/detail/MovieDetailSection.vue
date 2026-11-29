@@ -7,7 +7,6 @@ import {
   LuCloud,
   LuDownload,
   LuFilm,
-  LuFolderPlus,
   LuPencil,
   LuPlay,
   LuRefreshCw,
@@ -29,7 +28,6 @@ const props = defineProps<{
   detail: VideoDetailDto | null
   loading: boolean
   error: string | null
-  favoriteBusy: boolean
   isAdmin: boolean
   cachingVideoIds: Set<string>
 }>()
@@ -37,8 +35,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   retry: []
-  'toggle-favorite': []
-  'open-shelf-picker': [target: { id: string; title: string }]
   'cache-video': [video: VideoSummaryDto]
   'toggle-watched': [video: VideoSummaryDto]
   'download-video': [videoId: string]
@@ -177,11 +173,6 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
     :primary-action-label="primaryActionLabel"
     :primary-action-icon="LuPlay"
     :primary-action-to="primaryActionTo"
-    :secondary-action-label="video ? t('common.addToShelfBtn') : ''"
-    :secondary-action-icon="LuFolderPlus"
-    :show-favorite="Boolean(video)"
-    :favorite="Boolean(video?.is_favorite)"
-    :favorite-loading="favoriteBusy"
     :description="video?.summary ?? null"
     :tags="displayTags"
     :specs="movieSpecs"
@@ -189,8 +180,6 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
     :loading="loading"
     :error="error"
     @back="emit('back')"
-    @secondary-action="video && emit('open-shelf-picker', { id: video.id, title: video.title })"
-    @toggle-favorite="emit('toggle-favorite')"
     @retry="emit('retry')"
   >
     <template v-if="movieTracking" #hero-meta>

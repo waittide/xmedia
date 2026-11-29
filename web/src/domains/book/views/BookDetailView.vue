@@ -7,7 +7,6 @@ import {
   LuCloud,
   LuDownload,
   LuFileCheck,
-  LuFolder,
   LuImage,
   LuPencil,
   LuRefreshCw,
@@ -20,7 +19,7 @@ import {
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
-import { MdIconButton, MdMenu, MdMenuItem } from '@/components/ui'
+import { MdMenuItem } from '@/components/ui'
 import { api } from '@/domains/book/api'
 import BookDetailSections from '@/domains/book/components/BookDetailSections.vue'
 import BookMetadataModal from '@/domains/book/components/BookMetadataModal.vue'
@@ -28,7 +27,6 @@ import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDi
 import OnlineDownloadModal from '@/domains/book/components/OnlineDownloadModal.vue'
 import { useBookDetailActions } from '@/domains/book/composables/useBookDetailActions'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
-import { useCatalogStore } from '@/domains/book/store'
 import {
   formatProgressPercentValue,
   hasBookProgress,
@@ -43,7 +41,6 @@ const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const route = useRoute()
 const authStore = useAuthStore()
-const catalogStore = useCatalogStore()
 const themeStore = useThemeStore()
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
@@ -57,8 +54,6 @@ const {
   trackedSourceName,
   refreshingToc,
   syncingEpub,
-  togglingFavorite,
-  togglingShelfIds,
   deletingBook,
   unbindingBook,
   deletingBookmarkIds,
@@ -72,8 +67,6 @@ const {
   loadDetail,
   goBack,
   triggerFileDownload,
-  toggleFavorite,
-  toggleShelf,
   handleMetadataSaved,
   onCoverChange,
   handleRefreshTrackedToc,
@@ -186,12 +179,6 @@ const readRoute = computed(() =>
 const bookCoverUrl = computed(() =>
   book.value?.has_cover ? api.coverUrl(book.value.id, book.value.updated_at) : null,
 )
-
-const isBookInAnyShelf = computed(() => {
-  const id = book.value?.id
-  if (!id) return false
-  return catalogStore.shelves.some((sh) => sh.book_ids.includes(id))
-})
 </script>
 
 <template>
@@ -209,9 +196,6 @@ const isBookInAnyShelf = computed(() => {
       :primary-action-icon="LuBookOpen"
       :primary-action-to="readRoute"
       :primary-action-disabled="Boolean(book?.is_missing)"
-      :favorite="Boolean(book?.is_favorite)"
-      :show-favorite="Boolean(book)"
-      :favorite-loading="togglingFavorite"
       :description="book?.metadata.description"
       :tags="detailTags"
       :specs="detailSpecs"
@@ -220,7 +204,6 @@ const isBookInAnyShelf = computed(() => {
       :error="loadError || (!loading && !book ? t('detail.notFound') : null)"
       :availability-warning="book?.is_missing ? t('catalog.missingBadge') : null"
       @back="goBack"
-      @toggle-favorite="toggleFavorite"
       @retry="loadDetail(String(route.params.id))"
     >
       <template #hero-meta>
@@ -276,43 +259,6 @@ const isBookInAnyShelf = computed(() => {
             </template>
           </p>
         </div>
-      </template>
-
-      <template #secondary-actions>
-        <MdMenu
-          v-if="book"
-          placement="bottom-start"
-          :min-width="208"
-          :aria-label="t('detail.shelvesMenu')"
-        >
-          <template #trigger="{ toggle, triggerAttrs }">
-            <MdIconButton
-              v-bind="triggerAttrs"
-              variant="tonal"
-              :selected="isBookInAnyShelf"
-              :icon="LuFolder"
-              :aria-label="t('detail.shelvesMenu')"
-              :tooltip="t('detail.shelvesMenu')"
-              @click="toggle"
-            />
-          </template>
-
-          <div
-            v-if="catalogStore.shelves.length === 0"
-            class="text-body-small px-3 py-2 text-on-surface-variant"
-          >
-            {{ t('detail.noShelvesYet') }}
-          </div>
-          <MdMenuItem
-            v-for="sh in catalogStore.shelves"
-            :key="sh.id"
-            :label="sh.name"
-            :selected="sh.book_ids.includes(book.id)"
-            :disabled="togglingShelfIds.has(sh.id)"
-            keep-open
-            @select="toggleShelf(sh.id, sh.book_ids.includes(book.id))"
-          />
-        </MdMenu>
       </template>
 
       <template v-if="book" #overflow-menu>

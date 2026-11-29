@@ -431,7 +431,6 @@ async function handleTrackToLibrary(): Promise<void> {
       "
       :secondary-action-icon="LuLibrary"
       :secondary-action-disabled="trackingBusy"
-      :show-favorite="false"
       :description="displaySummary"
       :tags="kindTags"
       :specs="detailSpecs"

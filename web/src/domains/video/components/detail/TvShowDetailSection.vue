@@ -7,7 +7,6 @@ import {
   LuCloud,
   LuDownload,
   LuFilm,
-  LuFolderPlus,
   LuMoreVertical,
   LuPencil,
   LuPlay,
@@ -36,7 +35,6 @@ const props = defineProps<{
   selectedSeason: string
   loading: boolean
   error: string | null
-  favoriteBusy: boolean
   isAdmin: boolean
   refreshingTrackedShow: boolean
   cachingShow: boolean
@@ -47,8 +45,6 @@ const emit = defineEmits<{
   back: []
   retry: []
   'update:selectedSeason': [season: string]
-  'toggle-favorite': []
-  'open-shelf-picker': [target: { id: string; title: string }]
   'refresh-tracked-show': []
   'cache-tracked-show': []
   'cache-video': [video: VideoSummaryDto]
@@ -208,9 +204,6 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
     :primary-action-label="primaryActionLabel"
     :primary-action-icon="LuPlay"
     :primary-action-to="primaryActionTo"
-    :show-favorite="Boolean(show)"
-    :favorite="Boolean(show?.is_favorite)"
-    :favorite-loading="favoriteBusy"
     :description="show?.summary ?? null"
     :tags="displayTags"
     :specs="[]"
@@ -220,7 +213,6 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
     :loading="loading"
     :error="error"
     @back="emit('back')"
-    @toggle-favorite="emit('toggle-favorite')"
     @update:active-tab="emit('update:selectedSeason', $event)"
     @retry="emit('retry')"
   >
@@ -414,14 +406,6 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
                   @select="
                     close();
                     emit('toggle-watched', ep)
-                  "
-                />
-                <MdMenuItem
-                  :icon="LuFolderPlus"
-                  :label="t('common.addToShelf')"
-                  @select="
-                    close();
-                    emit('open-shelf-picker', { id: ep.id, title: ep.title })
                   "
                 />
                 <MdMenuItem

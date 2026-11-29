@@ -6,12 +6,10 @@ import {
   LuCloud,
   LuDisc3,
   LuDownload,
-  LuHeart,
   LuListPlus,
   LuMoreHorizontal,
   LuPause,
   LuPlay,
-  LuPlus,
   LuTag,
   LuTrash2,
   LuVolume2,
@@ -36,20 +34,17 @@ const props = withDefaults(
     tracks: TrackDto[]
     showAlbum?: boolean
     showCover?: boolean
-    removable?: boolean
     /** Render inline disc header rows when tracks span multiple discs while keeping a single unified queue. */
     groupByDisc?: boolean
   }>(),
   {
     showAlbum: true,
     showCover: true,
-    removable: false,
     groupByDisc: false,
   },
 )
 
 const emit = defineEmits<{
-  remove: [index: number]
   'tags-updated': [payload: { trackId: string; tags: string[] }]
 }>()
 
@@ -128,50 +123,9 @@ function handlePlayRow(idx: number): void {
   }
 }
 
-async function handleToggleStar(track: TrackDto): Promise<void> {
-  try {
-    await musicStore.toggleTrackStar(track)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  }
-}
-
 function handleEnqueueNext(track: TrackDto): void {
   playerStore.enqueueNext(track)
   snackbarStore.show(t('online.playNextToast'))
-}
-
-async function createPlaylistWithTrack(track: TrackDto): Promise<void> {
-  const name = await dialogStore.prompt({
-    title: t('playlist.createTitle'),
-    message: t('playlist.createPrompt'),
-    placeholder: t('playlist.namePlaceholder'),
-  })
-  if (!name || !name.trim()) return
-  try {
-    await api.createPlaylist({ name: name.trim(), track_ids: [track.id] })
-    await musicStore.refreshSidebar()
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  }
-}
-
-async function addToExistingPlaylist(playlistId: string, track: TrackDto): Promise<void> {
-  try {
-    await musicStore.addTrackToPlaylist(playlistId, track.id)
-    snackbarStore.show(t('common.addedToPlaylist'))
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  }
 }
 
 async function editTrackTags(track: TrackDto): Promise<void> {
@@ -282,7 +236,7 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
           <th class="hidden w-16 px-3 py-3 text-right sm:table-cell">
             {{ t('catalog.colDuration') }}
           </th>
-          <th class="w-20 px-2 py-3 text-right sm:w-24 sm:px-3" />
+          <th class="w-12 px-2 py-3 text-right sm:w-14 sm:px-3" />
         </tr>
       </thead>
       <tbody class="divide-y divide-outline-variant/35">
@@ -444,23 +398,8 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
               {{ formatDuration(entry.track.duration_secs) }}
             </td>
 
-            <td class="w-20 px-2 py-2.5 text-right sm:w-24 sm:px-3" @click.stop>
+            <td class="w-12 px-2 py-2.5 text-right sm:w-14 sm:px-3" @click.stop>
               <div class="inline-flex items-center justify-end gap-0.5">
-                <MdIconButton
-                  size="sm"
-                  variant="standard"
-                  :selected="Boolean(entry.track.starred_at)"
-                  :aria-label="
-                    entry.track.starred_at ? t('common.unfavorite') : t('common.favorite')
-                  "
-                  @click="handleToggleStar(entry.track)"
-                >
-                  <LuHeart
-                    class="h-4 w-4"
-                    :class="entry.track.starred_at ? 'fill-error text-error' : ''"
-                  />
-                </MdIconButton>
-
                 <MdMenu placement="bottom-end" :min-width="220" :aria-label="t('common.moreActions')">
                   <template #trigger="{ toggle, triggerAttrs }">
                     <MdIconButton
@@ -487,25 +426,6 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
                   />
 
                   <MdMenuItem
-                    :icon="LuPlus"
-                    :label="t('nav.newPlaylist')"
-                    @select="createPlaylistWithTrack(entry.track)"
-                  />
-
-                  <div
-                    v-if="musicStore.playlists.length > 0"
-                    class="my-1 max-h-36 overflow-y-auto border-t border-outline-variant pt-1"
-                  >
-                    <MdMenuItem
-                      v-for="pl in musicStore.playlists"
-                      :key="pl.id"
-                      :label="`+ ${pl.name}`"
-                      :trailing-text="String(pl.track_count)"
-                      @select="addToExistingPlaylist(pl.id, entry.track)"
-                    />
-                  </div>
-
-                  <MdMenuItem
                     v-if="entry.track.online_tracking && !isTrackedCached(entry.track)"
                     :icon="LuCloud"
                     :label="t('online.cacheTrackBtn')"
@@ -520,13 +440,6 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
                   />
 
                   <div class="my-1 border-t border-outline-variant pt-1">
-                    <MdMenuItem
-                      v-if="removable"
-                      :icon="LuTrash2"
-                      :label="t('playlist.removeTrack')"
-                      destructive
-                      @select="emit('remove', entry.index)"
-                    />
                     <MdMenuItem
                       :icon="LuTrash2"
                       :label="globalT('pool.unbindBtn')"

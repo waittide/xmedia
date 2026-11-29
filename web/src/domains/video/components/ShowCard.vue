@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuTrash2, LuTv } from 'vue-icons-plus/lu'
 import { MediaItemCard } from '@/components/domain'
@@ -25,7 +25,6 @@ const { t: globalT } = useGlobalI18n()
 const videoStore = useVideoStore()
 const dialogStore = useDialogStore()
 const snackbar = useSnackbarStore()
-const favoriteBusy = ref(false)
 
 const progressPercent = computed<number | undefined>(() => {
   if (props.show.episode_count <= 0 || props.show.watched_episode_count <= 0) return undefined
@@ -64,21 +63,6 @@ const cardVM = computed<MediaItemVM>(() => ({
   to: { path: `/video/item/${encodeURIComponent(props.show.id)}` },
 }))
 
-async function handleToggleFavorite(): Promise<void> {
-  if (favoriteBusy.value) return
-  favoriteBusy.value = true
-  try {
-    await videoStore.toggleShowFavorite(props.show)
-  } catch (err) {
-    snackbar.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    favoriteBusy.value = false
-  }
-}
-
 async function handleUnbindShow(close: () => void): Promise<void> {
   close()
   const ok = await dialogStore.confirm({
@@ -111,10 +95,6 @@ async function handleUnbindShow(close: () => void): Promise<void> {
     aspect="poster"
     cover-style="plain"
     :fallback-icon="LuTv"
-    :show-favorite="true"
-    :favorite="show.is_favorite"
-    :favorite-loading="favoriteBusy"
-    @toggle-favorite="handleToggleFavorite"
   >
     <template #menu="{ close }">
       <MdMenuItem

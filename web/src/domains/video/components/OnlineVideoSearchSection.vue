@@ -257,7 +257,6 @@ defineExpose({
     :item-states="browse.itemStates"
     item-aspect="poster"
     item-cover-style="plain"
-    :show-favorite-on-cards="false"
     :has-more="browse.activeHasMore.value"
     :loading-more="browse.activeLoadingMore.value"
     :idle-hint="t('online.browseEmpty')"

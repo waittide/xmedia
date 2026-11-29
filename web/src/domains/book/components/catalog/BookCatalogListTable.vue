@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { LuBookOpen, LuHeart } from 'vue-icons-plus/lu'
-import { AppCheckbox, MdIconButton, MediaCoverImage } from '@/components/ui'
+import { LuBookOpen } from 'vue-icons-plus/lu'
+import { AppCheckbox, MediaCoverImage } from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
 import { useCatalogStore } from '@/domains/book/store'
@@ -17,10 +17,6 @@ import { formatBytes } from '@/utils/format'
 
 const props = defineProps<{
   books: readonly BookSummaryDto[]
-}>()
-
-const emit = defineEmits<{
-  toggleFavorite: [book: BookSummaryDto]
 }>()
 
 const { t } = useBookI18n()
@@ -57,7 +53,6 @@ function openBookDetail(bookId: string): void {
               @update:model-value="toggleSelectAll"
             />
           </th>
-          <th class="w-10 py-3" />
           <th class="py-3 pr-4">{{ t('catalog.colTitle') }}</th>
           <th class="hidden py-3 pr-4 md:table-cell">{{ t('catalog.colAuthor') }}</th>
           <th class="hidden py-3 pr-4 sm:table-cell">{{ t('catalog.colProgress') }}</th>
@@ -82,22 +77,6 @@ function openBookDetail(bookId: string): void {
               :model-value="catalogStore.selectedBookIds.has(book.id)"
               @update:model-value="catalogStore.toggleSelectBook(book.id)"
             />
-          </td>
-          <td class="py-2.5 pr-1" @click.stop>
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :selected="book.is_favorite"
-              :aria-label="
-                book.is_favorite ? t('detail.favoriteRemove') : t('detail.favoriteAdd')
-              "
-              @click="emit('toggleFavorite', book)"
-            >
-              <LuHeart
-                class="h-4 w-4"
-                :class="book.is_favorite ? 'fill-error text-error' : ''"
-              />
-            </MdIconButton>
           </td>
           <td class="py-2.5 pr-4">
             <div class="flex items-center gap-3">

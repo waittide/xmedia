@@ -18,7 +18,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  toggleFavorite: [book: BookSummaryDto]
   mutated: []
 }>()
 
@@ -87,9 +86,6 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
       :item="entry.vm"
       aspect="poster"
       cover-style="book"
-      show-favorite
-      :favorite="entry.book.is_favorite"
-      @toggle-favorite="emit('toggleFavorite', entry.book)"
     >
       <template #menu>
         <MdMenuItem

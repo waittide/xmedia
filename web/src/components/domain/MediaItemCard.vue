@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import {
   LuAlertTriangle,
-  LuHeart,
   LuMoreVertical,
 } from 'vue-icons-plus/lu'
 import { MdIconButton, MdLinearProgress, MdMenu, MediaCoverImage } from '@/components/ui'
@@ -26,9 +25,6 @@ const props = withDefaults(
     layout?: MediaItemCardLayout
     coverStyle?: MediaItemCoverStyle
     fallbackIcon?: Component
-    favorite?: boolean
-    showFavorite?: boolean
-    favoriteLoading?: boolean
     /** Show source origin chip below subtitle. Defaults to auto-showing for non-local items. */
     showSourceBadge?: boolean
     /** Single optional duration/length pill placed at cover bottom-right (e.g. video duration). */
@@ -44,9 +40,6 @@ const props = withDefaults(
     layout: 'vertical',
     coverStyle: 'plain',
     fallbackIcon: undefined,
-    favorite: undefined,
-    showFavorite: false,
-    favoriteLoading: false,
     showSourceBadge: undefined,
     durationLabel: '',
     preferPlayRoute: false,
@@ -57,7 +50,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   select: [item: MediaItemVM]
-  'toggle-favorite': [item: MediaItemVM]
 }>()
 
 const { t } = useI18n()
@@ -122,22 +114,11 @@ const sourceBadgeText = computed(() => {
   return props.item.ref.scope !== 'local' ? label : ''
 })
 
-const shouldShowFavorite = computed(() => props.showFavorite || props.favorite !== undefined)
-
-const favoriteAriaLabel = computed(() =>
-  props.favorite ? t('common.removeFavorite') : t('common.addFavorite'),
-)
-
 const moreAriaLabel = computed(() => t('common.moreActions'))
 
 function onPrimaryClick(): void {
   if (props.disabled) return
   emit('select', props.item)
-}
-
-function onFavoriteClick(): void {
-  if (props.disabled || props.favoriteLoading) return
-  emit('toggle-favorite', props.item)
 }
 </script>
 
@@ -211,20 +192,8 @@ function onFavoriteClick(): void {
       </div>
     </div>
 
-    <div v-if="shouldShowFavorite || $slots.menu || $slots.actions" class="relative z-10 flex shrink-0 items-center gap-0.5">
+    <div v-if="$slots.menu || $slots.actions" class="relative z-10 flex shrink-0 items-center gap-0.5">
       <slot name="actions" />
-      <MdIconButton
-        v-if="shouldShowFavorite"
-        size="sm"
-        variant="standard"
-        :selected="Boolean(favorite)"
-        :loading="favoriteLoading"
-        :aria-label="favoriteAriaLabel"
-        :class="favorite ? 'text-tertiary' : ''"
-        @click.stop="onFavoriteClick"
-      >
-        <LuHeart class="h-4 w-4" :class="favorite ? 'fill-current text-tertiary' : ''" />
-      </MdIconButton>
       <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
         <template #trigger="{ toggle, triggerAttrs }">
           <MdIconButton
@@ -290,25 +259,6 @@ function onFavoriteClick(): void {
           />
         </div>
       </MediaCoverImage>
-
-      <!-- Top-right floating favorite toggle (separated from bottom menu target to prevent mobile mis-taps) -->
-      <button
-        v-if="shouldShowFavorite"
-        type="button"
-        :disabled="disabled || favoriteLoading"
-        :aria-pressed="Boolean(favorite)"
-        :aria-label="favoriteAriaLabel"
-        :title="favoriteAriaLabel"
-        class="md-touch-target absolute top-1.5 right-1.5 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-corner-full backdrop-blur-xs transition-[opacity,background-color,color,transform] duration-150 ease-standard active:scale-95 disabled:pointer-events-none"
-        :class="
-          favorite
-            ? 'bg-surface-container-lowest/90 text-tertiary opacity-100 shadow-elevation-1'
-            : 'bg-scrim/40 text-white/90 opacity-85 hover:bg-scrim/60 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100'
-        "
-        @click.stop.prevent="onFavoriteClick"
-      >
-        <LuHeart class="h-3.5 w-3.5" :class="favorite ? 'fill-current text-tertiary' : ''" />
-      </button>
     </div>
 
     <div class="mt-2 flex items-start gap-1">

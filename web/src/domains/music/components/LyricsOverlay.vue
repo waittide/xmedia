@@ -5,7 +5,6 @@ import {
   LuCheck,
   LuChevronDown,
   LuDisc3,
-  LuHeart,
   LuLanguages,
   LuLibrary,
   LuListMusic,
@@ -55,12 +54,10 @@ const {
   savingBookmark,
   downloadingCurrent,
   displayTimeSecs,
-  isCurrentStarred,
   playModeTitle,
   qualityOptions,
   onlineQualityOptions,
   hasQualityMenuItems,
-  handleToggleFavorite,
   saveCurrentBookmark,
   handleDownloadCurrent,
 } = usePlayerTransportControls()
@@ -342,19 +339,7 @@ function navigateAndClose(path: string): void {
                 </div>
 
                 <MdIconButton
-                  v-if="playerStore.currentLocalTrack"
-                  :selected="isCurrentStarred"
-                  :aria-label="isCurrentStarred ? t('common.unfavorite') : t('common.favorite')"
-                  :title="isCurrentStarred ? t('common.unfavorite') : t('common.favorite')"
-                  @click="handleToggleFavorite"
-                >
-                  <LuHeart
-                    class="h-5 w-5"
-                    :class="isCurrentStarred ? 'fill-error text-error' : 'text-on-surface-variant'"
-                  />
-                </MdIconButton>
-                <MdIconButton
-                  v-else-if="playerStore.isCurrentOnline"
+                  v-if="playerStore.isCurrentOnline"
                   :selected="playerStore.isCurrentOnlineTracked"
                   :loading="playerStore.trackingCurrentOnline"
                   :aria-label="

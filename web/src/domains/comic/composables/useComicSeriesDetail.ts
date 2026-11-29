@@ -6,7 +6,7 @@ import { api } from '@/domains/comic/api'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { onlineComicApi } from '@/domains/comic/onlineApi'
 import { useSidebarStore } from '@/domains/comic/store'
-import type { ChapterItemDto, SeriesDetailDto, ShelfDetailDto } from '@/domains/comic/types'
+import type { ChapterItemDto, SeriesDetailDto } from '@/domains/comic/types'
 import { libraryRoute, parseItemRef, playRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -30,10 +30,6 @@ export function useComicSeriesDetail() {
 
   const editSeriesOpen = ref(false)
   const editingChapter = ref<ChapterItemDto | null>(null)
-  const shelfModalOpen = ref(false)
-  const allShelves = ref<ShelfDetailDto[]>([])
-  const selectedShelfIds = ref<string[]>([])
-  const savingShelves = ref(false)
   const refreshingTrackedToc = ref(false)
   const cachingSeries = ref(false)
   const cachingChapterIds = ref<Set<string>>(new Set())
@@ -258,52 +254,6 @@ export function useComicSeriesDetail() {
     )
   }
 
-  async function toggleFavorite(): Promise<void> {
-    if (!detail.value) return
-    const next = !detail.value.is_favorite
-    detail.value.is_favorite = next
-    try {
-      await api.setFavorite(detail.value.series.id, next)
-    } catch (err) {
-      detail.value.is_favorite = !next
-      showError(err)
-    }
-  }
-
-  async function openShelfDialog(): Promise<void> {
-    if (!detail.value) return
-    try {
-      allShelves.value = await api.listShelves()
-      selectedShelfIds.value = [...detail.value.shelf_ids]
-      shelfModalOpen.value = true
-    } catch (err) {
-      showError(err)
-    }
-  }
-
-  function setShelfChecked(id: string, checked: boolean): void {
-    if (checked) {
-      if (!selectedShelfIds.value.includes(id)) selectedShelfIds.value.push(id)
-    } else {
-      selectedShelfIds.value = selectedShelfIds.value.filter((x) => x !== id)
-    }
-  }
-
-  async function saveShelvesSelection(): Promise<void> {
-    if (!detail.value || savingShelves.value) return
-    savingShelves.value = true
-    try {
-      await api.setSeriesShelves(detail.value.series.id, selectedShelfIds.value)
-      detail.value.shelf_ids = [...selectedShelfIds.value]
-      shelfModalOpen.value = false
-      await sidebarStore.refresh()
-    } catch (err) {
-      showError(err)
-    } finally {
-      savingShelves.value = false
-    }
-  }
-
   async function onSeriesMetadataSaved(): Promise<void> {
     await Promise.allSettled([loadDetail(), sidebarStore.refresh()])
   }
@@ -519,10 +469,6 @@ export function useComicSeriesDetail() {
     loadError,
     editSeriesOpen,
     editingChapter,
-    shelfModalOpen,
-    allShelves,
-    selectedShelfIds,
-    savingShelves,
     refreshingTrackedToc,
     cachingSeries,
     cachingChapterIds,
@@ -539,10 +485,6 @@ export function useComicSeriesDetail() {
     refreshPage,
     primaryReadAction,
     openChapter,
-    toggleFavorite,
-    openShelfDialog,
-    setShelfChecked,
-    saveShelvesSelection,
     onSeriesMetadataSaved,
     toggleChapterRead,
     handleMarkPreviousRead,

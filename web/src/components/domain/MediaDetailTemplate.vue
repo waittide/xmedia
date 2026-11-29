@@ -8,7 +8,6 @@ import {
   LuBookOpen,
   LuChevronDown,
   LuChevronUp,
-  LuHeart,
   LuMoreVertical,
   LuPlay,
 } from 'vue-icons-plus/lu'
@@ -66,14 +65,11 @@ const props = withDefaults(
     primaryActionTo?: RouteLocationRaw
     primaryActionDisabled?: boolean
     primaryActionLoading?: boolean
-    /** Optional single tonal secondary action (e.g. Shuffle / Add to shelf). */
+    /** Optional single tonal secondary action (e.g. Shuffle). */
     secondaryActionLabel?: string
     secondaryActionIcon?: Component
     secondaryActionTo?: RouteLocationRaw
     secondaryActionDisabled?: boolean
-    favorite?: boolean
-    showFavorite?: boolean
-    favoriteLoading?: boolean
     description?: string | null
     tags?: readonly MediaDetailTag[]
     specs?: readonly MediaDetailSpec[]
@@ -107,9 +103,6 @@ const props = withDefaults(
     secondaryActionIcon: undefined,
     secondaryActionTo: undefined,
     secondaryActionDisabled: false,
-    favorite: false,
-    showFavorite: false,
-    favoriteLoading: false,
     description: null,
     tags: () => [],
     specs: () => [],
@@ -127,7 +120,6 @@ const emit = defineEmits<{
   back: []
   'primary-action': []
   'secondary-action': []
-  'toggle-favorite': []
   'tag-click': [tag: MediaDetailTag]
   'update:activeTab': [tab: string]
   retry: []
@@ -191,10 +183,6 @@ const visibleTags = computed(() => {
 })
 
 const hiddenTagsCount = computed(() => Math.max(0, props.tags.length - MAX_COLLAPSED_TAGS))
-
-const favoriteAriaLabel = computed(() =>
-  props.favorite ? t('common.removeFavorite') : t('common.addFavorite'),
-)
 
 const moreAriaLabel = computed(() => t('common.moreActions'))
 const expandTextLabel = computed(() => t('common.showAll'))
@@ -331,7 +319,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
               />
             </div>
 
-            <!-- Action Row: 1 Primary CTA + optional 1 secondary + favorite + overflow menu -->
+            <!-- Action Row: 1 Primary CTA + optional 1 secondary + overflow menu -->
             <div class="flex flex-wrap items-center gap-2 pt-0.5">
               <MdButton
                 v-if="primaryActionLabel"
@@ -356,18 +344,6 @@ const showSkeleton = useDelayedLoading(() => props.loading)
               >
                 {{ secondaryActionLabel }}
               </MdButton>
-
-              <MdIconButton
-                v-if="showFavorite"
-                variant="tonal"
-                :selected="favorite"
-                :loading="favoriteLoading"
-                :aria-label="favoriteAriaLabel"
-                :tooltip="favoriteAriaLabel"
-                @click="emit('toggle-favorite')"
-              >
-                <LuHeart class="h-5 w-5" :class="favorite ? 'fill-current text-tertiary' : ''" />
-              </MdIconButton>
 
               <slot name="secondary-actions" />
 

@@ -12,7 +12,6 @@ import MovieDetailSection from '../components/detail/MovieDetailSection.vue'
 import TvShowDetailSection from '../components/detail/TvShowDetailSection.vue'
 import ShowMetadataModal from '../components/ShowMetadataModal.vue'
 import VideoMetadataModal from '../components/VideoMetadataModal.vue'
-import VideoShelfPickerDialog from '../components/VideoShelfPickerDialog.vue'
 import { useVideoI18n as useI18n } from '../i18n'
 import { onlineVideoApi } from '../onlineApi'
 import { useVideoStore } from '../store'
@@ -34,11 +33,9 @@ const movieDetail = ref<VideoDetailDto | null>(null)
 const selectedSeason = ref<string>('')
 const loading = ref(true)
 const errorMessage = ref<string | null>(null)
-const favoriteBusy = ref(false)
 
 const editShowOpen = ref(false)
 const editingVideo = ref<VideoSummaryDto | null>(null)
-const shelfPickerTarget = ref<{ id: string; title: string } | null>(null)
 const refreshingTrackedShow = ref(false)
 const cachingShow = ref(false)
 const cachingVideoIds = ref<Set<string>>(new Set())
@@ -115,25 +112,6 @@ function handleBack(): void {
     router,
     mode.value === 'show' ? libraryRoute('video', { view: 'shows' }) : libraryRoute('video'),
   )
-}
-
-async function handleToggleFavorite(): Promise<void> {
-  if (favoriteBusy.value) return
-  favoriteBusy.value = true
-  try {
-    if (mode.value === 'movie' && movieDetail.value) {
-      await videoStore.toggleVideoFavorite(movieDetail.value.video)
-    } else if (mode.value === 'show' && showDetail.value) {
-      await videoStore.toggleShowFavorite(showDetail.value.show)
-    }
-  } catch (err) {
-    snackbar.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    favoriteBusy.value = false
-  }
 }
 
 async function handleToggleVideoWatched(video: VideoSummaryDto): Promise<void> {
@@ -315,13 +293,10 @@ watch([itemId, isMovieQuery], () => {
       :detail="movieDetail"
       :loading="loading"
       :error="errorMessage"
-      :favorite-busy="favoriteBusy"
       :is-admin="authStore.isAdmin"
       :caching-video-ids="cachingVideoIds"
       @back="handleBack"
       @retry="loadItem"
-      @toggle-favorite="handleToggleFavorite"
-      @open-shelf-picker="shelfPickerTarget = $event"
       @cache-video="handleCacheTrackedVideo"
       @toggle-watched="handleToggleVideoWatched"
       @download-video="triggerVideoDownload"
@@ -337,7 +312,6 @@ watch([itemId, isMovieQuery], () => {
       :selected-season="selectedSeason"
       :loading="loading"
       :error="errorMessage"
-      :favorite-busy="favoriteBusy"
       :is-admin="authStore.isAdmin"
       :refreshing-tracked-show="refreshingTrackedShow"
       :caching-show="cachingShow"
@@ -345,8 +319,6 @@ watch([itemId, isMovieQuery], () => {
       @back="handleBack"
       @retry="loadItem"
       @update:selected-season="selectedSeason = $event"
-      @toggle-favorite="handleToggleFavorite"
-      @open-shelf-picker="shelfPickerTarget = $event"
       @refresh-tracked-show="handleRefreshTrackedShow"
       @cache-tracked-show="handleCacheTrackedShow"
       @cache-video="handleCacheTrackedVideo"
@@ -372,14 +344,6 @@ watch([itemId, isMovieQuery], () => {
       :video="editingVideo"
       @close="editingVideo = null"
       @saved="loadItem"
-    />
-
-    <VideoShelfPickerDialog
-      v-if="shelfPickerTarget"
-      :open="shelfPickerTarget !== null"
-      :video-id="shelfPickerTarget.id"
-      :video-title="shelfPickerTarget.title"
-      @close="shelfPickerTarget = null"
     />
   </div>
 </template>

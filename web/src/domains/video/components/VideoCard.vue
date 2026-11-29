@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCheck,
   LuDownload,
   LuFilm,
-  LuFolderMinus,
-  LuFolderPlus,
   LuPencil,
   LuPlay,
   LuTrash2,
@@ -23,17 +21,14 @@ import { api, buildPosterUrl, buildVideoDownloadUrl } from '../api'
 import { useVideoI18n as useI18n } from '../i18n'
 import { useVideoStore } from '../store'
 import type { VideoSummaryDto } from '../types'
-import VideoShelfPickerDialog from './VideoShelfPickerDialog.vue'
 
 const props = withDefaults(
   defineProps<{
     video: VideoSummaryDto
-    removableFromShelf?: boolean
     /** When true (e.g. Continue Watching), primary click jumps straight to playback. */
     preferPlay?: boolean
   }>(),
   {
-    removableFromShelf: false,
     preferPlay: false,
   },
 )
@@ -41,7 +36,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   edit: [video: VideoSummaryDto]
   deleted: [videoId: string]
-  removeFromShelf: [videoId: string]
   updated: [video: VideoSummaryDto]
 }>()
 
@@ -51,9 +45,6 @@ const authStore = useAuthStore()
 const videoStore = useVideoStore()
 const dialogStore = useDialogStore()
 const snackbar = useSnackbarStore()
-
-const favoriteBusy = ref(false)
-const shelfPickerOpen = ref(false)
 
 const progressPercent = computed<number | undefined>(() => {
   const p = props.video.progress
@@ -112,22 +103,6 @@ const cardVM = computed<MediaItemVM>(() => {
     playTo: playTarget,
   }
 })
-
-async function handleToggleFavorite(): Promise<void> {
-  if (favoriteBusy.value) return
-  favoriteBusy.value = true
-  try {
-    await videoStore.toggleVideoFavorite(props.video)
-    emit('updated', { ...props.video })
-  } catch (err) {
-    snackbar.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    favoriteBusy.value = false
-  }
-}
 
 async function handleToggleWatched(close: () => void): Promise<void> {
   close()
@@ -214,10 +189,6 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
     :fallback-icon="LuFilm"
     :duration-label="durationLabel"
     :prefer-play-route="preferPlay"
-    :show-favorite="true"
-    :favorite="video.is_favorite"
-    :favorite-loading="favoriteBusy"
-    @toggle-favorite="handleToggleFavorite"
   >
     <template #menu="{ close }">
       <MdMenuItem
@@ -242,15 +213,6 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
       />
 
       <MdMenuItem
-        :icon="LuFolderPlus"
-        :label="t('common.addToShelf')"
-        @select="
-          close();
-          shelfPickerOpen = true
-        "
-      />
-
-      <MdMenuItem
         v-if="authStore.isAdmin"
         :icon="LuPencil"
         :label="t('common.editMetadata')"
@@ -264,16 +226,6 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
         :icon="LuDownload"
         :label="t('common.download')"
         @select="handleDownload(close)"
-      />
-
-      <MdMenuItem
-        v-if="removableFromShelf"
-        :icon="LuFolderMinus"
-        :label="t('shelf.removeVideo')"
-        @select="
-          close();
-          emit('removeFromShelf', video.id)
-        "
       />
 
       <div
@@ -296,12 +248,4 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
       </div>
     </template>
   </MediaItemCard>
-
-  <VideoShelfPickerDialog
-    v-if="shelfPickerOpen"
-    :open="shelfPickerOpen"
-    :video-id="video.id"
-    :video-title="video.title"
-    @close="shelfPickerOpen = false"
-  />
 </template>

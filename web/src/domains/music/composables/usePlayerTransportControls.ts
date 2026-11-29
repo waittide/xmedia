@@ -4,21 +4,18 @@ import { api } from '../api'
 import { downloadQueueItem } from '../download'
 import { useMusicI18n } from '../i18n'
 import { usePlayerStore } from '../player'
-import { useMusicStore } from '../store'
 import type { TranscodeProfile } from '../types'
 
 export function usePlayerTransportControls() {
   const { t } = useMusicI18n()
   const snackbar = useSnackbarStore()
   const playerStore = usePlayerStore()
-  const musicStore = useMusicStore()
 
   const scrubPreviewSecs = ref<number | null>(null)
   const savingBookmark = ref(false)
   const downloadingCurrent = ref(false)
 
   const displayTimeSecs = computed(() => scrubPreviewSecs.value ?? playerStore.currentTimeSecs)
-  const isCurrentStarred = computed(() => Boolean(playerStore.currentLocalTrack?.starred_at))
 
   const playModeTitle = computed(() => {
     if (playerStore.playMode === 'loop_one') return t('player.modeLoopOne')
@@ -54,12 +51,6 @@ export function usePlayerTransportControls() {
     if (playerStore.currentLocalTrack) return true
     return playerStore.isCurrentOnline && onlineQualityOptions.value.length > 0
   })
-
-  async function handleToggleFavorite(): Promise<void> {
-    if (playerStore.currentLocalTrack) {
-      await musicStore.toggleTrackStar(playerStore.currentLocalTrack)
-    }
-  }
 
   async function saveCurrentBookmark(): Promise<void> {
     const tr = playerStore.currentLocalTrack
@@ -104,12 +95,10 @@ export function usePlayerTransportControls() {
     savingBookmark,
     downloadingCurrent,
     displayTimeSecs,
-    isCurrentStarred,
     playModeTitle,
     qualityOptions,
     onlineQualityOptions,
     hasQualityMenuItems,
-    handleToggleFavorite,
     saveCurrentBookmark,
     handleDownloadCurrent,
   }

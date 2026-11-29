@@ -95,7 +95,6 @@ const props = withDefaults(
     itemCoverStyle?: MediaItemCoverStyle
     /** Optional externally managed `useOnlineItemStates` (falls back to built-in lookup over `items`). */
     itemStates?: UseOnlineItemStatesReturn
-    showFavoriteOnCards?: boolean
     hasMore?: boolean
     loadingMore?: boolean
     isAdmin?: boolean
@@ -129,7 +128,6 @@ const props = withDefaults(
     itemAspect: undefined,
     itemCoverStyle: undefined,
     itemStates: undefined,
-    showFavoriteOnCards: true,
     hasMore: false,
     loadingMore: false,
     isAdmin: undefined,
@@ -150,7 +148,6 @@ const emit = defineEmits<{
   'retry-search': []
   'load-more': []
   'select-item': [item: MediaItemVM]
-  'toggle-favorite': [item: MediaItemVM]
   'update-filter': [key: string, value: unknown]
   'reset-filters': []
   'apply-filters': []
@@ -506,11 +503,6 @@ const resultsSummaryText = computed(() =>
 
 function formatSourceSearchError(err: OnlineSearchErrorItem): string {
   return t('onlineSearch.sourceError', { source: err.source_name, error: err.error })
-}
-
-function isItemFavorite(item: MediaItemVM): boolean {
-  if (item.ref.scope === 'local') return false
-  return resolvedItemStates.value.isFavorite(item.ref)
 }
 
 function itemKey(item: MediaItemVM, idx: number): string {
@@ -961,10 +953,7 @@ function handleKeywordClear(): void {
               :aspect="resolvedAspect"
               :cover-style="resolvedCoverStyle"
               :show-source-badge="true"
-              :show-favorite="showFavoriteOnCards && item.ref.scope !== 'local'"
-              :favorite="showFavoriteOnCards ? isItemFavorite(item) : undefined"
               @select="emit('select-item', $event)"
-              @toggle-favorite="emit('toggle-favorite', $event)"
             >
               <template v-if="$slots['card-menu']" #menu="{ close }">
                 <slot name="card-menu" :item="item" :close="close" />
@@ -1024,10 +1013,7 @@ function handleKeywordClear(): void {
               :aspect="resolvedAspect"
               :cover-style="resolvedCoverStyle"
               :show-source-badge="true"
-              :show-favorite="showFavoriteOnCards && item.ref.scope !== 'local'"
-              :favorite="showFavoriteOnCards ? isItemFavorite(item) : undefined"
               @select="emit('select-item', $event)"
-              @toggle-favorite="emit('toggle-favorite', $event)"
             >
               <template v-if="$slots['card-menu']" #menu="{ close }">
                 <slot name="card-menu" :item="item" :close="close" />
@@ -1063,10 +1049,7 @@ function handleKeywordClear(): void {
             :aspect="resolvedAspect"
             :cover-style="resolvedCoverStyle"
             :show-source-badge="true"
-            :show-favorite="showFavoriteOnCards && item.ref.scope !== 'local'"
-            :favorite="showFavoriteOnCards ? isItemFavorite(item) : undefined"
             @select="emit('select-item', $event)"
-            @toggle-favorite="emit('toggle-favorite', $event)"
           >
             <template v-if="$slots['card-menu']" #menu="{ close }">
               <slot name="card-menu" :item="item" :close="close" />

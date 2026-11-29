@@ -4,7 +4,6 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   LuBookOpen,
-  LuBookmark,
   LuCheckCheck,
   LuCloud,
   LuImage,
@@ -21,7 +20,6 @@ import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { withAuthUrl } from '@/domains/comic/api'
 import ChapterMetadataModal from '@/domains/comic/components/ChapterMetadataModal.vue'
 import ComicSeriesChaptersSection from '@/domains/comic/components/ComicSeriesChaptersSection.vue'
-import ComicSeriesShelvesDialog from '@/domains/comic/components/ComicSeriesShelvesDialog.vue'
 import SeriesMetadataModal from '@/domains/comic/components/SeriesMetadataModal.vue'
 import { useComicSeriesDetail } from '@/domains/comic/composables/useComicSeriesDetail'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
@@ -46,10 +44,6 @@ const {
   loadError,
   editSeriesOpen,
   editingChapter,
-  shelfModalOpen,
-  allShelves,
-  selectedShelfIds,
-  savingShelves,
   refreshingTrackedToc,
   cachingSeries,
   cachingChapterIds,
@@ -66,10 +60,6 @@ const {
   refreshPage,
   primaryReadAction,
   openChapter,
-  toggleFavorite,
-  openShelfDialog,
-  setShelfChecked,
-  saveShelvesSelection,
   onSeriesMetadataSaved,
   toggleChapterRead,
   handleMarkPreviousRead,
@@ -127,10 +117,6 @@ const {
       :primary-action-label="primaryActionLabel"
       :primary-action-icon="LuPlay"
       :primary-action-disabled="!detail || detail.chapters.length === 0"
-      :secondary-action-label="t('series.addToShelf')"
-      :secondary-action-icon="LuBookmark"
-      :show-favorite="Boolean(detail)"
-      :favorite="Boolean(detail?.is_favorite)"
       :description="detail?.series.summary || null"
       :tags="detailTags"
       :specs="detailSpecs"
@@ -139,8 +125,6 @@ const {
       :error="loadError"
       @back="handleBack"
       @primary-action="primaryReadAction"
-      @secondary-action="openShelfDialog"
-      @toggle-favorite="toggleFavorite"
       @retry="loadDetail"
     >
       <template v-if="detail && isTrackedSeries" #hero-meta>
@@ -279,16 +263,6 @@ const {
       :chapter="editingChapter"
       @close="editingChapter = null"
       @saved="loadDetail"
-    />
-
-    <ComicSeriesShelvesDialog
-      :open="shelfModalOpen"
-      :shelves="allShelves"
-      :selected-ids="selectedShelfIds"
-      :saving="savingShelves"
-      @close="shelfModalOpen = false"
-      @toggle-shelf="setShelfChecked"
-      @save="saveShelvesSelection"
     />
   </div>
 </template>

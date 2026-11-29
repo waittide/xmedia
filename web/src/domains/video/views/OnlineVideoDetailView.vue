@@ -405,7 +405,6 @@ watch(
       "
       :secondary-action-icon="LuLibrary"
       :secondary-action-disabled="trackingBusy"
-      :show-favorite="false"
       :description="displayDescription"
       :specs="detailSpecs"
       :specs-title="t('detail.castAndCrew')"

@@ -183,7 +183,6 @@ defineExpose({
     :item-states="browse.itemStates"
     item-aspect="poster"
     item-cover-style="book"
-    :show-favorite-on-cards="false"
     :has-more="browse.activeHasMore.value"
     :loading-more="browse.activeLoadingMore.value"
     :settings-to="{ path: '/comic/settings', query: { tab: 'sources' } }"

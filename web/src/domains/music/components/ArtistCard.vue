@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { LuHeart, LuMic } from 'vue-icons-plus/lu'
-import { MdIconButton, MediaCoverImage } from '@/components/ui'
-import { useSnackbarStore } from '@/stores/snackbar'
+import { LuMic } from 'vue-icons-plus/lu'
+import { MediaCoverImage } from '@/components/ui'
 import { buildCoverUrl } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
-import { useMusicStore } from '../store'
 import type { ArtistDto } from '../types'
 
 const props = defineProps<{
@@ -14,8 +12,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const musicStore = useMusicStore()
-const snackbarStore = useSnackbarStore()
 
 const coverSrc = computed(() =>
   props.artist.cover_key ? buildCoverUrl(props.artist.id, 280) : null,
@@ -24,19 +20,6 @@ const artistTo = computed(() => ({
   path: '/music/library',
   query: { artist: props.artist.id },
 }))
-
-async function onStar(ev: MouseEvent): Promise<void> {
-  ev.preventDefault()
-  ev.stopPropagation()
-  try {
-    await musicStore.toggleArtistStar(props.artist)
-  } catch (err) {
-    snackbarStore.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  }
-}
 </script>
 
 <template>
@@ -56,10 +39,10 @@ async function onStar(ev: MouseEvent): Promise<void> {
       />
     </div>
 
-    <div class="flex w-full items-center justify-center gap-1">
+    <div class="w-full min-w-0">
       <RouterLink
         :to="artistTo"
-        class="min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-corner-lg focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        class="block min-w-0 outline-none after:absolute after:inset-0 after:rounded-corner-lg focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
       >
         <h3 class="text-title-small truncate text-on-surface" :title="artist.name">
           {{ artist.name }}
@@ -69,19 +52,6 @@ async function onStar(ev: MouseEvent): Promise<void> {
           {{ t('common.tracksCount', { count: artist.track_count }) }}
         </p>
       </RouterLink>
-      <MdIconButton
-        size="sm"
-        variant="standard"
-        :selected="Boolean(artist.starred_at)"
-        :aria-label="artist.starred_at ? t('common.unfavorite') : t('common.favorite')"
-        class="relative z-20 shrink-0"
-        @click="onStar"
-      >
-        <LuHeart
-          class="h-4 w-4"
-          :class="artist.starred_at ? 'fill-error text-error' : ''"
-        />
-      </MdIconButton>
     </div>
   </article>
 </template>
