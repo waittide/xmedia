@@ -109,6 +109,17 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     return Array.from(set).sort((a, b) => a.localeCompare(b, locale.value))
   })
 
+  const groupCounts = computed<Record<string, number>>(() => {
+    const counts: Record<string, number> = {}
+    for (const s of localSources.value) {
+      const g = s.group_name.trim()
+      if (g) {
+        counts[g] = (counts[g] ?? 0) + 1
+      }
+    }
+    return counts
+  })
+
   watch(availableGroups, (groups) => {
     if (groupFilter.value !== '__all__' && !groups.includes(groupFilter.value)) {
       groupFilter.value = '__all__'
@@ -630,6 +641,7 @@ export function useOnlineSourceManager<S extends OnlineSourceSummaryDto>(
     menuPos,
     openMenuSource,
     availableGroups,
+    groupCounts,
     enabledCount,
     disabledCount,
     filteredSources,

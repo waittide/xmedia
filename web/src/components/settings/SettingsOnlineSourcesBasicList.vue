@@ -5,13 +5,13 @@ import {
   LuAlertCircle,
   LuCheckCircle2,
   LuGlobe,
-  LuKeyRound,
   LuLink2,
+  LuMoreVertical,
   LuPlus,
-  LuTrash2,
   LuUpload,
 } from 'vue-icons-plus/lu'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
+import OnlineSourceOverflowMenu from '@/components/online-sources/OnlineSourceOverflowMenu.vue'
 import {
   extractApiError,
   hasSourceAuthOrSettings,
@@ -23,7 +23,6 @@ import {
   MdCard,
   MdDialog,
   MdEmptyState,
-  MdIconButton,
   MdSwitch,
   MdTextField,
   RefreshButton,
@@ -39,6 +38,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: []
   enableAdvanced: []
+  edit: [source: OnlineSourceSummaryDto]
+  debug: [source: OnlineSourceSummaryDto]
 }>()
 
 const { t } = useI18n()
@@ -54,6 +55,36 @@ const urlFetchBlocked = ref(false)
 const busyIds = ref<Set<string>>(new Set())
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
+const openMenuSourceId = ref<string | null>(null)
+const menuPos = ref<{ top: number; left: number }>({ top: 0, left: 0 })
+
+const openMenuSource = computed<OnlineSourceSummaryDto | null>(
+  () => props.sources.find((s) => s.id === openMenuSourceId.value) ?? null,
+)
+const menuExportUrl = computed(() =>
+  openMenuSource.value ? props.adapter.exportSourceUrl(openMenuSource.value.id) : '',
+)
+
+function closeMenu(): void {
+  openMenuSourceId.value = null
+}
+
+function toggleSourceMenu(src: OnlineSourceSummaryDto, ev: MouseEvent): void {
+  if (openMenuSourceId.value === src.id) {
+    closeMenu()
+    return
+  }
+  const btn = ev.currentTarget as HTMLElement | null
+  if (!btn) return
+  const rect = btn.getBoundingClientRect()
+  const menuWidth = 176
+  const estimatedHeight = hasSourceAuthOrSettings(src) ? 260 : 220
+  const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12))
+  const fitsBelow = rect.bottom + 6 + estimatedHeight <= window.innerHeight - 12
+  const top = fitsBelow ? rect.bottom + 6 : Math.max(12, rect.top - estimatedHeight - 6)
+  menuPos.value = { top: Math.round(top), left: Math.round(left) }
+  openMenuSourceId.value = src.id
+}
 
 function handleSourceUpdated(updated: OnlineSourceSummaryDto): void {
   if (loginModalSource.value?.id === updated.id) {
@@ -75,41 +106,6 @@ function setBusy(id: string, busy: boolean): void {
   if (busy) next.add(id)
   else next.delete(id)
   busyIds.value = next
-}
-
-function formatHost(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl)
-    return parsed.host || rawUrl
-  } catch {
-    return rawUrl
-  }
-}
-
-function healthInfo(src: OnlineSourceSummaryDto): {
-  label: string
-  dotClass: string
-  pillClass: string
-} {
-  if (src.last_test_ok === true) {
-    return {
-      label: t('settings.sourceHealthOk'),
-      dotClass: 'bg-success',
-      pillClass: 'bg-success-container text-on-success-container',
-    }
-  }
-  if (src.last_test_ok === false) {
-    return {
-      label: t('settings.sourceHealthFailing'),
-      dotClass: 'bg-error',
-      pillClass: 'bg-error-container text-on-error-container',
-    }
-  }
-  return {
-    label: t('settings.sourceHealthUntested'),
-    dotClass: 'bg-outline',
-    pillClass: 'bg-surface-container-high text-on-surface-variant',
-  }
 }
 
 function openAddDialog(): void {
@@ -314,44 +310,14 @@ function switchToAdvanced(): void {
         v-for="src in sources"
         :key="src.id"
         data-source-row
-        class="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-surface-container"
+        class="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-surface-container"
         :class="src.enabled ? '' : 'opacity-65'"
       >
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-body-large truncate text-on-surface" :title="src.name">
-              {{ src.name }}
-            </span>
-            <span
-              v-if="src.version"
-              class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 font-mono text-on-primary-container"
-            >
-              v{{ src.version }}
-            </span>
-            <span
-              class="text-label-small inline-flex shrink-0 items-center gap-1.5 rounded-corner-full px-2 py-0.5"
-              :class="healthInfo(src).pillClass"
-              :title="src.last_test_msg || healthInfo(src).label"
-            >
-              <span class="h-1.5 w-1.5 rounded-corner-full" :class="healthInfo(src).dotClass" />
-              <span>{{ healthInfo(src).label }}</span>
-            </span>
-          </div>
-          <p class="text-body-small mt-0.5 truncate font-mono text-on-surface-variant">
-            {{ formatHost(src.source_url) }}
-          </p>
-        </div>
+        <span class="text-body-large min-w-0 flex-1 truncate text-on-surface" :title="src.name">
+          {{ src.name }}
+        </span>
 
         <div class="flex shrink-0 items-center gap-1.5">
-          <MdIconButton
-            v-if="hasSourceAuthOrSettings(src)"
-            size="sm"
-            :icon="LuKeyRound"
-            :disabled="isBusy(src.id)"
-            :tooltip="t('onlineSources.menu.login')"
-            :aria-label="t('onlineSources.menu.login')"
-            @click="loginModalSource = src"
-          />
           <MdSwitch
             :model-value="src.enabled"
             :disabled="isBusy(src.id)"
@@ -362,19 +328,46 @@ function switchToAdvanced(): void {
             "
             @update:model-value="handleToggleEnabled(src, $event)"
           />
-          <MdIconButton
-            size="sm"
-            :icon="LuTrash2"
-            :disabled="isBusy(src.id)"
-            :tooltip="t('common.delete')"
-            :aria-label="t('common.delete')"
-            class="hover:text-error"
-            @click="handleDelete(src)"
-          />
+          <button
+            type="button"
+            class="md-icon-btn md-icon-btn-sm md-state"
+            :aria-expanded="openMenuSourceId === src.id"
+            aria-haspopup="menu"
+            :title="t('onlineSources.card.moreAction')"
+            :aria-label="`${src.name} · ${t('onlineSources.card.moreAction')}`"
+            @click.stop="toggleSourceMenu(src, $event)"
+          >
+            <LuMoreVertical class="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </li>
     </ul>
   </MdCard>
+
+  <OnlineSourceOverflowMenu
+    :source="openMenuSource"
+    :pos="menuPos"
+    :export-url="menuExportUrl"
+    :allow-pin="false"
+    :allow-search="false"
+    @close="closeMenu"
+    @login="
+      closeMenu();
+      loginModalSource = $event
+    "
+    @edit="
+      closeMenu();
+      emit('edit', $event)
+    "
+    @debug="
+      closeMenu();
+      emit('debug', $event)
+    "
+    @delete="
+      closeMenu();
+      handleDelete($event)
+    "
+  />
 
   <OnlineSourceLoginModal
     :open="loginModalSource !== null"

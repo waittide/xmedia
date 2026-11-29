@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   LuBan,
+  LuCheck,
   LuCheckCircle2,
   LuChevronDown,
   LuClipboardPaste,
@@ -17,14 +18,17 @@ import {
   LuUpload,
   LuX,
 } from 'vue-icons-plus/lu'
-import { MdMenu, MdMenuItem } from '@/components/ui'
+import { MdButton, MdMenu, MdMenuItem, MdSheet } from '@/components/ui'
 
-defineProps<{
+const DESKTOP_INLINE_GROUP_LIMIT = 4
+
+const props = defineProps<{
   domainLabel: string
   searchQuery: string
   statusFilter: 'all' | 'enabled' | 'disabled'
   groupFilter: string
   availableGroups: string[]
+  groupCounts?: Record<string, number>
   totalCount: number
   enabledCount: number
   disabledCount: number
@@ -61,6 +65,41 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const importMenuOpen = ref(false)
+const groupSheetOpen = ref(false)
+const groupSearchQuery = ref('')
+
+watch(groupSheetOpen, (isOpen) => {
+  if (!isOpen) {
+    groupSearchQuery.value = ''
+  }
+})
+
+const desktopInlineGroups = computed(() => {
+  const head = props.availableGroups.slice(0, DESKTOP_INLINE_GROUP_LIMIT)
+  if (
+    props.groupFilter !== '__all__' &&
+    props.availableGroups.includes(props.groupFilter) &&
+    !head.includes(props.groupFilter)
+  ) {
+    return [...head.slice(0, Math.max(0, DESKTOP_INLINE_GROUP_LIMIT - 1)), props.groupFilter]
+  }
+  return head
+})
+
+const hiddenDesktopGroupCount = computed(() =>
+  Math.max(0, props.availableGroups.length - desktopInlineGroups.value.length),
+)
+
+const filteredSheetGroups = computed(() => {
+  const q = groupSearchQuery.value.trim().toLowerCase()
+  if (!q) return props.availableGroups
+  return props.availableGroups.filter((grp) => grp.toLowerCase().includes(q))
+})
+
+function selectGroupFromSheet(grp: string): void {
+  emit('update:groupFilter', grp)
+  groupSheetOpen.value = false
+}
 
 function openPasteImportBox(): void {
   importMenuOpen.value = false
@@ -79,10 +118,10 @@ function triggerRepoMarket(): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <!-- Top Toolbar: Search + Multi-select + Import Actions -->
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <div class="relative min-w-[13rem] flex-1 sm:max-w-xs">
+  <div class="flex flex-col gap-3">
+    <!-- Top Toolbar: Single-row Search + Multi-select + Import / Market -->
+    <div class="flex items-center justify-between gap-2">
+      <div class="relative min-w-0 flex-1 sm:max-w-xs">
         <LuSearch
           class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant"
           aria-hidden="true"
@@ -106,7 +145,7 @@ function triggerRepoMarket(): void {
         </button>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div class="flex shrink-0 items-center gap-1.5">
         <button
           v-if="totalCount > 0 && !selectionMode"
           type="button"
@@ -121,7 +160,7 @@ function triggerRepoMarket(): void {
         <button
           v-else-if="totalCount > 0"
           type="button"
-          class="md-btn md-btn-tonal md-state"
+          class="md-btn md-btn-tonal md-state px-4"
           @click="emit('toggle-selection-mode')"
         >
           <LuListChecks class="h-4 w-4" />
@@ -138,9 +177,9 @@ function triggerRepoMarket(): void {
           @change="emit('file-selected', $event)"
         />
 
-        <!-- Primary Import dropdown (MUST be first button matching /导入|import/i; hidden when import box is open) -->
+        <!-- Primary Import dropdown (MUST be first button matching /导入|import/i; hidden in selectionMode or when import box is open) -->
         <MdMenu
-          v-if="!showImportBox"
+          v-if="!showImportBox && !selectionMode"
           v-model:open="importMenuOpen"
           placement="bottom-end"
           :min-width="192"
@@ -150,7 +189,7 @@ function triggerRepoMarket(): void {
             <button
               type="button"
               v-bind="triggerAttrs"
-              class="md-btn md-btn-filled md-state"
+              class="md-btn md-btn-filled md-state px-3.5 sm:px-5"
               :title="t('onlineSources.toolbar.importJsonTitle', { domain: domainLabel })"
               @click="toggle"
             >
@@ -187,10 +226,22 @@ function triggerRepoMarket(): void {
           />
         </MdMenu>
 
+        <!-- Marketplace: icon button on narrow mobile, labeled tonal button on >=600px -->
         <button
           v-if="hasRepoMarket && !selectionMode"
           type="button"
-          class="md-btn md-btn-tonal md-state"
+          class="md-icon-btn md-state sm:hidden"
+          :title="t('onlineSources.toolbar.repoMarketBtn')"
+          :aria-label="t('onlineSources.toolbar.repoMarketBtn')"
+          @click="emit('open-repo-market')"
+        >
+          <LuStore class="h-[18px] w-[18px]" />
+        </button>
+
+        <button
+          v-if="hasRepoMarket && !selectionMode"
+          type="button"
+          class="md-btn md-btn-tonal md-state hidden sm:inline-flex"
           :title="t('onlineSources.toolbar.repoMarketTitle')"
           @click="emit('open-repo-market')"
         >
@@ -200,17 +251,17 @@ function triggerRepoMarket(): void {
       </div>
     </div>
 
-    <!-- Filter Chips (Status + Groups; hidden during selectionMode so bulk Enable/Disable buttons do not collide) -->
+    <!-- Single-Row Filter Strip (Status + Responsive Group Sheet Trigger) -->
     <div
       v-if="totalCount > 0 && !selectionMode"
       role="group"
       :aria-label="t('onlineSources.toolbar.searchPlaceholder', { domain: domainLabel })"
-      class="flex flex-wrap items-center gap-1.5"
+      class="scroll-x-strip flex items-center gap-1.5 py-0.5"
     >
       <button
         type="button"
         :aria-pressed="statusFilter === 'all' && groupFilter === '__all__'"
-        class="md-chip md-state"
+        class="md-chip md-state shrink-0"
         :class="
           statusFilter === 'all' && groupFilter === '__all__'
             ? 'md-chip-selected'
@@ -226,7 +277,7 @@ function triggerRepoMarket(): void {
       <button
         type="button"
         :aria-pressed="statusFilter === 'enabled'"
-        class="md-chip md-state"
+        class="md-chip md-state shrink-0"
         :class="
           statusFilter === 'enabled'
             ? 'md-chip-selected'
@@ -239,7 +290,7 @@ function triggerRepoMarket(): void {
       <button
         type="button"
         :aria-pressed="statusFilter === 'disabled'"
-        class="md-chip md-state"
+        class="md-chip md-state shrink-0"
         :class="
           statusFilter === 'disabled'
             ? 'md-chip-selected'
@@ -250,12 +301,36 @@ function triggerRepoMarket(): void {
         {{ t('onlineSources.toolbar.disabledCount', { count: disabledCount }) }}
       </button>
 
+      <!-- Mobile (<600px): Single Group Sheet Chip regardless of how many groups exist -->
       <button
-        v-for="grp in availableGroups"
+        v-if="availableGroups.length > 0"
+        type="button"
+        class="md-chip md-state max-w-44 shrink-0 sm:hidden"
+        :class="
+          groupFilter !== '__all__'
+            ? 'md-chip-selected'
+            : 'border-transparent bg-surface-container-low text-on-surface-variant hover:text-on-surface'
+        "
+        @click="groupSheetOpen = true"
+      >
+        <LuFolder class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span class="truncate">
+          {{
+            groupFilter === '__all__'
+              ? t('onlineSources.toolbar.groupFilterBtn', { count: availableGroups.length })
+              : groupFilter
+          }}
+        </span>
+        <LuChevronDown class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+      </button>
+
+      <!-- Desktop (>=600px): Up to 4 inline chips + overflow sheet button when >4 groups -->
+      <button
+        v-for="grp in desktopInlineGroups"
         :key="grp"
         type="button"
         :aria-pressed="groupFilter === grp"
-        class="md-chip md-state"
+        class="md-chip md-state hidden max-w-44 shrink-0 truncate sm:inline-flex"
         :class="
           groupFilter === grp
             ? 'md-chip-selected'
@@ -263,17 +338,121 @@ function triggerRepoMarket(): void {
         "
         @click="emit('update:groupFilter', groupFilter === grp ? '__all__' : grp)"
       >
-        {{ grp }}
+        <span class="truncate">{{ grp }}</span>
+      </button>
+
+      <button
+        v-if="hiddenDesktopGroupCount > 0"
+        type="button"
+        class="md-chip md-state hidden shrink-0 border-transparent bg-surface-container-low text-on-surface-variant hover:text-on-surface sm:inline-flex"
+        @click="groupSheetOpen = true"
+      >
+        <LuFolder class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{{ t('onlineSources.toolbar.moreGroupsBtn', { count: hiddenDesktopGroupCount }) }}</span>
+        <LuChevronDown class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
       </button>
     </div>
 
-    <!-- Multi-Select Bulk Action Bar -->
+    <!-- Group Picker Bottom Sheet / Dialog -->
+    <MdSheet
+      :open="groupSheetOpen"
+      :title="t('onlineSources.toolbar.groupSheetTitle')"
+      @close="groupSheetOpen = false"
+    >
+      <div class="flex flex-col gap-3">
+        <div v-if="availableGroups.length > 5" class="relative">
+          <LuSearch
+            class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant"
+            aria-hidden="true"
+          />
+          <input
+            v-model="groupSearchQuery"
+            type="text"
+            :placeholder="t('onlineSources.toolbar.groupSearchPlaceholder')"
+            :aria-label="t('onlineSources.toolbar.groupSearchPlaceholder')"
+            class="sm:text-body-small h-10 w-full rounded-corner-full bg-surface-container-high pr-9 pl-9 text-base text-on-surface placeholder:text-on-surface-variant caret-primary outline-none focus:ring-2 focus:ring-primary"
+          />
+          <button
+            v-if="groupSearchQuery"
+            type="button"
+            :aria-label="t('common.clear') || t('common.cancel')"
+            class="md-state md-touch-target absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-corner-full text-on-surface-variant hover:text-on-surface"
+            @click="groupSearchQuery = ''"
+          >
+            <LuX class="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div class="flex max-h-[52dvh] flex-col gap-1 overflow-y-auto pr-0.5">
+          <button
+            v-if="!groupSearchQuery.trim()"
+            type="button"
+            class="md-state flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-corner-md px-3.5 py-2.5 text-left transition-colors"
+            :class="
+              groupFilter === '__all__'
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface hover:bg-surface-container'
+            "
+            @click="selectGroupFromSheet('__all__')"
+          >
+            <span class="text-body-medium font-medium">
+              {{ t('onlineSources.toolbar.allGroups') }}
+            </span>
+            <div class="flex shrink-0 items-center gap-2">
+              <span class="text-label-small tabular-nums text-on-surface-variant">
+                {{ totalCount }}
+              </span>
+              <LuCheck v-if="groupFilter === '__all__'" class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </div>
+          </button>
+
+          <button
+            v-for="grp in filteredSheetGroups"
+            :key="`sheet-${grp}`"
+            type="button"
+            class="md-state flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-corner-md px-3.5 py-2.5 text-left transition-colors"
+            :class="
+              groupFilter === grp
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface hover:bg-surface-container'
+            "
+            @click="selectGroupFromSheet(grp)"
+          >
+            <span class="text-body-medium min-w-0 flex-1 truncate">{{ grp }}</span>
+            <div class="flex shrink-0 items-center gap-2">
+              <span
+                v-if="groupCounts && groupCounts[grp] !== undefined"
+                class="text-label-small tabular-nums text-on-surface-variant"
+              >
+                {{ groupCounts[grp] }}
+              </span>
+              <LuCheck v-if="groupFilter === grp" class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </div>
+          </button>
+
+          <p
+            v-if="filteredSheetGroups.length === 0"
+            class="text-body-small py-8 text-center text-on-surface-variant"
+          >
+            {{ t('onlineSources.toolbar.noMatchingGroups') }}
+          </p>
+        </div>
+      </div>
+
+      <template #footer>
+        <MdButton variant="text" @click="groupSheetOpen = false">
+          {{ t('common.close') }}
+        </MdButton>
+      </template>
+    </MdSheet>
+
+    <!-- Multi-Select Header Bar (Single-row on mobile; inline bulk actions on >=600px) -->
     <div
       v-if="selectionMode"
-      class="text-body-small flex flex-wrap items-center justify-between gap-2.5 rounded-corner-lg bg-secondary-container px-4 py-2.5 text-on-secondary-container"
+      class="text-body-small flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-secondary-container px-3.5 py-2 text-on-secondary-container"
     >
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="font-semibold">
+      <div class="flex min-w-0 flex-1 items-center justify-between gap-2 sm:justify-start">
+        <span class="truncate font-semibold tabular-nums">
           {{
             t('onlineSources.toolbar.selectedCount', {
               selected: selectedCount,
@@ -281,31 +460,33 @@ function triggerRepoMarket(): void {
             })
           }}
         </span>
-        <button
-          type="button"
-          class="md-btn md-btn-text md-state px-3 text-on-secondary-container"
-          @click="emit('toggle-select-all')"
-        >
-          {{
-            allFilteredSelected
-              ? t('onlineSources.toolbar.deselectAll')
-              : t('onlineSources.toolbar.selectAll')
-          }}
-        </button>
-        <button
-          type="button"
-          class="md-btn md-btn-text md-state px-3 text-on-secondary-container"
-          @click="emit('invert-select')"
-        >
-          {{ t('onlineSources.toolbar.invertSelect') }}
-        </button>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            class="md-state text-label-medium inline-flex h-8 cursor-pointer items-center rounded-corner-full px-2.5 text-on-secondary-container"
+            @click="emit('toggle-select-all')"
+          >
+            {{
+              allFilteredSelected
+                ? t('onlineSources.toolbar.deselectAll')
+                : t('onlineSources.toolbar.selectAll')
+            }}
+          </button>
+          <button
+            type="button"
+            class="md-state text-label-medium inline-flex h-8 cursor-pointer items-center rounded-corner-full px-2.5 text-on-secondary-container"
+            @click="emit('invert-select')"
+          >
+            {{ t('onlineSources.toolbar.invertSelect') }}
+          </button>
+        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div class="hidden items-center gap-1.5 sm:flex">
         <button
           type="button"
           :disabled="selectedCount === 0 || batchBusy"
-          class="md-btn md-state bg-surface-container-lowest px-4 text-on-surface disabled:opacity-45"
+          class="md-btn md-state h-9 bg-surface-container-lowest px-3.5 text-on-surface disabled:opacity-45"
           @click="emit('batch-enable', true)"
         >
           <LuCheckCircle2 class="h-4 w-4 text-success" />
@@ -315,7 +496,7 @@ function triggerRepoMarket(): void {
         <button
           type="button"
           :disabled="selectedCount === 0 || batchBusy"
-          class="md-btn md-state bg-surface-container-lowest px-4 text-on-surface disabled:opacity-45"
+          class="md-btn md-state h-9 bg-surface-container-lowest px-3.5 text-on-surface disabled:opacity-45"
           @click="emit('batch-enable', false)"
         >
           <LuBan class="h-4 w-4 text-on-surface-variant" />
@@ -325,7 +506,7 @@ function triggerRepoMarket(): void {
         <button
           type="button"
           :disabled="selectedCount === 0 || batchBusy"
-          class="md-btn md-state bg-surface-container-lowest px-4 text-on-surface disabled:opacity-45"
+          class="md-btn md-state h-9 bg-surface-container-lowest px-3.5 text-on-surface disabled:opacity-45"
           @click="emit('batch-set-group')"
         >
           <LuFolder class="h-4 w-4 text-primary" />
@@ -335,7 +516,7 @@ function triggerRepoMarket(): void {
         <button
           type="button"
           :disabled="selectedCount === 0 || batchBusy"
-          class="md-btn md-state bg-error-container px-4 text-on-error-container disabled:opacity-45"
+          class="md-btn md-state h-9 bg-error-container px-3.5 text-on-error-container disabled:opacity-45"
           @click="emit('batch-delete')"
         >
           <LuLoader2 v-if="batchBusy" class="h-4 w-4 animate-spin" />

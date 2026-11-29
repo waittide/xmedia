@@ -654,6 +654,12 @@ export default {
       repoMarketBtn: '插件市场',
       repoMarketOption: '从仓库安装 / 更新',
       repoMarketTitle: '浏览订阅的 index.min.json 插件源并一键安装或升级',
+      allGroups: '全部分组',
+      groupFilterBtn: '分组 ({count})',
+      moreGroupsBtn: '更多 (+{count})',
+      groupSheetTitle: '按分组筛选',
+      groupSearchPlaceholder: '搜索分组名称…',
+      noMatchingGroups: '没有匹配的分组',
     },
     market: {
       title: '插件仓库市场',
@@ -699,11 +705,12 @@ export default {
     menu: {
       pinTop: '置顶',
       pinBottom: '置底',
-      login: '登录 / 配置',
+      login: '登录',
+      edit: '编辑',
       search: '搜索',
-      debug: '调试测试',
+      debug: '调试',
       export: '导出 JSON',
-      exportJs: '导出 JS',
+      exportJs: '导出',
       delete: '删除',
     },
     messages: {

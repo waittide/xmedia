@@ -654,6 +654,12 @@ export default {
       repoMarketBtn: 'Marketplace',
       repoMarketOption: 'Install / Update from Repo',
       repoMarketTitle: 'Browse subscribed index.min.json repositories and one-click install or update',
+      allGroups: 'All Groups',
+      groupFilterBtn: 'Groups ({count})',
+      moreGroupsBtn: 'More (+{count})',
+      groupSheetTitle: 'Filter by Group',
+      groupSearchPlaceholder: 'Search groups…',
+      noMatchingGroups: 'No matching groups',
     },
     market: {
       title: 'Plugin Marketplace',
@@ -699,11 +705,12 @@ export default {
     menu: {
       pinTop: 'Pin to Top',
       pinBottom: 'Pin to Bottom',
-      login: 'Login / Settings',
+      login: 'Login',
+      edit: 'Edit',
       search: 'Search',
-      debug: 'Debug & Test',
+      debug: 'Debug',
       export: 'Export JSON',
-      exportJs: 'Export JS',
+      exportJs: 'Export',
       delete: 'Delete',
     },
     messages: {

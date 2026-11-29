@@ -1,6 +1,13 @@
 <script setup lang="ts" generic="S extends OnlineSourceSummaryDto">
 import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import {
+  LuBan,
+  LuCheckCircle2,
+  LuFolder,
+  LuLoader2,
+  LuTrash2,
+} from 'vue-icons-plus/lu'
 import OnlineSourceCard from './OnlineSourceCard.vue'
 import OnlineSourceLoginModal from './OnlineSourceLoginModal.vue'
 import OnlineSourceOverflowMenu from './OnlineSourceOverflowMenu.vue'
@@ -44,6 +51,7 @@ const {
   menuPos,
   openMenuSource,
   availableGroups,
+  groupCounts,
   enabledCount,
   disabledCount,
   filteredSources,
@@ -108,6 +116,7 @@ function closeDebugSheet(): void {
       :status-filter="statusFilter"
       :group-filter="groupFilter"
       :available-groups="availableGroups"
+      :group-counts="groupCounts"
       :total-count="localSources.length"
       :enabled-count="enabledCount"
       :disabled-count="disabledCount"
@@ -185,8 +194,6 @@ function closeDebugSheet(): void {
         :menu-open="openMenuSourceId === src.id"
         @toggle-select="toggleSelectItem(src.id, $event)"
         @toggle-enabled="handleToggleEnabled(src, $event)"
-        @login="handleOpenLogin(src)"
-        @edit="editSheetSource = src"
         @toggle-menu="toggleSourceMenu(src, $event)"
         @drag-start="handleDragStart(src, $event)"
         @drag-over="handleDragOver(src, $event)"
@@ -196,6 +203,57 @@ function closeDebugSheet(): void {
       />
     </div>
 
+    <!-- Mobile Sticky Selection Action Dock (<600px) -->
+    <div
+      v-if="selectionMode && filteredSources.length > 0"
+      class="sticky bottom-2 z-20 pt-1 sm:hidden"
+    >
+      <div
+        class="grid grid-cols-4 gap-1.5 rounded-corner-xl border border-outline-variant/60 bg-surface-container-high/95 p-1.5 shadow-elevation-2 backdrop-blur-md"
+      >
+        <button
+          type="button"
+          :disabled="selectedCount === 0 || batchBusy"
+          class="md-state text-label-medium flex h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-corner-lg bg-surface-container-lowest px-1 text-on-surface disabled:cursor-not-allowed disabled:opacity-45"
+          @click="handleBatchEnable(true)"
+        >
+          <LuCheckCircle2 class="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ t('onlineSources.toolbar.enableBtn') }}</span>
+        </button>
+
+        <button
+          type="button"
+          :disabled="selectedCount === 0 || batchBusy"
+          class="md-state text-label-medium flex h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-corner-lg bg-surface-container-lowest px-1 text-on-surface disabled:cursor-not-allowed disabled:opacity-45"
+          @click="handleBatchEnable(false)"
+        >
+          <LuBan class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ t('onlineSources.toolbar.disableBtn') }}</span>
+        </button>
+
+        <button
+          type="button"
+          :disabled="selectedCount === 0 || batchBusy"
+          class="md-state text-label-medium flex h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-corner-lg bg-surface-container-lowest px-1 text-on-surface disabled:cursor-not-allowed disabled:opacity-45"
+          @click="handleBatchSetGroup"
+        >
+          <LuFolder class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ t('onlineSources.toolbar.groupBtn') }}</span>
+        </button>
+
+        <button
+          type="button"
+          :disabled="selectedCount === 0 || batchBusy"
+          class="md-state text-label-medium flex h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-corner-lg bg-error-container px-1 text-on-error-container disabled:cursor-not-allowed disabled:opacity-45"
+          @click="handleBatchDelete"
+        >
+          <LuLoader2 v-if="batchBusy" class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          <LuTrash2 v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span class="max-w-full truncate">{{ t('onlineSources.toolbar.deleteBtn') }}</span>
+        </button>
+      </div>
+    </div>
+
     <OnlineSourceOverflowMenu
       :source="openMenuSource"
       :pos="menuPos"
@@ -203,6 +261,10 @@ function closeDebugSheet(): void {
       @close="closeMenu"
       @pin="handlePinSource"
       @login="handleOpenLogin"
+      @edit="
+        closeMenu();
+        editSheetSource = $event
+      "
       @search="handleSearchWithSource"
       @debug="handleOpenDebug"
       @delete="handleDeleteSource"

@@ -52,6 +52,8 @@ const authStore = useAuthStore()
 const appClientStore = useAppClientStore()
 
 const remoteSectionRef = ref<HTMLElement | null>(null)
+const basicEditSource = ref<OnlineSourceSummaryDto | null>(null)
+const basicDebugSource = ref<OnlineSourceSummaryDto | null>(null)
 const asyncEditSheetCache = new Map<MediaKind, Component>()
 const asyncDebugSheetCache = new Map<MediaKind, Component>()
 
@@ -198,13 +200,35 @@ watch(
     </div>
 
     <!-- Basic Mode (Progressive Disclosure Default) -->
-    <SettingsOnlineSourcesBasicList
-      v-else-if="!advanced"
-      :sources="sourcesByDomain[domain]"
-      :adapter="activeAdapter"
-      @refresh="refreshDomainSources(domain)"
-      @enable-advanced="emit('update:advanced', true)"
-    />
+    <template v-else-if="!advanced">
+      <SettingsOnlineSourcesBasicList
+        :sources="sourcesByDomain[domain]"
+        :adapter="activeAdapter"
+        @refresh="refreshDomainSources(domain)"
+        @enable-advanced="emit('update:advanced', true)"
+        @edit="basicEditSource = $event"
+        @debug="basicDebugSource = $event"
+      />
+      <component
+        :is="activeEditSheet"
+        :open="basicEditSource !== null"
+        :source="basicEditSource"
+        @close="basicEditSource = null"
+        @saved="refreshDomainSources(domain)"
+        @saved-and-debug="
+          basicEditSource = null;
+          basicDebugSource = $event;
+          refreshDomainSources(domain)
+        "
+      />
+      <component
+        :is="activeDebugSheet"
+        :open="basicDebugSource !== null"
+        :source="basicDebugSource"
+        @close="basicDebugSource = null"
+        @tested="refreshDomainSources(domain)"
+      />
+    </template>
 
     <!-- Advanced Mode: Full Rule Authoring / Debug / Paste JSON / Batch / Login Variables -->
     <OnlineSourceManagerPanel

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { LuGripVertical, LuKeyRound, LuMoreVertical, LuPencil } from 'vue-icons-plus/lu'
+import { LuGripVertical, LuMoreVertical } from 'vue-icons-plus/lu'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import MdSwitch from '@/components/ui/MdSwitch.vue'
-import { hasSourceAuthOrSettings, type OnlineSourceSummaryDto } from './types'
+import type { OnlineSourceSummaryDto } from './types'
 
 defineProps<{
   domainLabel: string
@@ -21,8 +21,6 @@ defineProps<{
 const emit = defineEmits<{
   'toggle-select': [shiftKey: boolean]
   'toggle-enabled': [enabled: boolean]
-  login: []
-  edit: []
   'toggle-menu': [ev: MouseEvent]
   'drag-start': [ev: DragEvent]
   'drag-over': [ev: DragEvent]
@@ -32,37 +30,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-function formatSourceHost(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl)
-    return u.host || rawUrl
-  } catch {
-    return rawUrl
-  }
-}
-
-function statusDotClass(src: OnlineSourceSummaryDto): string {
-  if (src.last_test_ok === true) return 'bg-success'
-  if (src.last_test_ok === false) return 'bg-error'
-  return 'bg-outline/55'
-}
-
-function statusDotTitle(src: OnlineSourceSummaryDto): string {
-  if (src.last_test_ok === true) {
-    return src.last_test_msg || t('onlineSources.card.testPassed')
-  }
-  if (src.last_test_ok === false) {
-    return src.last_test_msg || t('onlineSources.card.testFailed')
-  }
-  return t('onlineSources.card.notTested')
-}
 </script>
 
 <template>
   <div
     :draggable="canReorder"
-    class="relative flex flex-col gap-2.5 rounded-corner-lg px-4 py-3.5 transition-colors duration-150 ease-standard sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+    class="relative flex items-center justify-between gap-3 rounded-corner-lg px-4 py-3 transition-colors duration-150 ease-standard"
     :class="[
       selectionMode
         ? selected
@@ -94,7 +67,7 @@ function statusDotTitle(src: OnlineSourceSummaryDto): string {
       </div>
       <div
         v-else-if="totalCount > 1"
-        class="flex h-7 w-5 shrink-0 items-center justify-center rounded-corner-xs text-on-surface-variant transition-colors"
+        class="hidden h-7 w-5 shrink-0 items-center justify-center rounded-corner-xs text-on-surface-variant transition-colors sm:flex"
         :class="
           canReorder
             ? 'cursor-grab hover:text-on-surface active:cursor-grabbing'
@@ -109,71 +82,24 @@ function statusDotTitle(src: OnlineSourceSummaryDto): string {
         <LuGripVertical class="h-4 w-4" aria-hidden="true" />
       </div>
 
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            class="text-title-small min-w-0 truncate text-on-surface"
-            :title="source.name"
-          >
-            {{ source.name }}
-          </span>
-          <span
-            v-if="source.version"
-            class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 font-mono text-on-primary-container"
-          >
-            v{{ source.version }}
-          </span>
-          <span
-            v-if="source.group_name"
-            class="text-label-small max-w-full shrink-0 truncate rounded-corner-full bg-surface-container-highest px-2 py-0.5 text-on-surface-variant"
-          >
-            {{ source.group_name }}
-          </span>
-        </div>
-
-        <div class="mt-1.5 flex flex-wrap items-center gap-2">
-          <span
-            class="text-label-small inline-flex shrink-0 items-center gap-1.5 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
-            :title="statusDotTitle(source)"
-          >
-            <span
-              class="h-2 w-2 shrink-0 rounded-corner-full"
-              :class="statusDotClass(source)"
-              aria-hidden="true"
-            />
-            <span>{{ statusDotTitle(source) }}</span>
-          </span>
-          <span class="text-body-small truncate font-mono text-on-surface-variant">
-            {{ formatSourceHost(source.source_url) }}
-          </span>
-          <span
-            v-if="source.cookie_hosts.length > 0"
-            class="text-label-small shrink-0 text-on-surface-variant"
-          >
-            · Cookie({{ source.cookie_hosts.length }})
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="selectionMode" class="flex shrink-0 justify-end">
       <span
-        class="text-label-small rounded-corner-full px-2.5 py-0.5"
-        :class="
-          source.enabled
-            ? 'bg-success-container text-on-success-container'
-            : 'bg-surface-container-highest text-on-surface-variant'
-        "
+        class="text-body-large min-w-0 flex-1 truncate text-on-surface"
+        :title="source.name"
       >
-        {{
-          source.enabled
-            ? t('onlineSources.card.enabledBadge')
-            : t('onlineSources.card.disabledBadge')
-        }}
+        {{ source.name }}
       </span>
     </div>
 
-    <div v-else class="flex shrink-0 items-center justify-end gap-1.5 pl-7 sm:pl-0" @mousedown.stop>
+    <div v-if="selectionMode" class="flex shrink-0 items-center">
+      <MdSwitch
+        :model-value="source.enabled"
+        disabled
+        class="pointer-events-none"
+        :aria-label="source.name"
+      />
+    </div>
+
+    <div v-else class="flex shrink-0 items-center gap-1.5" @mousedown.stop>
       <MdSwitch
         :model-value="source.enabled"
         :disabled="busy"
@@ -191,27 +117,6 @@ function statusDotTitle(src: OnlineSourceSummaryDto): string {
         "
         @update:model-value="(val) => emit('toggle-enabled', val)"
       />
-
-      <button
-        v-if="hasSourceAuthOrSettings(source)"
-        type="button"
-        class="md-icon-btn md-icon-btn-sm md-state"
-        :title="t('onlineSources.menu.login')"
-        :aria-label="`${source.name} · ${t('onlineSources.menu.login')}`"
-        @click="emit('login')"
-      >
-        <LuKeyRound class="h-4 w-4" aria-hidden="true" />
-      </button>
-
-      <button
-        type="button"
-        class="md-icon-btn md-icon-btn-sm md-state"
-        :title="t('onlineSources.card.editAction', { domain: domainLabel })"
-        :aria-label="`${source.name} · ${t('onlineSources.card.editAction', { domain: domainLabel })}`"
-        @click="emit('edit')"
-      >
-        <LuPencil class="h-4 w-4" aria-hidden="true" />
-      </button>
 
       <button
         type="button"
