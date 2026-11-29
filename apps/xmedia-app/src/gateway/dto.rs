@@ -147,6 +147,18 @@ pub(super) struct SubsonicImportRequest {
     pub(super) filename: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub(super) struct JellyfinItemsQuery {
+    #[serde(default)]
+    pub(super) kind: Option<String>,
+    #[serde(default)]
+    pub(super) q: Option<String>,
+    #[serde(default)]
+    pub(super) limit: Option<u32>,
+    #[serde(default)]
+    pub(super) offset: Option<u32>,
+}
+
 pub(super) fn with_app_headers(mut res: Response) -> Response {
     res.headers_mut().insert(
         HeaderName::from_static(APP_HEADER_NAME),

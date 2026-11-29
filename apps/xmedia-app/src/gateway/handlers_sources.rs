@@ -430,6 +430,29 @@ pub(super) async fn test_remote_source(
                 error: res.error,
             }
         }
+        RemoteProtocol::Jellyfin => {
+            let res = state
+                .jellyfin
+                .test_jellyfin(&input.url, &username, &password, input.allow_insecure_tls)
+                .await;
+            let detail = if res.ok {
+                match (res.server_name.as_deref(), res.server_version.as_deref()) {
+                    (Some(name), Some(ver)) => Some(format!("Jellyfin {ver} · {name}")),
+                    (Some(name), None) => Some(format!("Jellyfin · {name}")),
+                    (None, Some(ver)) => Some(format!("Jellyfin {ver}")),
+                    (None, None) => Some("Jellyfin".to_string()),
+                }
+            } else {
+                None
+            };
+            TestRemoteSourceResponse {
+                ok: res.ok,
+                latency_ms: res.latency_ms,
+                protocol: RemoteProtocol::Jellyfin,
+                detail,
+                error: res.error,
+            }
+        }
     };
 
     if response.ok

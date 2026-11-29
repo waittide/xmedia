@@ -6,9 +6,9 @@ use axum::response::{IntoResponse, Response};
 
 use super::StandaloneGatewayState;
 use super::dto::{
-    OpdsBrowseQuery, OpdsImportRequest, OpdsProxyImageQuery, SubsonicAlbumsQuery,
-    SubsonicAlbumsResponse, SubsonicImportRequest, SubsonicSearchQuery, app_error,
-    load_source_with_protocol, mark_source_ok, remote_error_response, with_app_headers,
+    JellyfinItemsQuery, OpdsBrowseQuery, OpdsImportRequest, OpdsProxyImageQuery,
+    SubsonicAlbumsQuery, SubsonicAlbumsResponse, SubsonicImportRequest, SubsonicSearchQuery,
+    app_error, load_source_with_protocol, mark_source_ok, remote_error_response, with_app_headers,
 };
 use crate::remote_sources::RemoteProtocol;
 
@@ -224,5 +224,95 @@ pub(super) async fn subsonic_import_song(
     {
         Ok(result) => with_app_headers((StatusCode::CREATED, Json(result)).into_response()),
         Err(err) => remote_error_response("Subsonic", err),
+    }
+}
+
+pub(super) async fn jellyfin_list_items(
+    State(state): State<StandaloneGatewayState>,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<JellyfinItemsQuery>,
+) -> Response {
+    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+        Ok(s) => s,
+        Err(err) => return err.into_response(),
+    };
+
+    let limit = query.limit.unwrap_or(48);
+    let offset = query.offset.unwrap_or(0);
+    match state
+        .jellyfin
+        .list_items(
+            &source,
+            query.kind.as_deref(),
+            query.q.as_deref(),
+            limit,
+            offset,
+        )
+        .await
+    {
+        Ok(res) => {
+            mark_source_ok(&state, &id);
+            with_app_headers(Json(res).into_response())
+        }
+        Err(err) => remote_error_response("Jellyfin", err),
+    }
+}
+
+pub(super) async fn jellyfin_get_show(
+    State(state): State<StandaloneGatewayState>,
+    AxumPath((id, show_id)): AxumPath<(String, String)>,
+) -> Response {
+    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+        Ok(s) => s,
+        Err(err) => return err.into_response(),
+    };
+
+    match state.jellyfin.get_show(&source, &show_id).await {
+        Ok(detail) => {
+            mark_source_ok(&state, &id);
+            with_app_headers(Json(detail).into_response())
+        }
+        Err(err) => remote_error_response("Jellyfin", err),
+    }
+}
+
+pub(super) async fn jellyfin_proxy_image(
+    State(state): State<StandaloneGatewayState>,
+    AxumPath((id, item_id)): AxumPath<(String, String)>,
+) -> Response {
+    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+        Ok(s) => s,
+        Err(err) => return err.into_response(),
+    };
+
+    match state.jellyfin.proxy_image(&source, &item_id).await {
+        Ok(res) => res,
+        Err(err) => remote_error_response("Jellyfin", err),
+    }
+}
+
+pub(super) async fn jellyfin_proxy_stream(
+    State(state): State<StandaloneGatewayState>,
+    AxumPath((id, item_id)): AxumPath<(String, String)>,
+    method: axum::http::Method,
+    headers: HeaderMap,
+) -> Response {
+    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+        Ok(s) => s,
+        Err(err) => return err.into_response(),
+    };
+
+    match state
+        .jellyfin
+        .proxy_stream(
+            &source,
+            &item_id,
+            &headers,
+            method == axum::http::Method::HEAD,
+        )
+        .await
+    {
+        Ok(res) => res,
+        Err(err) => remote_error_response("Jellyfin", err),
     }
 }

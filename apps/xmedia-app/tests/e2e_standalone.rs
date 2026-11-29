@@ -27,6 +27,7 @@ use xmedia_app_lib::gateway::{
     MutatedRemoteSourceResponse, RemoteSourcesListResponse, SubsonicAlbumsResponse,
     TestRemoteSourceResponse, start_gateway, start_gateway_with_options,
 };
+use xmedia_app_lib::jellyfin_client::{JellyfinItemsResponseDto, JellyfinShowDetailDto};
 use xmedia_app_lib::opds_client::{OpdsFeedDto, RemoteImportResultDto};
 use xmedia_app_lib::remote_sources::RemoteProtocol;
 use xmedia_app_lib::subsonic_client::{SubsonicAlbumDetailDto, SubsonicSearchResultDto};
@@ -786,6 +787,311 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .await
         .unwrap();
     assert!(!cleared.source.has_password);
+
+    // 6. Standalone gateway must NOT expose open-protocol server endpoints locally,
+    //    while connecting cleanly as a Jellyfin client to remote servers.
+    for local_server_proto in [
+        "/opds/book/v1.2",
+        "/rest/ping.view",
+        "/jellyfin/System/Info/Public",
+    ] {
+        let disabled_resp = client
+            .get(format!("{}{local_server_proto}", gateway.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            disabled_resp.status(),
+            StatusCode::NOT_FOUND,
+            "standalone gateway must not serve {local_server_proto}"
+        );
+    }
+
+    let jf_url = format!("{}/jellyfin", remote.url);
+    let jf_bad_auth: TestRemoteSourceResponse = client
+        .post(format!("{}/_app/remote-sources/test", gateway.url))
+        .json(&json!({
+            "protocol": "jellyfin",
+            "url": jf_url,
+            "username": remote_user,
+            "password": "WrongPassword!",
+            "allow_insecure_tls": false
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!jf_bad_auth.ok);
+
+    let jf_probe: TestRemoteSourceResponse = client
+        .post(format!("{}/_app/remote-sources/test", gateway.url))
+        .json(&json!({
+            "protocol": "jellyfin",
+            "url": jf_url,
+            "username": remote_user,
+            "password": remote_pass,
+            "allow_insecure_tls": false
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(jf_probe.ok, "Jellyfin probe failed: {:?}", jf_probe);
+    assert_eq!(jf_probe.protocol, RemoteProtocol::Jellyfin);
+    assert!(
+        jf_probe
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("Jellyfin")
+    );
+
+    let created_jf: MutatedRemoteSourceResponse = client
+        .post(format!("{}/_app/remote-sources", gateway.url))
+        .json(&json!({
+            "name": "Home Jellyfin",
+            "protocol": "jellyfin",
+            "url": jf_url,
+            "username": remote_user,
+            "password": remote_pass,
+            "allow_insecure_tls": false
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let jf_id = created_jf.source.id.clone();
+
+    let jf_items: JellyfinItemsResponseDto = client
+        .get(format!("{}/_app/jellyfin/{jf_id}/items", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(jf_items.total, 0);
+
+    let jf_mismatch = client
+        .get(format!("{}/_app/jellyfin/{opds12_id}/items", gateway.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(jf_mismatch.status(), StatusCode::BAD_REQUEST);
+
+    // Mock Jellyfin upstream with Movie, Series, Episodes, PNG Poster, and HTTP 206 Range MP4 stream
+    let mock_mp4 = b"0000ftypisommockvideo0123456789ABCDEF".to_vec();
+    let mock_png: Vec<u8> = vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8,
+        0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let mock_jf_router = Router::new()
+        .route(
+            "/System/Info/Public",
+            get(|| async {
+                axum::Json(json!({
+                    "ServerName": "MockCinema",
+                    "Version": "10.9.11"
+                }))
+            }),
+        )
+        .route(
+            "/Users/AuthenticateByName",
+            axum::routing::post(|| async {
+                axum::Json(json!({
+                    "AccessToken": "jf-secret-tok-1",
+                    "User": { "Id": "uid-42" }
+                }))
+            }),
+        )
+        .route(
+            "/Users/uid-42/Items",
+            get(|| async {
+                axum::Json(json!({
+                    "TotalRecordCount": 2,
+                    "Items": [
+                        {
+                            "Id": "mov-1",
+                            "Name": "Interstellar",
+                            "Type": "Movie",
+                            "ProductionYear": 2014,
+                            "RunTimeTicks": 101_400_000_000u64,
+                            "ImageTags": { "Primary": "tag1" }
+                        },
+                        {
+                            "Id": "ser-1",
+                            "Name": "Andor",
+                            "Type": "Series",
+                            "ProductionYear": 2022,
+                            "RecursiveItemCount": 12,
+                            "ImageTags": { "Primary": "tag2" }
+                        }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/Users/uid-42/Items/ser-1",
+            get(|| async {
+                axum::Json(json!({
+                    "Id": "ser-1",
+                    "Name": "Andor",
+                    "Type": "Series",
+                    "ProductionYear": 2022,
+                    "RecursiveItemCount": 1
+                }))
+            }),
+        )
+        .route(
+            "/Shows/ser-1/Episodes",
+            get(|| async {
+                axum::Json(json!({
+                    "Items": [
+                        {
+                            "Id": "ep-101",
+                            "Name": "Kassa",
+                            "ParentIndexNumber": 1,
+                            "IndexNumber": 1,
+                            "RunTimeTicks": 24_000_000_000u64
+                        }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/Items/mov-1/Images/Primary",
+            get({
+                let png = mock_png.clone();
+                move || {
+                    let body = png.clone();
+                    async move { ([(CONTENT_TYPE, "image/png")], body) }
+                }
+            }),
+        )
+        .route(
+            "/Videos/mov-1/stream",
+            get({
+                let mp4 = mock_mp4.clone();
+                move |headers: axum::http::HeaderMap| {
+                    let data = mp4.clone();
+                    async move {
+                        if let Some(r) = headers.get(RANGE).and_then(|v| v.to_str().ok())
+                            && r == "bytes=0-7"
+                        {
+                            return (
+                                StatusCode::PARTIAL_CONTENT,
+                                [
+                                    (CONTENT_TYPE, "video/mp4".to_string()),
+                                    (ACCEPT_RANGES, "bytes".to_string()),
+                                    (CONTENT_RANGE, format!("bytes 0-7/{}", data.len())),
+                                ],
+                                data[0..8].to_vec(),
+                            )
+                                .into_response();
+                        }
+                        ([(CONTENT_TYPE, "video/mp4")], data).into_response()
+                    }
+                }
+            }),
+        );
+    let mock_jf_listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+        .await
+        .unwrap();
+    let mock_jf_addr = mock_jf_listener.local_addr().unwrap();
+    let (mock_jf_stop_tx, mock_jf_stop_rx) = oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let _ = axum::serve(mock_jf_listener, mock_jf_router)
+            .with_graceful_shutdown(async move {
+                let _ = mock_jf_stop_rx.await;
+            })
+            .await;
+    });
+
+    let mock_jf_created: MutatedRemoteSourceResponse = client
+        .post(format!("{}/_app/remote-sources", gateway.url))
+        .json(&json!({
+            "name": "MockCinema",
+            "protocol": "jellyfin",
+            "url": format!("http://127.0.0.1:{}", mock_jf_addr.port()),
+            "username": "alice",
+            "password": "secret",
+            "allow_insecure_tls": false
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mock_jf_id = mock_jf_created.source.id;
+
+    let mock_catalog: JellyfinItemsResponseDto = client
+        .get(format!("{}/_app/jellyfin/{mock_jf_id}/items", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mock_catalog.total, 2);
+    assert_eq!(mock_catalog.items[0].name, "Interstellar");
+    assert_eq!(mock_catalog.items[0].kind, "movie");
+    assert_eq!(mock_catalog.items[1].kind, "series");
+
+    let show_detail: JellyfinShowDetailDto = client
+        .get(format!(
+            "{}/_app/jellyfin/{mock_jf_id}/shows/ser-1",
+            gateway.url
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(show_detail.show.name, "Andor");
+    assert_eq!(show_detail.episodes.len(), 1);
+    assert_eq!(show_detail.episodes[0].name, "Kassa");
+
+    let poster_resp = client
+        .get(format!(
+            "{}/_app/jellyfin/{mock_jf_id}/image/mov-1",
+            gateway.url
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(poster_resp.status(), StatusCode::OK);
+    assert_eq!(
+        poster_resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/png")
+    );
+
+    let stream_resp = client
+        .get(format!(
+            "{}/_app/jellyfin/{mock_jf_id}/stream/mov-1",
+            gateway.url
+        ))
+        .header(RANGE, "bytes=0-7")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(stream_resp.bytes().await.unwrap().as_ref(), b"0000ftyp");
+
+    let _ = mock_jf_stop_tx.send(());
 
     gateway.shutdown().await;
 }

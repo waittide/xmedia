@@ -1,6 +1,7 @@
 pub mod app_icon;
 pub(crate) mod atomic_fs;
 pub mod gateway;
+pub mod jellyfin_client;
 pub mod local_engine;
 pub mod mobile_ui;
 pub mod opds_client;

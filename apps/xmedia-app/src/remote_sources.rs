@@ -27,6 +27,7 @@ const MARK_OK_THROTTLE_SECS: u64 = 60;
 pub enum RemoteProtocol {
     Opds,
     Subsonic,
+    Jellyfin,
 }
 
 impl RemoteProtocol {
@@ -34,6 +35,7 @@ impl RemoteProtocol {
         match self {
             Self::Opds => "opds",
             Self::Subsonic => "subsonic",
+            Self::Jellyfin => "jellyfin",
         }
     }
 }
@@ -598,6 +600,7 @@ pub fn default_source_name(protocol: RemoteProtocol, normalized_url: &str) -> St
     let label = match protocol {
         RemoteProtocol::Opds => "OPDS",
         RemoteProtocol::Subsonic => "Subsonic",
+        RemoteProtocol::Jellyfin => "Jellyfin",
     };
     if let Ok(parsed) = Url::parse(normalized_url)
         && let Some(host) = parsed.host_str()

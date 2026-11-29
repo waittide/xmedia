@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, Semaphore, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
+use crate::jellyfin_client::JellyfinClient;
 use crate::local_engine::LocalEngine;
 use crate::mobile_ui::MobileUiBridge;
 use crate::opds_client::OpdsClient;
@@ -46,6 +47,7 @@ pub struct StandaloneGatewayState {
     pub mobile_ui: MobileUiBridge,
     pub opds: OpdsClient,
     pub subsonic: SubsonicClient,
+    pub jellyfin: JellyfinClient,
     pub expected_port: u16,
     pub launch_token: Option<String>,
 }
@@ -101,11 +103,12 @@ impl StandaloneGatewayState {
             local_engine.temp_dir.clone(),
         );
         let subsonic = SubsonicClient::new(
-            secure,
-            insecure,
+            secure.clone(),
+            insecure.clone(),
             import_semaphore,
             local_engine.temp_dir.clone(),
         );
+        let jellyfin = JellyfinClient::new(secure, insecure);
         Ok(Self {
             local_engine,
             sources,
@@ -114,6 +117,7 @@ impl StandaloneGatewayState {
             mobile_ui,
             opds,
             subsonic,
+            jellyfin,
             expected_port,
             launch_token: launch_token.filter(|t| !t.trim().is_empty()),
         })
@@ -252,6 +256,22 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
         .route(
             "/_app/subsonic/{id}/import/{song_id}",
             post(handlers_media::subsonic_import_song),
+        )
+        .route(
+            "/_app/jellyfin/{id}/items",
+            get(handlers_media::jellyfin_list_items),
+        )
+        .route(
+            "/_app/jellyfin/{id}/shows/{show_id}",
+            get(handlers_media::jellyfin_get_show),
+        )
+        .route(
+            "/_app/jellyfin/{id}/image/{item_id}",
+            get(handlers_media::jellyfin_proxy_image),
+        )
+        .route(
+            "/_app/jellyfin/{id}/stream/{item_id}",
+            get(handlers_media::jellyfin_proxy_stream).head(handlers_media::jellyfin_proxy_stream),
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
