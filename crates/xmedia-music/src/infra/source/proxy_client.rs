@@ -164,8 +164,12 @@ async fn create_exclusive_temp_audio_file(
     } else {
         clean_ext
     };
+    let temp_dir = xmedia_core::http::resolve_temp_dir();
+    tokio::fs::create_dir_all(&temp_dir)
+        .await
+        .map_err(|e| DomainError::Storage(format!("创建临时音频缓存目录失败: {e}")))?;
     for _ in 0..8 {
-        let path = std::env::temp_dir().join(format!("xmedia-music-{}.{suffix}", Uuid::now_v7()));
+        let path = temp_dir.join(format!("xmedia-music-{}.{suffix}", Uuid::now_v7()));
         match open_exclusive_temp_file(&path).await {
             Ok(file) => return Ok((TempAudioFile::new(path), file)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

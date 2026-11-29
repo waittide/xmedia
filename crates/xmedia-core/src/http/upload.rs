@@ -79,8 +79,10 @@ pub fn prepare_temp_dir(dir: &Path) -> std::io::Result<PathBuf> {
                     .extension()
                     .and_then(|ext| ext.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"));
-                let is_scoped_temp =
-                    name_str.starts_with("xmedia_import_") || name_str.starts_with("xmedia-video-");
+                let is_scoped_temp = name_str.starts_with("xmedia_import_")
+                    || name_str.starts_with("xmedia-video-")
+                    || name_str.starts_with("xmedia-music-")
+                    || name_str.starts_with("xmedia-comic-");
                 if is_tmp_ext || is_scoped_temp {
                     let _ = std::fs::remove_file(path);
                 }
@@ -100,12 +102,12 @@ pub fn configure_temp_dir(dir: PathBuf) -> std::io::Result<PathBuf> {
     Ok(prepared)
 }
 
-/// Returns the configured application temporary directory if available and existing,
+/// Returns the configured application temporary directory if available (recreating it if needed),
 /// otherwise falls back to `std::env::temp_dir()`.
 pub fn resolve_temp_dir() -> PathBuf {
     if let Ok(guard) = CONFIGURED_TEMP_DIR.read()
         && let Some(ref dir) = *guard
-        && dir.is_dir()
+        && (dir.is_dir() || std::fs::create_dir_all(dir).is_ok())
     {
         return dir.clone();
     }

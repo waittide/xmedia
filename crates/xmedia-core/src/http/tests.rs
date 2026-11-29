@@ -71,15 +71,32 @@ fn prepare_and_configure_temp_dir_cleans_stale_tmp_only() {
     let tmp_sub = dir.path().join("tmp");
     std::fs::create_dir_all(&tmp_sub).unwrap();
     let stale = tmp_sub.join("leftover.tmp");
+    let stale_music = tmp_sub.join("xmedia-music-test.mp3");
+    let stale_comic = tmp_sub.join("xmedia-comic-test.cbz");
     let keep = tmp_sub.join("keep.txt");
     std::fs::write(&stale, b"stale").unwrap();
+    std::fs::write(&stale_music, b"stale").unwrap();
+    std::fs::write(&stale_comic, b"stale").unwrap();
     std::fs::write(&keep, b"keep").unwrap();
 
     let prepared = configure_temp_dir(tmp_sub.clone()).unwrap();
     assert_eq!(prepared, tmp_sub);
     assert!(!stale.exists(), "stale .tmp files should be removed");
+    assert!(
+        !stale_music.exists(),
+        "stale xmedia-music-* files should be removed"
+    );
+    assert!(
+        !stale_comic.exists(),
+        "stale xmedia-comic-* files should be removed"
+    );
     assert!(keep.exists(), "non-.tmp files should be preserved");
     assert_eq!(resolve_temp_dir(), tmp_sub);
+
+    // Removing the configured temp dir externally should be recovered by resolve_temp_dir()
+    std::fs::remove_dir_all(&tmp_sub).unwrap();
+    assert_eq!(resolve_temp_dir(), tmp_sub);
+    assert!(tmp_sub.is_dir());
 }
 
 #[cfg(feature = "server")]

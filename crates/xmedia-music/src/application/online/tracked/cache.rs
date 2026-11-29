@@ -411,13 +411,67 @@ impl MusicOnlineService {
         let timed = tokio::time::timeout(
             op_timeout,
             tokio::task::spawn_blocking(move || {
+                let started = std::time::Instant::now();
+                let remaining_budget = || op_timeout.saturating_sub(started.elapsed());
+                let mut state = prev_state;
+                let mut effective_ctx = ctx_for_stream;
+
+                if parsed.has_rule(MusicRuleKind::TrackDetail)
+                    && (effective_ctx
+                        .detail_url
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                        || !effective_ctx.track_id.trim().is_empty())
+                    && let Ok(detail_out) = engine.fetch_track_detail_sync_with_control(
+                        &parsed,
+                        state.clone(),
+                        &effective_ctx,
+                        remaining_budget(),
+                        cancel_worker.clone(),
+                    )
+                {
+                    state = detail_out.state;
+                    let detail = detail_out.data;
+                    let next = detail.to_context(effective_ctx.quality.clone());
+                    effective_ctx = MusicTrackContext {
+                        track_id: if next.track_id.trim().is_empty() {
+                            effective_ctx.track_id
+                        } else {
+                            next.track_id
+                        },
+                        title: if next.title.trim().is_empty() {
+                            effective_ctx.title
+                        } else {
+                            next.title
+                        },
+                        artist: if next.artist.trim().is_empty() {
+                            effective_ctx.artist
+                        } else {
+                            next.artist
+                        },
+                        album: next.album.or(effective_ctx.album),
+                        duration_secs: next.duration_secs.or(effective_ctx.duration_secs),
+                        cover_url: next.cover_url.or(effective_ctx.cover_url),
+                        cover_id: next.cover_id.or(effective_ctx.cover_id),
+                        url_id: next.url_id.or(effective_ctx.url_id),
+                        lyric_id: next.lyric_id.or(effective_ctx.lyric_id),
+                        play_url: next.play_url.or(effective_ctx.play_url),
+                        detail_url: next.detail_url.or(effective_ctx.detail_url),
+                        quality: next.quality.or(effective_ctx.quality),
+                    };
+                }
+
+                if cancel_worker.load(Ordering::Relaxed) {
+                    return Err("操作已取消".to_string());
+                }
+
                 engine
                     .resolve_stream_sync_with_control(
                         &parsed,
-                        prev_state,
-                        &ctx_for_stream,
+                        state,
+                        &effective_ctx,
                         quality_for_stream.as_deref(),
-                        op_timeout,
+                        remaining_budget(),
                         cancel_worker,
                     )
                     .map_err(|e| e.message)

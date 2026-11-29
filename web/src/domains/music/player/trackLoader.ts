@@ -172,13 +172,24 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         } catch (err) {
           if (seq !== loadSeq) return
           if (err instanceof DOMException && err.name === 'AbortError') return
-          if (!overrideProfile && err instanceof DOMException && err.name === 'NotSupportedError') {
+          if (
+            !overrideProfile &&
+            profile === 'raw' &&
+            err instanceof DOMException &&
+            err.name === 'NotSupportedError' &&
+            formatKey !== 'mp3' &&
+            (!track.online_tracking || track.online_tracking.cached)
+          ) {
             deps.fallbackFormats.value.add(formatKey)
             await loadAndPlayCurrent(startAtSecs, true, 'mp3320')
             return
           }
           const msg =
-            err instanceof Error && err.message ? err.message : deps.tMusic('player.playbackError')
+            err instanceof DOMException && err.name === 'NotSupportedError'
+              ? deps.tMusic('player.playbackError')
+              : err instanceof Error && err.message
+                ? err.message
+                : deps.tMusic('player.playbackError')
           deps.playbackError.value = msg
           deps.isPlaying.value = false
           useSnackbarStore().show({ message: msg, tone: 'error' })

@@ -447,8 +447,11 @@ struct TempCbzGuard {
 
 impl TempCbzGuard {
     fn create_exclusive() -> DomainResult<(Self, std::fs::File)> {
+        let temp_dir = xmedia_core::http::resolve_temp_dir();
+        std::fs::create_dir_all(&temp_dir)
+            .map_err(|e| DomainError::Storage(format!("创建临时 CBZ 缓存目录失败: {e}")))?;
         for _ in 0..8 {
-            let path = std::env::temp_dir().join(format!("xmedia-comic-{}.cbz", Uuid::now_v7()));
+            let path = temp_dir.join(format!("xmedia-comic-{}.cbz", Uuid::now_v7()));
             let mut opts = std::fs::OpenOptions::new();
             opts.read(true).write(true).create_new(true);
             #[cfg(unix)]
