@@ -137,7 +137,7 @@ export const router = createRouter({
         {
           path: 'book/explore',
           name: 'book-explore',
-          component: () => import('@/domains/book/views/CatalogView.vue'),
+          component: () => import('@/views/DomainExploreView.vue'),
           meta: { domain: 'book' as MediaKind },
         },
         {
@@ -191,7 +191,7 @@ export const router = createRouter({
         {
           path: 'comic/explore',
           name: 'comic-explore',
-          component: () => import('@/domains/comic/views/SeriesListView.vue'),
+          component: () => import('@/views/DomainExploreView.vue'),
           meta: { domain: 'comic' as MediaKind },
         },
         {
@@ -236,7 +236,7 @@ export const router = createRouter({
         {
           path: 'music/explore',
           name: 'music-explore',
-          component: () => import('@/domains/music/views/SongsView.vue'),
+          component: () => import('@/views/DomainExploreView.vue'),
           meta: { domain: 'music' as MediaKind },
         },
         {
@@ -289,7 +289,7 @@ export const router = createRouter({
         {
           path: 'video/explore',
           name: 'video-explore',
-          component: () => import('@/domains/video/views/CatalogView.vue'),
+          component: () => import('@/views/DomainExploreView.vue'),
           meta: { domain: 'video' as MediaKind },
         },
         {

@@ -4,15 +4,21 @@ import { LuDatabase, LuFolderPlus, LuLibrary, LuUserCheck } from 'vue-icons-plus
 import { MdButton, MdChip, MdSelect, type SelectOption } from '@/components/ui'
 import type { CoreLibraryDto } from '@/types/api'
 
-defineProps<{
-  libraries: readonly CoreLibraryDto[]
-  selectedLibraryId: string | null
-  isAdmin: boolean
-  userSelectOptions: readonly SelectOption[]
-  targetUserId: string
-  visibleUnboundCount: number
-  batchBusy: boolean
-}>()
+withDefaults(
+  defineProps<{
+    libraries: readonly CoreLibraryDto[]
+    selectedLibraryId: string | null
+    hideLibrarySelector?: boolean
+    isAdmin: boolean
+    userSelectOptions: readonly SelectOption[]
+    targetUserId: string
+    visibleUnboundCount: number
+    batchBusy: boolean
+  }>(),
+  {
+    hideLibrarySelector: false,
+  },
+)
 
 const emit = defineEmits<{
   'select-library': [id: string | null]
@@ -25,8 +31,12 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-2.5">
+  <div
+    v-if="!hideLibrarySelector || (isAdmin && userSelectOptions.length > 1) || selectedLibraryId || visibleUnboundCount > 0"
+    class="flex flex-wrap items-center justify-between gap-2.5"
+  >
     <div
+      v-if="!hideLibrarySelector"
       role="group"
       :aria-label="t('pool.allLibraries')"
       class="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"

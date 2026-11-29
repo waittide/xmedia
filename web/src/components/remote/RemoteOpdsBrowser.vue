@@ -29,10 +29,16 @@ import { useAppClientStore } from '@/stores/appServers'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useUploadStore } from '@/stores/uploads'
 
-const props = defineProps<{
-  selectedSourceId: string
-  active: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    selectedSourceId: string
+    active: boolean
+    hideSourceSelector?: boolean
+  }>(),
+  {
+    hideSourceSelector: false,
+  },
+)
 
 const emit = defineEmits<{
   'update:selectedSourceId': [id: string]
@@ -309,7 +315,7 @@ defineExpose({
     <div v-else class="space-y-4">
       <!-- OPDS Toolbar -->
       <div class="flex flex-wrap items-center gap-2.5 lg:flex-nowrap">
-        <div class="w-44 shrink-0 sm:w-52">
+        <div v-if="!hideSourceSelector" class="w-44 shrink-0 sm:w-52">
           <MdSelect
             :model-value="selectedSourceId"
             :options="opdsSourceOptions"

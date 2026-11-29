@@ -43,10 +43,16 @@ import { buildRemoteSongKey, usePlayerStore } from '../player'
 
 const ALBUM_PAGE_SIZE = 30
 
-const props = defineProps<{
-  keyword: string
-  selectedSourceId: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    keyword: string
+    selectedSourceId: string | null
+    hideSourceSelector?: boolean
+  }>(),
+  {
+    hideSourceSelector: false,
+  },
+)
 
 const emit = defineEmits<{
   'update:sourceId': [id: string | null]
@@ -285,7 +291,7 @@ defineExpose({
         <MdButton
           variant="tonal"
           :icon="LuSettings2"
-          :to="{ path: '/music/settings', query: { tab: 'sources', kind: 'remote' } }"
+          :to="{ path: '/music/settings/remote' }"
         >
           {{ t('common.manageSources') }}
         </MdButton>
@@ -295,7 +301,7 @@ defineExpose({
     <template v-else>
       <!-- Remote Source Chips + Sort Controls -->
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div v-if="!hideSourceSelector" class="flex flex-wrap items-center gap-1.5">
           <MdChip
             v-for="src in subsonicSources"
             :key="src.id"

@@ -25,10 +25,12 @@ const props = withDefaults(
     keyword: string
     initialSourceId?: string | null
     showSearchInput?: boolean
+    hideSourceSelector?: boolean
   }>(),
   {
     initialSourceId: null,
     showSearchInput: false,
+    hideSourceSelector: false,
   },
 )
 
@@ -190,6 +192,7 @@ defineExpose({
     domain="music"
     :keyword="browse.keyword.value"
     :show-search-input="showSearchInput"
+    :hide-source-selector="hideSourceSelector"
     :search-placeholder="t('online.searchPlaceholder')"
     :loading-init="browse.loadingInit.value"
     :sources-load-error="browse.sourcesLoadError.value"

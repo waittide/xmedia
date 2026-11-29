@@ -64,6 +64,8 @@ const props = withDefaults(
     keyword: string
     /** Set to `false` inside DomainLibraryTemplate to prevent duplicate search boxes. */
     showSearchInput?: boolean
+    /** Hide built-in source selector menu when hosted inside DomainExploreView's unified dropdown. */
+    hideSourceSelector?: boolean
     searchPlaceholder?: string
     loadingInit?: boolean
     sourcesLoadError?: string | null
@@ -104,6 +106,7 @@ const props = withDefaults(
   }>(),
   {
     showSearchInput: true,
+    hideSourceSelector: false,
     searchPlaceholder: '',
     loadingInit: false,
     sourcesLoadError: null,
@@ -318,7 +321,7 @@ const resolvedIsAdmin = computed(() =>
 )
 
 const resolvedSettingsTo = computed<RouteLocationRaw>(
-  () => props.settingsTo ?? { path: `/${props.domain}/settings`, query: { tab: 'sources' } },
+  () => props.settingsTo ?? { path: `/${props.domain}/settings/sources` },
 )
 
 const resolvedAspect = computed<MediaItemCardAspect>(() =>
@@ -526,11 +529,15 @@ function handleKeywordClear(): void {
 
     <!-- Single-Line Source Selector + Explore Category Strip + Filter Toggle -->
     <div
-      v-else-if="enabledSources.length > 0"
+      v-else-if="
+        enabledSources.length > 0 &&
+        (!hideSourceSelector || (showBrowseView && browseCategories.length > 0) || filtersSchema.length > 0)
+      "
       class="flex min-w-0 items-center gap-2"
     >
       <!-- Compact Source Scope Selector Menu (replaces multi-row source chip wall) -->
       <MdMenu
+        v-if="!hideSourceSelector"
         placement="bottom-start"
         :min-width="216"
         :max-width="300"
@@ -576,7 +583,7 @@ function handleKeywordClear(): void {
       </MdMenu>
 
       <span
-        v-if="showBrowseView && browseCategories.length > 0"
+        v-if="!hideSourceSelector && showBrowseView && browseCategories.length > 0"
         class="h-4 w-px shrink-0 bg-outline-variant/45"
         aria-hidden="true"
       />

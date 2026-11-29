@@ -31,14 +31,19 @@ const props = withDefaults(
   defineProps<{
     domain: MediaKind
     searchQuery?: string
+    libraryId?: string | null
+    hideLibrarySelector?: boolean
   }>(),
   {
     searchQuery: '',
+    libraryId: undefined,
+    hideLibrarySelector: false,
   },
 )
 
 const emit = defineEmits<{
   changed: []
+  'update:libraryId': [id: string | null]
 }>()
 
 const { t } = useI18n()
@@ -317,6 +322,7 @@ async function handleBindAllVisible(): Promise<void> {
 function selectLibrary(id: string | null): void {
   if (selectedLibraryId.value === id) return
   selectedLibraryId.value = id
+  emit('update:libraryId', id)
   page.value = 1
   void fetchPool()
 }
@@ -358,11 +364,30 @@ watch(
   },
 )
 
+watch(
+  () => props.libraryId,
+  (nextLib) => {
+    if (nextLib === undefined) return
+    if (selectedLibraryId.value !== nextLib) {
+      selectedLibraryId.value = nextLib
+      page.value = 1
+      void fetchPool()
+    }
+  },
+)
+
 onMounted(() => {
   void loadMeta()
+  if (props.libraryId !== undefined) {
+    selectedLibraryId.value = props.libraryId
+  }
   const snap = getPoolBrowseSnapshot(props.domain)
   const currentQ = props.searchQuery?.trim() ?? ''
-  if (snap && snap.searchQuery === currentQ) {
+  if (
+    snap &&
+    snap.searchQuery === currentQ &&
+    (props.libraryId === undefined || snap.selectedLibraryId === props.libraryId)
+  ) {
     selectedLibraryId.value = snap.selectedLibraryId
     page.value = snap.page
     total.value = snap.total
@@ -372,6 +397,10 @@ onMounted(() => {
   } else {
     void fetchPool()
   }
+})
+
+defineExpose({
+  refresh: () => Promise.allSettled([loadMeta(), fetchPool()]),
 })
 
 onBeforeUnmount(() => {
@@ -387,6 +416,7 @@ onBeforeUnmount(() => {
     <PoolControlsBar
       :libraries="libraries"
       :selected-library-id="selectedLibraryId"
+      :hide-library-selector="hideLibrarySelector"
       :is-admin="authStore.isAdmin"
       :user-select-options="userSelectOptions"
       :target-user-id="targetUserId"

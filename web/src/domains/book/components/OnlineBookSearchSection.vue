@@ -31,10 +31,12 @@ const props = withDefaults(
     keyword: string
     initialSourceId?: string | null
     showSearchInput?: boolean
+    hideSourceSelector?: boolean
   }>(),
   {
     initialSourceId: null,
     showSearchInput: false,
+    hideSourceSelector: false,
   },
 )
 
@@ -375,6 +377,7 @@ defineExpose({
       domain="book"
       :keyword="searchState.keyword.value"
       :show-search-input="showSearchInput"
+      :hide-source-selector="hideSourceSelector"
       :search-placeholder="t('online.searchPlaceholder')"
       :loading-init="searchState.loadingInit.value"
       :sources-load-error="searchState.sourcesLoadError.value"

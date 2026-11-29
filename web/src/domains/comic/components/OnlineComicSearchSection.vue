@@ -23,10 +23,12 @@ const props = withDefaults(
     keyword: string
     initialSourceId?: string | null
     showSearchInput?: boolean
+    hideSourceSelector?: boolean
   }>(),
   {
     initialSourceId: null,
     showSearchInput: false,
+    hideSourceSelector: false,
   },
 )
 
@@ -159,6 +161,7 @@ defineExpose({
     domain="comic"
     :keyword="browse.keyword.value"
     :show-search-input="showSearchInput"
+    :hide-source-selector="hideSourceSelector"
     :search-placeholder="t('online.searchPlaceholder')"
     :loading-init="browse.loadingInit.value"
     :sources-load-error="browse.sourcesLoadError.value"
@@ -185,7 +188,7 @@ defineExpose({
     item-cover-style="book"
     :has-more="browse.activeHasMore.value"
     :loading-more="browse.activeLoadingMore.value"
-    :settings-to="{ path: '/comic/settings', query: { tab: 'sources' } }"
+    :settings-to="{ path: '/comic/settings/sources' }"
     :idle-hint="t('online.exploreEmpty')"
     @update:keyword="browse.setKeyword($event)"
     @search-submit="browse.submitSearch()"
