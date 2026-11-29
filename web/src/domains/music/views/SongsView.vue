@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/components/domain'
-import { MdChip, MdIconButton } from '@/components/ui'
+import { computed, ref } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
+import { LuCompass, LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
+import { DomainLibraryTemplate, mediaGridClassFor } from '@/components/domain'
+import { MdButton, MdChip, MdIconButton } from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
 import LibraryArtistPanel from '../components/LibraryArtistPanel.vue'
 import MusicCatalogFilterSheet from '../components/MusicCatalogFilterSheet.vue'
-import OnlineMusicSearchSection from '../components/OnlineMusicSearchSection.vue'
-import RemoteSubsonicSection from '../components/RemoteSubsonicSection.vue'
 import TrackTable from '../components/TrackTable.vue'
 import {
   useMusicLibraryCatalog,
@@ -19,17 +18,13 @@ import { usePlayerStore } from '../player'
 import type { ArtistRoleFilter } from '../types'
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const playerStore = usePlayerStore()
 
-const onlineSearchRef = ref<InstanceType<typeof OnlineMusicSearchSection> | null>(null)
-const remoteSearchRef = ref<InstanceType<typeof RemoteSubsonicSection> | null>(null)
 const manualRefreshing = ref(false)
 
 const {
   musicStore,
-  sourceFilter,
-  activeScope,
-  activeSourceId,
   activeArtistId,
   isSubDetailView,
   activeView,
@@ -69,6 +64,15 @@ const {
   handleSearchInputUpdate,
   fetchLocalCatalog,
 } = useMusicLibraryCatalog()
+
+const hasToolbarChips = computed(
+  () =>
+    isLocalCatalogMode.value &&
+    (activeView.value !== 'items' ||
+      Boolean(selectedLibrary.value && activeLibraryName.value) ||
+      Boolean(selectedGenre.value) ||
+      Boolean(selectedTag.value)),
+)
 
 function handleViewChange(nextView: MusicViewMode): void {
   const patch: Record<string, string | null> = {
@@ -114,13 +118,8 @@ function resetAllFilters(): void {
 function handleSearchSubmit(val: string): void {
   clearDebounce()
   const trimmed = val.trim()
-  if (activeScope.value === 'online') {
+  if (trimmed !== committedQuery.value) {
     updateQuery({ q: trimmed || null }, true)
-    void onlineSearchRef.value?.submitSearch(trimmed)
-  } else if (trimmed !== committedQuery.value) {
-    updateQuery({ q: trimmed || null }, true)
-  } else if (activeScope.value === 'remote') {
-    remoteSearchRef.value?.reload()
   } else if (isLocalCatalogMode.value) {
     void fetchLocalCatalog()
   }
@@ -130,30 +129,12 @@ function handleSearchClear(): void {
   clearDebounce()
   searchInput.value = ''
   updateQuery({ q: null }, true)
-  if (activeScope.value === 'online') {
-    onlineSearchRef.value?.clearSearch()
-  }
-}
-
-function handleOnlineKeywordUpdate(kw: string): void {
-  searchInput.value = kw
-  if (kw.trim() !== committedQuery.value) {
-    updateQuery({ q: kw.trim() || null })
-  }
 }
 
 async function handleRefresh(): Promise<void> {
   if (manualRefreshing.value) return
   manualRefreshing.value = true
   try {
-    if (activeScope.value === 'online') {
-      await onlineSearchRef.value?.retryInit()
-      return
-    }
-    if (activeScope.value === 'remote') {
-      remoteSearchRef.value?.reload()
-      return
-    }
     await Promise.allSettled([musicStore.refreshSidebar(), fetchLocalCatalog()])
   } finally {
     manualRefreshing.value = false
@@ -165,20 +146,17 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
     tr.id === payload.trackId ? { ...tr, tags: payload.tags } : tr,
   )
 }
-
-function handlePoolChanged(): void {
-  musicStore.bumpCatalogVersion()
-  void musicStore.refreshSidebar()
-}
 </script>
 
 <template>
-  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
+  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="music"
       :title="pageTitle"
       :count="headerCount"
-      :show-scope-bar="true"
+      scope="local"
+      :sync-scope-url="false"
+      :show-scope-bar="false"
       :show-search="!isSubDetailView"
       :show-refresh="isLocalCatalogMode"
       :refreshing="manualRefreshing"
@@ -204,7 +182,7 @@ function handlePoolChanged(): void {
       @retry="fetchLocalCatalog"
       @refresh="handleRefresh"
     >
-      <template v-if="isLocalCatalogMode" #toolbar-chips>
+      <template v-if="hasToolbarChips" #toolbar-chips>
         <MdChip
           v-if="activeView !== 'items'"
           class="shrink-0"
@@ -291,35 +269,28 @@ function handlePoolChanged(): void {
         />
       </template>
 
+      <template v-if="isLocalCatalogMode" #empty-actions>
+        <MdButton
+          v-if="activeFilterCount > 0 || committedQuery"
+          variant="tonal"
+          @click="resetAllFilters"
+        >
+          {{ globalT('common.clearFilters') }}
+        </MdButton>
+        <MdButton
+          v-else
+          variant="tonal"
+          :icon="LuCompass"
+          to="/music/explore"
+        >
+          {{ globalT('nav.explore') }}
+        </MdButton>
+      </template>
+
       <LibraryArtistPanel
         v-if="activeArtistId"
         :artist-id="activeArtistId"
         @back="updateQuery({ artist: null, view: 'artists' }, true)"
-      />
-
-      <DomainPoolSection
-        v-else-if="activeScope === 'pool'"
-        domain="music"
-        :search-query="searchInput"
-        @changed="handlePoolChanged"
-      />
-
-      <OnlineMusicSearchSection
-        v-else-if="activeScope === 'online'"
-        ref="onlineSearchRef"
-        :keyword="committedQuery"
-        :initial-source-id="activeSourceId"
-        :show-search-input="false"
-        @update:keyword="handleOnlineKeywordUpdate"
-        @update:source-id="sourceFilter.setSource($event)"
-      />
-
-      <RemoteSubsonicSection
-        v-else-if="activeScope === 'remote'"
-        ref="remoteSearchRef"
-        :keyword="committedQuery"
-        :selected-source-id="activeSourceId"
-        @update:source-id="sourceFilter.setSource($event)"
       />
 
       <template v-else>

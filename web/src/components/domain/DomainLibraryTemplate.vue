@@ -85,7 +85,7 @@ const props = withDefaults(
     count: null,
     scope: undefined,
     syncScopeUrl: undefined,
-    showScopeBar: true,
+    showScopeBar: false,
     showRemoteScope: undefined,
     canUpload: undefined,
     showUpload: true,
@@ -404,71 +404,29 @@ defineExpose({
       </div>
     </header>
 
-    <!-- Single-Layer Native Scope Tabs + Optional Active Filter Chips / Online Search -->
+    <!-- Optional Native Scope Tabs / Online Search -->
     <div
-      v-if="showScopeBar || showSearch || $slots['toolbar-chips']"
-      class="flex flex-col gap-2.5"
+      v-if="showScopeBar || (showSearch && resolvedScope === 'online')"
+      class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-outline-variant/25"
     >
-      <div
-        v-if="showScopeBar || (showSearch && resolvedScope === 'online')"
-        class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-outline-variant/25"
-      >
-        <SourceScopeBar
-          v-if="showScopeBar"
-          mode="tabs"
-          class="w-full sm:w-auto sm:[&>[role=tablist]]:border-b-0"
-          :model-value="scope"
-          :domain="domain"
-          :sync-url="syncScopeUrl"
-          :show-remote="showRemoteScope"
-          @update:model-value="handleScopeUpdate"
-        />
+      <SourceScopeBar
+        v-if="showScopeBar"
+        mode="tabs"
+        class="w-full sm:w-auto sm:[&>[role=tablist]]:border-b-0"
+        :model-value="scope"
+        :domain="domain"
+        :sync-url="syncScopeUrl"
+        :show-remote="showRemoteScope"
+        @update:model-value="handleScopeUpdate"
+      />
 
-        <!-- Inline Capsule Search in Online Scope (>=600px always visible, <600px toggled via TopAppBar search icon) -->
-        <form
-          v-if="showSearch && resolvedScope === 'online'"
-          class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 sm:pb-1.5 md:w-72 lg:w-80"
-          :class="isSearchExpanded ? 'flex w-full' : 'hidden sm:block'"
-          @submit.prevent="handleSearchSubmit"
-          @keydown.esc="!searchQuery.trim() && isSearchExpanded ? closeSearch() : undefined"
-        >
-          <div class="min-w-0 flex-1">
-            <MdTextField
-              ref="searchFieldRef"
-              :model-value="searchQuery"
-              type="search"
-              size="sm"
-              clearable
-              :placeholder="resolvedSearchPlaceholder"
-              @update:model-value="emit('update:searchQuery', $event)"
-              @clear="handleSearchClear"
-            />
-          </div>
-          <MdIconButton
-            v-if="isSearchExpanded && !searchQuery.trim()"
-            class="shrink-0 sm:hidden"
-            size="sm"
-            :icon="LuX"
-            :aria-label="t('common.close')"
-            @click="closeSearch"
-          />
-        </form>
-      </div>
-
-      <!-- Active Filter / Non-Default View Chips (auto-hidden via empty:hidden when zero chips are active) -->
-      <div
-        v-if="$slots['toolbar-chips']"
-        class="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden empty:hidden"
-      >
-        <slot name="toolbar-chips" />
-      </div>
-
-      <!-- On-Demand Collapsible Search Bar for Personal / Remote Scopes -->
+      <!-- Inline Capsule Search in Online Scope (>=600px always visible, <600px toggled via TopAppBar search icon) -->
       <form
-        v-if="showSearch && resolvedScope !== 'online' && isSearchExpanded"
-        class="flex items-center gap-1.5 sm:max-w-md"
+        v-if="showSearch && resolvedScope === 'online'"
+        class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 sm:pb-1.5 md:w-72 lg:w-80"
+        :class="isSearchExpanded ? 'flex w-full' : 'hidden sm:block'"
         @submit.prevent="handleSearchSubmit"
-        @keydown.esc="!searchQuery.trim() ? closeSearch() : undefined"
+        @keydown.esc="!searchQuery.trim() && isSearchExpanded ? closeSearch() : undefined"
       >
         <div class="min-w-0 flex-1">
           <MdTextField
@@ -483,8 +441,8 @@ defineExpose({
           />
         </div>
         <MdIconButton
-          v-if="!searchQuery.trim()"
-          class="shrink-0"
+          v-if="isSearchExpanded && !searchQuery.trim()"
+          class="shrink-0 sm:hidden"
           size="sm"
           :icon="LuX"
           :aria-label="t('common.close')"
@@ -492,6 +450,43 @@ defineExpose({
         />
       </form>
     </div>
+
+    <!-- Active Filter / Non-Default View Chips (auto-hidden via empty:hidden when zero chips are active) -->
+    <div
+      v-if="$slots['toolbar-chips']"
+      class="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden empty:hidden"
+    >
+      <slot name="toolbar-chips" />
+    </div>
+
+    <!-- On-Demand Collapsible Search Bar for Personal Scope -->
+    <form
+      v-if="showSearch && resolvedScope !== 'online' && isSearchExpanded"
+      class="flex items-center gap-1.5 sm:max-w-md"
+      @submit.prevent="handleSearchSubmit"
+      @keydown.esc="!searchQuery.trim() ? closeSearch() : undefined"
+    >
+      <div class="min-w-0 flex-1">
+        <MdTextField
+          ref="searchFieldRef"
+          :model-value="searchQuery"
+          type="search"
+          size="sm"
+          clearable
+          :placeholder="resolvedSearchPlaceholder"
+          @update:model-value="emit('update:searchQuery', $event)"
+          @clear="handleSearchClear"
+        />
+      </div>
+      <MdIconButton
+        v-if="!searchQuery.trim()"
+        class="shrink-0"
+        size="sm"
+        :icon="LuX"
+        :aria-label="t('common.close')"
+        @click="closeSearch"
+      />
+    </form>
 
     <!-- Optional contextual selection bar / subheader (e.g. collection or artist header) -->
     <slot name="selection-bar" />

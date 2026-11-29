@@ -1,45 +1,31 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookOpen,
-  LuSettings2,
+  LuCompass,
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
 import {
   DomainLibraryTemplate,
-  DomainPoolSection,
   MediaItemCard,
   mediaGridClassFor,
 } from '@/components/domain'
-import RemoteOpdsBrowser from '@/components/remote/RemoteOpdsBrowser.vue'
 import {
   MdButton,
   MdChip,
-  MdEmptyState,
   MdMenuItem,
 } from '@/components/ui'
 import ComicCatalogFilterSheet from '@/domains/comic/components/catalog/ComicCatalogFilterSheet.vue'
-import OnlineComicSearchSection from '@/domains/comic/components/OnlineComicSearchSection.vue'
 import { useComicLibraryCatalog } from '@/domains/comic/composables/useComicLibraryCatalog'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
-import { useAppClientStore } from '@/stores/appServers'
-import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
-const authStore = useAuthStore()
-const appClientStore = useAppClientStore()
-
-const onlineSearchRef = ref<InstanceType<typeof OnlineComicSearchSection> | null>(null)
 
 const {
-  scope,
-  activeSourceId,
-  showRemoteScope,
   activeView,
-  queryFromRoute,
   searchInput,
   libraryId,
   statusFilter,
@@ -48,12 +34,8 @@ const {
   sortOrder,
   isLocalItemsView,
   isTaxonomyView,
-  isPoolBrowseView,
-  isOnlineBrowseView,
-  isRemoteBrowseView,
   seriesList,
   manualRefreshing,
-  selectedRemoteSourceId,
   filterSheetOpen,
   viewOptions,
   activeFilterCount,
@@ -67,53 +49,38 @@ const {
   templateEmpty,
   templateEmptyTitle,
   updateQuery,
-  handleScopeChange,
   handleViewChange,
   selectTaxonomyValue,
   handleSearchSubmit,
   handleSearchClear,
-  handleOnlineKeywordSync,
-  handleOnlineSourceSync,
   removeFilterChip,
   resetLocalFilters,
   refreshActiveView,
   handleUnbindLocalSeries,
-  handlePoolChanged,
-  onRemoteSourceSelect,
-  goRemoteSettings,
 } = useComicLibraryCatalog({
-  submitOnlineSearch: (q) => {
-    void onlineSearchRef.value?.submitSearch(q)
-  },
-  clearOnlineSearch: () => {
-    onlineSearchRef.value?.clearSearch()
-  },
-  refreshOnlineSearch: async () => {
-    await onlineSearchRef.value?.refresh()
-  },
+  submitOnlineSearch: () => {},
+  clearOnlineSearch: () => {},
+  refreshOnlineSearch: async () => {},
 })
+
+const hasToolbarChips = computed(
+  () => activeView.value !== 'items' || activeFilterChips.value.length > 0,
+)
 </script>
 
 <template>
-  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
+  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="comic"
       :title="headerTitle"
       :count="headerCount"
-      :scope="scope"
+      scope="local"
       :sync-scope-url="false"
-      :show-scope-bar="true"
-      :show-remote-scope="showRemoteScope"
+      :show-scope-bar="false"
       :search-query="searchInput"
-      :search-placeholder="
-        isOnlineBrowseView
-          ? t('online.searchPlaceholder')
-          : isPoolBrowseView
-            ? globalT('pool.searchPlaceholder', { domain: globalT('app.domains.comic') })
-            : globalT('common.searchComic')
-      "
-      :show-search="!isRemoteBrowseView"
-      :show-refresh="scope === 'local'"
+      :search-placeholder="globalT('common.searchComic')"
+      show-search
+      show-refresh
       :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
@@ -123,7 +90,6 @@ const {
       :filter-sheet-open="filterSheetOpen"
       :filter-sheet-title="t('library.filterSheetTitle')"
       :active-filter-count="activeFilterCount"
-      @scope-change="handleScopeChange"
       @update:search-query="searchInput = $event"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
@@ -132,7 +98,7 @@ const {
       @retry="refreshActiveView"
       @refresh="refreshActiveView"
     >
-      <template v-if="scope === 'local'" #toolbar-chips>
+      <template v-if="hasToolbarChips" #toolbar-chips>
         <MdChip
           v-if="activeView !== 'items'"
           class="shrink-0"
@@ -167,7 +133,7 @@ const {
         </MdButton>
       </template>
 
-      <template v-if="scope === 'local'" #filter-sheet>
+      <template #filter-sheet>
         <ComicCatalogFilterSheet
           :active-view="activeView"
           :view-options="viewOptions"
@@ -181,53 +147,27 @@ const {
         />
       </template>
 
-      <template v-if="isLocalItemsView && activeFilterChips.length > 0" #empty-actions>
-        <MdButton variant="tonal" :icon="LuX" @click="resetLocalFilters">
+      <template v-if="isLocalItemsView" #empty-actions>
+        <MdButton
+          v-if="activeFilterChips.length > 0"
+          variant="tonal"
+          :icon="LuX"
+          @click="resetLocalFilters"
+        >
           {{ t('series.clearFilters') }}
+        </MdButton>
+        <MdButton
+          v-else
+          variant="tonal"
+          :icon="LuCompass"
+          to="/comic/explore"
+        >
+          {{ globalT('nav.explore') }}
         </MdButton>
       </template>
 
-      <DomainPoolSection
-        v-if="isPoolBrowseView"
-        domain="comic"
-        :search-query="searchInput"
-        @changed="handlePoolChanged"
-      />
-
-      <OnlineComicSearchSection
-        v-else-if="isOnlineBrowseView"
-        ref="onlineSearchRef"
-        :keyword="queryFromRoute"
-        :initial-source-id="activeSourceId"
-        :show-search-input="false"
-        @update:keyword="handleOnlineKeywordSync"
-        @update:source-id="handleOnlineSourceSync"
-      />
-
-      <template v-else-if="isRemoteBrowseView">
-        <RemoteOpdsBrowser
-          v-if="appClientStore.isStandaloneApp"
-          :selected-source-id="selectedRemoteSourceId"
-          :active="true"
-          @update:selected-source-id="onRemoteSourceSelect"
-          @add-source="goRemoteSettings"
-        />
-        <MdEmptyState
-          v-else
-          :icon="LuSettings2"
-          :title="t('library.remoteEmptyTitle')"
-          :description="t('library.remoteEmptyDesc')"
-        >
-          <template v-if="authStore.isAdmin" #action>
-            <MdButton variant="tonal" :icon="LuSettings2" @click="goRemoteSettings">
-              {{ t('library.remoteManageBtn') }}
-            </MdButton>
-          </template>
-        </MdEmptyState>
-      </template>
-
       <div
-        v-else-if="isTaxonomyView"
+        v-if="isTaxonomyView"
         class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
       >
         <button

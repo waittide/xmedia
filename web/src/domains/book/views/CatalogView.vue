@@ -1,20 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
+  LuCompass,
   LuTag,
   LuUpload,
   LuUser,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
-import RemoteOpdsBrowser from '@/components/remote/RemoteOpdsBrowser.vue'
+import { DomainLibraryTemplate } from '@/components/domain'
 import {
   MdButton,
   MdChip,
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
-import OnlineBookSearchSection from '@/domains/book/components/OnlineBookSearchSection.vue'
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { useCatalogStore } from '@/domains/book/store'
@@ -26,21 +25,12 @@ const authStore = useAuthStore()
 const catalogStore = useCatalogStore()
 
 const templateRef = ref<InstanceType<typeof DomainLibraryTemplate> | null>(null)
-const onlineSearchRef = ref<InstanceType<typeof OnlineBookSearchSection> | null>(null)
 
 const {
-  sourceFilter,
-  activeScope,
-  onlineSourceId,
   activeView,
   searchInput,
   filterSheetOpen,
   manualRefreshing,
-  isLocalScope,
-  isPoolScope,
-  isOnlineScope,
-  isRemoteScope,
-  selectedRemoteSourceId,
   viewModeOptions,
   isShowingBooksGrid,
   activeFilterCount,
@@ -54,14 +44,9 @@ const {
   emptyTitle,
   emptyDescription,
   resolveLibraryName,
-  handleScopeChange,
   handleViewChange,
   handleSearchSubmit,
   handleSearchClear,
-  handleOnlineKeywordSync,
-  handleOnlineSourceSync,
-  handleRemoteSourceChange,
-  goRemoteSettings,
   triggerRefetch,
   handlePageChange,
   handleResetFilters,
@@ -72,16 +57,20 @@ const {
   removeAuthorChip,
   removeTagChip,
   handleCardMutated,
-  handlePoolChanged,
   handleRefresh,
 } = useBookLibraryCatalog({
-  submitOnlineSearch: (q) => {
-    void onlineSearchRef.value?.submitSearch(q)
-  },
-  clearOnlineSearch: () => {
-    onlineSearchRef.value?.clearSearch()
-  },
+  submitOnlineSearch: () => {},
+  clearOnlineSearch: () => {},
 })
+
+const hasToolbarChips = computed(
+  () =>
+    activeView.value !== 'items' ||
+    catalogStore.filterFormats.length > 0 ||
+    catalogStore.filterLibraryIds.length > 0 ||
+    catalogStore.filterAuthors.length > 0 ||
+    catalogStore.filterTags.length > 0,
+)
 
 function triggerUpload(): void {
   templateRef.value?.triggerUpload()
@@ -89,26 +78,18 @@ function triggerUpload(): void {
 </script>
 
 <template>
-  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
+  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       ref="templateRef"
       domain="book"
       :title="t('catalog.title')"
       :count="headerCount"
-      :scope="activeScope"
+      scope="local"
       :sync-scope-url="false"
-      :show-scope-bar="true"
-      :show-remote-scope="sourceFilter.hasRemoteSources.value || isRemoteScope"
+      :show-scope-bar="false"
       :search-query="searchInput"
-      :search-placeholder="
-        isOnlineScope
-          ? t('online.searchPlaceholder')
-          : isPoolScope
-            ? globalT('pool.searchPlaceholder', { domain: globalT('app.domains.book') })
-            : undefined
-      "
-      :show-search="!isRemoteScope"
-      :show-refresh="isLocalScope"
+      show-search
+      show-refresh
       :refreshing="manualRefreshing"
       :loading="templateLoading"
       skeleton-aspect="poster"
@@ -122,7 +103,6 @@ function triggerUpload(): void {
       :total-pages="isShowingBooksGrid ? totalPages : null"
       v-model:filter-sheet-open="filterSheetOpen"
       :active-filter-count="activeFilterCount"
-      @scope-change="handleScopeChange"
       @update:search-query="searchInput = $event"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
@@ -131,7 +111,7 @@ function triggerUpload(): void {
       @refresh="handleRefresh"
       @reset-filters="handleResetFilters"
     >
-      <template v-if="isLocalScope" #toolbar-chips>
+      <template v-if="hasToolbarChips" #toolbar-chips>
         <MdChip
           v-if="activeView !== 'items'"
           class="shrink-0"
@@ -197,7 +177,7 @@ function triggerUpload(): void {
         </template>
       </template>
 
-      <template v-if="isLocalScope" #filter-sheet>
+      <template #filter-sheet>
         <BookCatalogFilterSheet
           :active-view="activeView"
           :view-options="viewModeOptions"
@@ -215,6 +195,14 @@ function triggerUpload(): void {
           {{ t('search.reset') }}
         </MdButton>
         <MdButton
+          v-else
+          variant="tonal"
+          :icon="LuCompass"
+          to="/book/explore"
+        >
+          {{ globalT('nav.explore') }}
+        </MdButton>
+        <MdButton
           v-if="authStore.isAdmin"
           variant="filled"
           :icon="LuUpload"
@@ -224,60 +212,33 @@ function triggerUpload(): void {
         </MdButton>
       </template>
 
-      <DomainPoolSection
-        v-if="isPoolScope"
-        domain="book"
-        :search-query="searchInput"
-        @changed="handlePoolChanged"
-      />
-
-      <OnlineBookSearchSection
-        v-else-if="isOnlineScope"
-        ref="onlineSearchRef"
-        :keyword="searchInput"
-        :initial-source-id="onlineSourceId"
-        :show-search-input="false"
-        @update:keyword="handleOnlineKeywordSync"
-        @update:source-id="handleOnlineSourceSync"
-      />
-
-      <RemoteOpdsBrowser
-        v-else-if="isRemoteScope"
-        :selected-source-id="selectedRemoteSourceId"
-        :active="true"
-        @update:selected-source-id="handleRemoteSourceChange"
-        @add-source="goRemoteSettings"
-      />
-
-      <template v-else>
-        <div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="author in filteredAuthors"
-            :key="author.name"
-            variant="assist"
-            :icon="LuUser"
-            :label="`${author.name} (${author.count})`"
-            @click="selectDimensionAuthor(author.name)"
-          />
-        </div>
-
-        <div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="tag in filteredTags"
-            :key="tag.name"
-            variant="assist"
-            :icon="LuTag"
-            :label="`#${tag.name} (${tag.count})`"
-            @click="selectDimensionTag(tag.name)"
-          />
-        </div>
-
-        <BookCatalogBooksGrid
-          v-else
-          :books="catalogStore.books"
-          @mutated="handleCardMutated"
+      <div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
+        <MdChip
+          v-for="author in filteredAuthors"
+          :key="author.name"
+          variant="assist"
+          :icon="LuUser"
+          :label="`${author.name} (${author.count})`"
+          @click="selectDimensionAuthor(author.name)"
         />
-      </template>
+      </div>
+
+      <div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
+        <MdChip
+          v-for="tag in filteredTags"
+          :key="tag.name"
+          variant="assist"
+          :icon="LuTag"
+          :label="`#${tag.name} (${tag.count})`"
+          @click="selectDimensionTag(tag.name)"
+        />
+      </div>
+
+      <BookCatalogBooksGrid
+        v-else
+        :books="catalogStore.books"
+        @mutated="handleCardMutated"
+      />
     </DomainLibraryTemplate>
   </div>
 </template>

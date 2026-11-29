@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
+  LuCompass,
   LuSparkles,
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/components/domain'
+import { DomainLibraryTemplate, mediaGridClassFor } from '@/components/domain'
 import {
   MdButton,
   MdChip,
 } from '@/components/ui'
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
-import OnlineVideoSearchSection from '../components/OnlineVideoSearchSection.vue'
 import ShowCard from '../components/ShowCard.vue'
 import VideoCard from '../components/VideoCard.vue'
 import VideoMetadataModal from '../components/VideoMetadataModal.vue'
@@ -22,16 +22,12 @@ import { useVideoI18n as useI18n } from '../i18n'
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 
-const onlineSearchRef = ref<InstanceType<typeof OnlineVideoSearchSection> | null>(null)
-
 const {
   filterSheetOpen,
   editingVideo,
   videos,
   shows,
   manualRefreshing,
-  activeScope,
-  onlineSourceId,
   activeView,
   selectedLibrary,
   selectedGenre,
@@ -48,8 +44,6 @@ const {
   filteredGenres,
   filteredTags,
   pageTitle,
-  isPoolBrowseMode,
-  isOnlineSearchMode,
   pageCount,
   templateLoading,
   templateError,
@@ -58,46 +52,42 @@ const {
   emptyDescription,
   skeletonAspect,
   updateLibraryQuery,
-  handleScopeChange,
   handleViewChange,
   handleSortChange,
   handleResetFilters,
   handleSearchUpdate,
   handleSearchSubmit,
   handleSearchClear,
-  handleOnlineKeywordSync,
-  handleOnlineSourceSync,
   fetchActiveData,
   handleRefresh,
-  handlePoolChanged,
 } = useVideoLibraryCatalog({
-  submitOnlineKeyword: (kw) => {
-    onlineSearchRef.value?.submitKeyword(kw)
-  },
-  clearOnlineKeyword: () => {
-    onlineSearchRef.value?.clearKeyword()
-  },
-  refreshOnlineSearch: async () => {
-    await onlineSearchRef.value?.refresh()
-  },
+  submitOnlineKeyword: () => {},
+  clearOnlineKeyword: () => {},
+  refreshOnlineSearch: async () => {},
 })
+
+const hasToolbarChips = computed(
+  () =>
+    activeView.value !== 'items' ||
+    Boolean(activeLibraryName.value) ||
+    Boolean(selectedGenre.value) ||
+    Boolean(selectedTag.value),
+)
 </script>
 
 <template>
-  <div class="px-4 pt-0.5 pb-5 sm:px-6 sm:pt-2 sm:pb-6 lg:px-8">
+  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="video"
       :title="pageTitle"
       :count="pageCount"
-      :scope="activeScope"
+      scope="local"
       :sync-scope-url="false"
-      :show-scope-bar="true"
-      :show-refresh="activeScope === 'local'"
+      :show-scope-bar="false"
+      show-refresh
       :refreshing="manualRefreshing"
       :search-query="searchInput"
-      :search-placeholder="
-        activeScope === 'online' ? t('online.searchPlaceholder') : t('common.filterPlaceholder')
-      "
+      :search-placeholder="t('common.filterPlaceholder')"
       :loading="templateLoading"
       :skeleton-aspect="skeletonAspect"
       :error="templateError"
@@ -106,7 +96,6 @@ const {
       :empty-description="emptyDescription"
       :filter-sheet-open="filterSheetOpen"
       :active-filter-count="activeFilterCount"
-      @scope-change="handleScopeChange"
       @update:search-query="handleSearchUpdate"
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
@@ -115,10 +104,7 @@ const {
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="handleResetFilters"
     >
-      <template
-        v-if="activeScope === 'local'"
-        #toolbar-chips
-      >
+      <template v-if="hasToolbarChips" #toolbar-chips>
         <MdChip
           v-if="activeView !== 'items'"
           class="shrink-0"
@@ -156,7 +142,7 @@ const {
         />
       </template>
 
-      <template v-if="activeScope === 'local'" #filter-sheet>
+      <template #filter-sheet>
         <VideoCatalogFilterSheet
           :selected-library="selectedLibrary"
           :selected-genre="selectedGenre"
@@ -173,25 +159,8 @@ const {
         />
       </template>
 
-      <DomainPoolSection
-        v-if="isPoolBrowseMode"
-        domain="video"
-        :search-query="searchInput"
-        @changed="handlePoolChanged"
-      />
-
-      <OnlineVideoSearchSection
-        v-else-if="isOnlineSearchMode"
-        ref="onlineSearchRef"
-        :keyword="routeQueryQ"
-        :initial-source-id="onlineSourceId"
-        :show-search-input="false"
-        @update:keyword="handleOnlineKeywordSync"
-        @update:source-id="handleOnlineSourceSync"
-      />
-
       <div
-        v-else-if="activeView === 'genres' || activeView === 'tags'"
+        v-if="activeView === 'genres' || activeView === 'tags'"
         class="flex flex-wrap gap-2"
       >
         <MdChip
@@ -231,8 +200,9 @@ const {
         />
       </div>
 
-      <template v-if="activeFilterCount > 0 || routeQueryQ" #empty-actions>
+      <template #empty-actions>
         <MdButton
+          v-if="activeFilterCount > 0 || routeQueryQ"
           variant="tonal"
           :icon="LuX"
           @click="
@@ -241,6 +211,14 @@ const {
           "
         >
           {{ globalT('common.clearFilters') }}
+        </MdButton>
+        <MdButton
+          v-else
+          variant="tonal"
+          :icon="LuCompass"
+          to="/video/explore"
+        >
+          {{ globalT('nav.explore') }}
         </MdButton>
       </template>
     </DomainLibraryTemplate>
