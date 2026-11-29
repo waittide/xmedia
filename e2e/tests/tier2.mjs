@@ -1963,7 +1963,7 @@ function buildTier2Cases() {
         );
         try {
           await clickButtonMatching(cdp, [/在线|online/i]);
-          await clickButtonMatching(cdp, [/我的库|本地|my library|local/i]);
+          await clickButtonMatching(cdp, [/个人|我的库|本地|personal|my library|local/i]);
           await clickButtonMatching(cdp, [/在线|online/i]);
           await cdp.waitForFn(`location.search.includes('scope=online')`, { timeoutMs: 6000 });
           cdp.assertNoErrors('T2-F13-02');
