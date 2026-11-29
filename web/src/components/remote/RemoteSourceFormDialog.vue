@@ -5,6 +5,7 @@ import {
   LuAlertCircle,
   LuBookOpen,
   LuCheckCircle2,
+  LuClapperboard,
   LuCloud,
   LuDisc3,
   LuLoader2,
@@ -60,13 +61,14 @@ const isBusy = computed(() => testing.value || saving.value)
 const protocolOptions = computed<SegmentedOption<RemoteProtocol>[]>(() => [
   { value: 'opds', label: t('remote.protocolOpds'), icon: LuBookOpen },
   { value: 'subsonic', label: t('remote.protocolSubsonic'), icon: LuDisc3 },
+  { value: 'jellyfin', label: t('remote.protocolJellyfin'), icon: LuClapperboard },
 ])
 
-const urlPlaceholder = computed(() =>
-  protocol.value === 'opds'
-    ? t('remote.urlPlaceholderOpds')
-    : t('remote.urlPlaceholderSubsonic'),
-)
+const urlPlaceholder = computed(() => {
+  if (protocol.value === 'opds') return t('remote.urlPlaceholderOpds')
+  if (protocol.value === 'jellyfin') return t('remote.urlPlaceholderJellyfin')
+  return t('remote.urlPlaceholderSubsonic')
+})
 
 const passwordPlaceholder = computed(() =>
   isEditing.value && props.editingSource?.has_password
@@ -261,12 +263,15 @@ async function handleSubmit(): Promise<void> {
           class="text-label-medium inline-flex h-9 items-center gap-1.5 rounded-corner-full bg-secondary-container px-3.5 text-on-secondary-container"
         >
           <LuBookOpen v-if="lockedProtocol === 'opds'" class="h-4 w-4 shrink-0" />
+          <LuClapperboard v-else-if="lockedProtocol === 'jellyfin'" class="h-4 w-4 shrink-0" />
           <LuDisc3 v-else class="h-4 w-4 shrink-0" />
           <span>
             {{
               lockedProtocol === 'opds'
                 ? t('remote.protocolOpds')
-                : t('remote.protocolSubsonic')
+                : lockedProtocol === 'jellyfin'
+                  ? t('remote.protocolJellyfin')
+                  : t('remote.protocolSubsonic')
             }}
           </span>
         </div>

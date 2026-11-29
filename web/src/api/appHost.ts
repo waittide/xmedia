@@ -2,7 +2,7 @@ import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import { setHostSystemFonts, type HostSystemFontFaceDto } from '@/theme/customFonts'
 import type { AuthSessionDto, MediaKind, PingResponseDto } from '@/types/api'
 
-export type RemoteProtocol = 'opds' | 'subsonic'
+export type RemoteProtocol = 'opds' | 'subsonic' | 'jellyfin'
 export type SubsonicAlbumListType = 'newest' | 'random' | 'alphabeticalByName'
 
 export interface SafeAreaInsetsDto {
@@ -200,6 +200,38 @@ export interface SubsonicImportResponse {
   media_kind: 'music'
   imported_id: string
   title: string
+}
+
+export interface JellyfinItemDto {
+  id: string
+  name: string
+  kind: 'movie' | 'series'
+  year?: number | null
+  overview?: string | null
+  duration_secs?: number | null
+  child_count?: number | null
+  poster_url?: string | null
+  stream_url?: string | null
+}
+
+export interface JellyfinItemsResponseDto {
+  total: number
+  items: JellyfinItemDto[]
+}
+
+export interface JellyfinEpisodeDto {
+  id: string
+  name: string
+  season_number?: number | null
+  episode_number?: number | null
+  overview?: string | null
+  duration_secs?: number | null
+  stream_url: string
+}
+
+export interface JellyfinShowDetailDto {
+  show: JellyfinItemDto
+  episodes: JellyfinEpisodeDto[]
 }
 
 function isJsonResponse(res: Response): boolean {
@@ -727,5 +759,26 @@ export const appHostApi = {
         method: 'POST',
         body: JSON.stringify(filename ? { filename } : {}),
       },
+    ),
+
+  listJellyfinItems: (
+    id: string,
+    params?: { kind?: 'all' | 'movie' | 'series'; q?: string; limit?: number; offset?: number },
+  ) => {
+    const query = new URLSearchParams()
+    if (params?.kind && params.kind !== 'all') query.set('kind', params.kind)
+    if (params?.q) query.set('q', params.q)
+    query.set('limit', String(params?.limit ?? 48))
+    query.set('offset', String(params?.offset ?? 0))
+    return requestAppJson<JellyfinItemsResponseDto>(
+      `/jellyfin/${encodeURIComponent(id)}/items?${query.toString()}`,
+      { method: 'GET' },
+    )
+  },
+
+  getJellyfinShow: (id: string, showId: string) =>
+    requestAppJson<JellyfinShowDetailDto>(
+      `/jellyfin/${encodeURIComponent(id)}/shows/${encodeURIComponent(showId)}`,
+      { method: 'GET' },
     ),
 }

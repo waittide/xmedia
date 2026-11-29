@@ -147,7 +147,7 @@ export function isAvailabilityBlocked(
 
 export type SourceScope = 'local' | 'pool' | 'online' | 'remote'
 export type SourceHealth = 'ok' | 'failing' | 'untested'
-export type SourceProtocol = 'rule' | 'opds' | 'subsonic'
+export type SourceProtocol = 'rule' | 'opds' | 'subsonic' | 'jellyfin'
 
 /** URL-backed source filter: omitted `scope` defaults to `'local'`. */
 export interface SourceFilter {

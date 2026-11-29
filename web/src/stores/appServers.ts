@@ -81,6 +81,9 @@ export const useAppClientStore = defineStore('appClient', () => {
   const subsonicSources = computed(() =>
     remoteSources.value.filter((source) => source.protocol === 'subsonic'),
   )
+  const jellyfinSources = computed(() =>
+    remoteSources.value.filter((source) => source.protocol === 'jellyfin'),
+  )
 
   let bootstrapPromise: Promise<void> | null = null
   let autoSessionPromise: Promise<AuthSessionDto> | null = null
@@ -242,6 +245,7 @@ export const useAppClientStore = defineStore('appClient', () => {
     remoteSources,
     opdsSources,
     subsonicSources,
+    jellyfinSources,
     loadingSources,
     savedHosts,
     bootstrap,

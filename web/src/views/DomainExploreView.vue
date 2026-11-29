@@ -58,6 +58,9 @@ const RemoteOpdsBrowser = defineAsyncComponent(
 const RemoteSubsonicSection = defineAsyncComponent(
   () => import('@/domains/music/components/RemoteSubsonicSection.vue'),
 )
+const RemoteJellyfinSection = defineAsyncComponent(
+  () => import('@/domains/video/components/RemoteJellyfinSection.vue'),
+)
 
 type ExploreScope = Exclude<SourceScope, 'local'>
 
@@ -119,6 +122,7 @@ const onlineVideoRef = ref<{
   refresh: () => Promise<void>
 } | null>(null)
 const remoteSubsonicRef = ref<{ reload: () => void } | null>(null)
+const remoteJellyfinRef = ref<{ reload: () => void } | null>(null)
 
 let metaSeq = 0
 let syncingRoute = false
@@ -141,6 +145,12 @@ const remoteProtocolSources = computed<Array<{ id: string; name: string }>>(() =
       name: s.name || s.url || t('remote.unnamed'),
     }))
   }
+  if (domain.value === 'video') {
+    return appClientStore.jellyfinSources.map((s) => ({
+      id: s.id,
+      name: s.name || s.url || t('remote.unnamed'),
+    }))
+  }
   return []
 })
 
@@ -158,7 +168,9 @@ const searchPlaceholder = computed(() => {
     return t('pool.searchPlaceholder', { domain: domainName })
   }
   if (activeScope.value === 'remote') {
-    return t('remote.subsonicSearchPlaceholder')
+    return domain.value === 'video'
+      ? t('remote.jellyfinSearchPlaceholder')
+      : t('remote.subsonicSearchPlaceholder')
   }
   return t('onlineSearch.placeholder', { domain: domainName })
 })
@@ -337,6 +349,8 @@ function handleSearchSubmit(): void {
     else if (domain.value === 'video') onlineVideoRef.value?.submitKeyword(trimmed)
   } else if (activeScope.value === 'remote' && domain.value === 'music') {
     remoteSubsonicRef.value?.reload()
+  } else if (activeScope.value === 'remote' && domain.value === 'video') {
+    remoteJellyfinRef.value?.reload()
   }
 }
 
@@ -379,6 +393,8 @@ async function handleRefresh(): Promise<void> {
       else if (domain.value === 'video') await onlineVideoRef.value?.refresh()
     } else if (activeScope.value === 'remote' && domain.value === 'music') {
       remoteSubsonicRef.value?.reload()
+    } else if (activeScope.value === 'remote' && domain.value === 'video') {
+      remoteJellyfinRef.value?.reload()
     }
   } finally {
     manualRefreshing.value = false
@@ -639,6 +655,18 @@ onMounted(() => {
         <RemoteSubsonicSection
           v-else-if="domain === 'music'"
           ref="remoteSubsonicRef"
+          :keyword="committedQuery"
+          :selected-source-id="selectedRemoteSourceId"
+          hide-source-selector
+          @update:source-id="
+            (id) => {
+              if (id) selectRemoteSource(id)
+            }
+          "
+        />
+        <RemoteJellyfinSection
+          v-else-if="domain === 'video'"
+          ref="remoteJellyfinRef"
           :keyword="committedQuery"
           :selected-source-id="selectedRemoteSourceId"
           hide-source-selector

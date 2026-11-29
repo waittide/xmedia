@@ -180,9 +180,13 @@ export function useSourceFilter(
   const remoteSources = computed<SourceDescriptor[]>(() => {
     if (!appClientStore.isStandaloneApp) return []
     const d = activeDomain.value
-    if (d === 'video') return []
 
-    const list = d === 'music' ? appClientStore.subsonicSources : appClientStore.opdsSources
+    const list =
+      d === 'music'
+        ? appClientStore.subsonicSources
+        : d === 'video'
+          ? appClientStore.jellyfinSources
+          : appClientStore.opdsSources
     return list.map((src) => ({
       scope: 'remote' as const,
       id: src.id,
@@ -194,8 +198,8 @@ export function useSourceFilter(
       capabilities: {
         search: true,
         explore: true,
-        track: true,
-        import: true,
+        track: d !== 'video',
+        import: d !== 'video',
       },
     }))
   })

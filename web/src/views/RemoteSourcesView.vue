@@ -6,6 +6,7 @@ import {
   LuAlertCircle,
   LuBookOpen,
   LuCheckCircle2,
+  LuClapperboard,
   LuCloud,
   LuDisc3,
   LuExternalLink,
@@ -61,17 +62,20 @@ const cardTestResults = ref<Record<string, TestRemoteSourceResponse>>({})
 const managedSources = computed<RemoteSourceSummaryDto[]>(() => {
   if (props.embeddedProtocol === 'opds') return appClientStore.opdsSources
   if (props.embeddedProtocol === 'subsonic') return appClientStore.subsonicSources
+  if (props.embeddedProtocol === 'jellyfin') return appClientStore.jellyfinSources
   return appClientStore.remoteSources
 })
 
 const sectionTitle = computed(() => {
   if (props.embeddedProtocol === 'opds') return t('settings.remoteOpdsTitle')
   if (props.embeddedProtocol === 'subsonic') return t('settings.remoteSubsonicTitle')
+  if (props.embeddedProtocol === 'jellyfin') return t('settings.remoteJellyfinTitle')
   return t('settings.remoteServersTitle')
 })
 
 function resolveTargetDomain(source: RemoteSourceSummaryDto): MediaKind {
   if (source.protocol === 'subsonic') return 'music'
+  if (source.protocol === 'jellyfin') return 'video'
   if (props.domain === 'comic') return 'comic'
   return 'book'
 }
@@ -111,6 +115,17 @@ async function handleTestSavedSource(source: RemoteSourceSummaryDto): Promise<Te
           latency_ms: Math.max(1, Math.round(performance.now() - startedAt)),
           protocol: feed.opds_version || 'OPDS',
           detail: feed.title || feed.opds_version,
+        }
+      } else if (source.protocol === 'jellyfin') {
+        const res = await appHostApi.listJellyfinItems(source.id, {
+          limit: 1,
+          offset: 0,
+        })
+        result = {
+          ok: true,
+          latency_ms: Math.max(1, Math.round(performance.now() - startedAt)),
+          protocol: 'Jellyfin',
+          detail: `Jellyfin (${res.total})`,
         }
       } else {
         const res = await appHostApi.listSubsonicAlbums(source.id, {
@@ -250,29 +265,47 @@ onMounted(async () => {
     <MdEmptyState
       v-else-if="managedSources.length === 0"
       compact
-      :icon="embeddedProtocol === 'subsonic' ? LuDisc3 : LuBookOpen"
+      :icon="
+        embeddedProtocol === 'subsonic'
+          ? LuDisc3
+          : embeddedProtocol === 'jellyfin'
+            ? LuClapperboard
+            : LuBookOpen
+      "
       :title="
         embeddedProtocol === 'subsonic'
           ? t('remote.subsonicEmptySourcesTitle')
-          : t('remote.opdsEmptySourcesTitle')
+          : embeddedProtocol === 'jellyfin'
+            ? t('remote.jellyfinEmptySourcesTitle')
+            : t('remote.opdsEmptySourcesTitle')
       "
       :description="
         embeddedProtocol === 'subsonic'
           ? t('remote.subsonicEmptySourcesHint')
-          : t('remote.opdsEmptySourcesHint')
+          : embeddedProtocol === 'jellyfin'
+            ? t('remote.jellyfinEmptySourcesHint')
+            : t('remote.opdsEmptySourcesHint')
       "
     >
       <template #action>
         <MdButton
           size="sm"
           variant="filled"
-          :icon="embeddedProtocol === 'subsonic' ? LuDisc3 : LuBookOpen"
+          :icon="
+            embeddedProtocol === 'subsonic'
+              ? LuDisc3
+              : embeddedProtocol === 'jellyfin'
+                ? LuClapperboard
+                : LuBookOpen
+          "
           @click="openAddSourceDialog(embeddedProtocol ?? 'opds')"
         >
           {{
             embeddedProtocol === 'subsonic'
               ? t('remote.subsonicAddBtn')
-              : t('remote.opdsAddBtn')
+              : embeddedProtocol === 'jellyfin'
+                ? t('remote.jellyfinAddBtn')
+                : t('remote.opdsAddBtn')
           }}
         </MdButton>
       </template>
@@ -286,6 +319,10 @@ onMounted(async () => {
       >
         <div class="flex min-w-0 flex-1 items-center gap-2">
           <LuBookOpen v-if="source.protocol === 'opds'" class="h-4 w-4 shrink-0 text-primary" />
+          <LuClapperboard
+            v-else-if="source.protocol === 'jellyfin'"
+            class="h-4 w-4 shrink-0 text-primary"
+          />
           <LuDisc3 v-else class="h-4 w-4 shrink-0 text-primary" />
 
           <button
@@ -301,7 +338,13 @@ onMounted(async () => {
             v-if="!embeddedProtocol"
             class="text-label-small shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
           >
-            {{ source.protocol === 'opds' ? 'OPDS' : 'Subsonic' }}
+            {{
+              source.protocol === 'opds'
+                ? 'OPDS'
+                : source.protocol === 'jellyfin'
+                  ? 'Jellyfin'
+                  : 'Subsonic'
+            }}
           </span>
 
           <span
