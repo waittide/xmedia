@@ -265,6 +265,8 @@ export default {
     cacheTrackBtn: 'Cache Audio Offline',
     cachingTrackToast: 'Caching "{title}" offline…',
     trackCachedToast: 'Cached "{title}" offline',
+    playlistsSectionTitle: 'Playlists',
+    tracksSectionTitle: 'Songs',
   },
   sourceEditor: {
     tabRules: 'Rules',

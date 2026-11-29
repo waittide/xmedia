@@ -528,19 +528,46 @@ defineExpose({
     </template>
 
     <template #results>
-      <div class="space-y-4">
-        <div v-if="displayPlaylistVMs.length > 0" :class="mediaGridClassFor('square')">
-          <MediaItemCard
-            v-for="entry in displayPlaylistVMs"
-            :key="buildOnlineTrackKey(entry.raw)"
-            :item="entry.vm"
-            aspect="square"
-            :fallback-icon="LuListMusic"
-            :show-source-badge="true"
-            @select="openPlaylist(entry.raw)"
-          />
-        </div>
-        <OnlineTrackTable v-if="displayTracks.length > 0" :tracks="displayTracks" />
+      <div class="space-y-6">
+        <section v-if="displayPlaylistVMs.length > 0" class="space-y-2.5">
+          <div
+            v-if="displayTracks.length > 0"
+            class="flex items-center gap-2"
+          >
+            <h3 class="text-title-medium text-on-surface">
+              {{ t('online.playlistsSectionTitle') }}
+            </h3>
+            <span class="text-label-medium tabular-nums text-on-surface-variant">
+              {{ displayPlaylistVMs.length }}
+            </span>
+          </div>
+          <div :class="mediaGridClassFor('square')">
+            <MediaItemCard
+              v-for="entry in displayPlaylistVMs"
+              :key="buildOnlineTrackKey(entry.raw)"
+              :item="entry.vm"
+              aspect="square"
+              :fallback-icon="LuListMusic"
+              :show-source-badge="true"
+              @select="openPlaylist(entry.raw)"
+            />
+          </div>
+        </section>
+
+        <section v-if="displayTracks.length > 0" class="space-y-2.5">
+          <div
+            v-if="displayPlaylistVMs.length > 0"
+            class="flex items-center gap-2"
+          >
+            <h3 class="text-title-medium text-on-surface">
+              {{ t('online.tracksSectionTitle') }}
+            </h3>
+            <span class="text-label-medium tabular-nums text-on-surface-variant">
+              {{ displayTracks.length }}
+            </span>
+          </div>
+          <OnlineTrackTable :tracks="displayTracks" />
+        </section>
       </div>
     </template>
   </OnlineMediaSearchShell>

@@ -265,6 +265,8 @@ export default {
     cacheTrackBtn: '离线缓存音频',
     cachingTrackToast: '正在离线缓存「{title}」…',
     trackCachedToast: '「{title}」已离线缓存到本地',
+    playlistsSectionTitle: '歌单',
+    tracksSectionTitle: '歌曲',
   },
   sourceEditor: {
     tabRules: '规则',
