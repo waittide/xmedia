@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuPlay, LuRadio, LuRefreshCw, LuShuffle, LuTag } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
+import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/components/domain'
 import { MdChip, MdIconButton } from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
@@ -347,14 +347,14 @@ function handlePoolChanged(): void {
 
         <div
           v-else-if="activeView === 'items'"
-          class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+          :class="mediaGridClassFor('square')"
         >
           <AlbumCard v-for="al in albums" :key="al.id" :album="al" />
         </div>
 
         <div
           v-else-if="activeView === 'artists'"
-          class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+          class="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6"
         >
           <ArtistCard v-for="ar in artists" :key="ar.id" :artist="ar" />
         </div>

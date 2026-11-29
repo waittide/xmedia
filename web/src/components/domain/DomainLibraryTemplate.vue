@@ -19,6 +19,7 @@ import { UPLOAD_EXTENSIONS_BY_KIND, useUploadStore } from '@/stores/uploads'
 import type { MediaKind } from '@/types/api'
 import MediaErrorState from './MediaErrorState.vue'
 import {
+  mediaGridClassFor,
   resolveDomainAspect,
   resolveDomainIcon,
   type MediaItemCardAspect,
@@ -177,11 +178,7 @@ const doneLabel = computed(() => t('common.done'))
 
 const hasFilterSheet = computed(() => Boolean(slots['filter-sheet']))
 
-const skeletonGridClass = computed(() =>
-  resolvedAspect.value === 'video'
-    ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-    : 'grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6',
-)
+const skeletonGridClass = computed(() => mediaGridClassFor(resolvedAspect.value))
 
 const showSkeleton = useDelayedLoading(() => props.loading)
 const searchOpen = ref(false)

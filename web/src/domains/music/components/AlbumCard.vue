@@ -80,17 +80,17 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
       </div>
     </div>
 
-    <div class="mt-2 min-w-0">
+    <div class="mt-1.5 min-w-0">
       <RouterLink
         :to="albumTo"
         class="block outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
       >
-        <h3 class="text-title-small truncate text-on-surface" :title="album.title">
+        <h3 class="text-body-medium truncate font-medium leading-snug text-on-surface transition-colors duration-150 group-hover:text-primary" :title="album.title">
           {{ album.title }}
         </h3>
       </RouterLink>
 
-      <div class="text-body-small mt-0.5 flex items-center gap-1.5 text-on-surface-variant">
+      <div class="text-label-medium mt-0.5 flex items-center gap-1.5 text-on-surface-variant">
         <RouterLink
           :to="artistTo"
           class="relative z-10 min-w-0 truncate hover:text-primary hover:underline"

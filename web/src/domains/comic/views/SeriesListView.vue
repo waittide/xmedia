@@ -8,7 +8,12 @@ import {
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection, MediaItemCard } from '@/components/domain'
+import {
+  DomainLibraryTemplate,
+  DomainPoolSection,
+  MediaItemCard,
+  mediaGridClassFor,
+} from '@/components/domain'
 import RemoteOpdsBrowser from '@/components/remote/RemoteOpdsBrowser.vue'
 import {
   MdButton,
@@ -254,7 +259,7 @@ const {
 
       <div
         v-else
-        class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+        :class="mediaGridClassFor('poster')"
       >
         <MediaItemCard
           v-for="(vm, idx) in localSeriesVMs"

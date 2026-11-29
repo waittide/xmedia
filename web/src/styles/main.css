@@ -881,44 +881,18 @@ a,
 }
 
 @layer components {
-  .album-shadow {
-    box-shadow: var(--md-sys-elevation-1);
-  }
-
-  /* BeePub-inspired 3D book & comic cover shadow */
+  .album-shadow,
   .book-shadow {
-    position: relative;
-    box-shadow:
-      0 10px 24px -6px rgba(0, 0, 0, 0.28),
-      0 4px 10px -3px rgba(0, 0, 0, 0.16),
-      inset 3px 0 6px rgba(255, 255, 255, 0.18),
-      inset -1px 0 2px rgba(0, 0, 0, 0.22);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     transition:
-      transform var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-standard),
-      box-shadow var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-standard);
+      box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
   }
 
-  .book-shadow::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.18) 0%,
-      rgba(255, 255, 255, 0.14) 3.5%,
-      rgba(0, 0, 0, 0.06) 6%,
-      transparent 12%
-    );
-  }
-
+  .group:hover .album-shadow,
   .group:hover .book-shadow {
-    transform: translateY(-4px);
     box-shadow:
-      0 18px 32px -8px rgba(0, 0, 0, 0.36),
-      0 6px 14px -4px rgba(0, 0, 0, 0.22),
-      inset 3px 0 6px rgba(255, 255, 255, 0.22);
+      var(--md-sys-elevation-1),
+      inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
   }
 }
 

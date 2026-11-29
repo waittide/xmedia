@@ -54,7 +54,11 @@ export function aspectClassFor(aspect: MediaItemCardAspect): string {
 }
 
 export function mediaGridClassFor(aspect: MediaItemCardAspect): string {
-  return aspect === 'video'
-    ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-    : 'grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
+  if (aspect === 'video') {
+    return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+  }
+  if (aspect === 'square') {
+    return 'grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
+  }
+  return 'grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7'
 }

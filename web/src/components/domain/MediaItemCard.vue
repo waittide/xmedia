@@ -219,7 +219,7 @@ function onPrimaryClick(): void {
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
   >
     <div
-      class="relative overflow-hidden rounded-corner-md bg-surface-container-high transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
+      class="relative overflow-hidden rounded-corner-md bg-surface-container-high ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
       :class="coverEffectClass"
     >
       <MediaCoverImage
@@ -229,20 +229,20 @@ function onPrimaryClick(): void {
         rounded="rounded-corner-md"
         bg-class="bg-surface-container-high"
         :fallback-icon="resolvedFallbackIcon"
-        fallback-icon-class="h-10 w-10 text-on-surface-variant/50"
+        fallback-icon-class="h-8 w-8 text-on-surface-variant/45 sm:h-10 sm:w-10"
       >
         <!-- Single subtle overlay slot: blocked status OR duration pill -->
         <slot name="cover-badge">
           <span
             v-if="isBlocked"
-            class="text-label-small pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-corner-xs bg-error-container/95 px-2 py-0.5 text-on-error-container"
+            class="text-label-small pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-corner-xs bg-error-container/95 px-1.5 py-0.5 text-on-error-container"
           >
             <LuAlertTriangle class="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>{{ blockedLabel }}</span>
+            <span class="truncate">{{ blockedLabel }}</span>
           </span>
           <span
             v-else-if="durationLabel"
-            class="text-label-small pointer-events-none absolute right-2 bottom-2 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
+            class="text-label-small pointer-events-none absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
           >
             {{ durationLabel }}
           </span>
@@ -259,63 +259,71 @@ function onPrimaryClick(): void {
           />
         </div>
       </MediaCoverImage>
-    </div>
 
-    <div class="mt-2 flex items-start gap-1">
-      <div class="min-w-0 flex-1">
-        <component
-          :is="resolvedTo ? RouterLink : 'button'"
-          :to="resolvedTo"
-          :type="resolvedTo ? undefined : 'button'"
-          :disabled="!resolvedTo && disabled ? true : undefined"
-          class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
-          @click="onPrimaryClick"
-        >
-          <h3 class="text-title-small line-clamp-2 text-on-surface">
-            {{ item.title }}
-          </h3>
-          <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
-            {{ item.subtitle }}
-          </p>
-        </component>
-
-        <div
-          v-if="sourceBadgeText || (!isBlocked && item.badge?.status) || $slots.meta"
-          class="mt-1 flex flex-wrap items-center gap-1.5"
-        >
-          <span
-            v-if="sourceBadgeText"
-            class="text-label-small max-w-full truncate rounded-corner-xs bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant"
-          >
-            {{ sourceBadgeText }}
-          </span>
-          <span
-            v-if="!isBlocked && item.badge?.status"
-            class="text-label-small truncate text-on-surface-variant"
-          >
-            {{ item.badge.status }}
-          </span>
-          <slot name="meta" />
-        </div>
-      </div>
-
-      <div v-if="$slots.menu || $slots.actions" class="relative z-10 -mr-1 flex shrink-0 items-center">
+      <!-- Subtle Top-Right Cover Action / Overflow Trigger (keeps text below 100% clean) -->
+      <div
+        v-if="$slots.menu || $slots.actions"
+        class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"
+      >
         <slot name="actions" />
         <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
-          <template #trigger="{ toggle, triggerAttrs }">
-            <MdIconButton
+          <template #trigger="{ open, toggle, triggerAttrs }">
+            <button
+              type="button"
               v-bind="triggerAttrs"
-              size="sm"
-              variant="standard"
-              :icon="LuMoreVertical"
               :aria-label="moreAriaLabel"
+              class="md-state md-touch-target inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-corner-full bg-scrim/55 text-white backdrop-blur-xs transition-opacity duration-150 ease-standard hover:bg-scrim/75"
+              :class="
+                open
+                  ? 'opacity-100'
+                  : 'opacity-80 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100'
+              "
               @click.stop="toggle"
-            />
+            >
+              <LuMoreVertical class="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </template>
           <template #default="{ close }">
             <slot name="menu" :close="close" />
           </template>
         </MdMenu>
+      </div>
+    </div>
+
+    <div class="mt-1.5 min-w-0">
+      <component
+        :is="resolvedTo ? RouterLink : 'button'"
+        :to="resolvedTo"
+        :type="resolvedTo ? undefined : 'button'"
+        :disabled="!resolvedTo && disabled ? true : undefined"
+        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        @click="onPrimaryClick"
+      >
+        <h3 class="text-body-medium line-clamp-2 font-medium leading-snug text-on-surface transition-colors duration-150 group-hover:text-primary">
+          {{ item.title }}
+        </h3>
+        <p v-if="item.subtitle" class="text-label-medium mt-0.5 truncate text-on-surface-variant">
+          {{ item.subtitle }}
+        </p>
+      </component>
+
+      <div
+        v-if="sourceBadgeText || (!isBlocked && item.badge?.status) || $slots.meta"
+        class="mt-1 flex flex-wrap items-center gap-1"
+      >
+        <span
+          v-if="sourceBadgeText"
+          class="text-label-small max-w-full truncate rounded-corner-xs bg-surface-container px-1.5 py-0.25 text-on-surface-variant"
+        >
+          {{ sourceBadgeText }}
+        </span>
+        <span
+          v-if="!isBlocked && item.badge?.status"
+          class="text-label-small truncate text-on-surface-variant"
+        >
+          {{ item.badge.status }}
+        </span>
+        <slot name="meta" />
       </div>
     </div>
   </article>

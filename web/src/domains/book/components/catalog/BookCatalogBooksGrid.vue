@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuBookOpen, LuTrash2, LuX } from 'vue-icons-plus/lu'
-import { MediaItemCard } from '@/components/domain'
+import { MediaItemCard, mediaGridClassFor } from '@/components/domain'
 import { MdMenuItem } from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
@@ -79,7 +79,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
 </script>
 
 <template>
-  <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+  <div :class="mediaGridClassFor('poster')">
     <MediaItemCard
       v-for="entry in localBookVMs"
       :key="entry.book.id"

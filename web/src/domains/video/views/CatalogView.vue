@@ -7,7 +7,7 @@ import {
   LuTag,
   LuX,
 } from 'vue-icons-plus/lu'
-import { DomainLibraryTemplate, DomainPoolSection } from '@/components/domain'
+import { DomainLibraryTemplate, DomainPoolSection, mediaGridClassFor } from '@/components/domain'
 import {
   MdButton,
   MdChip,
@@ -222,14 +222,14 @@ const {
 
       <div
         v-else-if="activeView === 'shows'"
-        class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+        :class="mediaGridClassFor('poster')"
       >
         <ShowCard v-for="sh in shows" :key="sh.id" :show="sh" @unbound="fetchActiveData" />
       </div>
 
       <div
         v-else
-        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        :class="mediaGridClassFor('video')"
       >
         <VideoCard
           v-for="v in videos"
