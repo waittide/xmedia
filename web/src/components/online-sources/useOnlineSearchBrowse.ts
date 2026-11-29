@@ -128,6 +128,7 @@ export function useOnlineSearchBrowse<
   let initSeq = 0
   let searchSeq = 0
   let browseSeq = 0
+  let lastBrowsedSourceId: string | null = null
   let disposed = false
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let searchAbort: AbortController | null = null
@@ -387,12 +388,17 @@ export function useOnlineSearchBrowse<
     if (mode === 'append') {
       loadingMoreBrowse.value = true
     } else {
+      lastBrowsedSourceId = sourceId
       browsing.value = true
       loadingMoreBrowse.value = false
       browseError.value = null
       activeCategoryId.value = categoryId
-      if (categoryId !== null) {
-        homeSections.value = []
+      homeSections.value = []
+      browseItems.value = []
+      hasMoreBrowse.value = false
+      if (fetchCategories) {
+        browseCategories.value = []
+        exploreSupported.value = Boolean(adapter.browse || adapter.fetchHome)
       }
     }
 
@@ -719,6 +725,7 @@ export function useOnlineSearchBrowse<
           homeSections.value = [...(snap.homeSections as PluginHomeSectionDto<T>[])]
           exploreSupported.value = snap.exploreSupported
           exploreActivated.value = snap.exploreActivated
+          lastBrowsedSourceId = activeBrowseSourceId.value
           sourcesLoadError.value = null
           browseError.value = null
           loadingInit.value = false
@@ -758,6 +765,15 @@ export function useOnlineSearchBrowse<
         selectedSourceIds.value = selectedSourceIds.value.filter((id) =>
           enabledSources.value.some((s) => s.id === id),
         )
+        if (
+          selectedSourceIds.value.length === 0 &&
+          defaultExploreFirstSource &&
+          keyword.value.trim() === '' &&
+          enabledSources.value[0]
+        ) {
+          selectedSourceIds.value = [enabledSources.value[0].id]
+          notifySourceIdChange(enabledSources.value[0].id)
+        }
       }
     } catch (err) {
       if (disposed || seq !== initSeq) return
@@ -971,13 +987,25 @@ export function useOnlineSearchBrowse<
           if (nextId === expected) return
         }
         if (nextId && enabledSources.value.some((s) => s.id === nextId)) {
+          const alreadySelected =
+            selectedSourceIds.value.length === 1 && selectedSourceIds.value[0] === nextId
           selectedSourceIds.value = [nextId]
+          if (!alreadySelected) {
+            searchFilters.value = {}
+          }
           if (keyword.value.trim() === '' && !hasSearched.value && exploreActivated.value) {
-            activeCategoryId.value = null
-            void runBrowse(nextId, null, 1, 'replace', true)
+            const alreadyShowingTarget =
+              lastBrowsedSourceId === nextId &&
+              activeCategoryId.value === null &&
+              (browsing.value || homeSections.value.length > 0 || browseItems.value.length > 0)
+            if (!alreadyShowingTarget) {
+              activeCategoryId.value = null
+              void runBrowse(nextId, null, 1, 'replace', true)
+            }
           }
         } else if (!nextId && selectedSourceIds.value.length > 0) {
           selectedSourceIds.value = []
+          searchFilters.value = {}
           if (keyword.value.trim() === '' && !hasSearched.value && exploreActivated.value) {
             activeCategoryId.value = null
             if (activeBrowseSourceId.value) {

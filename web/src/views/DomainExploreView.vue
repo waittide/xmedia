@@ -248,7 +248,17 @@ function applyRouteQuery(hasLoadedSources: boolean): void {
 
   if (rawScope === 'online') {
     activeScope.value = 'online'
-    selectedOnlineSourceId.value = rawSource || null
+    if (!hasLoadedSources) {
+      selectedOnlineSourceId.value = rawSource || null
+      return
+    }
+    if (rawSource && enabledOnlineSources.value.some((s) => s.id === rawSource)) {
+      selectedOnlineSourceId.value = rawSource
+    } else if (rawQ) {
+      selectedOnlineSourceId.value = null
+    } else {
+      selectedOnlineSourceId.value = enabledOnlineSources.value[0]?.id ?? null
+    }
     return
   }
 
@@ -283,8 +293,11 @@ function applyRouteQuery(hasLoadedSources: boolean): void {
   selectedOnlineSourceId.value = null
 }
 
+const sourcesLoaded = ref(false)
+
 async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
   const seq = ++metaSeq
+  sourcesLoaded.value = false
   const plugin = getDomainPlugin(targetDomain)
 
   const [libsRes, onlineRes] = await Promise.allSettled([
@@ -295,6 +308,7 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
 
   poolLibraries.value = libsRes.status === 'fulfilled' ? libsRes.value : []
   onlineSources.value = onlineRes.status === 'fulfilled' ? onlineRes.value : []
+  sourcesLoaded.value = true
 
   applyRouteQuery(true)
 }
@@ -404,8 +418,10 @@ async function handleRefresh(): Promise<void> {
 watch(
   domain,
   (nextDomain) => {
+    sourcesLoaded.value = false
     poolLibraries.value = []
     onlineSources.value = []
+    selectedOnlineSourceId.value = null
     searchOpen.value = false
     applyRouteQuery(false)
     void loadSourcesForDomain(nextDomain)
@@ -417,7 +433,7 @@ watch(
   () => route.query,
   () => {
     if (syncingRoute) return
-    applyRouteQuery(true)
+    applyRouteQuery(sourcesLoaded.value)
   },
 )
 

@@ -442,7 +442,7 @@ const skeletonCount = computed(() => (resolvedAspect.value === 'video' ? 8 : 12)
 const allSourcesLabel = computed(() =>
   t('onlineSearch.allSources', { count: props.enabledSources.length }),
 )
-const allCategoriesLabel = computed(() => t('onlineSearch.allCategories'))
+const allCategoriesLabel = computed(() => t('onlineSearch.homeDiscoveryChip'))
 const categoriesAriaLabel = computed(() => t('onlineSearch.categoriesAriaLabel'))
 const noSourcesTitle = computed(() =>
   t('onlineSearch.noSourcesTitle', { domain: domainLabel.value }),

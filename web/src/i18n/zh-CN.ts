@@ -332,7 +332,7 @@ export default {
     sortAsc: '升序',
     sortDesc: '降序',
     homeMoreBtn: '更多',
-    homeDiscoveryChip: '推荐首页',
+    homeDiscoveryChip: '首页',
     openResolvedUrlToast: '已识别插件链接：{name}',
     loginSourceBtn: '登录源站',
     loginNamedSourceBtn: '登录「{name}」',
