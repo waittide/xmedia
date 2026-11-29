@@ -404,44 +404,30 @@ defineExpose({
       </div>
     </header>
 
-    <!-- Single-Line Scope + View Chips / Online Search Bar -->
+    <!-- Single-Layer Native Scope Tabs + Optional Active Filter Chips / Online Search -->
     <div
       v-if="showScopeBar || showSearch || $slots['toolbar-chips']"
       class="flex flex-col gap-2.5"
     >
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <div class="flex min-w-0 flex-col gap-2 sm:flex-1 sm:flex-row sm:items-center sm:gap-3">
-          <SourceScopeBar
-            v-if="showScopeBar"
-            mode="segmented"
-            size="sm"
-            class="w-full sm:w-auto"
-            full-width
-            :model-value="scope"
-            :domain="domain"
-            :sync-url="syncScopeUrl"
-            :show-remote="showRemoteScope"
-            @update:model-value="handleScopeUpdate"
-          />
-
-          <span
-            v-if="showScopeBar && $slots['toolbar-chips']"
-            class="hidden h-4 w-px shrink-0 bg-outline-variant/45 sm:block"
-            aria-hidden="true"
-          />
-
-          <div
-            v-if="$slots['toolbar-chips']"
-            class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5 sm:py-0"
-          >
-            <slot name="toolbar-chips" />
-          </div>
-        </div>
+      <div
+        v-if="showScopeBar || (showSearch && resolvedScope === 'online')"
+        class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-outline-variant/25"
+      >
+        <SourceScopeBar
+          v-if="showScopeBar"
+          mode="tabs"
+          class="w-full sm:w-auto sm:[&>[role=tablist]]:border-b-0"
+          :model-value="scope"
+          :domain="domain"
+          :sync-url="syncScopeUrl"
+          :show-remote="showRemoteScope"
+          @update:model-value="handleScopeUpdate"
+        />
 
         <!-- Inline Capsule Search in Online Scope (>=600px always visible, <600px toggled via TopAppBar search icon) -->
         <form
           v-if="showSearch && resolvedScope === 'online'"
-          class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 md:w-72 lg:w-80"
+          class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 sm:pb-1.5 md:w-72 lg:w-80"
           :class="isSearchExpanded ? 'flex w-full' : 'hidden sm:block'"
           @submit.prevent="handleSearchSubmit"
           @keydown.esc="!searchQuery.trim() && isSearchExpanded ? closeSearch() : undefined"
@@ -467,6 +453,14 @@ defineExpose({
             @click="closeSearch"
           />
         </form>
+      </div>
+
+      <!-- Active Filter / Non-Default View Chips (auto-hidden via empty:hidden when zero chips are active) -->
+      <div
+        v-if="$slots['toolbar-chips']"
+        class="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden empty:hidden"
+      >
+        <slot name="toolbar-chips" />
       </div>
 
       <!-- On-Demand Collapsible Search Bar for Personal / Remote Scopes -->

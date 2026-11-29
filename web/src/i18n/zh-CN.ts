@@ -257,6 +257,7 @@ export default {
     scopePool: '远程',
     scopeOnline: '在线',
     scopeRemote: '协议',
+    browseViewLabel: '浏览维度',
     scopeAriaLabel: '内容来源切换',
   },
   pool: {

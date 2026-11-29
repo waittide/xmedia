@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { MdSelect, type SelectOption } from '@/components/ui'
+import { MdChip, MdSelect, type SelectOption } from '@/components/ui'
+import type { MusicViewMode } from '../composables/useMusicLibraryCatalog'
 import { useMusicI18n as useI18n } from '../i18n'
 import type { AlbumListType, ArtistRoleFilter } from '../types'
 
 defineProps<{
-  activeView: 'items' | 'tracks' | 'artists' | 'genres' | 'tags'
+  activeView: MusicViewMode
+  viewChips: ReadonlyArray<{ value: MusicViewMode; label: string; icon?: Component }>
   selectedLibrary: string
   selectedGenre: string
   selectedTag: string
@@ -21,6 +24,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'update:view': [value: MusicViewMode]
   'update:library': [value: string]
   'update:genre': [value: string]
   'update:tag': [value: string]
@@ -35,6 +39,24 @@ const { t: globalT } = useGlobalI18n()
 
 <template>
   <div class="space-y-4">
+    <div class="space-y-1.5">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ globalT('domainUi.browseViewLabel') }}
+      </span>
+      <div class="flex flex-wrap gap-1.5">
+        <MdChip
+          v-for="chip in viewChips"
+          :key="chip.value"
+          variant="filter"
+          :icon="chip.icon"
+          :label="chip.label"
+          :selected="activeView === chip.value"
+          hide-check
+          @click="emit('update:view', chip.value)"
+        />
+      </div>
+    </div>
+
     <div v-if="activeView === 'items' || activeView === 'tracks'" class="space-y-1.5">
       <label class="text-label-medium text-on-surface-variant">
         {{ t('catalog.allLibraries') }}

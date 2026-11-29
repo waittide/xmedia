@@ -118,7 +118,7 @@ watch(
         v-if="tabs.length > 1"
         role="tablist"
         :aria-label="t('settings.navLabel')"
-        class="no-scrollbar flex w-full items-stretch overflow-x-auto overflow-y-hidden border-b border-outline-variant/40 sm:w-auto sm:self-start"
+        class="no-scrollbar flex w-full items-stretch overflow-x-auto overflow-y-hidden border-b border-outline-variant/25"
       >
         <button
           v-for="item in tabs"
@@ -127,20 +127,19 @@ watch(
           role="tab"
           :data-domain-settings-tab="item.id"
           :aria-selected="activeTab === item.id"
-          class="md-state text-title-small relative inline-flex h-10 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-3 whitespace-nowrap transition-colors duration-150 ease-standard outline-none select-none sm:flex-none sm:px-4"
+          class="md-state text-title-small relative inline-flex h-10 flex-1 shrink-0 cursor-pointer items-center justify-center px-3 whitespace-nowrap transition-colors duration-150 ease-standard outline-none select-none sm:flex-none sm:px-5"
           :class="
             activeTab === item.id
-              ? 'font-medium text-primary'
+              ? 'font-semibold text-primary'
               : 'text-on-surface-variant hover:text-on-surface'
           "
           @click="selectTab(item.id)"
         >
-          <component :is="item.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{{ item.label }}</span>
           <span
             v-if="activeTab === item.id"
             aria-hidden="true"
-            class="pointer-events-none absolute right-2 bottom-0 left-2 mx-auto h-[3px] rounded-t-[3px] bg-primary sm:right-3 sm:left-3"
+            class="pointer-events-none absolute right-0 bottom-0 left-0 mx-auto h-[3px] w-7 rounded-t-full bg-primary"
           />
         </button>
       </div>

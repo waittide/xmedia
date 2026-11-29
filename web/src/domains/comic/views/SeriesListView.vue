@@ -134,14 +134,14 @@ const {
     >
       <template v-if="scope === 'local'" #toolbar-chips>
         <MdChip
-          v-for="opt in viewOptions"
-          :key="opt.value"
+          v-if="activeView !== 'items'"
           class="shrink-0"
-          variant="filter"
-          :label="opt.label"
-          :selected="activeView === opt.value"
+          variant="input"
+          :label="viewOptions.find((o) => o.value === activeView)?.label ?? activeView"
+          selected
+          removable
           hide-check
-          @click="handleViewChange(opt.value)"
+          @remove="handleViewChange('items')"
         />
 
         <MdChip
@@ -167,14 +167,17 @@ const {
         </MdButton>
       </template>
 
-      <template v-if="isLocalItemsView" #filter-sheet>
+      <template v-if="scope === 'local'" #filter-sheet>
         <ComicCatalogFilterSheet
+          :active-view="activeView"
+          :view-options="viewOptions"
           :library-id="libraryId"
           :status-filter="statusFilter"
           :read-status-filter="readStatusFilter"
           :sort-by="sortBy"
           :sort-order="sortOrder"
           @patch-query="updateQuery"
+          @change-view="handleViewChange"
         />
       </template>
 

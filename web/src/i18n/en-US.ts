@@ -257,6 +257,7 @@ export default {
     scopePool: 'Remote',
     scopeOnline: 'Online',
     scopeRemote: 'Protocol',
+    browseViewLabel: 'Browse by',
     scopeAriaLabel: 'Content source',
   },
   pool: {

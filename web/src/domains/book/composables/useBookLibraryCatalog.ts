@@ -118,7 +118,8 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   )
 
   const activeFilterCount = computed(() => {
-    if (!isShowingBooksGrid.value) return 0
+    if (!isLocalScope.value) return 0
+    if (activeView.value !== 'items') return 1
     return (
       catalogStore.filterFormats.length +
       catalogStore.filterLibraryIds.length +
@@ -262,6 +263,7 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   }
 
   function handleResetFilters(): void {
+    activeView.value = 'items'
     catalogStore.activeSection = 'all'
     catalogStore.activeShelfId = ''
     catalogStore.resetFilters()

@@ -171,6 +171,7 @@ export function useMusicLibraryCatalog() {
   const activeFilterCount = computed(() => {
     if (!isLocalCatalogMode.value) return 0
     return (
+      (activeView.value !== 'items' ? 1 : 0) +
       (selectedLibrary.value ? 1 : 0) +
       (selectedGenre.value ? 1 : 0) +
       (selectedTag.value ? 1 : 0)

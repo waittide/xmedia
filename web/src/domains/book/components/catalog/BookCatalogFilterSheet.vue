@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuArrowDown, LuArrowUp } from 'vue-icons-plus/lu'
 import {
   AppCheckbox,
@@ -18,12 +19,20 @@ import {
   type SortOrder,
   type TagMatchMode,
 } from '@/domains/book/types'
+import type { BookBrowseView } from './useBookCatalogQuerySync'
+
+defineProps<{
+  activeView: BookBrowseView
+  viewOptions: readonly SegmentedOption<BookBrowseView>[]
+}>()
 
 const emit = defineEmits<{
   refetch: []
+  changeView: [view: BookBrowseView]
 }>()
 
 const { t } = useBookI18n()
+const { t: globalT } = useGlobalI18n()
 const catalogStore = useCatalogStore()
 
 const sortOptions = computed<SelectOption[]>(() => [
@@ -96,6 +105,22 @@ function onUpdateFormats(vals: string[]): void {
 
 <template>
   <div class="space-y-4">
+    <!-- Browse Dimension Switcher -->
+    <div class="space-y-1.5">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ globalT('domainUi.browseViewLabel') }}
+      </span>
+      <MdSegmentedButton
+        :model-value="activeView"
+        :options="viewOptions"
+        size="sm"
+        :show-check="false"
+        full-width
+        @update:model-value="emit('changeView', $event)"
+      />
+    </div>
+
+    <template v-if="activeView === 'items'">
     <!-- Sort & View Layout (primary entry on <600px mobile; unified across viewports) -->
     <div class="space-y-3.5 rounded-corner-md bg-surface-container-low p-3.5">
       <div class="space-y-1.5">
@@ -195,5 +220,6 @@ function onUpdateFormats(vals: string[]): void {
         @change="emit('refetch')"
       />
     </div>
+    </template>
   </div>
 </template>

@@ -156,6 +156,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
 
   function handleResetFilters(): void {
     updateLibraryQuery({
+      view: null,
       library: null,
       genre: null,
       tag: null,
@@ -235,7 +236,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (activeScope.value !== 'local') {
       return 0
     }
-    let count = 0
+    let count = activeView.value !== 'items' ? 1 : 0
     if (selectedLibrary.value) count += 1
     if (selectedGenre.value) count += 1
     if (selectedTag.value) count += 1

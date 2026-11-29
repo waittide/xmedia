@@ -44,7 +44,6 @@ const {
   sortOptions,
   activeLibraryName,
   activeFilterCount,
-  showLocalFilterControls,
   showVideoSort,
   filteredGenres,
   filteredTags,
@@ -121,14 +120,14 @@ const {
         #toolbar-chips
       >
         <MdChip
-          v-for="opt in viewChipOptions"
-          :key="opt.value"
+          v-if="activeView !== 'items'"
           class="shrink-0"
-          variant="filter"
-          :label="opt.label"
-          :selected="activeView === opt.value"
+          variant="input"
+          :label="viewChipOptions.find((o) => o.value === activeView)?.label ?? activeView"
+          selected
+          removable
           hide-check
-          @click="handleViewChange(opt.value)"
+          @remove="handleViewChange('items')"
         />
 
         <MdChip
@@ -157,7 +156,7 @@ const {
         />
       </template>
 
-      <template v-if="showLocalFilterControls" #filter-sheet>
+      <template v-if="activeScope === 'local'" #filter-sheet>
         <VideoCatalogFilterSheet
           :selected-library="selectedLibrary"
           :selected-genre="selectedGenre"
@@ -166,9 +165,11 @@ const {
           :sort-key="sortKey"
           :sort-options="sortOptions"
           :active-view="activeView"
+          :view-options="viewChipOptions"
           :show-video-sort="showVideoSort"
           @patch-query="updateLibraryQuery"
           @sort-change="handleSortChange"
+          @change-view="handleViewChange"
         />
       </template>
 

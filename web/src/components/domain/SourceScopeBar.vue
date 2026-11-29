@@ -41,7 +41,7 @@ const props = withDefaults(
     syncUrl: undefined,
     showPool: true,
     showRemote: undefined,
-    mode: 'segmented',
+    mode: 'tabs',
     size: 'sm',
     fullWidth: false,
     disabled: false,
@@ -138,7 +138,7 @@ async function handleSelect(nextScope: SourceScope): Promise<void> {
 </script>
 
 <template>
-  <!-- MD3 Clean Scope Tabs (1-tap switching across mobile & desktop) -->
+  <!-- MD3 Clean Primary Scope Tabs (1-tap switching across mobile & desktop, zero capsule clutter) -->
   <div
     v-if="mode === 'tabs'"
     role="tablist"
@@ -146,7 +146,7 @@ async function handleSelect(nextScope: SourceScope): Promise<void> {
     data-scope-switch
     data-scope-mode="tabs"
     :data-scope="activeScope"
-    class="no-scrollbar flex w-full items-stretch overflow-x-auto overflow-y-hidden border-b border-outline-variant/40 sm:w-auto"
+    class="no-scrollbar flex w-full items-stretch overflow-x-auto overflow-y-hidden border-b border-outline-variant/25"
   >
     <button
       v-for="opt in options"
@@ -155,25 +155,19 @@ async function handleSelect(nextScope: SourceScope): Promise<void> {
       role="tab"
       :aria-selected="activeScope === opt.value"
       :disabled="disabled"
-      class="md-state text-title-small relative inline-flex h-10 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-3 whitespace-nowrap transition-colors duration-150 ease-standard outline-none select-none sm:flex-none sm:px-4 disabled:cursor-not-allowed disabled:opacity-38"
+      class="md-state text-title-small relative inline-flex h-10 flex-1 shrink-0 cursor-pointer items-center justify-center px-3 whitespace-nowrap transition-colors duration-150 ease-standard outline-none select-none sm:flex-none sm:px-5 disabled:cursor-not-allowed disabled:opacity-38"
       :class="
         activeScope === opt.value
-          ? 'font-medium text-primary'
+          ? 'font-semibold text-primary'
           : 'text-on-surface-variant hover:text-on-surface'
       "
       @click="handleSelect(opt.value)"
     >
-      <component
-        :is="opt.icon"
-        v-if="opt.icon"
-        class="h-4 w-4 shrink-0"
-        aria-hidden="true"
-      />
       <span>{{ opt.label }}</span>
       <span
         v-if="activeScope === opt.value"
         aria-hidden="true"
-        class="pointer-events-none absolute right-2 bottom-0 left-2 mx-auto h-[3px] rounded-t-[3px] bg-primary sm:right-3 sm:left-3"
+        class="pointer-events-none absolute right-0 bottom-0 left-0 mx-auto h-[3px] w-7 rounded-t-full bg-primary"
       />
     </button>
   </div>

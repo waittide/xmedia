@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MdSelect, type SelectOption } from '@/components/ui'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
+import { MdChip, MdSelect, type SelectOption } from '@/components/ui'
+import type { VideoLibraryView } from '@/domains/video/composables/useVideoLibraryCatalog'
 import { useVideoI18n } from '@/domains/video/i18n'
 import { useVideoStore } from '@/domains/video/store'
 import type { VideoKindFilter } from '@/domains/video/types'
@@ -12,16 +14,19 @@ defineProps<{
   kindFilter: VideoKindFilter
   sortKey: string
   sortOptions: SelectOption[]
-  activeView: string
+  activeView: VideoLibraryView
+  viewOptions: ReadonlyArray<{ value: VideoLibraryView; label: string }>
   showVideoSort: boolean
 }>()
 
 const emit = defineEmits<{
   patchQuery: [patch: Record<string, string | null | undefined>]
   sortChange: [val: string]
+  changeView: [view: VideoLibraryView]
 }>()
 
 const { t } = useVideoI18n()
+const { t: globalT } = useGlobalI18n()
 const videoStore = useVideoStore()
 
 const libraryOptions = computed<SelectOption[]>(() => [
@@ -48,6 +53,24 @@ const kindOptions = computed<SelectOption[]>(() => [
 
 <template>
   <div class="space-y-4">
+    <div class="space-y-1.5">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ globalT('domainUi.browseViewLabel') }}
+      </span>
+      <div class="flex flex-wrap gap-1.5">
+        <MdChip
+          v-for="opt in viewOptions"
+          :key="opt.value"
+          variant="filter"
+          :label="opt.label"
+          :selected="activeView === opt.value"
+          hide-check
+          @click="emit('changeView', opt.value)"
+        />
+      </div>
+    </div>
+
+    <template v-if="activeView !== 'genres' && activeView !== 'tags'">
     <div class="space-y-1.5">
       <span class="text-label-medium block text-on-surface-variant">
         {{ t('catalog.libraryLabel') }}
@@ -109,5 +132,6 @@ const kindOptions = computed<SelectOption[]>(() => [
         @change="emit('sortChange', $event)"
       />
     </div>
+    </template>
   </div>
 </template>

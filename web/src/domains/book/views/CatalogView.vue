@@ -133,14 +133,12 @@ function triggerUpload(): void {
     >
       <template v-if="isLocalScope" #toolbar-chips>
         <MdChip
-          v-for="opt in viewModeOptions"
-          :key="opt.value"
+          v-if="activeView !== 'items'"
           class="shrink-0"
-          variant="filter"
-          :label="opt.label"
-          :selected="activeView === opt.value"
-          hide-check
-          @click="handleViewChange(opt.value)"
+          variant="input"
+          selected
+          :label="activeView === 'authors' ? t('catalog.viewAuthors') : t('catalog.viewTags')"
+          @remove="handleViewChange('items')"
         />
 
         <template v-if="isShowingBooksGrid">
@@ -199,8 +197,13 @@ function triggerUpload(): void {
         </template>
       </template>
 
-      <template v-if="isShowingBooksGrid" #filter-sheet>
-        <BookCatalogFilterSheet @refetch="triggerRefetch" />
+      <template v-if="isLocalScope" #filter-sheet>
+        <BookCatalogFilterSheet
+          :active-view="activeView"
+          :view-options="viewModeOptions"
+          @refetch="triggerRefetch"
+          @change-view="handleViewChange"
+        />
       </template>
 
       <template v-if="isShowingBooksGrid" #empty-actions>

@@ -108,7 +108,7 @@ function handleArtistRoleChange(val: string): void {
 }
 
 function resetAllFilters(): void {
-  updateQuery({ library: null, genre: null, tag: null, sort: null, order: null }, true)
+  updateQuery({ view: null, library: null, genre: null, tag: null, sort: null, order: null }, true)
 }
 
 function handleSearchSubmit(val: string): void {
@@ -206,15 +206,14 @@ function handlePoolChanged(): void {
     >
       <template v-if="isLocalCatalogMode" #toolbar-chips>
         <MdChip
-          v-for="chip in viewChips"
-          :key="chip.value"
+          v-if="activeView !== 'items'"
           class="shrink-0"
-          variant="filter"
-          :icon="chip.icon"
-          :label="chip.label"
-          :selected="activeView === chip.value"
+          variant="input"
+          :label="viewChips.find((c) => c.value === activeView)?.label ?? activeView"
+          selected
+          removable
           hide-check
-          @click="handleViewChange(chip.value)"
+          @remove="handleViewChange('items')"
         />
         <MdChip
           v-if="selectedLibrary && activeLibraryName"
@@ -266,15 +265,10 @@ function handlePoolChanged(): void {
         </template>
       </template>
 
-      <template
-        v-if="
-          isLocalCatalogMode &&
-          (activeView === 'items' || activeView === 'tracks' || activeView === 'artists')
-        "
-        #filter-sheet
-      >
+      <template v-if="isLocalCatalogMode" #filter-sheet>
         <MusicCatalogFilterSheet
           :active-view="activeView"
+          :view-chips="viewChips"
           :selected-library="selectedLibrary"
           :selected-genre="selectedGenre"
           :selected-tag="selectedTag"
@@ -287,6 +281,7 @@ function handlePoolChanged(): void {
           :track-sort-options="trackSortOptions"
           :album-type-options="albumTypeOptions"
           :artist-role-options="artistRoleOptions"
+          @update:view="handleViewChange"
           @update:library="updateQuery({ library: $event || null }, true)"
           @update:genre="updateQuery({ genre: $event || null }, true)"
           @update:tag="updateQuery({ tag: $event || null }, true)"

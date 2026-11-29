@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MdSelect, type SelectOption } from '@/components/ui'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
+import { MdChip, MdSelect, type SelectOption } from '@/components/ui'
+import type { ComicBrowseView } from '@/domains/comic/composables/useComicLibraryCatalog'
 import { useComicI18n } from '@/domains/comic/i18n'
 import { resolveLibrarySeriesCount, useSidebarStore } from '@/domains/comic/store'
 
 defineProps<{
+  activeView: ComicBrowseView
+  viewOptions: ReadonlyArray<{ value: ComicBrowseView; label: string }>
   libraryId: string
   statusFilter: string
   readStatusFilter: string
@@ -14,9 +18,11 @@ defineProps<{
 
 const emit = defineEmits<{
   patchQuery: [patch: Record<string, string | null | undefined>]
+  changeView: [view: ComicBrowseView]
 }>()
 
 const { t } = useComicI18n()
+const { t: globalT } = useGlobalI18n()
 const sidebarStore = useSidebarStore()
 
 const statusOptions = computed<SelectOption[]>(() => [
@@ -57,6 +63,24 @@ const orderOptions = computed<SelectOption[]>(() => [
 
 <template>
   <div class="space-y-4">
+    <div class="space-y-1.5">
+      <span class="text-label-medium block text-on-surface-variant">
+        {{ globalT('domainUi.browseViewLabel') }}
+      </span>
+      <div class="flex flex-wrap gap-1.5">
+        <MdChip
+          v-for="opt in viewOptions"
+          :key="opt.value"
+          variant="filter"
+          :label="opt.label"
+          :selected="activeView === opt.value"
+          hide-check
+          @click="emit('changeView', opt.value)"
+        />
+      </div>
+    </div>
+
+    <template v-if="activeView === 'items'">
     <div class="space-y-1.5">
       <span class="text-label-medium block text-on-surface-variant">
         {{ t('series.filterLibrary') }}
@@ -119,5 +143,6 @@ const orderOptions = computed<SelectOption[]>(() => [
         />
       </div>
     </div>
+    </template>
   </div>
 </template>

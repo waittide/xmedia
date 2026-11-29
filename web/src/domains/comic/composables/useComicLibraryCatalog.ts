@@ -145,10 +145,15 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
   ])
 
   const activeFilterCount = computed(() => {
-    let count = 0
+    if (scope.value !== 'local') return 0
+    let count = activeView.value !== 'items' ? 1 : 0
     if (libraryId.value) count += 1
     if (statusFilter.value) count += 1
     if (readStatusFilter.value) count += 1
+    if (writerFilter.value) count += 1
+    if (pencillerFilter.value) count += 1
+    if (genreFilter.value) count += 1
+    if (tagFilter.value) count += 1
     if (sortBy.value !== 'updated_at' || sortOrder.value !== 'desc') count += 1
     return count
   })
@@ -318,6 +323,7 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
 
   function resetLocalFilters(): void {
     updateQuery({
+      view: null,
       library: null,
       writer: null,
       penciller: null,
