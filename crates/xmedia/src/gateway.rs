@@ -46,9 +46,9 @@ use xmedia_core::infra::host_discovery::{
     HostAddressesResponseDto, build_candidate_urls, discover_local_network_ips,
 };
 use xmedia_core::infra::storage_guard::{
-    BackupSnapshotDto, BackupStatusDto, DataDirLock, cancel_staged_sqlite_restore,
-    create_sqlite_hot_backup, delete_sqlite_backup, list_sqlite_backups,
-    resolve_sqlite_backup_download_path, stage_sqlite_restore, validate_backup_filename,
+    BackupSnapshotDto, BackupStatusDto, cancel_staged_sqlite_restore, create_sqlite_hot_backup,
+    delete_sqlite_backup, list_sqlite_backups, resolve_sqlite_backup_download_path,
+    stage_sqlite_restore, validate_backup_filename,
 };
 use xmedia_core::infra::stream::open_file_range_stream_spec;
 
@@ -165,7 +165,7 @@ pub struct GatewayState {
     pub db: Db,
     pub database_url: String,
     pub backups_dir: PathBuf,
-    pub _data_dir_lock: Arc<DataDirLock>,
+    pub shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
 
 impl FromRef<GatewayState> for Arc<AuthService> {
@@ -802,6 +802,7 @@ impl Stream for SseEventStream {
 
 fn spawn_sse_event_stream(
     mut rx: tokio::sync::broadcast::Receiver<SystemEvent>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
     initial_events: Vec<SystemEvent>,
     resync_modules: Vec<MediaKind>,
     is_admin: bool,
@@ -809,18 +810,28 @@ fn spawn_sse_event_stream(
 ) -> SseEventStream {
     let (tx, stream_rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     tokio::spawn(async move {
+        if *shutdown_rx.borrow() {
+            return;
+        }
         for ev in initial_events {
             let safe_ev = sanitize_sse_event_for_role(ev, is_admin);
             let Ok(event) = Event::default().json_data(&safe_ev) else {
                 continue;
             };
-            if tx.send(Ok(event)).await.is_err() {
-                return;
-            };
+            tokio::select! {
+                biased;
+                _ = shutdown_rx.changed() => return,
+                sent = tx.send(Ok(event)) => {
+                    if sent.is_err() {
+                        return;
+                    }
+                }
+            }
         }
         loop {
             tokio::select! {
                 biased;
+                _ = shutdown_rx.changed() => break,
                 _ = tx.closed() => break,
                 recv = rx.recv() => match recv {
                     Ok(event) => {
@@ -902,6 +913,7 @@ async fn events_stream(
 
     let stream = spawn_sse_event_stream(
         rx,
+        state.shutdown_rx.clone(),
         initial_scans,
         (*state.enabled_modules).clone(),
         user.role.is_admin(),

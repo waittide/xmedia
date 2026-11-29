@@ -84,7 +84,8 @@ pub struct XMediaApp {
     enabled_modules: Vec<MediaKind>,
     router: Router,
     temp_dir: PathBuf,
-    _data_dir_lock: Arc<DataDirLock>,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    _data_dir_lock: DataDirLock,
     #[cfg(feature = "book")]
     book_catalog: Arc<xmedia_book::application::catalog::BookCatalogService>,
     #[cfg(feature = "comic")]
@@ -172,9 +173,8 @@ impl XMediaApp {
         std::fs::create_dir_all(&cfg.data_dir).with_context(|| {
             format!("failed to create data directory {}", cfg.data_dir.display())
         })?;
-        let data_dir_lock = Arc::new(
-            DataDirLock::acquire(&cfg.data_dir).map_err(|e| anyhow::anyhow!(e.to_string()))?,
-        );
+        let data_dir_lock =
+            DataDirLock::acquire(&cfg.data_dir).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let temp_dir = cfg.data_dir.join("tmp");
         if let Err(err) = xmedia_core::http::configure_temp_dir(temp_dir.clone()) {
             tracing::warn!(error = %err, "failed to prepare application temp directory");
@@ -422,6 +422,8 @@ impl XMediaApp {
 
         let _ = opts.allow_private_ips;
 
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
         let gateway_state = GatewayState {
             host_id,
             auth: auth.clone(),
@@ -439,7 +441,7 @@ impl XMediaApp {
             db,
             database_url: cfg.database_url,
             backups_dir,
-            _data_dir_lock: data_dir_lock.clone(),
+            shutdown_rx,
         };
 
         let router = build_gateway_router(gateway_state, api_v1, root_protocols, &opts)?;
@@ -451,6 +453,7 @@ impl XMediaApp {
             enabled_modules,
             router,
             temp_dir,
+            shutdown_tx,
             _data_dir_lock: data_dir_lock,
             #[cfg(feature = "book")]
             book_catalog,
@@ -473,6 +476,9 @@ impl XMediaApp {
         listener: tokio::net::TcpListener,
         shutdown: impl std::future::Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
+        const GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT: std::time::Duration =
+            std::time::Duration::from_secs(3);
+
         tracing::info!("xmedia listening on http://{bind}");
         if self.enabled_modules.contains(&MediaKind::Book) {
             tracing::info!(
@@ -485,14 +491,51 @@ impl XMediaApp {
         if self.enabled_modules.contains(&MediaKind::Music) {
             tracing::info!("Music OpenSubsonic API: http://{bind}/rest");
         }
-        axum::serve(
-            listener,
-            self.router
-                .into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown)
-        .await
-        .context("http server error")
+
+        let (drain_started_tx, drain_started_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_tx = self.shutdown_tx.clone();
+        let graceful_signal = async move {
+            shutdown.await;
+            let _ = shutdown_tx.send_replace(true);
+            let _ = drain_started_tx.send(());
+        };
+
+        let serve_fut = std::future::IntoFuture::into_future(
+            axum::serve(
+                listener,
+                self.router
+                    .into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(graceful_signal),
+        );
+
+        tokio::pin!(serve_fut);
+        tokio::pin!(drain_started_rx);
+        let mut drain_deadline: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+
+        loop {
+            tokio::select! {
+                res = &mut serve_fut => {
+                    return res.context("http server error");
+                }
+                _ = &mut drain_started_rx, if drain_deadline.is_none() => {
+                    drain_deadline = Some(Box::pin(tokio::time::sleep(
+                        GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT,
+                    )));
+                }
+                _ = async {
+                    if let Some(sleep) = drain_deadline.as_mut() {
+                        sleep.as_mut().await;
+                    }
+                }, if drain_deadline.is_some() => {
+                    tracing::warn!(
+                        timeout_secs = GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT.as_secs(),
+                        "graceful shutdown drain timed out; closing remaining open streams"
+                    );
+                    return Ok(());
+                }
+            }
+        }
     }
 
     pub async fn import_local_media(

@@ -2365,4 +2365,83 @@ mod custom_font_and_preferences_tests {
             .unwrap();
         assert_eq!(redeem_replay.status(), StatusCode::UNAUTHORIZED);
     }
+
+    #[tokio::test]
+    async fn serve_exits_promptly_and_releases_data_dir_lock_when_sse_client_is_connected() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let tmp = TempDir::new().unwrap();
+        let build_cfg = |dir: &TempDir| XMediaConfig {
+            data_dir: dir.path().to_path_buf(),
+            database_url: format!("sqlite:{}", dir.path().join("xmedia.db").display()),
+            secret: "test-sse-shutdown-secret-key-0123456789".to_string(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "ffmpeg-nonexistent-bin".to_string(),
+            external_web_dir: None,
+        };
+        let app = XMediaApp::init(build_cfg(&tmp)).await.unwrap();
+        let setup_res = app
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/setup")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"username":"admin","password":"password123"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(setup_res.status(), StatusCode::CREATED);
+        let setup_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let admin_token = setup_json["token"].as_str().unwrap().to_string();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+
+        let server_task = tokio::spawn(async move {
+            app.serve(addr, listener, async move {
+                let _ = stop_rx.await;
+            })
+            .await
+        });
+
+        // Open a real TCP connection holding `GET /api/v1/events/stream` SSE stream active
+        let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req_raw = format!(
+            "GET /api/v1/events/stream HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {admin_token}\r\nAccept: text/event-stream\r\n\r\n"
+        );
+        tcp.write_all(req_raw.as_bytes()).await.unwrap();
+
+        let mut hdr_buf = [0u8; 512];
+        let n = tokio::time::timeout(std::time::Duration::from_secs(2), tcp.read(&mut hdr_buf))
+            .await
+            .expect("SSE response headers should arrive")
+            .unwrap();
+        let hdr_text = String::from_utf8_lossy(&hdr_buf[..n]);
+        assert!(
+            hdr_text.starts_with("HTTP/1.1 200 OK") && hdr_text.contains("text/event-stream"),
+            "unexpected SSE response: {hdr_text}"
+        );
+
+        // Trigger graceful shutdown while the SSE TCP socket is still open
+        let _ = stop_tx.send(());
+        let serve_res = tokio::time::timeout(std::time::Duration::from_secs(1), server_task)
+            .await
+            .expect("XMediaApp::serve must exit promptly without hanging on open SSE stream")
+            .unwrap();
+        serve_res.unwrap();
+
+        // Immediately restarting XMediaApp on the exact same data_dir must succeed without lock conflict
+        let restarted = XMediaApp::init(build_cfg(&tmp))
+            .await
+            .expect("data_dir lock must be released immediately after serve() returns");
+        drop(restarted);
+    }
 }

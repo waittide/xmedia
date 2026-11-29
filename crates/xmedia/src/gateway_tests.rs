@@ -18,7 +18,9 @@ async fn sse_stream_forwards_events_and_cleans_up_receiver_on_drop() {
         scanned: 3,
         total: Some(10),
     }];
-    let mut stream = spawn_sse_event_stream(rx, initial, vec![MediaKind::Book], true, None);
+    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut stream =
+        spawn_sse_event_stream(rx, shutdown_rx, initial, vec![MediaKind::Book], true, None);
 
     let first = tokio::time::timeout(Duration::from_secs(2), next_event(&mut stream))
         .await
@@ -52,10 +54,23 @@ async fn sse_stream_redacts_scan_failure_host_paths_for_non_admin_only() {
     let (tx, rx_member) = broadcast::channel(16);
     let rx_admin = tx.subscribe();
 
-    let mut member_stream =
-        spawn_sse_event_stream(rx_member, Vec::new(), vec![MediaKind::Video], false, None);
-    let mut admin_stream =
-        spawn_sse_event_stream(rx_admin, Vec::new(), vec![MediaKind::Video], true, None);
+    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut member_stream = spawn_sse_event_stream(
+        rx_member,
+        shutdown_rx.clone(),
+        Vec::new(),
+        vec![MediaKind::Video],
+        false,
+        None,
+    );
+    let mut admin_stream = spawn_sse_event_stream(
+        rx_admin,
+        shutdown_rx,
+        Vec::new(),
+        vec![MediaKind::Video],
+        true,
+        None,
+    );
 
     tx.send(SystemEvent::LibraryScanFailed {
         library_id: LibraryId::new(),

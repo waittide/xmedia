@@ -123,14 +123,47 @@ async fn main() -> anyhow::Result<()> {
         if password_enabled { "enabled" } else { "open" }
     );
 
-    axum::serve(
-        listener,
-        app.router
-            .into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .context("xmedia-tool http server error")?;
+    const GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+    let (drain_started_tx, drain_started_rx) = tokio::sync::oneshot::channel::<()>();
+    let graceful_signal = async move {
+        shutdown_signal().await;
+        let _ = drain_started_tx.send(());
+    };
+    let serve_fut = std::future::IntoFuture::into_future(
+        axum::serve(
+            listener,
+            app.router
+                .into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(graceful_signal),
+    );
+
+    tokio::pin!(serve_fut);
+    tokio::pin!(drain_started_rx);
+    let mut drain_deadline: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+
+    loop {
+        tokio::select! {
+            res = &mut serve_fut => {
+                res.context("xmedia-tool http server error")?;
+                break;
+            }
+            _ = &mut drain_started_rx, if drain_deadline.is_none() => {
+                drain_deadline = Some(Box::pin(tokio::time::sleep(GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT)));
+            }
+            _ = async {
+                if let Some(sleep) = drain_deadline.as_mut() {
+                    sleep.as_mut().await;
+                }
+            }, if drain_deadline.is_some() => {
+                tracing::warn!(
+                    timeout_secs = GRACEFUL_SHUTDOWN_DRAIN_TIMEOUT.as_secs(),
+                    "xmedia-tool graceful shutdown drain timed out; closing remaining open streams"
+                );
+                break;
+            }
+        }
+    }
 
     Ok(())
 }
