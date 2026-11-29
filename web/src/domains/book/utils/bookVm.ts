@@ -44,18 +44,13 @@ export function bookSummaryToVM(
   const normalizedPct = normalizeBookProgressPercent(book.progress)
   const progressPercent = normalizedPct !== null ? normalizedPct : undefined
 
-  const authorsText = book.metadata.authors.join(', ')
+  const authorsText = book.metadata.authors.filter(Boolean).join(', ')
   const subtitle =
     authorsText ||
-    (options?.includeFormatInSubtitle ? book.format.toUpperCase() : options?.unknownAuthor) ||
-    book.format.toUpperCase()
+    (options?.includeFormatInSubtitle ? book.format.toUpperCase() : undefined)
 
-  const statusParts: string[] = []
-  if (book.is_missing && options?.missingLabel) {
-    statusParts.push(options.missingLabel)
-  } else if (book.format) {
-    statusParts.push(book.format.toUpperCase())
-  }
+  const status =
+    book.is_missing && options?.missingLabel ? options.missingLabel : undefined
 
   return {
     ref,
@@ -65,7 +60,7 @@ export function bookSummaryToVM(
     badge: {
       sourceKind: book.online_tracking ? 'online' : 'local',
       progressPercent,
-      status: statusParts.join(' · ') || undefined,
+      status,
     },
     to: itemRoute(ref),
     playTo: book.is_missing

@@ -1,4 +1,4 @@
-mod svg_cover;
+pub(crate) mod svg_cover;
 
 use std::path::Path;
 

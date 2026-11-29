@@ -63,7 +63,7 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
       />
 
       <div
-        class="pointer-events-none absolute right-2 bottom-2 z-20 opacity-90 transition-opacity duration-150 ease-standard sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
+        class="pointer-events-none absolute right-2 bottom-2 z-20 hidden opacity-0 transition-opacity duration-150 ease-standard sm:block sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
       >
         <MdIconButton
           size="sm"

@@ -260,10 +260,10 @@ function onPrimaryClick(): void {
         </div>
       </MediaCoverImage>
 
-      <!-- Subtle Top-Right Cover Action / Overflow Trigger (keeps text below 100% clean) -->
+      <!-- Desktop Hover-Only Overflow Trigger (mobile taps open detail directly, keeping 3-col covers pure) -->
       <div
         v-if="$slots.menu || $slots.actions"
-        class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"
+        class="absolute top-1.5 right-1.5 z-20 hidden items-center gap-1 sm:flex"
       >
         <slot name="actions" />
         <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
@@ -276,7 +276,7 @@ function onPrimaryClick(): void {
               :class="
                 open
                   ? 'opacity-100'
-                  : 'opacity-80 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100'
+                  : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
               "
               @click.stop="toggle"
             >

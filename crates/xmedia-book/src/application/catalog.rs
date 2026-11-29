@@ -786,7 +786,17 @@ impl BookCatalogService {
         let key = book
             .cover_key
             .ok_or_else(|| DomainError::NotFound(format!("cover for book {book_id} not found")))?;
-        self.storage.read_cover(&key).await
+        let stored = self.storage.read_cover(&key).await?;
+        if key.to_ascii_lowercase().ends_with(".svg") {
+            return Ok(
+                crate::infra::parser::svg_cover::generate_placeholder_svg_cover(
+                    &book.metadata.title,
+                    book.metadata.authors.first().map(String::as_str),
+                    &book.format.as_ref().to_ascii_uppercase(),
+                ),
+            );
+        }
+        Ok(stored)
     }
 
     pub async fn get_toc(&self, actor: &User, book_id: BookId) -> DomainResult<Vec<TocItem>> {

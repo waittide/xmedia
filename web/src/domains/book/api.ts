@@ -235,9 +235,9 @@ export const api = {
 
   coverUrl: (bookId: string, updatedAt?: string) => {
     const params = new URLSearchParams()
-    if (updatedAt) params.set('v', updatedAt)
+    params.set('v', updatedAt ? `${updatedAt}-2` : '2')
     const qs = params.toString()
-    return withAuthToken(`/api/v1/book/books/${encodeURIComponent(bookId)}/cover${qs ? `?${qs}` : ''}`)
+    return withAuthToken(`/api/v1/book/books/${encodeURIComponent(bookId)}/cover?${qs}`)
   },
   fileUrl: (bookId: string, download = false) => {
     const params = new URLSearchParams()
