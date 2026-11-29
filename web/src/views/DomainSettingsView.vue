@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, inject, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
@@ -9,11 +9,8 @@ import {
 } from 'vue-icons-plus/lu'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
-import {
-  DOMAIN_ICONS,
-  readSingleQuery,
-} from '@/components/settings/sections'
-import { MdChip } from '@/components/ui'
+import { readSingleQuery } from '@/components/settings/sections'
+import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { useAuthStore } from '@/stores/auth'
 import { useDomainStore } from '@/stores/domain'
 import type { MediaKind } from '@/types/api'
@@ -34,6 +31,7 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const domainStore = useDomainStore()
+const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const domain = computed<MediaKind>(() => {
   const metaDomain = route.meta.domain
@@ -79,12 +77,6 @@ const tabs = computed<TabItem[]>(() => {
 
 const pageTitle = computed(() => t(`settings.domainSettingsTitle.${domain.value}`))
 
-const pageSubtitle = computed(() =>
-  authStore.isAdmin
-    ? t('settings.domainSettingsAdminSubtitle')
-    : t('settings.domainSettingsSubtitle'),
-)
-
 function syncRoute(tab: DomainSettingsTab): void {
   const query: LocationQueryRaw = {}
   if (tab !== 'sources') {
@@ -114,43 +106,43 @@ watch(
 </script>
 
 <template>
-  <div class="px-4 py-4 sm:px-6 sm:py-6">
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-6">
-      <!-- Domain Settings Header -->
-      <div class="flex items-center gap-3 sm:gap-3.5">
-        <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-lg bg-secondary-container text-on-secondary-container sm:h-11 sm:w-11"
-        >
-          <component :is="DOMAIN_ICONS[domain]" class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="min-w-0">
-          <h1 class="text-title-large sm:text-headline-small truncate text-on-surface">
-            {{ pageTitle }}
-          </h1>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
-            {{ pageSubtitle }}
-          </p>
-        </div>
-      </div>
+  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
+    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 sm:gap-5">
+      <!-- Standalone Fallback Title (only when rendered outside WorkspaceLayout) -->
+      <h1 v-if="!hasTopBarHost" class="text-title-large truncate text-on-surface">
+        {{ pageTitle }}
+      </h1>
 
-      <!-- Single-row MD3 Filter Chips (shown only when multiple sections exist) -->
+      <!-- Clean MD3 Secondary Tabs (shown when Admin has both Sources & Libraries) -->
       <div
         v-if="tabs.length > 1"
-        role="group"
+        role="tablist"
         :aria-label="t('settings.navLabel')"
-        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
+        class="no-scrollbar flex w-full items-stretch overflow-x-auto overflow-y-hidden border-b border-outline-variant/40 sm:w-auto sm:self-start"
       >
-        <MdChip
+        <button
           v-for="item in tabs"
           :key="item.id"
+          type="button"
+          role="tab"
           :data-domain-settings-tab="item.id"
-          variant="filter"
-          hide-check
-          :icon="item.icon"
-          :label="item.label"
-          :selected="activeTab === item.id"
+          :aria-selected="activeTab === item.id"
+          class="md-state text-title-small relative inline-flex h-10 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-3 whitespace-nowrap transition-colors duration-150 ease-standard outline-none select-none sm:flex-none sm:px-4"
+          :class="
+            activeTab === item.id
+              ? 'font-medium text-primary'
+              : 'text-on-surface-variant hover:text-on-surface'
+          "
           @click="selectTab(item.id)"
-        />
+        >
+          <component :is="item.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{{ item.label }}</span>
+          <span
+            v-if="activeTab === item.id"
+            aria-hidden="true"
+            class="pointer-events-none absolute right-2 bottom-0 left-2 mx-auto h-[3px] rounded-t-[3px] bg-primary sm:right-3 sm:left-3"
+          />
+        </button>
       </div>
 
       <div

@@ -41,65 +41,64 @@ function onHexInputChange(raw: string): void {
 </script>
 
 <template>
-  <!-- Language -->
-  <section class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6">
-    <h2 class="text-title-small text-on-surface">
-      {{ t('theme.languageTitle') }}
-    </h2>
-
-    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <button
-        v-for="loc in localeOptions"
-        :key="loc.code"
-        type="button"
-        :aria-pressed="themeStore.locale === loc.code"
-        class="md-state flex cursor-pointer items-center justify-between rounded-corner-md px-4 py-3 text-left transition-colors duration-150 ease-standard"
-        :class="
-          themeStore.locale === loc.code
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
-        "
-        @click="themeStore.setLocale(loc.code)"
-      >
-        <div>
-          <p class="text-title-small">{{ loc.nativeLabel }}</p>
-          <p
-            class="text-body-small mt-0.5"
-            :class="
-              themeStore.locale === loc.code ? 'opacity-80' : 'text-on-surface-variant'
-            "
-          >
-            {{ loc.subLabel }}
-          </p>
-        </div>
-        <LuCheck v-if="themeStore.locale === loc.code" class="h-4 w-4 shrink-0" />
-      </button>
-    </div>
-  </section>
-
-  <!-- Theme Mode -->
-  <section class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6">
-    <h2 class="text-title-small text-on-surface">
+  <!-- Theme Mode & Language (SplicedColumnGroup) -->
+  <section class="space-y-2">
+    <h2 class="text-label-large px-1 text-primary">
       {{ t('theme.modeTitle') }}
     </h2>
 
-    <div class="mt-4 max-w-md">
-      <MdSegmentedButton
-        full-width
-        :model-value="themeStore.themeMode"
-        :options="themeModeOptions"
-        @update:model-value="themeStore.setThemeMode($event)"
-      />
+    <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+      <div class="px-4 py-3.5 sm:px-5">
+        <div class="max-w-md">
+          <MdSegmentedButton
+            full-width
+            :model-value="themeStore.themeMode"
+            :options="themeModeOptions"
+            @update:model-value="themeStore.setThemeMode($event)"
+          />
+        </div>
+      </div>
+
+      <div class="px-4 py-3.5 sm:px-5">
+        <p class="text-label-medium mb-2.5 text-on-surface-variant">
+          {{ t('theme.languageTitle') }}
+        </p>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            v-for="loc in localeOptions"
+            :key="loc.code"
+            type="button"
+            :aria-pressed="themeStore.locale === loc.code"
+            class="md-state flex cursor-pointer items-center justify-between rounded-corner-lg px-3.5 py-2.5 text-left transition-colors duration-150 ease-standard"
+            :class="
+              themeStore.locale === loc.code
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
+            "
+            @click="themeStore.setLocale(loc.code)"
+          >
+            <div>
+              <p class="text-title-small">{{ loc.nativeLabel }}</p>
+              <p
+                class="text-body-small mt-0.5"
+                :class="
+                  themeStore.locale === loc.code ? 'opacity-80' : 'text-on-surface-variant'
+                "
+              >
+                {{ loc.subLabel }}
+              </p>
+            </div>
+            <LuCheck v-if="themeStore.locale === loc.code" class="h-4 w-4 shrink-0" />
+          </button>
+        </div>
+      </div>
     </div>
   </section>
 
-  <!-- Sidebar & Navigation Bar Labels -->
-  <section
-    data-appearance-nav-labels
-    class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6"
-  >
-    <div>
-      <h2 class="text-title-small text-on-surface">
+  <!-- Sidebar & Navigation Bar Labels (Spliced Switch Rows, zero box-in-box) -->
+  <section data-appearance-nav-labels class="space-y-2">
+    <div class="px-1">
+      <h2 class="text-label-large text-primary">
         {{ t('theme.navDisplayTitle') }}
       </h2>
       <p class="text-body-small mt-0.5 text-on-surface-variant">
@@ -107,8 +106,8 @@ function onHexInputChange(raw: string): void {
       </p>
     </div>
 
-    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div class="flex items-center justify-between gap-3 rounded-corner-md bg-surface-container px-4 py-3">
+    <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+      <div class="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
         <MdSwitch
           :model-value="themeStore.showSidebarLabels"
           :label="t('theme.showSidebarLabels')"
@@ -116,7 +115,7 @@ function onHexInputChange(raw: string): void {
         />
       </div>
 
-      <div class="flex items-center justify-between gap-3 rounded-corner-md bg-surface-container px-4 py-3">
+      <div class="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
         <MdSwitch
           :model-value="themeStore.showNavLabels"
           :label="t('theme.showNavLabels')"
@@ -127,13 +126,10 @@ function onHexInputChange(raw: string): void {
   </section>
 
   <!-- UI Font -->
-  <section
-    data-appearance-ui-font
-    class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6"
-  >
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section data-appearance-ui-font class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
       <div>
-        <h2 class="text-title-small text-on-surface">
+        <h2 class="text-label-large text-primary">
           {{ t('theme.uiFontTitle') }}
         </h2>
         <p class="text-body-small mt-0.5 text-on-surface-variant">
@@ -144,7 +140,7 @@ function onHexInputChange(raw: string): void {
         v-if="themeStore.uiFont !== null"
         type="button"
         data-reset-ui-font
-        class="md-btn md-btn-text md-state"
+        class="md-btn md-btn-sm md-btn-text md-state"
         @click="themeStore.resetUiFont()"
       >
         <LuRotateCw class="h-3.5 w-3.5" />
@@ -152,7 +148,7 @@ function onHexInputChange(raw: string): void {
       </button>
     </div>
 
-    <div class="mt-4">
+    <div class="rounded-corner-xl bg-surface-container-low p-4 sm:p-5">
       <FontPickerField
         :model-value="themeStore.uiFont ?? 'system-ui'"
         :aria-label="t('theme.uiFontTitle')"
@@ -162,15 +158,15 @@ function onHexInputChange(raw: string): void {
   </section>
 
   <!-- Dynamic Seed Color -->
-  <section class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-title-small text-on-surface">
+  <section class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+      <h2 class="text-label-large text-primary">
         {{ t('theme.seedColorTitle') }}
       </h2>
       <button
         v-if="themeStore.seedColor !== null"
         type="button"
-        class="md-btn md-btn-text md-state"
+        class="md-btn md-btn-sm md-btn-text md-state"
         @click="themeStore.resetSeedColor()"
       >
         <LuRotateCw class="h-3.5 w-3.5" />
@@ -178,57 +174,59 @@ function onHexInputChange(raw: string): void {
       </button>
     </div>
 
-    <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button
-        v-for="preset in SEED_PRESETS"
-        :key="preset.id"
-        type="button"
-        :aria-label="t(`theme.seeds.${preset.id}`)"
-        :aria-pressed="isSeedSelected(preset.hex)"
-        :title="t(`theme.seeds.${preset.id}`)"
-        class="md-touch-target flex h-10 w-10 cursor-pointer items-center justify-center rounded-corner-full transition-transform duration-150 ease-standard hover:scale-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
-        :class="
-          isSeedSelected(preset.hex)
-            ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low'
-            : ''
-        "
-        :style="{ backgroundColor: preset.hex }"
-        @click="themeStore.setSeedColor(preset.hex)"
-      >
-        <LuCheck
-          v-if="isSeedSelected(preset.hex)"
-          class="h-4 w-4 stroke-[2.5]"
-          :style="{ color: chooseContrastText(preset.hex) }"
-        />
-      </button>
-    </div>
+    <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+      <div class="flex flex-wrap items-center gap-3 px-4 py-4 sm:px-5">
+        <button
+          v-for="preset in SEED_PRESETS"
+          :key="preset.id"
+          type="button"
+          :aria-label="t(`theme.seeds.${preset.id}`)"
+          :aria-pressed="isSeedSelected(preset.hex)"
+          :title="t(`theme.seeds.${preset.id}`)"
+          class="md-touch-target flex h-10 w-10 cursor-pointer items-center justify-center rounded-corner-full transition-transform duration-150 ease-standard hover:scale-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+          :class="
+            isSeedSelected(preset.hex)
+              ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low'
+              : ''
+          "
+          :style="{ backgroundColor: preset.hex }"
+          @click="themeStore.setSeedColor(preset.hex)"
+        >
+          <LuCheck
+            v-if="isSeedSelected(preset.hex)"
+            class="h-4 w-4 stroke-[2.5]"
+            :style="{ color: chooseContrastText(preset.hex) }"
+          />
+        </button>
+      </div>
 
-    <div class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-corner-md bg-surface-container px-3.5 py-2.5 sm:px-4 sm:py-3">
-      <span class="text-label-medium text-on-surface-variant">
-        {{ t('theme.customSeedLabel') }}
-      </span>
-      <div class="flex items-center gap-2.5">
-        <AppColorPicker
-          :model-value="themeStore.effectiveSeedColor"
-          @update:model-value="themeStore.setSeedColor($event)"
-        />
-        <input
-          type="text"
-          :value="themeStore.effectiveSeedColor"
-          :aria-label="t('theme.hexInputLabel')"
-          maxlength="7"
-          class="md-input sm:text-body-small h-9 w-28 font-mono"
-          @change="onHexInputChange(($event.target as HTMLInputElement).value)"
-        />
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <span class="text-body-medium text-on-surface">
+          {{ t('theme.customSeedLabel') }}
+        </span>
+        <div class="flex items-center gap-2.5">
+          <AppColorPicker
+            :model-value="themeStore.effectiveSeedColor"
+            @update:model-value="themeStore.setSeedColor($event)"
+          />
+          <input
+            type="text"
+            :value="themeStore.effectiveSeedColor"
+            :aria-label="t('theme.hexInputLabel')"
+            maxlength="7"
+            class="md-input sm:text-body-small h-9 w-28 font-mono"
+            @change="onHexInputChange(($event.target as HTMLInputElement).value)"
+          />
+        </div>
       </div>
     </div>
   </section>
 
   <!-- App Icon -->
-  <section class="rounded-corner-lg bg-surface-container-low p-4 sm:p-6">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
       <div>
-        <h2 class="text-title-small text-on-surface">
+        <h2 class="text-label-large text-primary">
           {{ t('theme.appIconTitle') }}
         </h2>
         <p class="text-body-small mt-0.5 text-on-surface-variant">
@@ -238,7 +236,7 @@ function onHexInputChange(raw: string): void {
       <button
         v-if="themeStore.appIcon !== null"
         type="button"
-        class="md-btn md-btn-text md-state"
+        class="md-btn md-btn-sm md-btn-text md-state"
         @click="themeStore.resetAppIcon()"
       >
         <LuRotateCw class="h-3.5 w-3.5" />
@@ -246,13 +244,13 @@ function onHexInputChange(raw: string): void {
       </button>
     </div>
 
-    <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 rounded-corner-xl bg-surface-container-low p-4 sm:grid-cols-4 sm:p-5">
       <button
         v-for="preset in APP_ICON_PRESETS"
         :key="preset.id"
         type="button"
         :aria-pressed="themeStore.effectiveAppIcon === preset.id"
-        class="md-state relative flex cursor-pointer flex-col items-center gap-2.5 rounded-corner-md px-3 py-4 text-center transition-colors duration-150 ease-standard"
+        class="md-state relative flex cursor-pointer flex-col items-center gap-2.5 rounded-corner-lg px-3 py-3.5 text-center transition-colors duration-150 ease-standard"
         :class="
           themeStore.effectiveAppIcon === preset.id
             ? 'bg-secondary-container text-on-secondary-container'
@@ -270,7 +268,7 @@ function onHexInputChange(raw: string): void {
           :src="preset.src"
           alt=""
           aria-hidden="true"
-          class="h-14 w-14 shrink-0 select-none"
+          class="h-12 w-12 shrink-0 select-none"
         />
         <span class="text-label-medium">{{ t(`theme.icons.${preset.id}`) }}</span>
       </button>

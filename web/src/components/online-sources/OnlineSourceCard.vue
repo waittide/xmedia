@@ -35,15 +35,15 @@ const { t } = useI18n()
 <template>
   <div
     :draggable="canReorder"
-    class="relative flex items-center justify-between gap-3 rounded-corner-lg px-4 py-3 transition-colors duration-150 ease-standard"
+    class="relative flex items-center justify-between gap-3 px-4 py-3 transition-colors duration-150 ease-standard"
     :class="[
       selectionMode
         ? selected
-          ? 'cursor-pointer select-none bg-secondary-container/45 ring-1 ring-primary/50'
-          : 'cursor-pointer select-none bg-surface-container-low hover:bg-surface-container'
-        : 'bg-surface-container-low hover:bg-surface-container',
+          ? 'cursor-pointer select-none bg-secondary-container/45'
+          : 'cursor-pointer select-none hover:bg-surface-container'
+        : 'hover:bg-surface-container',
       !source.enabled && !selected ? 'opacity-60' : '',
-      dragging ? 'opacity-40 ring-1 ring-primary/50' : '',
+      dragging ? 'opacity-40 bg-surface-container-high' : '',
     ]"
     @click="selectionMode ? emit('toggle-select', $event.shiftKey) : undefined"
     @dragstart="emit('drag-start', $event)"
@@ -54,11 +54,11 @@ const { t } = useI18n()
   >
     <div
       v-if="dropIndicator === 'before'"
-      class="pointer-events-none absolute -top-1.5 right-3 left-3 h-0.5 rounded-corner-full bg-primary"
+      class="pointer-events-none absolute top-0 right-3 left-3 h-0.5 rounded-corner-full bg-primary"
     />
     <div
       v-if="dropIndicator === 'after'"
-      class="pointer-events-none absolute right-3 -bottom-1.5 left-3 h-0.5 rounded-corner-full bg-primary"
+      class="pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 rounded-corner-full bg-primary"
     />
 
     <div class="flex min-w-0 flex-1 items-center gap-2.5">
@@ -99,7 +99,9 @@ const { t } = useI18n()
       />
     </div>
 
-    <div v-else class="flex shrink-0 items-center gap-1.5" @mousedown.stop>
+    <div v-else class="flex shrink-0 items-center gap-2" @mousedown.stop>
+      <span class="h-5 w-px shrink-0 bg-outline-variant/45" aria-hidden="true" />
+
       <MdSwitch
         :model-value="source.enabled"
         :disabled="busy"

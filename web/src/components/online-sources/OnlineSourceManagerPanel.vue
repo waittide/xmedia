@@ -184,8 +184,11 @@ function closeDebugSheet(): void {
       </button>
     </div>
 
-    <!-- MD3 Draggable / Selectable Source Cards -->
-    <div v-else class="flex flex-col gap-2">
+    <!-- MD3 Spliced Column Group for Draggable / Selectable Sources -->
+    <div
+      v-else
+      class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
+    >
       <OnlineSourceCard
         v-for="src in filteredSources"
         :key="src.id"

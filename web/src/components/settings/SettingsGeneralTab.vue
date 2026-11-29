@@ -10,7 +10,7 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
-import { MdButton, MdCard, MdIconButton } from '@/components/ui'
+import { MdButton, MdIconButton } from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -134,15 +134,15 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-5">
-    <!-- Application Version & Runtime Mode -->
-    <MdCard as="section" variant="tonal" padding="lg" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
+    <!-- Application Version, Enabled Domains & FFmpeg Engine (SplicedColumnGroup) -->
+    <section class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div class="flex items-center gap-3.5">
           <img
             :src="themeStore.appIconSrc"
             alt=""
             aria-hidden="true"
-            class="h-11 w-11 shrink-0 select-none"
+            class="h-10 w-10 shrink-0 select-none"
           />
           <div>
             <h2 class="text-title-medium text-on-surface">
@@ -172,31 +172,30 @@ onMounted(() => {
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2 rounded-corner-md bg-surface-container px-3.5 py-2.5">
-        <span class="text-label-medium mr-1 text-on-surface-variant">
-          {{ t('settings.enabledDomainsLabel') }}:
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
+        <span class="text-body-medium text-on-surface">
+          {{ t('settings.enabledDomainsLabel') }}
         </span>
-        <span
-          v-for="kind in authStore.enabledModules"
-          :key="kind"
-          class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-surface-container-high px-2.5 py-0.5 text-on-surface-variant"
-        >
-          <component :is="DOMAIN_ICONS[kind]" class="h-3 w-3" />
-          <span>{{ t(`app.domains.${kind}`) }}</span>
-        </span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span
+            v-for="kind in authStore.enabledModules"
+            :key="kind"
+            class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-surface-container px-2.5 py-1 text-on-surface-variant"
+          >
+            <component :is="DOMAIN_ICONS[kind]" class="h-3 w-3" />
+            <span>{{ t(`app.domains.${kind}`) }}</span>
+          </span>
+        </div>
       </div>
-    </MdCard>
 
-    <!-- FFmpeg Engine Status -->
-    <MdCard as="section" variant="tonal" padding="lg">
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
         <div class="min-w-0">
-          <h2 class="text-title-medium text-on-surface">
+          <h2 class="text-body-medium text-on-surface">
             {{ t('settings.ffmpegStatusTitle') }}
           </h2>
           <p
             v-if="authStore.capabilities?.ffmpeg.ffmpeg_version"
-            class="text-body-small mt-1 truncate font-mono text-on-surface-variant"
+            class="text-body-small mt-0.5 truncate font-mono text-on-surface-variant"
           >
             {{ authStore.capabilities.ffmpeg.ffmpeg_version }}
           </p>
@@ -217,34 +216,32 @@ onMounted(() => {
           <span>{{ t('settings.ffmpegMissing') }}</span>
         </span>
       </div>
-    </MdCard>
+    </section>
 
     <!-- Open Protocols (OPDS / OpenSubsonic / Jellyfin endpoints) -->
     <SettingsDomainProtocolsTab />
 
     <!-- Admin Online SQLite Hot Backup & Safe Restore -->
-    <MdCard
+    <section
       v-if="authStore.isAdmin && backupStatus?.supported"
-      as="section"
-      variant="tonal"
-      padding="lg"
-      class="space-y-4"
+      class="space-y-2"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-1">
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5">
             <LuDatabase class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <h2 class="text-title-medium text-on-surface">
+            <h2 class="text-label-large text-primary">
               {{ t('settings.backupTitle') }}
             </h2>
           </div>
-          <p class="text-body-small mt-1 text-on-surface-variant">
+          <p class="text-body-small mt-0.5 text-on-surface-variant">
             {{ t('settings.backupDesc') }}
           </p>
         </div>
 
         <MdButton
-          variant="filled"
+          size="sm"
+          variant="tonal"
           :loading="creatingBackup"
           :disabled="backupsLoading"
           @click="handleCreateBackup"
@@ -255,7 +252,7 @@ onMounted(() => {
 
       <div
         v-if="backupStatus.pending_restore_from"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-corner-md bg-secondary-container px-3.5 py-2.5 text-on-secondary-container"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-secondary-container px-4 py-2.5 text-on-secondary-container"
       >
         <p class="text-body-small">
           {{ t('settings.backupPendingBanner', { name: backupStatus.pending_restore_from }) }}
@@ -272,16 +269,16 @@ onMounted(() => {
 
       <p
         v-if="backupStatus.backups.length === 0"
-        class="text-body-small rounded-corner-md bg-surface-container px-3.5 py-3 text-on-surface-variant"
+        class="text-body-small rounded-corner-xl bg-surface-container-low px-4 py-4 text-on-surface-variant"
       >
         {{ t('settings.backupEmpty') }}
       </p>
 
-      <div v-else class="divide-y divide-on-surface/8 overflow-hidden rounded-corner-md bg-surface-container">
+      <div v-else class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
         <div
           v-for="item in backupStatus.backups"
           :key="item.filename"
-          class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+          class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
         >
           <div class="min-w-0 flex-1">
             <p class="text-body-medium truncate font-mono text-on-surface">
@@ -323,6 +320,6 @@ onMounted(() => {
           </div>
         </div>
       </div>
-    </MdCard>
+    </section>
   </div>
 </template>

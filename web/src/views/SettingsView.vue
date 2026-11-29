@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuAlertCircle, LuArrowLeft, LuChevronRight } from 'vue-icons-plus/lu'
@@ -14,13 +14,15 @@ import {
   type SettingsSection,
   type SettingsSectionDef,
 } from '@/components/settings/sections'
-import { MdCard, MdIconButton } from '@/components/ui'
+import { MdIconButton } from '@/components/ui'
+import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const visibleSections = computed<SettingsSectionDef[]>(() =>
   SETTINGS_SECTIONS.filter((item) => !item.adminOnly || authStore.isAdmin),
@@ -77,10 +79,10 @@ function handleMobileBack(): void {
 </script>
 
 <template>
-  <div class="px-4 py-3.5 sm:px-6 sm:py-6">
-    <div class="mx-auto w-full max-w-7xl">
-      <!-- Page Header (Desktop always visible; Tablet 600-840px visible on List view; <600px shown in Top App Bar) -->
-      <div class="mb-5 sm:mb-6" :class="mobileShowDetail ? 'hidden md:block' : 'hidden sm:block'">
+  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
+    <div class="mx-auto w-full max-w-6xl">
+      <!-- Standalone Fallback Header (when rendered outside WorkspaceLayout) -->
+      <div v-if="!hasTopBarHost" class="mb-4">
         <h1 class="text-headline-small text-on-surface">
           {{ t('settings.title') }}
         </h1>
@@ -98,54 +100,52 @@ function handleMobileBack(): void {
           @click="handleMobileBack"
         />
         <div class="min-w-0">
-          <h1 class="text-title-large truncate text-on-surface">
+          <h1 class="text-title-medium truncate text-on-surface">
             {{ sectionLabel(activeSectionDef) }}
           </h1>
         </div>
       </div>
 
-      <!-- MD3 Single-Level 6-Section List-Detail Grid -->
-      <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[240px_minmax(0,1fr)] md:gap-8">
-        <!-- Left List Pane: Desktop sticky nav / Mobile full-width list card -->
+      <!-- MD3 Single-Level List-Detail Grid -->
+      <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[224px_minmax(0,1fr)] md:gap-8">
+        <!-- Left List Pane: Desktop sticky nav / Mobile SplicedColumnGroup -->
         <nav
           :aria-label="t('settings.navLabel')"
-          class="md:sticky md:top-6 md:self-start"
+          class="md:sticky md:top-4 md:self-start"
           :class="mobileShowDetail ? 'hidden md:block' : 'block'"
         >
-          <!-- Mobile List Card (<840px) -->
-          <MdCard variant="tonal" padding="none" class="overflow-hidden md:hidden">
-            <div class="divide-y divide-on-surface/6">
-              <button
-                v-for="item in visibleSections"
-                :key="`mobile-${item.id}`"
-                type="button"
-                class="md-state flex min-h-[72px] w-full cursor-pointer items-center gap-4 px-4 py-3 text-left"
-                :class="
-                  activeSection === item.id && mobileShowDetail
-                    ? 'bg-secondary-container text-on-secondary-container'
-                    : 'text-on-surface'
-                "
-                @click="selectSection(item.id)"
-              >
-                <div
-                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-md bg-surface-container-high text-on-surface-variant"
-                >
-                  <component :is="item.icon" class="h-5 w-5" />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <p class="text-body-large truncate text-on-surface">
-                    {{ sectionLabel(item) }}
-                  </p>
-                  <p class="text-body-small truncate text-on-surface-variant">
-                    {{ sectionSummary(item) }}
-                  </p>
-                </div>
-                <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" />
-              </button>
-            </div>
-          </MdCard>
+          <!-- Mobile Spliced Settings Group (<840px, aligned with Seal & legado-with-MD3 MyScreen) -->
+          <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
+            <button
+              v-for="item in visibleSections"
+              :key="`mobile-${item.id}`"
+              type="button"
+              class="md-state flex min-h-[64px] w-full cursor-pointer items-center gap-4 px-4 py-3 text-left"
+              :class="
+                activeSection === item.id && mobileShowDetail
+                  ? 'bg-secondary-container text-on-secondary-container'
+                  : 'text-on-surface hover:bg-surface-container'
+              "
+              @click="selectSection(item.id)"
+            >
+              <component
+                :is="item.icon"
+                class="h-5 w-5 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <div class="min-w-0 flex-1">
+                <p class="text-body-large truncate text-on-surface">
+                  {{ sectionLabel(item) }}
+                </p>
+                <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
+                  {{ sectionSummary(item) }}
+                </p>
+              </div>
+              <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+            </button>
+          </div>
 
-          <!-- Desktop Single-Level 6-Item Rail (>=840px) -->
+          <!-- Desktop Single-Level Rail (>=840px) -->
           <div class="hidden flex-col gap-1 md:flex">
             <button
               v-for="item in visibleSections"
@@ -153,10 +153,10 @@ function handleMobileBack(): void {
               :data-settings-tab="item.testId"
               type="button"
               :aria-current="activeSection === item.id ? 'page' : undefined"
-              class="md-state text-label-large flex h-12 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
+              class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
               :class="
                 activeSection === item.id
-                  ? 'bg-secondary-container text-on-secondary-container'
+                  ? 'bg-secondary-container font-medium text-on-secondary-container'
                   : 'text-on-surface-variant hover:text-on-surface'
               "
               @click="selectSection(item.id)"
