@@ -194,7 +194,7 @@ onMounted(() => {
         :size="compact ? 'sm' : 'md'"
         :icon="LuUpload"
         :loading="uploadingFonts"
-        class="shrink-0"
+        :class="['shrink-0', compact ? '!h-9' : '']"
         data-font-upload-btn
         @click="triggerFileUpload"
       >

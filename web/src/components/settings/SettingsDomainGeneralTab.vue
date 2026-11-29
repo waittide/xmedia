@@ -310,7 +310,7 @@ watch(
           />
         </div>
 
-        <div class="flex min-h-11 items-center rounded-corner-md bg-surface-container px-4 py-1.5">
+        <div class="flex min-h-10 items-center rounded-corner-md bg-surface-container px-4 py-1.5">
           <MdSwitch
             :model-value="prefsStore.video.autoplay_next"
             :label="t('settings.videoAutoplayNext')"

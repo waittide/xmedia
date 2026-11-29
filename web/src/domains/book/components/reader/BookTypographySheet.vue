@@ -128,7 +128,7 @@ function formatSignedEm(val: number): string {
         <MdSegmentedButton
           :model-value="preferencesStore.reader.flow"
           :options="flowOptions"
-          size="sm"
+          :size="compact ? 'sm' : 'md'"
           full-width
           @update:model-value="(v) => updatePref({ flow: v }, true)"
         />

@@ -121,7 +121,7 @@ const triggerVariantClass = computed(() => {
       ? 'md-touch-target h-8 px-3 text-label-medium'
       : props.size === 'sm'
         ? 'md-touch-target h-9 w-full px-3 text-body-medium'
-        : 'h-11 w-full px-3.5 text-body-medium'
+        : 'h-10 w-full px-3.5 text-body-medium'
   const border = open.value
     ? 'border-primary ring-1 ring-primary'
     : 'border-outline-variant hover:border-outline'
