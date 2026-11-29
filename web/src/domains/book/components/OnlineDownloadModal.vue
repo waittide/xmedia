@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   LuBan,
@@ -19,6 +20,8 @@ import {
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { itemRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
+import { useClientTransfersStore } from '@/stores/clientTransfers'
+import { useSnackbarStore } from '@/stores/snackbar'
 import {
   formatDownloadSpeed,
   isOnlineDownloadJobActive,
@@ -56,6 +59,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const authStore = useAuthStore()
 const onlineDownloadsStore = useOnlineDownloadsStore()
 const router = useRouter()
@@ -258,6 +262,35 @@ async function handleCancelJob(): Promise<void> {
   }
 }
 
+function handleCloseModal(): void {
+  if (activeJob.value && isJobActive(activeJob.value.status)) {
+    useSnackbarStore().show(globalT('transfers.movedToBackgroundToast'))
+  }
+  emit('close')
+}
+
+async function handleDownloadPackedFile(): Promise<void> {
+  const job = activeJob.value
+  if (!job || job.status !== 'completed') return
+  const clientTransfers = useClientTransfersStore()
+  const snackbar = useSnackbarStore()
+  try {
+    await clientTransfers.downloadFile({
+      domain: 'book',
+      title: job.book_name,
+      url: buildOnlineDownloadFileUrl(job.id),
+      filename: job.output_file_name || `${job.book_name}.${job.format}`,
+      targetRoute: job.imported_book_id ? `/book/item/${job.imported_book_id}` : undefined,
+    })
+    snackbar.show(globalT('transfers.downloadCompletedToast', { title: job.book_name }))
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
+}
+
 function openImportedBook(): void {
   const id = activeJob.value?.imported_book_id
   if (!id) return
@@ -279,7 +312,7 @@ function openImportedBook(): void {
         : ''
     "
     size="sm"
-    @close="emit('close')"
+    @close="handleCloseModal"
   >
     <template #icon>
       <LuDownload class="h-5 w-5" aria-hidden="true" />
@@ -447,7 +480,7 @@ function openImportedBook(): void {
           {{ cancelling ? t('online.cancellingJobBtn') : t('online.cancelJobBtn') }}
         </MdButton>
 
-        <MdButton variant="text" @click="emit('close')">
+        <MdButton variant="text" @click="handleCloseModal">
           {{
             activeJob && isJobActive(activeJob.status)
               ? t('online.closeBackgroundBtn')
@@ -470,8 +503,7 @@ function openImportedBook(): void {
           <MdButton
             variant="filled"
             :icon="LuDownload"
-            :href="buildOnlineDownloadFileUrl(activeJob.id)"
-            :download="activeJob.output_file_name || undefined"
+            @click="handleDownloadPackedFile"
           >
             {{ t('online.downloadFileBtn', { name: activeJob.output_file_name || '' }) }}
           </MdButton>

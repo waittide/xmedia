@@ -54,23 +54,35 @@ export const useOnlineDownloadsStore = defineStore('onlineDownloads', () => {
   )
   const hasActiveJobs = computed(() => activeCount.value > 0)
 
-  function maybeNotifyImported(job: OnlineDownloadJobDto, isInitialHydration: boolean): void {
+  function maybeNotifyStatusTransition(job: OnlineDownloadJobDto, isInitialHydration: boolean): void {
     const prevStatus = previousStatusById.get(job.id)
-    if (job.status === 'completed' && job.imported_book_id) {
-      if (isInitialHydration && prevStatus === undefined) {
+    if (isInitialHydration && prevStatus === undefined) {
+      if (job.status === 'completed' && job.imported_book_id) {
         notifiedImportedIds.add(job.id)
-        return
       }
-      if (prevStatus !== 'completed' && !notifiedImportedIds.has(job.id)) {
+      return
+    }
+    if (job.status === 'completed' && prevStatus !== 'completed') {
+      if (job.imported_book_id && !notifiedImportedIds.has(job.id)) {
         notifiedImportedIds.add(job.id)
         useEventsStore().bumpDomain('book')
       }
+      if (prevStatus && isOnlineDownloadJobActive(prevStatus)) {
+        snackbar.show(
+          String(i18n.global.t('transfers.downloadCompletedToast', { title: job.book_name })),
+        )
+      }
+    } else if (job.status === 'failed' && prevStatus && isOnlineDownloadJobActive(prevStatus)) {
+      snackbar.show({
+        message: String(i18n.global.t('transfers.downloadFailedToast', { title: job.book_name })),
+        tone: 'error',
+      })
     }
   }
 
   function applyJobList(list: OnlineDownloadJobDto[], isInitialHydration: boolean): void {
     for (const job of list) {
-      maybeNotifyImported(job, isInitialHydration)
+      maybeNotifyStatusTransition(job, isInitialHydration)
       previousStatusById.set(job.id, job.status)
     }
     const currentIds = new Set(list.map((job) => job.id))
@@ -162,7 +174,7 @@ export const useOnlineDownloadsStore = defineStore('onlineDownloads', () => {
   }
 
   function trackJob(job: OnlineDownloadJobDto): void {
-    maybeNotifyImported(job, false)
+    maybeNotifyStatusTransition(job, false)
     previousStatusById.set(job.id, job.status)
     hydrated = true
 

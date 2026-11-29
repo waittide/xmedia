@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCheck,
   LuDisc3,
   LuDownload,
   LuLibrary,
   LuListPlus,
+  LuLoader2,
   LuMoreHorizontal,
   LuPause,
   LuPlay,
@@ -38,6 +40,7 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const playerStore = usePlayerStore()
 const musicStore = useMusicStore()
 const snackbarStore = useSnackbarStore()
@@ -103,6 +106,7 @@ async function handleDownloadTrack(tr: OnlineMusicTrackDto): Promise<void> {
   const key = trackKey(tr)
   if (downloadingKeys.value[key]) return
   downloadingKeys.value = { ...downloadingKeys.value, [key]: true }
+  snackbarStore.show(t('online.downloadStartedToast', { title: tr.title }))
   try {
     const activeItem =
       playerStore.currentOnlineItem?.key === key ? playerStore.currentOnlineItem : null
@@ -111,7 +115,7 @@ async function handleDownloadTrack(tr: OnlineMusicTrackDto): Promise<void> {
       resolvedAtMs: activeItem?.resolvedAtMs,
       quality: activeItem?.selectedQuality,
     })
-    snackbarStore.show(t('online.downloadStartedToast', { title: tr.title }))
+    snackbarStore.show(globalT('transfers.downloadCompletedToast', { title: tr.title }))
   } catch (err) {
     snackbarStore.show({
       message: t('online.downloadFailedToast', {
@@ -275,6 +279,13 @@ async function handleTrackAllToLibrary(): Promise<void> {
             >
               {{ tr.title }}
             </button>
+            <span
+              v-if="downloadingKeys[trackKey(tr)]"
+              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+            >
+              <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+              {{ t('online.badgeDownloading') }}
+            </span>
             <span
               v-if="tr.lyric_id"
               class="text-label-small shrink-0 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"

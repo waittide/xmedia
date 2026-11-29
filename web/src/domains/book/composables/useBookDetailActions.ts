@@ -10,6 +10,7 @@ import { useOnlineDownloadsStore } from '@/domains/book/onlineDownloads'
 import { useCatalogStore } from '@/domains/book/store'
 import type { Bookmark, BookSummaryDto, TocItem } from '@/domains/book/types'
 import { libraryRoute } from '@/sources'
+import { useClientTransfersStore } from '@/stores/clientTransfers'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 
@@ -118,14 +119,28 @@ export function useBookDetailActions() {
     navigateBackOrFallback(router, libraryRoute('book'))
   }
 
-  function triggerFileDownload(): void {
-    if (!book.value || book.value.is_missing) return
-    const link = document.createElement('a')
-    link.href = api.fileUrl(book.value.id, true)
-    link.rel = 'noopener'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+  async function triggerFileDownload(): Promise<void> {
+    const b = book.value
+    if (!b || b.is_missing) return
+    const clientTransfers = useClientTransfersStore()
+    const ext = (b.format || 'epub').toLowerCase()
+    const title = b.metadata.title || b.id
+    snackbarStore.show(globalT('transfers.statusDownloading'))
+    try {
+      await clientTransfers.downloadFile({
+        domain: 'book',
+        title,
+        url: api.fileUrl(b.id, true),
+        filename: `${title}.${ext}`,
+        targetRoute: `/book/item/${b.id}`,
+      })
+      snackbarStore.show(globalT('transfers.downloadCompletedToast', { title }))
+    } catch (err) {
+      snackbarStore.show({
+        message: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      })
+    }
   }
 
   function handleMetadataSaved(updated: BookSummaryDto): void {

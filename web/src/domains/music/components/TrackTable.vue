@@ -7,6 +7,7 @@ import {
   LuDisc3,
   LuDownload,
   LuListPlus,
+  LuLoader2,
   LuMoreHorizontal,
   LuPause,
   LuPlay,
@@ -16,6 +17,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { MdIconButton, MdMenu, MdMenuItem, MediaCoverImage } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { useClientTransfersStore } from '@/stores/clientTransfers'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { formatTime as formatDuration } from '@/utils/format'
@@ -56,7 +58,9 @@ const playerStore = usePlayerStore()
 const musicStore = useMusicStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
+const clientTransfers = useClientTransfersStore()
 const cachingTrackIds = ref<Set<string>>(new Set())
+const downloadingTrackIds = ref<Set<string>>(new Set())
 const cachedTrackOverrides = ref<Record<string, boolean>>({})
 
 function isTrackedCached(tr: TrackDto): boolean {
@@ -202,7 +206,15 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
   cachingTrackIds.value = next
   snackbarStore.show(t('online.cachingTrackToast', { title: track.title }))
   try {
-    await onlineMusicApi.cacheTrackedTrack(track.id)
+    await clientTransfers.trackAsyncTask({
+      domain: 'music',
+      kind: 'cache',
+      title: track.title,
+      stageText: globalT('transfers.statusCaching'),
+      run: async () => {
+        await onlineMusicApi.cacheTrackedTrack(track.id)
+      },
+    })
     cachedTrackOverrides.value = { ...cachedTrackOverrides.value, [track.id]: true }
     musicStore.bumpCatalogVersion()
     void musicStore.refreshSidebar()
@@ -216,6 +228,31 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
     const done = new Set(cachingTrackIds.value)
     done.delete(track.id)
     cachingTrackIds.value = done
+  }
+}
+
+async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
+  if (downloadingTrackIds.value.has(track.id)) return
+  const next = new Set(downloadingTrackIds.value)
+  next.add(track.id)
+  downloadingTrackIds.value = next
+  snackbarStore.show(t('online.downloadStartedToast', { title: track.title }))
+  try {
+    await downloadLocalTrack(track.id, {
+      title: track.title,
+      artist: track.artist_name,
+      format: track.format,
+    })
+    snackbarStore.show(globalT('transfers.downloadCompletedToast', { title: track.title }))
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    const done = new Set(downloadingTrackIds.value)
+    done.delete(track.id)
+    downloadingTrackIds.value = done
   }
 }
 </script>
@@ -335,7 +372,21 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
               LRC
             </span>
             <span
-              v-if="entry.track.online_tracking"
+              v-if="cachingTrackIds.has(entry.track.id)"
+              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+            >
+              <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+              {{ t('online.badgeCaching') }}
+            </span>
+            <span
+              v-else-if="downloadingTrackIds.has(entry.track.id)"
+              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+            >
+              <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+              {{ t('online.badgeDownloading') }}
+            </span>
+            <span
+              v-else-if="entry.track.online_tracking"
               class="text-label-small shrink-0 rounded-corner-xs px-1.5 py-0.25"
               :class="
                 isTrackedCached(entry.track)
@@ -445,7 +496,8 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
             <MdMenuItem
               :icon="LuDownload"
               :label="t('common.download')"
-              @select="downloadLocalTrack(entry.track.id)"
+              :disabled="downloadingTrackIds.has(entry.track.id)"
+              @select="handleDownloadLocalTrack(entry.track)"
             />
 
             <div class="my-1 border-t border-outline-variant/40 pt-1">

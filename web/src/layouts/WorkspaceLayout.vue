@@ -446,6 +446,13 @@ const globalFailedTaskCount = computed(() => {
   return failedScans + uploadStore.failedCount + backgroundDownloads.failedCount.value
 })
 
+const globalTotalTaskCount = computed(
+  () =>
+    eventsStore.scanTaskList.length +
+    uploadStore.tasks.length +
+    backgroundDownloads.totalCount.value,
+)
+
 function openTasksDrawer(): void {
   tasksDrawerOpen.value = true
   if (authStore.isAuthenticated) {
@@ -594,12 +601,9 @@ onBeforeUnmount(() => {
             class="flex min-w-0 items-center gap-0.5 sm:gap-1.5"
           />
 
-          <!-- Standalone / Mobile Task Indicator (replaces user avatar when account UI is hidden) -->
+          <!-- Global Background Tasks Indicator (visible across Web Desktop, Standalone App, and Mobile) -->
           <span
-            v-if="
-              (appClientStore.isStandaloneApp || isCompactViewport) &&
-              (globalActiveTaskCount > 0 || globalFailedTaskCount > 0)
-            "
+            v-if="globalTotalTaskCount > 0"
             class="relative inline-flex"
           >
             <MdIconButton

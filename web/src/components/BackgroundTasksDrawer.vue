@@ -108,8 +108,13 @@ watch(
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen && authStore.isAuthenticated) {
-      void backgroundDownloads.refreshAll()
+    if (isOpen) {
+      if (priorityTasks.value.length === 0 && finishedTasks.value.length > 0) {
+        showCompleted.value = true
+      }
+      if (authStore.isAuthenticated) {
+        void backgroundDownloads.refreshAll()
+      }
     }
   },
 )
@@ -450,7 +455,7 @@ async function handleClearFinished(): Promise<void> {
       </section>
 
       <MdEmptyState
-        v-else
+        v-else-if="finishedTasks.length === 0"
         :icon="LuCheckCircle2"
         :title="t('transfers.emptyFiltered')"
         compact
