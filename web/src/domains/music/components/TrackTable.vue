@@ -88,8 +88,6 @@ const tableEntries = computed<TableEntry[]>(() => {
   return out
 })
 
-const columnCount = computed(() => (props.showAlbum ? 6 : 5))
-
 function isCurrentTrack(tr: TrackDto): boolean {
   return playerStore.currentTrack?.kind === 'local' && playerStore.currentTrack.id === tr.id
 }
@@ -223,243 +221,251 @@ async function handleCacheTrackedTrack(track: TrackDto): Promise<void> {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-corner-lg bg-surface-container-low">
-    <table class="w-full table-fixed border-collapse text-left">
-      <thead>
-        <tr class="text-label-medium bg-surface-container text-on-surface-variant">
-          <th class="w-11 px-2 py-3 text-center sm:px-3">{{ t('catalog.colIndex') }}</th>
-          <th class="px-2 py-3 sm:px-3">{{ t('catalog.colTitle') }}</th>
-          <th v-if="showAlbum" class="hidden w-44 px-3 py-3 lg:table-cell">
-            {{ t('catalog.colAlbum') }}
-          </th>
-          <th class="hidden w-28 px-3 py-3 xl:table-cell">{{ t('catalog.colQuality') }}</th>
-          <th class="hidden w-16 px-3 py-3 text-right sm:table-cell">
-            {{ t('catalog.colDuration') }}
-          </th>
-          <th class="w-12 px-2 py-3 text-right sm:w-14 sm:px-3" />
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-outline-variant/35">
-        <template
-          v-for="entry in tableEntries"
-          :key="entry.kind === 'disc' ? `disc-${entry.disc}` : `${entry.track.id}-${entry.index}`"
+  <div class="divide-y divide-outline-variant/20 overflow-hidden rounded-corner-xl bg-surface-container-low">
+    <template
+      v-for="entry in tableEntries"
+      :key="entry.kind === 'disc' ? `disc-${entry.disc}` : `${entry.track.id}-${entry.index}`"
+    >
+      <div
+        v-if="entry.kind === 'disc'"
+        class="text-label-large bg-surface-container/60 px-4 py-2 text-primary"
+      >
+        {{ t('catalog.discHeader', { disc: entry.disc }) }}
+      </div>
+
+      <div
+        v-else
+        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 ease-standard hover:bg-surface-container"
+        :class="isCurrentTrack(entry.track) ? 'bg-secondary-container/45' : ''"
+        @click="handlePlayRow(entry.index)"
+      >
+        <!-- Leading Cover with Overlay Play Indicator (or Track Number inside Album Detail) -->
+        <button
+          v-if="showCover"
+          type="button"
+          :aria-label="
+            isCurrentTrack(entry.track) && playerStore.isPlaying
+              ? t('player.pause')
+              : t('player.play')
+          "
+          class="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-corner-sm bg-surface-container-high outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          @click.stop="handlePlayRow(entry.index)"
         >
-          <tr v-if="entry.kind === 'disc'" class="bg-surface-container/70">
-            <td :colspan="columnCount" class="text-label-large px-4 py-2 text-on-surface-variant">
-              {{ t('catalog.discHeader', { disc: entry.disc }) }}
-            </td>
-          </tr>
-
-          <tr
-            v-else
-            class="group cursor-pointer transition-colors duration-150 ease-standard hover:bg-surface-container-high/60"
-            :class="isCurrentTrack(entry.track) ? 'bg-secondary-container/50' : ''"
-            @click="handlePlayRow(entry.index)"
+          <MediaCoverImage
+            :src="entry.track.cover_key ? buildCoverUrl(entry.track.id, 96) : null"
+            :alt="entry.track.title"
+            aspect-class="h-full w-full"
+            rounded="rounded-corner-sm"
+            bg-class="bg-surface-container-high"
+            :fallback-icon="LuDisc3"
+            fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
+          />
+          <span
+            class="absolute inset-0 flex items-center justify-center rounded-corner-sm bg-scrim/45 text-white transition-opacity duration-150"
+            :class="
+              isCurrentTrack(entry.track)
+                ? 'opacity-100'
+                : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+            "
           >
-            <td class="w-11 px-2 py-2.5 text-center sm:px-3">
+            <LuPause
+              v-if="isCurrentTrack(entry.track) && playerStore.isPlaying"
+              class="h-4 w-4"
+              aria-hidden="true"
+            />
+            <LuVolume2
+              v-else-if="isCurrentTrack(entry.track)"
+              class="h-4 w-4"
+              aria-hidden="true"
+            />
+            <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+          </span>
+        </button>
+
+        <button
+          v-else
+          type="button"
+          :aria-label="
+            isCurrentTrack(entry.track) && playerStore.isPlaying
+              ? t('player.pause')
+              : t('player.play')
+          "
+          class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-corner-full"
+          @click.stop="handlePlayRow(entry.index)"
+        >
+          <LuPause
+            v-if="isCurrentTrack(entry.track) && playerStore.isPlaying"
+            class="h-4 w-4 text-primary"
+            aria-hidden="true"
+          />
+          <LuVolume2
+            v-else-if="isCurrentTrack(entry.track)"
+            class="h-4 w-4 text-primary"
+            aria-hidden="true"
+          />
+          <template v-else>
+            <span
+              class="text-body-small tabular-nums text-on-surface-variant group-focus-within:hidden group-hover:hidden"
+            >
+              {{ entry.track.track_number ?? entry.index + 1 }}
+            </span>
+            <LuPlay
+              class="hidden h-4 w-4 fill-current text-on-surface group-focus-within:block group-hover:block"
+              aria-hidden="true"
+            />
+          </template>
+        </button>
+
+        <!-- Two-Line Song Title + Artist · Album Metadata -->
+        <div class="min-w-0 flex-1 overflow-hidden">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium transition-colors duration-150 hover:text-primary"
+              :class="isCurrentTrack(entry.track) ? 'text-primary' : 'text-on-surface'"
+              :title="entry.track.title"
+              @click.stop="handlePlayRow(entry.index)"
+            >
+              {{ entry.track.title }}
+            </button>
+            <span
+              v-if="entry.track.has_lyrics"
+              class="text-label-small shrink-0 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+            >
+              LRC
+            </span>
+            <span
+              v-if="entry.track.online_tracking"
+              class="text-label-small shrink-0 rounded-corner-xs px-1.5 py-0.25"
+              :class="
+                isTrackedCached(entry.track)
+                  ? 'bg-secondary-container text-on-secondary-container'
+                  : 'bg-tertiary-container text-on-tertiary-container'
+              "
+            >
+              {{
+                isTrackedCached(entry.track)
+                  ? t('online.badgeTrackedCached')
+                  : t('online.badgeTrackedOnline')
+              }}
+            </span>
+          </div>
+
+          <div class="text-label-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-on-surface-variant">
+            <button
+              type="button"
+              class="min-w-0 shrink cursor-pointer truncate text-left hover:text-primary hover:underline"
+              @click.stop="
+                router.push({ path: '/music/library', query: { artist: entry.track.artist_id } })
+              "
+            >
+              {{ entry.track.artist_name }}
+            </button>
+            <template v-if="showAlbum && entry.track.album_title">
+              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span>
               <button
                 type="button"
-                :aria-label="
-                  isCurrentTrack(entry.track) && playerStore.isPlaying
-                    ? t('player.pause')
-                    : t('player.play')
-                "
-                class="md-touch-target inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-corner-full"
-                @click.stop="handlePlayRow(entry.index)"
-              >
-                <LuPause
-                  v-if="isCurrentTrack(entry.track) && playerStore.isPlaying"
-                  class="h-4 w-4 text-primary"
-                  aria-hidden="true"
-                />
-                <LuVolume2
-                  v-else-if="isCurrentTrack(entry.track)"
-                  class="h-4 w-4 text-primary"
-                  aria-hidden="true"
-                />
-                <template v-else>
-                  <span
-                    class="text-body-small tabular-nums text-on-surface-variant group-focus-within:hidden group-hover:hidden"
-                  >
-                    {{ entry.track.track_number ?? entry.index + 1 }}
-                  </span>
-                  <LuPlay
-                    class="hidden h-4 w-4 fill-current text-on-surface group-focus-within:block group-hover:block"
-                    aria-hidden="true"
-                  />
-                </template>
-              </button>
-            </td>
-
-            <td class="px-2 py-2.5 sm:px-3">
-              <div class="flex min-w-0 items-center gap-3">
-                <MediaCoverImage
-                  v-if="showCover"
-                  :src="entry.track.cover_key ? buildCoverUrl(entry.track.id, 96) : null"
-                  :alt="entry.track.title"
-                  aspect-class="h-10 w-10 shrink-0"
-                  rounded="rounded-corner-sm"
-                  bg-class="bg-surface-container-high"
-                  :fallback-icon="LuDisc3"
-                  fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
-                />
-                <div class="min-w-0 flex-1 overflow-hidden">
-                  <div class="flex min-w-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      class="text-title-small min-w-0 cursor-pointer truncate text-left transition-colors duration-150 hover:text-primary"
-                      :class="isCurrentTrack(entry.track) ? 'text-primary' : 'text-on-surface'"
-                      :title="entry.track.title"
-                      @click.stop="handlePlayRow(entry.index)"
-                    >
-                      {{ entry.track.title }}
-                    </button>
-                    <span
-                      v-if="entry.track.has_lyrics"
-                      class="text-label-small shrink-0 rounded-corner-xs bg-primary-container px-1.5 py-0.5 text-on-primary-container"
-                    >
-                      LRC
-                    </span>
-                    <span
-                      v-if="entry.track.online_tracking"
-                      class="text-label-small shrink-0 rounded-corner-xs px-1.5 py-0.5"
-                      :class="
-                        isTrackedCached(entry.track)
-                          ? 'bg-secondary-container text-on-secondary-container'
-                          : 'bg-tertiary-container text-on-tertiary-container'
-                      "
-                    >
-                      {{
-                        isTrackedCached(entry.track)
-                          ? t('online.badgeTrackedCached')
-                          : t('online.badgeTrackedOnline')
-                      }}
-                    </span>
-                  </div>
-                  <div class="text-body-small mt-0.5 flex min-w-0 items-center gap-1.5 text-on-surface-variant">
-                    <button
-                      type="button"
-                      class="min-w-0 cursor-pointer truncate text-left hover:text-primary hover:underline"
-                      @click.stop="
-                        router.push({ path: '/music/library', query: { artist: entry.track.artist_id } })
-                      "
-                    >
-                      {{ entry.track.artist_name }}
-                    </button>
-                    <button
-                      v-for="tg in visibleTags(entry.track)"
-                      :key="tg"
-                      type="button"
-                      class="text-label-small hidden shrink-0 cursor-pointer rounded-corner-xs bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container sm:inline-flex"
-                      @click.stop="
-                        router.push({ path: '/music/library', query: { view: 'tracks', tag: tg } })
-                      "
-                    >
-                      #{{ tg }}
-                    </button>
-                    <span
-                      v-if="overflowTagCount(entry.track) > 0"
-                      class="text-label-small hidden shrink-0 text-on-surface-variant sm:inline"
-                    >
-                      +{{ overflowTagCount(entry.track) }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </td>
-
-            <td v-if="showAlbum" class="hidden w-44 px-3 py-2.5 lg:table-cell">
-              <button
-                type="button"
-                class="text-body-small block max-w-full cursor-pointer truncate text-left text-on-surface-variant hover:text-primary hover:underline"
+                class="hidden min-w-0 max-w-48 cursor-pointer truncate text-left hover:text-primary hover:underline sm:inline"
                 :title="entry.track.album_title"
                 @click.stop="router.push(`/music/item/${encodeURIComponent(entry.track.album_id)}`)"
               >
                 {{ entry.track.album_title }}
               </button>
-            </td>
-
-            <td class="hidden w-28 px-3 py-2.5 xl:table-cell">
-              <span
-                class="text-label-small inline-flex max-w-full items-center truncate rounded-corner-xs px-1.5 py-0.5 font-mono"
-                :class="
-                  entry.track.is_lossless
-                    ? 'bg-primary-container text-on-primary-container'
-                    : 'bg-surface-container-high text-on-surface-variant'
-                "
-              >
-                {{ formatQuality(entry.track) }}
-              </span>
-            </td>
-
-            <td
-              class="text-body-small hidden w-16 px-3 py-2.5 text-right font-mono tabular-nums text-on-surface-variant sm:table-cell"
+            </template>
+            <button
+              v-for="tg in visibleTags(entry.track)"
+              :key="tg"
+              type="button"
+              class="text-label-small hidden shrink-0 cursor-pointer rounded-corner-xs bg-surface-container px-1.5 py-0.25 text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container md:inline-flex"
+              @click.stop="
+                router.push({ path: '/music/library', query: { view: 'tracks', tag: tg } })
+              "
             >
-              {{ formatDuration(entry.track.duration_secs) }}
-            </td>
+              #{{ tg }}
+            </button>
+            <span
+              v-if="overflowTagCount(entry.track) > 0"
+              class="text-label-small hidden shrink-0 text-on-surface-variant md:inline"
+            >
+              +{{ overflowTagCount(entry.track) }}
+            </span>
+          </div>
+        </div>
 
-            <td class="w-12 px-2 py-2.5 text-right sm:w-14 sm:px-3" @click.stop>
-              <div class="inline-flex items-center justify-end gap-0.5">
-                <MdMenu placement="bottom-end" :min-width="220" :aria-label="t('common.moreActions')">
-                  <template #trigger="{ toggle, triggerAttrs }">
-                    <MdIconButton
-                      v-bind="triggerAttrs"
-                      size="sm"
-                      variant="standard"
-                      :icon="LuMoreHorizontal"
-                      :aria-label="t('common.moreActions')"
-                      @click="toggle"
-                    />
-                  </template>
+        <!-- Trailing Quality + Duration + Overflow Menu -->
+        <div class="flex shrink-0 items-center gap-2" @click.stop>
+          <span
+            class="text-label-small hidden items-center truncate rounded-corner-xs px-1.5 py-0.5 font-mono xl:inline-flex"
+            :class="
+              entry.track.is_lossless
+                ? 'bg-primary-container text-on-primary-container'
+                : 'bg-surface-container text-on-surface-variant'
+            "
+          >
+            {{ formatQuality(entry.track) }}
+          </span>
 
-                  <MdMenuItem
-                    :icon="LuListPlus"
-                    :label="t('common.addToQueue')"
-                    @select="handleEnqueueNext(entry.track)"
-                  />
+          <span class="text-label-medium hidden font-mono tabular-nums text-on-surface-variant sm:inline">
+            {{ formatDuration(entry.track.duration_secs) }}
+          </span>
 
-                  <MdMenuItem
-                    v-if="authStore.isAdmin"
-                    :icon="LuTag"
-                    :label="globalT('musicTags.editTags')"
-                    @select="editTrackTags(entry.track)"
-                  />
+          <MdMenu placement="bottom-end" :min-width="220" :aria-label="t('common.moreActions')">
+            <template #trigger="{ toggle, triggerAttrs }">
+              <MdIconButton
+                v-bind="triggerAttrs"
+                size="sm"
+                variant="standard"
+                :icon="LuMoreHorizontal"
+                :aria-label="t('common.moreActions')"
+                @click="toggle"
+              />
+            </template>
 
-                  <MdMenuItem
-                    v-if="entry.track.online_tracking && !isTrackedCached(entry.track)"
-                    :icon="LuCloud"
-                    :label="t('online.cacheTrackBtn')"
-                    :disabled="cachingTrackIds.has(entry.track.id)"
-                    @select="handleCacheTrackedTrack(entry.track)"
-                  />
+            <MdMenuItem
+              :icon="LuListPlus"
+              :label="t('common.addToQueue')"
+              @select="handleEnqueueNext(entry.track)"
+            />
 
-                  <MdMenuItem
-                    :icon="LuDownload"
-                    :label="t('common.download')"
-                    @select="downloadLocalTrack(entry.track.id)"
-                  />
+            <MdMenuItem
+              v-if="authStore.isAdmin"
+              :icon="LuTag"
+              :label="globalT('musicTags.editTags')"
+              @select="editTrackTags(entry.track)"
+            />
 
-                  <div class="my-1 border-t border-outline-variant pt-1">
-                    <MdMenuItem
-                      :icon="LuTrash2"
-                      :label="globalT('pool.unbindBtn')"
-                      destructive
-                      @select="confirmUnbindTrack(entry.track)"
-                    />
-                    <MdMenuItem
-                      v-if="authStore.isAdmin"
-                      :icon="LuTrash2"
-                      :label="t('common.delete')"
-                      destructive
-                      @select="confirmDeleteTrack(entry.track)"
-                    />
-                  </div>
-                </MdMenu>
-              </div>
-            </td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
+            <MdMenuItem
+              v-if="entry.track.online_tracking && !isTrackedCached(entry.track)"
+              :icon="LuCloud"
+              :label="t('online.cacheTrackBtn')"
+              :disabled="cachingTrackIds.has(entry.track.id)"
+              @select="handleCacheTrackedTrack(entry.track)"
+            />
+
+            <MdMenuItem
+              :icon="LuDownload"
+              :label="t('common.download')"
+              @select="downloadLocalTrack(entry.track.id)"
+            />
+
+            <div class="my-1 border-t border-outline-variant/40 pt-1">
+              <MdMenuItem
+                :icon="LuTrash2"
+                :label="globalT('pool.unbindBtn')"
+                destructive
+                @select="confirmUnbindTrack(entry.track)"
+              />
+              <MdMenuItem
+                v-if="authStore.isAdmin"
+                :icon="LuTrash2"
+                :label="t('common.delete')"
+                destructive
+                @select="confirmDeleteTrack(entry.track)"
+              />
+            </div>
+          </MdMenu>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
