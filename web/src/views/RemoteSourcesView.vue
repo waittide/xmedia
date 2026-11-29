@@ -214,25 +214,21 @@ onMounted(async () => {
 
 <template>
   <MdCard variant="tonal" padding="none" class="overflow-hidden">
-    <div class="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-2">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2">
-          <LuCloud class="h-4 w-4 shrink-0 text-primary" />
-          <h3 class="text-title-medium text-on-surface">
-            {{ sectionTitle }}
-          </h3>
-          <span
-            class="text-label-small rounded-corner-full bg-surface-container-high px-2.5 py-0.5 tabular-nums text-on-surface-variant"
-          >
-            {{ managedSources.length }}
-          </span>
-        </div>
-        <p class="text-body-small mt-0.5 text-on-surface-variant">
-          {{ t('settings.remoteServersHint') }}
-        </p>
+    <div class="flex h-12 items-center justify-between gap-2.5 border-b border-on-surface/6 px-4">
+      <div class="flex min-w-0 items-center gap-2">
+        <LuCloud class="h-4 w-4 shrink-0 text-primary" />
+        <h3 class="text-body-large truncate font-medium text-on-surface">
+          {{ sectionTitle }}
+        </h3>
+        <span
+          class="text-label-small shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 tabular-nums text-on-surface-variant"
+        >
+          {{ managedSources.length }}
+        </span>
       </div>
 
       <MdButton
+        size="sm"
         variant="tonal"
         :icon="LuPlus"
         @click="openAddSourceDialog(embeddedProtocol ?? 'opds')"
@@ -268,6 +264,7 @@ onMounted(async () => {
     >
       <template #action>
         <MdButton
+          size="sm"
           variant="filled"
           :icon="embeddedProtocol === 'subsonic' ? LuDisc3 : LuBookOpen"
           @click="openAddSourceDialog(embeddedProtocol ?? 'opds')"
@@ -285,86 +282,68 @@ onMounted(async () => {
       <li
         v-for="source in managedSources"
         :key="source.id"
-        class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+        class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-surface-container"
       >
-        <div class="min-w-0 flex-1 space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full px-2.5 py-0.5"
-              :class="
-                source.protocol === 'opds'
-                  ? 'bg-primary-container text-on-primary-container'
-                  : 'bg-tertiary-container text-on-tertiary-container'
-              "
-            >
-              <LuBookOpen v-if="source.protocol === 'opds'" class="h-3 w-3" />
-              <LuDisc3 v-else class="h-3 w-3" />
-              <span>{{ source.protocol === 'opds' ? 'OPDS' : 'OpenSubsonic' }}</span>
-            </span>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <LuBookOpen v-if="source.protocol === 'opds'" class="h-4 w-4 shrink-0 text-primary" />
+          <LuDisc3 v-else class="h-4 w-4 shrink-0 text-primary" />
 
-            <span class="text-body-large truncate text-on-surface">
-              {{ source.name || t('remote.unnamed') }}
-            </span>
-
-            <span
-              v-if="source.allow_insecure_tls"
-              class="inline-flex shrink-0 items-center text-on-surface-variant"
-              :title="t('remote.insecureBadge')"
-            >
-              <LuShieldAlert class="h-3.5 w-3.5" />
-            </span>
-          </div>
-
-          <p class="text-body-small truncate font-mono text-on-surface-variant">
-            {{ source.url }}
-          </p>
-
-          <div
-            v-if="source.username || source.has_password"
-            class="text-label-small flex flex-wrap items-center gap-1.5 text-on-surface-variant"
+          <button
+            type="button"
+            :title="source.url"
+            class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium text-on-surface transition-colors hover:text-primary"
+            @click="openInLibrary(source)"
           >
-            <span v-if="source.username" class="rounded-corner-xs bg-surface-container-high px-2 py-0.5 font-mono">
-              @{{ source.username }}
-            </span>
-            <span v-if="source.has_password" class="rounded-corner-xs bg-surface-container-high px-2 py-0.5">
-              {{ t('remote.passwordSavedBadge') }}
-            </span>
-          </div>
+            {{ source.name || source.url }}
+          </button>
 
-          <!-- Inline connection test feedback -->
-          <div
+          <span
+            v-if="!embeddedProtocol"
+            class="text-label-small shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+          >
+            {{ source.protocol === 'opds' ? 'OPDS' : 'Subsonic' }}
+          </span>
+
+          <span
+            v-if="source.allow_insecure_tls"
+            class="inline-flex shrink-0 items-center text-on-surface-variant"
+            :title="t('remote.insecureBadge')"
+          >
+            <LuShieldAlert class="h-3.5 w-3.5" />
+          </span>
+
+          <!-- Compact single-line connection test badge -->
+          <span
             v-if="cardTestResults[source.id]"
-            class="text-label-medium mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-corner-sm px-2.5 py-1"
+            :title="
+              cardTestResults[source.id]!.ok
+                ? cardTestResults[source.id]!.detail ||
+                  t('remote.testOk', { latency: cardTestResults[source.id]!.latency_ms })
+                : cardTestResults[source.id]!.error || t('remote.testFailed')
+            "
+            class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full px-2 py-0.5 tabular-nums"
             :class="
               cardTestResults[source.id]!.ok
                 ? 'bg-success-container text-on-success-container'
                 : 'bg-error-container text-on-error-container'
             "
           >
-            <LuCheckCircle2 v-if="cardTestResults[source.id]!.ok" class="h-3.5 w-3.5 shrink-0" />
-            <LuAlertCircle v-else class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate">
-              <template v-if="cardTestResults[source.id]!.ok">
-                {{ t('remote.testOk', { latency: cardTestResults[source.id]!.latency_ms }) }}
-                <span v-if="cardTestResults[source.id]!.detail">
-                  · {{ cardTestResults[source.id]!.detail }}
-                </span>
-              </template>
-              <template v-else>
-                {{ cardTestResults[source.id]!.error || t('remote.testFailed') }}
-              </template>
+            <LuCheckCircle2 v-if="cardTestResults[source.id]!.ok" class="h-3 w-3 shrink-0" />
+            <LuAlertCircle v-else class="h-3 w-3 shrink-0" />
+            <span v-if="cardTestResults[source.id]!.ok">
+              {{ cardTestResults[source.id]!.latency_ms }}ms
             </span>
-          </div>
+          </span>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1.5">
-          <MdButton
-            variant="tonal"
+        <div class="flex shrink-0 items-center gap-0.5">
+          <MdIconButton
+            size="sm"
             :icon="LuExternalLink"
+            :tooltip="t('settings.openInLibraryBtn')"
+            :aria-label="t('settings.openInLibraryBtn')"
             @click="openInLibrary(source)"
-          >
-            {{ t('settings.openInLibraryBtn') }}
-          </MdButton>
+          />
 
           <MdIconButton
             size="sm"

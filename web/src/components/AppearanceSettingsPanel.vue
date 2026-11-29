@@ -93,12 +93,10 @@ function onAppIconChange(val: string): void {
 
     <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
       <!-- 1. Theme Mode -->
-      <div class="flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 sm:px-5">
-        <div class="min-w-0 flex-1">
-          <span class="text-body-large text-on-surface">
-            {{ t('theme.modeTitle') }}
-          </span>
-        </div>
+      <div class="flex h-12 items-center justify-between gap-4 px-4 sm:px-5">
+        <span class="text-body-medium min-w-0 flex-1 truncate text-on-surface">
+          {{ t('theme.modeTitle') }}
+        </span>
         <div class="w-40 shrink-0 sm:w-48">
           <MdSelect
             size="sm"
@@ -111,12 +109,10 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 2. Language -->
-      <div class="flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 sm:px-5">
-        <div class="min-w-0 flex-1">
-          <span class="text-body-large text-on-surface">
-            {{ t('theme.languageTitle') }}
-          </span>
-        </div>
+      <div class="flex h-12 items-center justify-between gap-4 px-4 sm:px-5">
+        <span class="text-body-medium min-w-0 flex-1 truncate text-on-surface">
+          {{ t('theme.languageTitle') }}
+        </span>
         <div class="w-40 shrink-0 sm:w-48">
           <MdSelect
             size="sm"
@@ -129,24 +125,21 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 3. Seed Color -->
-      <div class="flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 sm:px-5">
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-body-large text-on-surface">
-              {{ t('theme.seedColorTitle') }}
-            </span>
-            <button
-              v-if="themeStore.seedColor !== null"
-              type="button"
-              :title="t('theme.resetDefaults')"
-              :aria-label="t('theme.resetDefaults')"
-              class="md-state text-label-small inline-flex cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
-              @click="themeStore.resetSeedColor()"
-            >
-              <LuRotateCw class="h-3 w-3" aria-hidden="true" />
-              <span>{{ t('theme.resetDefaults') }}</span>
-            </button>
-          </div>
+      <div class="flex h-12 items-center justify-between gap-4 px-4 sm:px-5">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <span class="text-body-medium truncate text-on-surface">
+            {{ t('theme.seedColorTitle') }}
+          </span>
+          <button
+            v-if="themeStore.seedColor !== null"
+            type="button"
+            :title="t('theme.resetDefaults')"
+            :aria-label="t('theme.resetDefaults')"
+            class="md-state text-label-small inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
+            @click="themeStore.resetSeedColor()"
+          >
+            <LuRotateCw class="h-3 w-3" aria-hidden="true" />
+          </button>
         </div>
         <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
           <span ref="colorPickerWrapRef" class="inline-flex shrink-0">
@@ -168,34 +161,28 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 4. App Icon -->
-      <div class="flex min-h-[56px] items-center justify-between gap-4 px-4 py-3 sm:px-5">
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-body-large text-on-surface">
-              {{ t('theme.appIconTitle') }}
-            </span>
-            <button
-              v-if="themeStore.appIcon !== null"
-              type="button"
-              :title="t('theme.resetDefaults')"
-              :aria-label="t('theme.resetDefaults')"
-              class="md-state text-label-small inline-flex cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
-              @click="themeStore.resetAppIcon()"
-            >
-              <LuRotateCw class="h-3 w-3" aria-hidden="true" />
-              <span>{{ t('theme.resetDefaults') }}</span>
-            </button>
-          </div>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
-            {{ t('theme.appIconHint') }}
-          </p>
+      <div class="flex h-12 items-center justify-between gap-4 px-4 sm:px-5">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <span class="text-body-medium truncate text-on-surface">
+            {{ t('theme.appIconTitle') }}
+          </span>
+          <button
+            v-if="themeStore.appIcon !== null"
+            type="button"
+            :title="t('theme.resetDefaults')"
+            :aria-label="t('theme.resetDefaults')"
+            class="md-state text-label-small inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
+            @click="themeStore.resetAppIcon()"
+          >
+            <LuRotateCw class="h-3 w-3" aria-hidden="true" />
+          </button>
         </div>
         <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
           <img
             :src="themeStore.appIconSrc"
             alt=""
             aria-hidden="true"
-            class="h-8 w-8 shrink-0 select-none"
+            class="h-7 w-7 shrink-0 select-none"
           />
           <div class="min-w-0 flex-1">
             <MdSelect
@@ -210,7 +197,7 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 5. UI Font -->
-      <div data-appearance-ui-font class="px-4 py-3 sm:px-5">
+      <div data-appearance-ui-font class="px-4 py-1.5 sm:px-5">
         <FontPickerField
           compact
           :model-value="themeStore.uiFont ?? 'system-ui'"
@@ -218,8 +205,8 @@ function onAppIconChange(val: string): void {
           @update:model-value="themeStore.setUiFont($event === 'system-ui' ? null : $event)"
         >
           <template #label>
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-body-large text-on-surface">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="text-body-medium truncate text-on-surface">
                 {{ t('theme.uiFontTitle') }}
               </span>
               <button
@@ -228,16 +215,12 @@ function onAppIconChange(val: string): void {
                 data-reset-ui-font
                 :title="t('theme.resetDefaults')"
                 :aria-label="t('theme.resetDefaults')"
-                class="md-state text-label-small inline-flex cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
+                class="md-state text-label-small inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-corner-xs px-1.5 py-0.5 text-primary hover:bg-primary/10"
                 @click="themeStore.resetUiFont()"
               >
                 <LuRotateCw class="h-3 w-3" aria-hidden="true" />
-                <span>{{ t('theme.resetDefaults') }}</span>
               </button>
             </div>
-            <p class="text-body-small mt-0.5 text-on-surface-variant">
-              {{ t('theme.uiFontHint') }}
-            </p>
           </template>
         </FontPickerField>
       </div>
@@ -246,21 +229,16 @@ function onAppIconChange(val: string): void {
 
   <!-- Sidebar & Navigation Bar Labels (Left Description + Right Switch) -->
   <section data-appearance-nav-labels class="space-y-2">
-    <div class="px-1">
-      <h2 class="text-label-large text-primary">
-        {{ t('theme.navDisplayTitle') }}
-      </h2>
-      <p class="text-body-small mt-0.5 text-on-surface-variant">
-        {{ t('theme.navDisplayHint') }}
-      </p>
-    </div>
+    <h2 class="text-label-large px-1 text-primary">
+      {{ t('theme.navDisplayTitle') }}
+    </h2>
 
     <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
       <div
-        class="flex min-h-[56px] cursor-pointer items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5"
+        class="flex h-12 cursor-pointer items-center justify-between gap-4 px-4 transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5"
         @click="themeStore.setShowSidebarLabels(!themeStore.showSidebarLabels)"
       >
-        <span class="text-body-large min-w-0 flex-1 text-on-surface select-none">
+        <span class="text-body-medium min-w-0 flex-1 truncate text-on-surface select-none">
           {{ t('theme.showSidebarLabels') }}
         </span>
         <span class="shrink-0" @click.stop>
@@ -273,10 +251,10 @@ function onAppIconChange(val: string): void {
       </div>
 
       <div
-        class="flex min-h-[56px] cursor-pointer items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5"
+        class="flex h-12 cursor-pointer items-center justify-between gap-4 px-4 transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5"
         @click="themeStore.setShowNavLabels(!themeStore.showNavLabels)"
       >
-        <span class="text-body-large min-w-0 flex-1 text-on-surface select-none">
+        <span class="text-body-medium min-w-0 flex-1 truncate text-on-surface select-none">
           {{ t('theme.showNavLabels') }}
         </span>
         <span class="shrink-0" @click.stop>

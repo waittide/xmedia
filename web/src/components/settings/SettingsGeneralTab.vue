@@ -134,53 +134,51 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-5">
-    <!-- Application Version, Enabled Domains & FFmpeg Engine (SplicedColumnGroup) -->
+    <!-- Application Version, Enabled Domains & FFmpeg Engine (Compact Single-Line Rows) -->
     <section class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
-      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-        <div class="flex items-center gap-3.5">
+      <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
+        <div class="flex min-w-0 items-center gap-2.5">
           <img
             :src="themeStore.appIconSrc"
             alt=""
             aria-hidden="true"
-            class="h-10 w-10 shrink-0 select-none"
+            class="h-6 w-6 shrink-0 select-none"
           />
-          <div>
-            <h2 class="text-title-medium text-on-surface">
-              {{
-                appClientStore.isStandaloneApp
-                  ? t('settings.standaloneModeTitle')
-                  : t('app.name')
-              }}
-            </h2>
-            <p class="text-body-small mt-0.5 font-mono text-on-surface-variant">
-              XMedia v{{ displayVersion }}
-            </p>
-          </div>
+          <span class="text-body-medium truncate font-medium text-on-surface">
+            {{
+              appClientStore.isStandaloneApp
+                ? t('settings.standaloneModeTitle')
+                : t('app.name')
+            }}
+          </span>
+          <span class="text-label-small shrink-0 font-mono text-on-surface-variant">
+            v{{ displayVersion }}
+          </span>
         </div>
 
         <span
           v-if="appClientStore.isStandaloneApp"
-          class="text-label-medium rounded-corner-full bg-primary-container px-3 py-1 text-on-primary-container"
+          class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2.5 py-0.5 text-on-primary-container"
         >
           {{ t('settings.standaloneModeBadge') }}
         </span>
         <span
           v-else
-          class="text-label-medium rounded-corner-full bg-secondary-container px-3 py-1 text-on-secondary-container"
+          class="text-label-small shrink-0 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
         >
           {{ t('settings.serverModeBadge') }}
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
-        <span class="text-body-medium text-on-surface">
+      <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
+        <span class="text-body-medium shrink-0 text-on-surface">
           {{ t('settings.enabledDomainsLabel') }}
         </span>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto">
           <span
             v-for="kind in authStore.enabledModules"
             :key="kind"
-            class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-surface-container px-2.5 py-1 text-on-surface-variant"
+            class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
           >
             <component :is="DOMAIN_ICONS[kind]" class="h-3 w-3" />
             <span>{{ t(`app.domains.${kind}`) }}</span>
@@ -188,31 +186,26 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-        <div class="min-w-0">
-          <h2 class="text-body-medium text-on-surface">
-            {{ t('settings.ffmpegStatusTitle') }}
-          </h2>
-          <p
-            v-if="authStore.capabilities?.ffmpeg.ffmpeg_version"
-            class="text-body-small mt-0.5 truncate font-mono text-on-surface-variant"
-          >
-            {{ authStore.capabilities.ffmpeg.ffmpeg_version }}
-          </p>
-        </div>
+      <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
+        <span
+          class="text-body-medium truncate text-on-surface"
+          :title="authStore.capabilities?.ffmpeg.ffmpeg_version || undefined"
+        >
+          {{ t('settings.ffmpegStatusTitle') }}
+        </span>
 
         <span
           v-if="authStore.capabilities?.ffmpeg.ffmpeg_available"
-          class="text-label-medium inline-flex shrink-0 items-center gap-1.5 rounded-corner-full bg-success-container px-3 py-1 text-on-success-container"
+          class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-0.5 text-on-success-container"
         >
-          <LuCheckCircle2 class="h-4 w-4" />
+          <LuCheckCircle2 class="h-3.5 w-3.5" />
           <span>{{ t('settings.ffmpegAvailable') }}</span>
         </span>
         <span
           v-else
-          class="text-label-medium inline-flex shrink-0 items-center gap-1.5 rounded-corner-full bg-warning-container px-3 py-1 text-on-warning-container"
+          class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-warning-container px-2.5 py-0.5 text-on-warning-container"
         >
-          <LuAlertCircle class="h-4 w-4" />
+          <LuAlertCircle class="h-3.5 w-3.5" />
           <span>{{ t('settings.ffmpegMissing') }}</span>
         </span>
       </div>
@@ -226,17 +219,12 @@ onMounted(() => {
       v-if="authStore.isAdmin && backupStatus?.supported"
       class="space-y-2"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <LuDatabase class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <h2 class="text-label-large text-primary">
-              {{ t('settings.backupTitle') }}
-            </h2>
-          </div>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
-            {{ t('settings.backupDesc') }}
-          </p>
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <LuDatabase class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <h2 class="text-label-large truncate text-primary">
+            {{ t('settings.backupTitle') }}
+          </h2>
         </div>
 
         <MdButton
@@ -252,14 +240,15 @@ onMounted(() => {
 
       <div
         v-if="backupStatus.pending_restore_from"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-secondary-container px-4 py-2.5 text-on-secondary-container"
+        class="flex items-center justify-between gap-2 rounded-corner-lg bg-secondary-container px-3.5 py-2 text-on-secondary-container"
       >
-        <p class="text-body-small">
+        <p class="text-body-small min-w-0 truncate">
           {{ t('settings.backupPendingBanner', { name: backupStatus.pending_restore_from }) }}
         </p>
         <MdButton
           variant="tonal"
           size="sm"
+          class="shrink-0"
           :disabled="actionFilename !== null"
           @click="handleCancelRestore"
         >
@@ -269,7 +258,7 @@ onMounted(() => {
 
       <p
         v-if="backupStatus.backups.length === 0"
-        class="text-body-small rounded-corner-xl bg-surface-container-low px-4 py-4 text-on-surface-variant"
+        class="text-body-small rounded-corner-xl bg-surface-container-low px-4 py-3 text-on-surface-variant"
       >
         {{ t('settings.backupEmpty') }}
       </p>
@@ -278,18 +267,21 @@ onMounted(() => {
         <div
           v-for="item in backupStatus.backups"
           :key="item.filename"
-          class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
+          class="flex h-12 items-center justify-between gap-2.5 px-4 sm:px-5"
         >
-          <div class="min-w-0 flex-1">
-            <p class="text-body-medium truncate font-mono text-on-surface">
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              class="text-body-medium min-w-0 truncate font-mono text-on-surface"
+              :title="`${item.filename} · ${formatIsoTime(item.created_at)}`"
+            >
               {{ item.filename }}
-            </p>
-            <p class="text-label-small mt-0.5 tabular-nums text-on-surface-variant">
-              {{ formatBytes(item.size_bytes) }} · {{ formatIsoTime(item.created_at) }}
-            </p>
+            </span>
+            <span class="text-label-small shrink-0 tabular-nums text-on-surface-variant">
+              {{ formatBytes(item.size_bytes) }}
+            </span>
           </div>
 
-          <div class="flex shrink-0 items-center gap-1">
+          <div class="flex shrink-0 items-center gap-0.5">
             <a
               :href="api.systemBackupDownloadUrl(item.filename)"
               :download="item.filename"

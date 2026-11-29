@@ -35,7 +35,7 @@ const { t } = useI18n()
 <template>
   <div
     :draggable="canReorder"
-    class="relative flex items-center justify-between gap-3 px-4 py-3 transition-colors duration-150 ease-standard"
+    class="relative flex h-12 items-center justify-between gap-2.5 px-4 transition-colors duration-150 ease-standard"
     :class="[
       selectionMode
         ? selected

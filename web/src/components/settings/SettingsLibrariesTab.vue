@@ -315,27 +315,36 @@ function openLibraryInDomain(lib: CoreLibraryDto): void {
   void router.push(resolveLibraryRoute(router, lib.media_kind, { library: lib.id }))
 }
 
-function formatScanStatus(lib: CoreLibraryDto): string {
+function formatCompactScanBadge(lib: CoreLibraryDto): string {
   const s = lib.scan_status
   if (s.state === 'scanning') {
     if (s.total && s.total > 0) {
       const pct = Math.min(100, Math.round((s.scanned / s.total) * 100))
-      return t('admin.scanningWithTotal', { scanned: s.scanned, total: s.total, pct })
+      return `${pct}%`
     }
-    return t('admin.scanning', { scanned: s.scanned })
+    return `${s.scanned}…`
   }
-  if (s.state === 'completed') {
-    return t('admin.scanCompleted', {
-      scanned: s.scanned,
-      added: s.added,
-      updated: s.updated,
-      missing: s.missing,
-    })
+  if (s.state === 'failed') {
+    return t('transfers.statusFailed')
   }
+  return ''
+}
+
+function formatScanTooltip(lib: CoreLibraryDto): string {
+  const s = lib.scan_status
   if (s.state === 'failed') {
     return t('admin.scanFailed', { message: localizeApiErrorMessage(s.message) })
   }
-  return t('admin.scanIdle')
+  if (s.state === 'scanning') {
+    return s.total && s.total > 0
+      ? t('admin.scanningWithTotal', {
+          scanned: s.scanned,
+          total: s.total,
+          pct: Math.min(100, Math.round((s.scanned / s.total) * 100)),
+        })
+      : t('admin.scanning', { scanned: s.scanned })
+  }
+  return ''
 }
 </script>
 
@@ -352,12 +361,12 @@ function formatScanStatus(lib: CoreLibraryDto): string {
     </p>
   </MdCard>
 
-  <div v-else class="flex flex-col gap-5">
-    <!-- Filter Chips + Action Bar -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <div v-else class="flex flex-col gap-3">
+    <!-- Filter Chips + Compact Single-Line Action Bar -->
+    <div class="flex items-center justify-between gap-2">
       <div
         v-if="!lockedDomain"
-        class="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5"
+        class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
       >
         <MdChip
           variant="filter"
@@ -376,19 +385,13 @@ function formatScanStatus(lib: CoreLibraryDto): string {
           @click="emit('update:filterDomain', effectiveFilterDomain === kind ? 'all' : kind)"
         />
       </div>
-      <div v-else class="min-w-0">
-        <h2 class="text-title-medium text-on-surface">
-          {{ t('settings.navDomainLibraries') }}
-        </h2>
-        <p class="text-body-small text-on-surface-variant">
-          {{ t('admin.mountLibraryDesc') }}
-        </p>
-      </div>
+      <div v-else class="flex-1" />
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
         <RefreshButton :action="refreshAdminLibraries" />
         <MdButton
           v-if="hasLocalMountInView"
+          size="sm"
           variant="outlined"
           :icon="LuRefreshCw"
           :loading="scanningAll"
@@ -396,13 +399,13 @@ function formatScanStatus(lib: CoreLibraryDto): string {
         >
           {{ t('admin.scanAllBtn') }}
         </MdButton>
-        <MdButton variant="filled" :icon="LuPlus" @click="openAddDialog">
+        <MdButton size="sm" variant="filled" :icon="LuPlus" @click="openAddDialog">
           {{ t('settings.addLibraryBtn') }}
         </MdButton>
       </div>
     </div>
 
-    <!-- Unified Library List -->
+    <!-- Compact Single-Line Library List -->
     <MdCard variant="tonal" padding="none" class="overflow-hidden">
       <MdEmptyState
         v-if="filteredLibraries.length === 0 && !loading"
@@ -412,7 +415,7 @@ function formatScanStatus(lib: CoreLibraryDto): string {
         :description="t('admin.mountLibraryDesc')"
       >
         <template #action>
-          <MdButton variant="filled" :icon="LuPlus" @click="openAddDialog">
+          <MdButton size="sm" variant="filled" :icon="LuPlus" @click="openAddDialog">
             {{ t('settings.addLibraryBtn') }}
           </MdButton>
         </template>
@@ -422,72 +425,56 @@ function formatScanStatus(lib: CoreLibraryDto): string {
         <li
           v-for="lib in filteredLibraries"
           :key="lib.id"
-          class="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-container sm:flex-row sm:items-center sm:px-5 sm:py-4"
+          class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-surface-container"
         >
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span
-                v-if="!lockedDomain"
-                class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
-              >
-                <component :is="DOMAIN_ICONS[lib.media_kind]" class="h-3 w-3" />
-                <span>{{ t(`app.domains.${lib.media_kind}`) }}</span>
-              </span>
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <component
+              :is="lockedDomain ? LuFolderOpen : DOMAIN_ICONS[lib.media_kind]"
+              class="h-4 w-4 shrink-0 text-primary"
+              aria-hidden="true"
+            />
 
-              <button
-                type="button"
-                class="text-title-small inline-flex min-w-0 cursor-pointer items-center gap-1.5 truncate text-left text-on-surface transition-colors hover:text-primary"
-                @click="openLibraryInDomain(lib)"
-              >
-                <LuFolderOpen class="h-4 w-4 shrink-0 text-primary" />
-                <span class="truncate">{{ lib.name }}</span>
-              </button>
-
-              <span
-                class="text-label-small rounded-corner-full bg-surface-container-high px-2.5 py-0.5 text-on-surface-variant"
-              >
-                {{
-                  lib.kind.type === 'managed'
-                    ? t('admin.managedBadge')
-                    : t('admin.localMountBadge')
-                }}
-              </span>
-
-              <span class="text-body-small text-on-surface-variant">
-                · {{ t('admin.itemsCountBadge', { count: lib.item_count }) }}
-              </span>
-            </div>
-
-            <p
-              v-if="lib.kind.type === 'local_mount'"
-              class="text-body-small truncate font-mono text-on-surface-variant"
+            <button
+              type="button"
+              :title="
+                lib.kind.type === 'local_mount'
+                  ? `${lib.name} (${lib.kind.root_path})`
+                  : lib.name
+              "
+              class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium text-on-surface transition-colors hover:text-primary"
+              @click="openLibraryInDomain(lib)"
             >
-              {{ lib.kind.root_path }}
-            </p>
-            <p
-              class="text-body-small"
+              {{ lib.name }}
+            </button>
+
+            <span class="text-label-small shrink-0 tabular-nums text-on-surface-variant">
+              {{ t('admin.itemsCountBadge', { count: lib.item_count }) }}
+            </span>
+
+            <span
+              v-if="lib.scan_status.state === 'scanning' || lib.scan_status.state === 'failed'"
+              :title="formatScanTooltip(lib)"
+              class="text-label-small shrink-0 rounded-corner-full px-2 py-0.5 tabular-nums"
               :class="
                 lib.scan_status.state === 'failed'
-                  ? 'text-error'
-                  : lib.scan_status.state === 'scanning'
-                    ? 'text-primary'
-                    : 'text-on-surface-variant'
+                  ? 'bg-error-container text-on-error-container'
+                  : 'bg-primary-container text-on-primary-container'
               "
             >
-              {{ formatScanStatus(lib) }}
-            </p>
+              {{ formatCompactScanBadge(lib) }}
+            </span>
           </div>
 
-          <div class="flex shrink-0 items-center gap-1.5">
-            <MdButton
+          <div class="flex shrink-0 items-center gap-0.5">
+            <MdIconButton
               v-if="lib.kind.type === 'local_mount'"
-              variant="tonal"
+              size="sm"
               :icon="LuRefreshCw"
               :loading="scanningId === lib.id || lib.scan_status.state === 'scanning'"
+              :tooltip="t('admin.rescanBtn')"
+              :aria-label="t('admin.rescanBtn')"
               @click="handleRescan(lib)"
-            >
-              {{ t('admin.rescanBtn') }}
-            </MdButton>
+            />
 
             <MdIconButton
               size="sm"

@@ -167,27 +167,24 @@ watch(
           class="md:sticky md:top-4 md:self-start"
           :class="mobileShowDetail ? 'hidden md:block' : 'block'"
         >
-          <!-- Mobile / Compact Tablet List (<840px) -->
+          <!-- Mobile / Compact Tablet Single-Line List (<840px) -->
           <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
             <button
               v-for="item in domainItems"
               :key="`m-dom-${item.id}`"
               type="button"
               :data-domain-settings-tab="item.id"
-              class="md-state flex min-h-[64px] w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-surface-container"
+              class="md-state flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left transition-colors duration-150 hover:bg-surface-container"
               @click="openSection(item.id)"
             >
-              <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-md bg-secondary-container/70 text-on-secondary-container">
-                <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
+              <component
+                :is="item.icon"
+                class="h-5 w-5 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <span class="text-body-large min-w-0 flex-1 truncate text-on-surface">
+                {{ item.label }}
               </span>
-              <div class="min-w-0 flex-1">
-                <p class="text-body-large truncate font-medium text-on-surface">
-                  {{ item.label }}
-                </p>
-                <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                  {{ item.summary }}
-                </p>
-              </div>
               <LuChevronRight
                 class="h-4 w-4 shrink-0 text-on-surface-variant"
                 aria-hidden="true"

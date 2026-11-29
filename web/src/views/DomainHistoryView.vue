@@ -29,7 +29,6 @@ import {
   MdChip,
   MdEmptyState,
   MdIconButton,
-  MdLinearProgress,
   MdSheet,
   MdSkeleton,
   MdTextField,
@@ -329,9 +328,9 @@ function openRecentItem(item: MediaItemVM): void {
 }
 
 function itemAspectClass(): string {
-  if (domain.value === 'video') return 'aspect-video w-20 sm:w-24'
-  if (domain.value === 'music') return 'aspect-square w-12'
-  return 'aspect-[2/3] w-10 sm:w-11'
+  if (domain.value === 'video') return 'aspect-video w-12'
+  if (domain.value === 'music') return 'aspect-square w-8'
+  return 'aspect-[2/3] w-7'
 }
 
 function itemAspectValue(): string {
@@ -551,71 +550,50 @@ watch(activityFlushRevision, () => {
               </span>
             </div>
 
-            <!-- Spliced Column Group of items for this date -->
+            <!-- Spliced Column Group of single-line items for this date -->
             <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-lg bg-surface-container-low">
               <button
                 v-for="(item, idx) in group.items"
                 :key="`${group.key}-${idx}-${item.title}`"
                 type="button"
-                class="md-state group flex w-full cursor-pointer items-center gap-3.5 px-3.5 py-3 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
+                class="md-state group flex h-12 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
                 @click="openRecentItem(item)"
               >
-                <div class="shrink-0 overflow-hidden rounded-corner-sm" :class="itemAspectClass()">
+                <div class="shrink-0 overflow-hidden rounded-corner-xs" :class="itemAspectClass()">
                   <MediaCoverImage
                     :src="item.cover ?? null"
                     :alt="item.title"
                     :aspect-class="itemAspectValue()"
-                    rounded="rounded-corner-sm"
+                    rounded="rounded-corner-xs"
                     bg-class="bg-surface-container-high"
                     :fallback-icon="domainIcon"
-                    fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
+                    fallback-icon-class="h-3.5 w-3.5 text-on-surface-variant/60"
                   />
                 </div>
 
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <p class="text-title-small truncate text-on-surface group-hover:text-primary">
-                      {{ item.title }}
-                    </p>
-                    <span
-                      v-if="item.badge?.source"
-                      class="text-label-small hidden shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant sm:inline"
-                    >
-                      {{ item.badge.source }}
-                    </span>
-                  </div>
+                <span class="text-body-medium min-w-0 flex-1 truncate font-medium text-on-surface group-hover:text-primary">
+                  {{ item.title }}
+                </span>
 
-                  <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
-                    {{ item.subtitle }}
-                  </p>
+                <span
+                  v-if="item.badge?.progressPercent !== undefined"
+                  class="text-label-small shrink-0 tabular-nums text-primary"
+                >
+                  {{ Math.round(item.badge.progressPercent) }}%
+                </span>
 
-                  <div
-                    v-if="item.badge?.progressPercent !== undefined"
-                    class="mt-1.5 flex items-center gap-2"
-                  >
-                    <MdLinearProgress
-                      :value="item.badge.progressPercent"
-                      class="max-w-40 flex-1"
-                    />
-                    <span class="text-label-small tabular-nums text-primary">
-                      {{ Math.round(item.badge.progressPercent) }}%
-                    </span>
-                  </div>
-                </div>
+                <span
+                  v-if="item.sortTimestamp"
+                  class="text-label-small shrink-0 tabular-nums text-on-surface-variant"
+                >
+                  {{ formatItemTimestamp(item.sortTimestamp, group.key) }}
+                </span>
 
-                <div class="flex shrink-0 items-center gap-2.5">
-                  <span
-                    v-if="item.sortTimestamp"
-                    class="text-label-small tabular-nums text-on-surface-variant"
-                  >
-                    {{ formatItemTimestamp(item.sortTimestamp, group.key) }}
-                  </span>
-                  <span
-                    class="flex h-8 w-8 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
-                  >
-                    <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </div>
+                <span
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
+                >
+                  <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
               </button>
             </div>
           </section>
