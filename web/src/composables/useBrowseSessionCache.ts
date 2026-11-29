@@ -98,7 +98,8 @@ function isDetailOrPlaybackPath(pathOrFullPath: string | null | undefined): bool
 function isBrowseOverviewPath(pathOrFullPath: string): boolean {
   const p = cleanPathname(pathOrFullPath)
   return (
-    /^\/(book|comic|music|video)(\/library|\/history)?$/.test(p) || p.startsWith('/settings')
+    /^\/(book|comic|music|video)(\/library|\/explore|\/history|\/settings)?$/.test(p) ||
+    p.startsWith('/settings')
   )
 }
 

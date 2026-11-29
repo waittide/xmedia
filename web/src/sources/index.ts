@@ -49,6 +49,7 @@ export {
 } from './onlineItemsApi'
 
 export {
+  exploreRoute,
   isMediaKind,
   isSourceScope,
   itemRoute,

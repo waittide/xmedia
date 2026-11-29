@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useThemeStore } from '@/stores/theme'
 
 export interface MobileDomainSubTab {
-  key: 'library' | 'history' | 'settings'
+  key: 'library' | 'explore' | 'settings'
   label: string
   icon: Component
   active: boolean

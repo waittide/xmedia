@@ -99,15 +99,18 @@ export function parseSourceFilter(query: LocationQuery): SourceFilter {
 }
 
 /**
- * Builds the canonical `/:domain/library` route with clean §1.2 query parameters.
+ * Builds the canonical `/:domain/library` (personal) or `/:domain/explore` (pool/online/remote) route.
  */
 export function libraryRoute(
   domain: MediaKind,
   params?: LibraryRouteParams,
 ): RouteLocationRaw {
   const query: LocationQueryRaw = {}
+  const scope: SourceScope =
+    params?.scope && isSourceScope(params.scope) ? params.scope : 'local'
+  const basePath = scope === 'local' ? `/${domain}/library` : `/${domain}/explore`
+
   if (params) {
-    const scope = params.scope && isSourceScope(params.scope) ? params.scope : 'local'
     if (scope !== 'local') {
       query.scope = scope
       if (params.sourceId?.trim()) {
@@ -137,8 +140,18 @@ export function libraryRoute(
   }
 
   return Object.keys(query).length > 0
-    ? { path: `/${domain}/library`, query }
-    : { path: `/${domain}/library` }
+    ? { path: basePath, query }
+    : { path: basePath }
+}
+
+export function exploreRoute(
+  domain: MediaKind,
+  params?: Omit<LibraryRouteParams, 'scope'> & { scope?: Exclude<SourceScope, 'local'> },
+): RouteLocationRaw {
+  return libraryRoute(domain, {
+    ...params,
+    scope: params?.scope ?? 'online',
+  })
 }
 
 /**

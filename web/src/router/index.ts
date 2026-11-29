@@ -37,6 +37,16 @@ function firstQueryString(query: LocationQuery, keys: readonly string[]): string
   return ''
 }
 
+function redirectNonLocalScopeToExplore(domain: MediaKind) {
+  return (to: { query: LocationQuery }) => {
+    const rawScope = firstQueryString(to.query, ['scope'])
+    if (rawScope === 'pool' || rawScope === 'online' || rawScope === 'remote') {
+      return { path: `/${domain}/explore`, query: to.query, replace: true }
+    }
+    return true
+  }
+}
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -121,6 +131,13 @@ export const router = createRouter({
           path: 'book/library',
           name: 'book-library',
           component: () => import('@/domains/book/views/CatalogView.vue'),
+          beforeEnter: redirectNonLocalScopeToExplore('book'),
+          meta: { domain: 'book' as MediaKind },
+        },
+        {
+          path: 'book/explore',
+          name: 'book-explore',
+          component: () => import('@/domains/book/views/CatalogView.vue'),
           meta: { domain: 'book' as MediaKind },
         },
         {
@@ -130,7 +147,7 @@ export const router = createRouter({
           meta: { domain: 'book' as MediaKind },
         },
         {
-          path: 'book/settings',
+          path: 'book/settings/:section?',
           name: 'book-settings',
           component: () => import('@/views/DomainSettingsView.vue'),
           meta: { domain: 'book' as MediaKind },
@@ -168,6 +185,13 @@ export const router = createRouter({
           path: 'comic/library',
           name: 'comic-library',
           component: () => import('@/domains/comic/views/SeriesListView.vue'),
+          beforeEnter: redirectNonLocalScopeToExplore('comic'),
+          meta: { domain: 'comic' as MediaKind },
+        },
+        {
+          path: 'comic/explore',
+          name: 'comic-explore',
+          component: () => import('@/domains/comic/views/SeriesListView.vue'),
           meta: { domain: 'comic' as MediaKind },
         },
         {
@@ -177,7 +201,7 @@ export const router = createRouter({
           meta: { domain: 'comic' as MediaKind },
         },
         {
-          path: 'comic/settings',
+          path: 'comic/settings/:section?',
           name: 'comic-settings',
           component: () => import('@/views/DomainSettingsView.vue'),
           meta: { domain: 'comic' as MediaKind },
@@ -206,6 +230,13 @@ export const router = createRouter({
           path: 'music/library',
           name: 'music-library',
           component: () => import('@/domains/music/views/SongsView.vue'),
+          beforeEnter: redirectNonLocalScopeToExplore('music'),
+          meta: { domain: 'music' as MediaKind },
+        },
+        {
+          path: 'music/explore',
+          name: 'music-explore',
+          component: () => import('@/domains/music/views/SongsView.vue'),
           meta: { domain: 'music' as MediaKind },
         },
         {
@@ -215,7 +246,7 @@ export const router = createRouter({
           meta: { domain: 'music' as MediaKind },
         },
         {
-          path: 'music/settings',
+          path: 'music/settings/:section?',
           name: 'music-settings',
           component: () => import('@/views/DomainSettingsView.vue'),
           meta: { domain: 'music' as MediaKind },
@@ -230,7 +261,7 @@ export const router = createRouter({
             const q = firstQueryString(to.query, ['q', 'title', 'name'])
             if (source) query.source = source
             if (q) query.q = q
-            return { path: '/music/library', query }
+            return { path: '/music/explore', query }
           },
           meta: { domain: 'music' as MediaKind },
         },
@@ -252,6 +283,13 @@ export const router = createRouter({
           path: 'video/library',
           name: 'video-library',
           component: () => import('@/domains/video/views/CatalogView.vue'),
+          beforeEnter: redirectNonLocalScopeToExplore('video'),
+          meta: { domain: 'video' as MediaKind },
+        },
+        {
+          path: 'video/explore',
+          name: 'video-explore',
+          component: () => import('@/domains/video/views/CatalogView.vue'),
           meta: { domain: 'video' as MediaKind },
         },
         {
@@ -261,7 +299,7 @@ export const router = createRouter({
           meta: { domain: 'video' as MediaKind },
         },
         {
-          path: 'video/settings',
+          path: 'video/settings/:section?',
           name: 'video-settings',
           component: () => import('@/views/DomainSettingsView.vue'),
           meta: { domain: 'video' as MediaKind },

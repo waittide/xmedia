@@ -12,7 +12,8 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  LuHistory,
+  LuArrowLeft,
+  LuCompass,
   LuLibrary,
   LuListChecks,
   LuLogOut,
@@ -85,6 +86,13 @@ function onCompactViewportChange(ev: MediaQueryListEvent): void {
   if (!ev.matches) {
     mobileDrawerOpen.value = false
   }
+}
+
+const subpageViewportMedia =
+  typeof window !== 'undefined' ? window.matchMedia('(max-width: 839.98px)') : null
+const isSubpageViewport = ref(subpageViewportMedia ? subpageViewportMedia.matches : false)
+function onSubpageViewportChange(ev: MediaQueryListEvent): void {
+  isSubpageViewport.value = ev.matches
 }
 
 watch(
@@ -276,11 +284,15 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
   const d = domainStore.activeDomain
   const inDomain = !isSettingsRoute.value
 
-  const isHistory = inDomain && route.path === `/${d}/history`
-  const isDomainSettings = inDomain && route.path.startsWith(`/${d}/settings`)
+  const isExplore =
+    inDomain &&
+    (route.path.startsWith(`/${d}/explore`) || route.path.startsWith(`/${d}/item/online`))
+  const isDomainSettings =
+    isSettingsRoute.value ||
+    (inDomain && (route.path === `/${d}/history` || route.path.startsWith(`/${d}/settings`)))
   const isLibrary =
     inDomain &&
-    !isHistory &&
+    !isExplore &&
     !isDomainSettings &&
     (route.path === `/${d}` ||
       route.path.startsWith(`/${d}/library`) ||
@@ -295,11 +307,11 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
       to: `/${d}/library`,
     },
     {
-      key: 'history',
-      label: t('nav.history'),
-      icon: LuHistory,
-      active: isHistory,
-      to: `/${d}/history`,
+      key: 'explore',
+      label: t('nav.explore'),
+      icon: LuCompass,
+      active: isExplore,
+      to: `/${d}/explore`,
     },
     {
       key: 'settings',
@@ -311,12 +323,77 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
   ]
 })
 
-const topBarTitle = computed(() => {
-  if (isSettingsRoute.value) return t('settings.title')
-  const d = domainStore.activeDomain
-  if (isCompactViewport.value) {
-    if (route.path === `/${d}/history`) {
+function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
+  switch (section) {
+    case 'history':
       return t(`history.domainTitle.${d}`)
+    case 'sources':
+      return t('settings.navDomainDataSources')
+    case 'remote':
+      return t('settings.remoteServersTitle')
+    case 'libraries':
+      return t('settings.navDomainLibraries')
+    case 'appearance':
+      return t('settings.navAppearance')
+    case 'account':
+      return t('settings.navAccountSecurity')
+    case 'about':
+      return t('settings.navAbout')
+    default:
+      return ''
+  }
+}
+
+const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>(() => {
+  const d = domainStore.activeDomain
+  const fallbackSettingsRoot = domainTabs.value.length > 0 ? `/${d}/settings` : '/settings'
+
+  if (route.path === `/${d}/history`) {
+    return {
+      title: t(`history.domainTitle.${d}`),
+      backTo: `/${d}/settings`,
+    }
+  }
+
+  if (route.path.startsWith(`/${d}/settings`)) {
+    const paramSection = typeof route.params.section === 'string' ? route.params.section.trim() : ''
+    const queryTab = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
+    const queryKind = typeof route.query.kind === 'string' ? route.query.kind.trim() : ''
+    const resolved =
+      paramSection ||
+      (queryKind === 'remote' ? 'remote' : queryTab === 'domain-libraries' ? 'libraries' : queryTab)
+    const label = resolveSettingsSectionLabel(resolved, d)
+    if (label) {
+      return {
+        title: label,
+        backTo: `/${d}/settings`,
+      }
+    }
+  }
+
+  if (route.path.startsWith('/settings/')) {
+    const paramSection = typeof route.params.section === 'string' ? route.params.section.trim() : ''
+    const label = resolveSettingsSectionLabel(paramSection, d)
+    if (label) {
+      return {
+        title: label,
+        backTo: fallbackSettingsRoot,
+      }
+    }
+  }
+
+  return null
+})
+
+const topBarTitle = computed(() => {
+  const d = domainStore.activeDomain
+  if (isSubpageViewport.value && activeSettingsSubpage.value) {
+    return activeSettingsSubpage.value.title
+  }
+  if (isSettingsRoute.value) return t('settings.title')
+  if (isCompactViewport.value) {
+    if (route.path.startsWith(`/${d}/explore`)) {
+      return t('nav.explore')
     }
     if (route.path.startsWith(`/${d}/settings`)) {
       return t(`settings.domainSettingsTitle.${d}`)
@@ -407,6 +484,7 @@ async function handleSignOut(): Promise<void> {
 
 onMounted(() => {
   compactViewportMedia?.addEventListener('change', onCompactViewportChange)
+  subpageViewportMedia?.addEventListener('change', onSubpageViewportChange)
   const prevWorkspaceFullPath = getLastWorkspaceRoute()
   syncScrollForRoute(route.fullPath, prevWorkspaceFullPath)
 })
@@ -414,6 +492,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPendingScrollRestore()
   compactViewportMedia?.removeEventListener('change', onCompactViewportChange)
+  subpageViewportMedia?.removeEventListener('change', onSubpageViewportChange)
 })
 </script>
 
@@ -462,7 +541,14 @@ onBeforeUnmount(() => {
       <header class="flex h-14 items-center justify-between gap-2 px-4 sm:h-15 md:px-6 lg:px-8">
         <div class="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
           <MdIconButton
-            v-if="domainTabs.length > 0"
+            v-if="activeSettingsSubpage"
+            class="-ml-2 md:hidden"
+            :icon="LuArrowLeft"
+            :aria-label="t('common.back')"
+            @click="router.push(activeSettingsSubpage.backTo)"
+          />
+          <MdIconButton
+            v-else-if="domainTabs.length > 0"
             data-mobile-drawer-trigger
             class="-ml-2 sm:hidden"
             :icon="LuMenu"
@@ -475,7 +561,7 @@ onBeforeUnmount(() => {
 
           <!-- Desktop (>=600px) Inline Domain Sub-Navigation Pills -->
           <nav
-            v-if="!isSettingsRoute && domainSubTabs.length > 0"
+            v-if="domainSubTabs.length > 0 && !(isSubpageViewport && activeSettingsSubpage)"
             :aria-label="t('nav.navigation')"
             class="no-scrollbar ml-1 hidden items-center gap-0.5 overflow-x-auto rounded-corner-full bg-surface-container-low p-1 sm:inline-flex"
           >
@@ -592,7 +678,7 @@ onBeforeUnmount(() => {
               <MdMenuItem
                 :icon="LuSettings"
                 :label="t('nav.settings')"
-                to="/settings"
+                :to="domainTabs.length > 0 ? `/${domainStore.activeDomain}/settings` : '/settings'"
               />
 
               <MdMenuItem
