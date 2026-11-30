@@ -190,7 +190,7 @@ watch(
 </script>
 
 <template>
-  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
+  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
     <div class="mx-auto w-full max-w-7xl">
       <!-- Standalone Fallback Title (only when rendered outside WorkspaceLayout) -->
       <h1 v-if="!hasTopBarHost" class="text-title-large mb-4 truncate text-on-surface">
