@@ -146,3 +146,106 @@ fn ui_font_and_book_font_family_strip_dangerous_css_chars_and_normalize_defaults
         assert!(!s.contains([';', '{', '}', '<', '>', '\\', '"', '\'']));
     }
 }
+
+#[test]
+fn book_cache_and_reader_schemes_normalize_safely() {
+    let mut prefs = UserPreferences::default();
+    prefs.book.cache_concurrency = 0;
+    prefs.book.cache_interval_ms = 50_000;
+    prefs.book.toolbar.font_size = 99;
+    prefs.book.toolbar.top_left = vec![
+        ReaderToolbarWidget::ChapterTitle,
+        ReaderToolbarWidget::ChapterTitle,
+        ReaderToolbarWidget::VolumeTitle,
+    ];
+    prefs.book.schemes = vec![
+        ReaderScheme {
+            id: "  scheme-1  ".into(),
+            name: "  日间护眼  ".into(),
+            builtin: false,
+            font_family: "  \"霞鹜文楷\"  ".into(),
+            font_size: 80,
+            font_weight: 999,
+            line_height: 1.8,
+            margin_px: 36,
+            margin_top_px: 24,
+            margin_bottom_px: 24,
+            margin_left_px: 36,
+            margin_right_px: 36,
+            paragraph_indent_em: 2.0,
+            letter_spacing_em: 0.05,
+            paragraph_spacing_px: 14,
+            chapter_spacing_px: 500,
+            text_align: ReaderTextAlign::Justify,
+            text_color: Some("#1B2B1E".into()),
+            bg_color: Some("#DCECD6".into()),
+            flow: ReadingFlow::Paginated,
+            chapter_align: ReaderHorizontalAlign::Center,
+            chapter_font_size: 90,
+            chapter_show_volume: true,
+            toolbar: ReaderToolbarConfig {
+                enabled: true,
+                font_size: 5,
+                color: Some("#AABBCC".into()),
+                chapter_progress_mode: ChapterProgressDisplayMode::Pages,
+                book_progress_mode: BookProgressDisplayMode::Chapters,
+                top_left: vec![
+                    ReaderToolbarWidget::BookTitle,
+                    ReaderToolbarWidget::BookTitle,
+                ],
+                ..ReaderToolbarConfig::default()
+            },
+        },
+        ReaderScheme {
+            id: "scheme-1".into(),
+            name: "重复方案".into(),
+            builtin: false,
+            font_family: "system-ui".into(),
+            font_size: 16,
+            font_weight: 400,
+            line_height: 1.6,
+            margin_px: 24,
+            margin_top_px: 24,
+            margin_bottom_px: 24,
+            margin_left_px: 24,
+            margin_right_px: 24,
+            paragraph_indent_em: 2.0,
+            letter_spacing_em: 0.0,
+            paragraph_spacing_px: 12,
+            chapter_spacing_px: 24,
+            text_align: ReaderTextAlign::Left,
+            text_color: None,
+            bg_color: None,
+            flow: ReadingFlow::Scrolled,
+            chapter_align: ReaderHorizontalAlign::Left,
+            chapter_font_size: 20,
+            chapter_show_volume: false,
+            toolbar: ReaderToolbarConfig::default(),
+        },
+    ];
+
+    prefs.normalize();
+
+    assert_eq!(prefs.book().cache_concurrency, 1);
+    assert_eq!(prefs.book().cache_interval_ms, MAX_CACHE_INTERVAL_MS);
+    assert_eq!(prefs.book().toolbar.font_size, MAX_TOOLBAR_FONT_SIZE);
+    assert_eq!(
+        prefs.book().toolbar.top_left,
+        vec![
+            ReaderToolbarWidget::ChapterTitle,
+            ReaderToolbarWidget::VolumeTitle
+        ]
+    );
+    assert_eq!(prefs.book().schemes.len(), 1);
+    let s = &prefs.book().schemes[0];
+    assert_eq!(s.id, "scheme-1");
+    assert_eq!(s.name, "日间护眼");
+    assert_eq!(s.font_family, "霞鹜文楷");
+    assert_eq!(s.font_size, MAX_FONT_SIZE);
+    assert_eq!(s.font_weight, MAX_FONT_WEIGHT);
+    assert_eq!(s.chapter_spacing_px, MAX_CHAPTER_SPACING_PX);
+    assert_eq!(s.chapter_font_size, MAX_CHAPTER_FONT_SIZE);
+    assert_eq!(s.toolbar.font_size, MIN_TOOLBAR_FONT_SIZE);
+    assert_eq!(s.toolbar.color.as_deref(), Some("#aabbcc"));
+    assert_eq!(s.toolbar.top_left, vec![ReaderToolbarWidget::BookTitle]);
+}

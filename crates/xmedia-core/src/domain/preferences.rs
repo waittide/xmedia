@@ -83,10 +83,59 @@ pub enum ReadingFlow {
     Scrolled,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ReaderTextAlign {
+    #[default]
+    Justify,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ReaderHorizontalAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ChapterProgressDisplayMode {
+    Percent,
+    #[default]
+    Pages,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BookProgressDisplayMode {
+    #[default]
+    Percent,
+    Chapters,
+    Pages,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReaderToolbarWidget {
+    Time,
+    Battery,
+    ChapterProgress,
+    BookProgress,
+    ChapterTitle,
+    VolumeTitle,
+    BookTitle,
+}
+
 pub(crate) const DEFAULT_FONT_FAMILY: &str = "system-ui";
 const DEFAULT_FONT_SIZE: u16 = 17;
 const MIN_FONT_SIZE: u16 = 10;
 pub(crate) const MAX_FONT_SIZE: u16 = 48;
+const DEFAULT_FONT_WEIGHT: u16 = 400;
+const MIN_FONT_WEIGHT: u16 = 300;
+const MAX_FONT_WEIGHT: u16 = 700;
 pub(crate) const DEFAULT_LINE_HEIGHT: f32 = 1.7;
 const MIN_LINE_HEIGHT: f32 = 1.0;
 const MAX_LINE_HEIGHT: f32 = 3.0;
@@ -101,6 +150,21 @@ pub(crate) const MIN_LETTER_SPACING_EM: f32 = -0.10;
 pub(crate) const MAX_LETTER_SPACING_EM: f32 = 0.50;
 const DEFAULT_PARAGRAPH_SPACING_PX: u16 = 16;
 pub(crate) const MAX_PARAGRAPH_SPACING_PX: u16 = 80;
+const DEFAULT_CHAPTER_SPACING_PX: u16 = 28;
+const MAX_CHAPTER_SPACING_PX: u16 = 120;
+const DEFAULT_CHAPTER_FONT_SIZE: u16 = 22;
+const MIN_CHAPTER_FONT_SIZE: u16 = 12;
+const MAX_CHAPTER_FONT_SIZE: u16 = 56;
+const DEFAULT_TOOLBAR_FONT_SIZE: u16 = 12;
+const MIN_TOOLBAR_FONT_SIZE: u16 = 9;
+const MAX_TOOLBAR_FONT_SIZE: u16 = 24;
+const MAX_TOOLBAR_SLOT_WIDGETS: usize = 7;
+const MAX_READER_SCHEMES: usize = 32;
+const DEFAULT_CACHE_CONCURRENCY: u8 = 4;
+const MIN_CACHE_CONCURRENCY: u8 = 1;
+pub(crate) const MAX_CACHE_CONCURRENCY: u8 = 16;
+const DEFAULT_CACHE_INTERVAL_MS: u16 = 40;
+pub(crate) const MAX_CACHE_INTERVAL_MS: u16 = 10_000;
 const DEFAULT_PDF_SCALE: f32 = 1.25;
 pub(crate) const MIN_PDF_SCALE: f32 = 0.25;
 const MAX_PDF_SCALE: f32 = 4.0;
@@ -210,16 +274,125 @@ fn default_letter_spacing_em() -> f32 {
 fn default_paragraph_spacing_px() -> u16 {
     DEFAULT_PARAGRAPH_SPACING_PX
 }
+fn default_font_weight() -> u16 {
+    DEFAULT_FONT_WEIGHT
+}
+fn default_chapter_spacing_px() -> u16 {
+    DEFAULT_CHAPTER_SPACING_PX
+}
+fn default_chapter_font_size() -> u16 {
+    DEFAULT_CHAPTER_FONT_SIZE
+}
+fn default_toolbar_font_size() -> u16 {
+    DEFAULT_TOOLBAR_FONT_SIZE
+}
+fn default_cache_concurrency() -> u8 {
+    DEFAULT_CACHE_CONCURRENCY
+}
+fn default_cache_interval_ms() -> u16 {
+    DEFAULT_CACHE_INTERVAL_MS
+}
 fn default_pdf_scale() -> f32 {
     DEFAULT_PDF_SCALE
 }
 
+fn default_toolbar_top_left() -> Vec<ReaderToolbarWidget> {
+    vec![ReaderToolbarWidget::ChapterTitle]
+}
+fn default_toolbar_bottom_left() -> Vec<ReaderToolbarWidget> {
+    vec![ReaderToolbarWidget::Time, ReaderToolbarWidget::Battery]
+}
+fn default_toolbar_bottom_center() -> Vec<ReaderToolbarWidget> {
+    vec![ReaderToolbarWidget::BookProgress]
+}
+fn default_toolbar_bottom_right() -> Vec<ReaderToolbarWidget> {
+    vec![ReaderToolbarWidget::ChapterProgress]
+}
+
+fn sanitize_toolbar_slot(slot: &mut Vec<ReaderToolbarWidget>) {
+    let mut seen = Vec::with_capacity(slot.len().min(MAX_TOOLBAR_SLOT_WIDGETS));
+    for w in slot.drain(..) {
+        if !seen.contains(&w) {
+            seen.push(w);
+            if seen.len() >= MAX_TOOLBAR_SLOT_WIDGETS {
+                break;
+            }
+        }
+    }
+    *slot = seen;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReaderToolbarConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_toolbar_font_size")]
+    pub font_size: u16,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub chapter_progress_mode: ChapterProgressDisplayMode,
+    #[serde(default)]
+    pub book_progress_mode: BookProgressDisplayMode,
+    #[serde(default = "default_toolbar_top_left")]
+    pub top_left: Vec<ReaderToolbarWidget>,
+    #[serde(default)]
+    pub top_center: Vec<ReaderToolbarWidget>,
+    #[serde(default)]
+    pub top_right: Vec<ReaderToolbarWidget>,
+    #[serde(default = "default_toolbar_bottom_left")]
+    pub bottom_left: Vec<ReaderToolbarWidget>,
+    #[serde(default = "default_toolbar_bottom_center")]
+    pub bottom_center: Vec<ReaderToolbarWidget>,
+    #[serde(default = "default_toolbar_bottom_right")]
+    pub bottom_right: Vec<ReaderToolbarWidget>,
+}
+
+impl Default for ReaderToolbarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            font_size: DEFAULT_TOOLBAR_FONT_SIZE,
+            color: None,
+            chapter_progress_mode: ChapterProgressDisplayMode::default(),
+            book_progress_mode: BookProgressDisplayMode::default(),
+            top_left: default_toolbar_top_left(),
+            top_center: Vec::new(),
+            top_right: Vec::new(),
+            bottom_left: default_toolbar_bottom_left(),
+            bottom_center: default_toolbar_bottom_center(),
+            bottom_right: default_toolbar_bottom_right(),
+        }
+    }
+}
+
+impl ReaderToolbarConfig {
+    fn normalize(&mut self) {
+        self.font_size = self
+            .font_size
+            .clamp(MIN_TOOLBAR_FONT_SIZE, MAX_TOOLBAR_FONT_SIZE);
+        self.color = self.color.as_deref().and_then(sanitize_hex_color);
+        sanitize_toolbar_slot(&mut self.top_left);
+        sanitize_toolbar_slot(&mut self.top_center);
+        sanitize_toolbar_slot(&mut self.top_right);
+        sanitize_toolbar_slot(&mut self.bottom_left);
+        sanitize_toolbar_slot(&mut self.bottom_center);
+        sanitize_toolbar_slot(&mut self.bottom_right);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BookReaderPreferences {
+pub struct ReaderScheme {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub builtin: bool,
     #[serde(default = "default_font_family")]
     pub font_family: String,
     #[serde(default = "default_font_size")]
     pub font_size: u16,
+    #[serde(default = "default_font_weight")]
+    pub font_weight: u16,
     #[serde(default = "default_line_height")]
     pub line_height: f32,
     #[serde(default = "default_margin_px")]
@@ -238,18 +411,30 @@ pub struct BookReaderPreferences {
     pub letter_spacing_em: f32,
     #[serde(default = "default_paragraph_spacing_px")]
     pub paragraph_spacing_px: u16,
+    #[serde(default = "default_chapter_spacing_px")]
+    pub chapter_spacing_px: u16,
+    #[serde(default)]
+    pub text_align: ReaderTextAlign,
     #[serde(default)]
     pub text_color: Option<String>,
     #[serde(default)]
     pub bg_color: Option<String>,
     #[serde(default)]
     pub flow: ReadingFlow,
-    #[serde(default = "default_pdf_scale")]
-    pub pdf_scale: f32,
+    #[serde(default)]
+    pub chapter_align: ReaderHorizontalAlign,
+    #[serde(default = "default_chapter_font_size")]
+    pub chapter_font_size: u16,
+    #[serde(default = "default_true")]
+    pub chapter_show_volume: bool,
+    #[serde(default)]
+    pub toolbar: ReaderToolbarConfig,
 }
 
-impl BookReaderPreferences {
-    pub(super) fn normalize(&mut self) {
+impl ReaderScheme {
+    fn normalize(&mut self) {
+        self.id = self.id.trim().chars().take(64).collect();
+        self.name = self.name.trim().chars().take(64).collect();
         let cleaned_font = sanitize_css_font_chars(&self.font_family);
         self.font_family = if cleaned_font.is_empty() {
             DEFAULT_FONT_FAMILY.to_string()
@@ -257,6 +442,7 @@ impl BookReaderPreferences {
             cleaned_font
         };
         self.font_size = self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+        self.font_weight = self.font_weight.clamp(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT);
         self.line_height = clamp_finite(
             self.line_height,
             MIN_LINE_HEIGHT,
@@ -281,8 +467,135 @@ impl BookReaderPreferences {
             DEFAULT_LETTER_SPACING_EM,
         );
         self.paragraph_spacing_px = self.paragraph_spacing_px.min(MAX_PARAGRAPH_SPACING_PX);
+        self.chapter_spacing_px = self.chapter_spacing_px.min(MAX_CHAPTER_SPACING_PX);
         self.text_color = self.text_color.as_deref().and_then(sanitize_hex_color);
         self.bg_color = self.bg_color.as_deref().and_then(sanitize_hex_color);
+        self.chapter_font_size = self
+            .chapter_font_size
+            .clamp(MIN_CHAPTER_FONT_SIZE, MAX_CHAPTER_FONT_SIZE);
+        self.toolbar.normalize();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BookReaderPreferences {
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
+    #[serde(default = "default_font_size")]
+    pub font_size: u16,
+    #[serde(default = "default_font_weight")]
+    pub font_weight: u16,
+    #[serde(default = "default_line_height")]
+    pub line_height: f32,
+    #[serde(default = "default_margin_px")]
+    pub margin_px: u16,
+    #[serde(default = "default_margin_vertical_px")]
+    pub margin_top_px: u16,
+    #[serde(default = "default_margin_vertical_px")]
+    pub margin_bottom_px: u16,
+    #[serde(default = "default_margin_px")]
+    pub margin_left_px: u16,
+    #[serde(default = "default_margin_px")]
+    pub margin_right_px: u16,
+    #[serde(default = "default_paragraph_indent_em")]
+    pub paragraph_indent_em: f32,
+    #[serde(default = "default_letter_spacing_em")]
+    pub letter_spacing_em: f32,
+    #[serde(default = "default_paragraph_spacing_px")]
+    pub paragraph_spacing_px: u16,
+    #[serde(default = "default_chapter_spacing_px")]
+    pub chapter_spacing_px: u16,
+    #[serde(default)]
+    pub text_align: ReaderTextAlign,
+    #[serde(default)]
+    pub text_color: Option<String>,
+    #[serde(default)]
+    pub bg_color: Option<String>,
+    #[serde(default)]
+    pub flow: ReadingFlow,
+    #[serde(default)]
+    pub chapter_align: ReaderHorizontalAlign,
+    #[serde(default = "default_chapter_font_size")]
+    pub chapter_font_size: u16,
+    #[serde(default = "default_true")]
+    pub chapter_show_volume: bool,
+    #[serde(default)]
+    pub toolbar: ReaderToolbarConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_scheme_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schemes: Vec<ReaderScheme>,
+    #[serde(default = "default_cache_concurrency")]
+    pub cache_concurrency: u8,
+    #[serde(default = "default_cache_interval_ms")]
+    pub cache_interval_ms: u16,
+    #[serde(default = "default_pdf_scale")]
+    pub pdf_scale: f32,
+}
+
+impl BookReaderPreferences {
+    pub(super) fn normalize(&mut self) {
+        let cleaned_font = sanitize_css_font_chars(&self.font_family);
+        self.font_family = if cleaned_font.is_empty() {
+            DEFAULT_FONT_FAMILY.to_string()
+        } else {
+            cleaned_font
+        };
+        self.font_size = self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+        self.font_weight = self.font_weight.clamp(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT);
+        self.line_height = clamp_finite(
+            self.line_height,
+            MIN_LINE_HEIGHT,
+            MAX_LINE_HEIGHT,
+            DEFAULT_LINE_HEIGHT,
+        );
+        self.margin_px = self.margin_px.min(MAX_MARGIN_PX);
+        self.margin_top_px = self.margin_top_px.min(MAX_MARGIN_PX);
+        self.margin_bottom_px = self.margin_bottom_px.min(MAX_MARGIN_PX);
+        self.margin_left_px = self.margin_left_px.min(MAX_MARGIN_PX);
+        self.margin_right_px = self.margin_right_px.min(MAX_MARGIN_PX);
+        self.paragraph_indent_em = clamp_finite(
+            self.paragraph_indent_em,
+            MIN_PARAGRAPH_INDENT_EM,
+            MAX_PARAGRAPH_INDENT_EM,
+            DEFAULT_PARAGRAPH_INDENT_EM,
+        );
+        self.letter_spacing_em = clamp_finite(
+            self.letter_spacing_em,
+            MIN_LETTER_SPACING_EM,
+            MAX_LETTER_SPACING_EM,
+            DEFAULT_LETTER_SPACING_EM,
+        );
+        self.paragraph_spacing_px = self.paragraph_spacing_px.min(MAX_PARAGRAPH_SPACING_PX);
+        self.chapter_spacing_px = self.chapter_spacing_px.min(MAX_CHAPTER_SPACING_PX);
+        self.text_color = self.text_color.as_deref().and_then(sanitize_hex_color);
+        self.bg_color = self.bg_color.as_deref().and_then(sanitize_hex_color);
+        self.chapter_font_size = self
+            .chapter_font_size
+            .clamp(MIN_CHAPTER_FONT_SIZE, MAX_CHAPTER_FONT_SIZE);
+        self.toolbar.normalize();
+        normalize_opt_string(&mut self.active_scheme_id, 64);
+        let mut seen_ids = Vec::new();
+        let mut clean_schemes = Vec::with_capacity(self.schemes.len().min(MAX_READER_SCHEMES));
+        for mut scheme in self.schemes.drain(..) {
+            scheme.normalize();
+            if scheme.id.is_empty() || scheme.name.is_empty() {
+                continue;
+            }
+            if seen_ids.iter().any(|existing| existing == &scheme.id) {
+                continue;
+            }
+            seen_ids.push(scheme.id.clone());
+            clean_schemes.push(scheme);
+            if clean_schemes.len() >= MAX_READER_SCHEMES {
+                break;
+            }
+        }
+        self.schemes = clean_schemes;
+        self.cache_concurrency = self
+            .cache_concurrency
+            .clamp(MIN_CACHE_CONCURRENCY, MAX_CACHE_CONCURRENCY);
+        self.cache_interval_ms = self.cache_interval_ms.min(MAX_CACHE_INTERVAL_MS);
         self.pdf_scale = clamp_finite(
             self.pdf_scale,
             MIN_PDF_SCALE,
@@ -297,6 +610,7 @@ impl Default for BookReaderPreferences {
         Self {
             font_family: default_font_family(),
             font_size: DEFAULT_FONT_SIZE,
+            font_weight: DEFAULT_FONT_WEIGHT,
             line_height: DEFAULT_LINE_HEIGHT,
             margin_px: DEFAULT_MARGIN_PX,
             margin_top_px: DEFAULT_MARGIN_VERTICAL_PX,
@@ -306,9 +620,19 @@ impl Default for BookReaderPreferences {
             paragraph_indent_em: DEFAULT_PARAGRAPH_INDENT_EM,
             letter_spacing_em: DEFAULT_LETTER_SPACING_EM,
             paragraph_spacing_px: DEFAULT_PARAGRAPH_SPACING_PX,
+            chapter_spacing_px: DEFAULT_CHAPTER_SPACING_PX,
+            text_align: ReaderTextAlign::default(),
             text_color: None,
             bg_color: None,
             flow: ReadingFlow::default(),
+            chapter_align: ReaderHorizontalAlign::default(),
+            chapter_font_size: DEFAULT_CHAPTER_FONT_SIZE,
+            chapter_show_volume: true,
+            toolbar: ReaderToolbarConfig::default(),
+            active_scheme_id: None,
+            schemes: Vec::new(),
+            cache_concurrency: DEFAULT_CACHE_CONCURRENCY,
+            cache_interval_ms: DEFAULT_CACHE_INTERVAL_MS,
             pdf_scale: DEFAULT_PDF_SCALE,
         }
     }
@@ -643,6 +967,10 @@ impl Default for UserPreferences {
 }
 
 impl UserPreferences {
+    pub fn book(&self) -> &BookReaderPreferences {
+        &self.book
+    }
+
     pub fn ui(&self) -> UiPreferences {
         UiPreferences {
             theme_mode: self.theme_mode,
