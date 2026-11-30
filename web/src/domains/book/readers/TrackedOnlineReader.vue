@@ -6,7 +6,12 @@ import {
   useOnlineChapterReaderState,
 } from '@/domains/book/composables/useOnlineChapterReaderState'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
-import { onlineBookApi, type TrackedChapterMetaDto } from '@/domains/book/onlineApi'
+import {
+  onlineBookApi,
+  type TrackedChapterMetaDto,
+  type TrackedChapterResponseDto,
+} from '@/domains/book/onlineApi'
+import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import type { ReadingLocation, TocItem } from '@/domains/book/types'
 import { useAuthStore } from '@/stores/auth'
 import ContinuousTextArticle from './ContinuousTextArticle.vue'
@@ -29,6 +34,7 @@ const emit = defineEmits<{
       scroll_ratio?: number | null
     },
   ]
+  status: [payload: Partial<ReaderLiveStatus>]
   'toc-loaded': [items: TocItem[]]
   'switch-source': []
   'hide-hud': []
@@ -47,12 +53,43 @@ const cachedCount = ref(0)
 const totalCount = ref(0)
 const tocLoadFailed = ref(false)
 const preloadedSet = new Set<number>()
+const inflightChapters = new Map<string, Promise<TrackedChapterResponseDto>>()
 
 function findPosByChapterIndex(chapterIdx: number): number {
   if (chapters.value.length === 0) return 0
   const exact = chapters.value.findIndex((c) => c.index === chapterIdx)
   if (exact >= 0) return exact
   return Math.min(chapters.value.length - 1, Math.max(0, chapterIdx))
+}
+
+function fetchTrackedChapterDedup(
+  targetBookId: string,
+  chapterIdx: number,
+  forceRefresh: boolean,
+): Promise<TrackedChapterResponseDto> {
+  const key = `${targetBookId}:${chapterIdx}`
+  if (!forceRefresh) {
+    const existing = inflightChapters.get(key)
+    if (existing) return existing
+  }
+  const req = onlineBookApi
+    .getTrackedChapter(targetBookId, chapterIdx, forceRefresh)
+    .then((res) => {
+      if (!isUnmounted() && props.bookId === targetBookId) {
+        cachedCount.value = res.cached_chapters
+        totalCount.value = res.total_chapters
+        const entry = chapters.value.find((c) => c.index === chapterIdx)
+        if (entry) entry.cached = true
+      }
+      return res
+    })
+    .finally(() => {
+      if (inflightChapters.get(key) === req) {
+        inflightChapters.delete(key)
+      }
+    })
+  inflightChapters.set(key, req)
+  return req
 }
 
 function preloadUpcoming(currentPos: number, targetBookId: string): void {
@@ -69,20 +106,11 @@ function preloadUpcoming(currentPos: number, targetBookId: string): void {
       continue
     }
     preloadedSet.add(nextChapterIdx)
-    void onlineBookApi
-      .getTrackedChapter(targetBookId, nextChapterIdx, false)
-      .then((res) => {
-        if (isUnmounted() || props.bookId !== targetBookId) return
-        cachedCount.value = res.cached_chapters
-        totalCount.value = res.total_chapters
-        const entry = chapters.value.find((c) => c.index === nextChapterIdx)
-        if (entry) entry.cached = true
-      })
-      .catch(() => {
-        if (props.bookId === targetBookId) {
-          preloadedSet.delete(nextChapterIdx)
-        }
-      })
+    void fetchTrackedChapterDedup(targetBookId, nextChapterIdx, false).catch(() => {
+      if (props.bookId === targetBookId) {
+        preloadedSet.delete(nextChapterIdx)
+      }
+    })
   }
 }
 
@@ -103,17 +131,8 @@ const {
     const targetChapter = chapters.value[pos]
     if (!targetChapter) return null
     const targetBookId = props.bookId
-    const res = await onlineBookApi.getTrackedChapter(
-      targetBookId,
-      targetChapter.index,
-      forceRefresh,
-    )
+    const res = await fetchTrackedChapterDedup(targetBookId, targetChapter.index, forceRefresh)
     if (isUnmounted() || props.bookId !== targetBookId) return null
-
-    cachedCount.value = res.cached_chapters
-    totalCount.value = res.total_chapters
-    const entry = chapters.value.find((c) => c.index === targetChapter.index)
-    if (entry) entry.cached = true
 
     return {
       pos,
@@ -125,6 +144,29 @@ const {
     }
   },
   onPrefetch: (pos) => preloadUpcoming(pos, props.bookId),
+  onMetrics: (m) => {
+    const total = Math.max(1, chapters.value.length || totalCount.value || 1)
+    const bookTotalPages = Math.max(m.chapterTotalPages, Math.round(total * m.avgPagesPerChapter))
+    const bookPage = Math.min(
+      bookTotalPages,
+      Math.max(1, Math.round(m.pos * m.avgPagesPerChapter) + m.chapterPage),
+    )
+    const ratio =
+      m.chapterTotalPages > 1 ? (m.chapterPage - 1) / (m.chapterTotalPages - 1) : 1
+    const bookPct = Math.min(100, Math.max(0, ((m.pos + ratio) / total) * 100))
+    emit('status', {
+      chapterTitle: m.chapterTitle,
+      volumeTitle: m.volumeTitle ?? null,
+      chapterIndex: m.pos,
+      totalChapters: total,
+      chapterPage: m.chapterPage,
+      chapterTotalPages: m.chapterTotalPages,
+      chapterPercent: m.chapterPercent,
+      bookPage,
+      bookTotalPages,
+      bookPercent: Number(bookPct.toFixed(2)),
+    })
+  },
   onProgress: ({ pos, chapter, scrollRatio }) => {
     const total = Math.max(1, chapters.value.length || totalCount.value || 1)
     const pct = Math.min(100, Math.max(0, ((pos + scrollRatio) / total) * 100))

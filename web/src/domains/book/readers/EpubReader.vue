@@ -14,6 +14,7 @@ import {
 import { api } from '@/domains/book/api'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
+import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import type { ReadingLocation, TocItem } from '@/domains/book/types'
 import { usePreferencesStore } from '@/stores/preferences'
 
@@ -59,6 +60,7 @@ const emit = defineEmits<{
       scroll_ratio?: number | null
     },
   ]
+  status: [payload: Partial<ReaderLiveStatus>]
   'toggle-hud': []
   'reclaim-focus': []
 }>()
@@ -87,6 +89,8 @@ let touchStartY = 0
 interface EpubLocationsWithCache {
   generate(chars?: number): Promise<string[]>
   percentageFromCfi(cfi: string): number
+  locationFromCfi?: (cfi: string) => number
+  length?: () => number
   load?: (locations: string) => void
   save?: () => string
 }
@@ -242,10 +246,15 @@ function applyRenditionTheme(): void {
   const linkColor = appearance.resolvedLinkColor.value
   const fontStack = appearance.fontStack.value
   const fontSize = appearance.fontSizePx.value
+  const fontWeight = appearance.fontWeight.value
   const lineHeight = appearance.lineHeight.value
+  const textAlign = appearance.textAlign.value
   const letterSpacing = appearance.letterSpacingEm.value
   const paragraphIndent = appearance.paragraphIndentEm.value
   const paragraphSpacing = appearance.paragraphSpacingPx.value
+  const chapterSpacing = appearance.chapterSpacingPx.value
+  const chapterAlign = appearance.chapterAlign.value
+  const chapterFontSize = appearance.chapterFontSizePx.value
 
   rendition.themes.default({
     html: {
@@ -257,6 +266,7 @@ function applyRenditionTheme(): void {
       color: `${fg} !important`,
       'font-family': `${fontStack} !important`,
       'font-size': `${fontSize}px !important`,
+      'font-weight': `${fontWeight} !important`,
       'line-height': `${lineHeight} !important`,
       'letter-spacing': `${letterSpacing}em !important`,
       'overflow-x': 'hidden !important',
@@ -272,8 +282,10 @@ function applyRenditionTheme(): void {
       color: `${fg} !important`,
       'font-family': `${fontStack} !important`,
       'font-size': `${fontSize}px !important`,
+      'font-weight': `${fontWeight} !important`,
       'line-height': `${lineHeight} !important`,
       'letter-spacing': `${letterSpacing}em !important`,
+      'text-align': `${textAlign} !important`,
       'text-indent': `${paragraphIndent}em !important`,
       'margin-top': '0 !important',
       'margin-bottom': `${paragraphSpacing}px !important`,
@@ -282,14 +294,23 @@ function applyRenditionTheme(): void {
       color: `${fg} !important`,
       'font-family': `${fontStack} !important`,
       'font-size': `${fontSize}px !important`,
+      'font-weight': `${fontWeight} !important`,
       'line-height': `${lineHeight} !important`,
       'letter-spacing': `${letterSpacing}em !important`,
     },
-    'div, span, section, article, h1, h2, h3, h4, h5, h6': {
+    'div, span, section, article, h3, h4, h5, h6': {
       color: `${fg} !important`,
       'font-family': `${fontStack} !important`,
       'line-height': `${lineHeight} !important`,
       'letter-spacing': `${letterSpacing}em !important`,
+    },
+    'h1, h2': {
+      color: `${fg} !important`,
+      'font-family': `${fontStack} !important`,
+      'font-size': `${chapterFontSize}px !important`,
+      'text-align': `${chapterAlign} !important`,
+      'margin-bottom': `${chapterSpacing}px !important`,
+      'line-height': '1.35 !important',
     },
     a: {
       color: `${linkColor} !important`,
@@ -477,6 +498,7 @@ function handleRenditionKeydown(...args: unknown[]): void {
 interface EpubRelocatedLocation {
   start?: {
     cfi?: string
+    href?: string
     index?: number
     percentage?: number
     displayed?: {
@@ -542,8 +564,71 @@ function emitLocationProgress(loc: EpubRelocatedLocation | undefined): void {
   if (!Number.isFinite(pct) || pct < 0) pct = 0
   if (pct > 0 && pct < 0.01) pct = 0.01
 
+  const normPct = Math.min(100, Math.max(0, Number(pct.toFixed(2))))
+  const displayed = loc?.start?.displayed
+  const chPage =
+    displayed && typeof displayed.page === 'number' && displayed.page >= 1 ? displayed.page : 1
+  const chTotal =
+    displayed && typeof displayed.total === 'number' && displayed.total >= 1 ? displayed.total : 1
+  const chPct = chTotal > 1 ? Math.round(((chPage - 1) / (chTotal - 1)) * 100) : 100
+  const spineLen = getSpineLength()
+
+  let bookPage: number | null = null
+  let bookTotalPages: number | null = null
+  if (locationsReady && book) {
+    const locs = book.locations as unknown as EpubLocationsWithCache
+    const totalLocs = typeof locs.length === 'function' ? locs.length() : 0
+    const curLoc = typeof locs.locationFromCfi === 'function' ? locs.locationFromCfi(cfi) : -1
+    if (totalLocs > 0 && curLoc >= 0) {
+      bookTotalPages = totalLocs
+      bookPage = Math.min(totalLocs, curLoc + 1)
+    }
+  }
+  if (bookTotalPages === null && spineLen > 0) {
+    bookTotalPages = Math.max(chTotal, spineLen * chTotal)
+    bookPage = Math.min(bookTotalPages, Math.max(1, (chapterIndex ?? 0) * chTotal + chPage))
+  }
+
+  let matchedChapterTitle: string | null = null
+  let matchedVolumeTitle: string | null = null
+  const navToc = (book as unknown as { navigation?: { toc?: Array<{ label?: string; href?: string; subitems?: Array<{ label?: string; href?: string }> }> } } | null)?.navigation?.toc
+  const rawHref = (loc?.start?.href ?? '').split('#')[0] ?? ''
+  if (rawHref && Array.isArray(navToc)) {
+    for (const entry of navToc) {
+      const eHref = (entry.href ?? '').split('#')[0] ?? ''
+      if (eHref && (rawHref.endsWith(eHref) || eHref.endsWith(rawHref))) {
+        matchedChapterTitle = entry.label?.trim() || null
+        break
+      }
+      if (Array.isArray(entry.subitems)) {
+        const sub = entry.subitems.find((s) => {
+          const sh = (s.href ?? '').split('#')[0] ?? ''
+          return Boolean(sh && (rawHref.endsWith(sh) || sh.endsWith(rawHref)))
+        })
+        if (sub) {
+          matchedVolumeTitle = entry.label?.trim() || null
+          matchedChapterTitle = sub.label?.trim() || null
+          break
+        }
+      }
+    }
+  }
+
+  emit('status', {
+    ...(matchedChapterTitle ? { chapterTitle: matchedChapterTitle } : {}),
+    ...(matchedVolumeTitle ? { volumeTitle: matchedVolumeTitle } : {}),
+    chapterIndex,
+    totalChapters: spineLen > 0 ? spineLen : null,
+    chapterPage: chPage,
+    chapterTotalPages: chTotal,
+    chapterPercent: chPct,
+    bookPage,
+    bookTotalPages,
+    bookPercent: normPct,
+  })
+
   emit('progress', {
-    progress_percent: Math.min(100, Math.max(0, Number(pct.toFixed(2)))),
+    progress_percent: normPct,
     locator: cfi,
     chapter_index: chapterIndex,
   })
@@ -834,10 +919,15 @@ watch(
     appearance.resolvedLinkColor.value,
     appearance.fontStack.value,
     appearance.fontSizePx.value,
+    appearance.fontWeight.value,
     appearance.lineHeight.value,
+    appearance.textAlign.value,
     appearance.letterSpacingEm.value,
     appearance.paragraphIndentEm.value,
     appearance.paragraphSpacingPx.value,
+    appearance.chapterSpacingPx.value,
+    appearance.chapterAlign.value,
+    appearance.chapterFontSizePx.value,
     uploadedFonts.value,
     hostSystemFonts.value,
   ],
@@ -852,6 +942,9 @@ watch(
     appearance.marginBottomPx.value,
     appearance.marginLeftPx.value,
     appearance.marginRightPx.value,
+    appearance.hasTopToolbar.value,
+    appearance.hasBottomToolbar.value,
+    preferencesStore.reader.toolbar.font_size,
   ],
   () => {
     if (!rendition || !mountEl.value) return

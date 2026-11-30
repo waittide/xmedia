@@ -6,9 +6,11 @@ import {
   LuAlertCircle,
   LuChevronRight,
   LuCloud,
+  LuDownload,
   LuGlobe,
   LuHistory,
   LuLibrary,
+  LuSlidersHorizontal,
 } from 'vue-icons-plus/lu'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
@@ -23,8 +25,20 @@ import type { MediaKind } from '@/types/api'
 defineOptions({ name: 'DomainSettingsView' })
 
 const DomainHistoryView = defineAsyncComponent(() => import('@/views/DomainHistoryView.vue'))
+const BookTypographySheet = defineAsyncComponent(
+  () => import('@/domains/book/components/reader/BookTypographySheet.vue'),
+)
+const BookCacheSettingsPanel = defineAsyncComponent(
+  () => import('@/domains/book/components/BookCacheSettingsPanel.vue'),
+)
 
-export type DomainSettingsSection = 'history' | 'sources' | 'remote' | 'libraries'
+export type DomainSettingsSection =
+  | 'reading'
+  | 'cache'
+  | 'history'
+  | 'sources'
+  | 'remote'
+  | 'libraries'
 
 interface SettingsListItem {
   id: DomainSettingsSection
@@ -34,6 +48,8 @@ interface SettingsListItem {
 }
 
 const VALID_SECTIONS = new Set<DomainSettingsSection>([
+  'reading',
+  'cache',
   'history',
   'sources',
   'remote',
@@ -65,7 +81,24 @@ const hasRemoteProtocol = computed(
 )
 
 const domainItems = computed<SettingsListItem[]>(() => {
-  const items: SettingsListItem[] = [
+  const items: SettingsListItem[] = []
+  if (domain.value === 'book') {
+    items.push(
+      {
+        id: 'reading',
+        label: t('settings.navBookReading'),
+        summary: t('settings.summaryBookReading'),
+        icon: LuSlidersHorizontal,
+      },
+      {
+        id: 'cache',
+        label: t('settings.navBookCache'),
+        summary: t('settings.summaryBookCache'),
+        icon: LuDownload,
+      },
+    )
+  }
+  items.push(
     {
       id: 'history',
       label: t(`history.domainTitle.${domain.value}`),
@@ -78,7 +111,7 @@ const domainItems = computed<SettingsListItem[]>(() => {
       summary: t('settings.summaryOnlineSources'),
       icon: LuGlobe,
     },
-  ]
+  )
   if (hasRemoteProtocol.value) {
     items.push({
       id: 'remote',
@@ -101,6 +134,9 @@ const domainItems = computed<SettingsListItem[]>(() => {
 function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   const paramRaw = typeof route.params.section === 'string' ? route.params.section.trim() : ''
   if (paramRaw && isValidSection(paramRaw)) {
+    if ((paramRaw === 'reading' || paramRaw === 'cache') && domain.value !== 'book') {
+      return null
+    }
     if (paramRaw === 'libraries' && !authStore.isAdmin) return null
     if (paramRaw === 'remote' && !hasRemoteProtocol.value) return 'sources'
     return paramRaw
@@ -112,6 +148,12 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   }
 
   const rawTab = readSingleQuery(route.query, 'tab').toLowerCase()
+  if ((rawTab === 'reading' || rawTab === 'preferences') && domain.value === 'book') {
+    return 'reading'
+  }
+  if (rawTab === 'cache' && domain.value === 'book') {
+    return 'cache'
+  }
   if ((rawTab === 'libraries' || rawTab === 'domain-libraries') && authStore.isAdmin) {
     return 'libraries'
   }
@@ -128,7 +170,7 @@ const explicitSection = computed<DomainSettingsSection | null>(() =>
 const mobileShowDetail = computed<boolean>(() => explicitSection.value !== null)
 
 const activeSection = computed<DomainSettingsSection>(
-  () => explicitSection.value ?? 'sources',
+  () => explicitSection.value ?? (domain.value === 'book' ? 'reading' : 'sources'),
 )
 
 const activeItem = computed<SettingsListItem>(
@@ -154,7 +196,7 @@ watch(
 
 <template>
   <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8">
-    <div class="mx-auto w-full max-w-6xl">
+    <div class="mx-auto w-full max-w-7xl">
       <!-- Standalone Fallback Title (only when rendered outside WorkspaceLayout) -->
       <h1 v-if="!hasTopBarHost" class="text-title-large mb-4 truncate text-on-surface">
         {{ mobileShowDetail ? activeItem.label : t(`settings.domainSettingsTitle.${domain}`) }}
@@ -238,9 +280,23 @@ watch(
             <span>{{ errorMsg }}</span>
           </div>
 
+          <!-- 0a. Book Reading Settings -->
+          <div
+            v-if="activeSection === 'reading' && domain === 'book'"
+            id="book"
+            class="rounded-corner-xl bg-surface-container-low p-4 sm:p-6"
+          >
+            <BookTypographySheet :compact="false" show-flow-mode show-metrics />
+          </div>
+
+          <!-- 0b. Book Cache Settings -->
+          <BookCacheSettingsPanel
+            v-else-if="activeSection === 'cache' && domain === 'book'"
+          />
+
           <!-- 1. Domain History -->
           <DomainHistoryView
-            v-if="activeSection === 'history'"
+            v-else-if="activeSection === 'history'"
             embedded
           />
 

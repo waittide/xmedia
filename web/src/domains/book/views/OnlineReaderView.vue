@@ -17,6 +17,7 @@ import OnlineDownloadModal from '@/domains/book/components/OnlineDownloadModal.v
 import { useOnlineReader } from '@/domains/book/components/online-reader/useOnlineReader'
 import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
+import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import ContinuousTextArticle from '@/domains/book/readers/ContinuousTextArticle.vue'
@@ -33,6 +34,7 @@ const hudVisible = ref(true)
 
 const {
   readerCtx,
+  liveStatus,
   chapters,
   tocItems,
   activeTocHref,
@@ -197,29 +199,43 @@ function handleRetryPrimary(): void {
       </MdMenu>
     </template>
 
-    <ContinuousTextArticle
-      ref="articleRef"
-      :chapters="loadedChapters"
-      :active-pos="activeIndex"
-      :total-chapters="chapters.length"
-      :loading="combinedLoading"
-      :loading-label="loadingToc ? t('reader.loadingToc') : t('reader.loadingContent')"
-      :error-msg="errorMsg"
-      :appending-next="appendingNext"
-      :append-error="appendError"
-      :has-prev="prevReadableIndex !== null"
-      :has-next="nextAppendableIndex !== null"
-      show-toc-button
-      show-switch-source-on-error
-      @scroll="handleContentScroll"
-      @hide-hud="!activeOverlay && !combinedLoading && !errorMsg && (hudVisible = false)"
-      @retry="handleRetryPrimary"
-      @retry-append="appendNextChapter"
-      @prev-chapter="prevReadableIndex !== null && openChapter(prevReadableIndex)"
-      @next-chapter="nextAppendableIndex !== null && openChapter(nextAppendableIndex)"
-      @open-toc="openOverlay('toc')"
-      @switch-source="openOverlay('switch-source')"
-    />
+    <div class="flex h-full w-full flex-col overflow-hidden">
+      <ReaderStatusToolbar
+        v-if="readerCtx && !combinedLoading && !errorMsg"
+        position="top"
+        :status="liveStatus"
+      />
+      <div class="relative min-h-0 flex-1 overflow-hidden">
+        <ContinuousTextArticle
+          ref="articleRef"
+          :chapters="loadedChapters"
+          :active-pos="activeIndex"
+          :total-chapters="chapters.length"
+          :loading="combinedLoading"
+          :loading-label="loadingToc ? t('reader.loadingToc') : t('reader.loadingContent')"
+          :error-msg="errorMsg"
+          :appending-next="appendingNext"
+          :append-error="appendError"
+          :has-prev="prevReadableIndex !== null"
+          :has-next="nextAppendableIndex !== null"
+          show-toc-button
+          show-switch-source-on-error
+          @scroll="handleContentScroll"
+          @hide-hud="!activeOverlay && !combinedLoading && !errorMsg && (hudVisible = false)"
+          @retry="handleRetryPrimary"
+          @retry-append="appendNextChapter"
+          @prev-chapter="prevReadableIndex !== null && openChapter(prevReadableIndex)"
+          @next-chapter="nextAppendableIndex !== null && openChapter(nextAppendableIndex)"
+          @open-toc="openOverlay('toc')"
+          @switch-source="openOverlay('switch-source')"
+        />
+      </div>
+      <ReaderStatusToolbar
+        v-if="readerCtx && !combinedLoading && !errorMsg"
+        position="bottom"
+        :status="liveStatus"
+      />
+    </div>
 
     <template v-if="activeSheet === 'toc'" #sheet-header-actions>
       <MdButton variant="tonal" :icon="LuRepeat" @click="openOverlay('switch-source')">

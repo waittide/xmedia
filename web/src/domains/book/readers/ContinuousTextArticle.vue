@@ -83,8 +83,12 @@ const scrollAreaStyle = computed(() => ({
 const outerMarginStyle = computed(() => ({
   backgroundColor: appearance.resolvedBgColor.value,
   color: appearance.resolvedTextColor.value,
-  paddingTop: `calc(var(--safe-area-top) + ${appearance.marginTopPx.value}px)`,
-  paddingBottom: `calc(var(--safe-area-bottom) + ${appearance.marginBottomPx.value}px)`,
+  paddingTop: appearance.hasTopToolbar.value
+    ? `${appearance.marginTopPx.value}px`
+    : `calc(var(--safe-area-top) + ${appearance.marginTopPx.value}px)`,
+  paddingBottom: appearance.hasBottomToolbar.value
+    ? `${appearance.marginBottomPx.value}px`
+    : `calc(var(--safe-area-bottom) + ${appearance.marginBottomPx.value}px)`,
 }))
 
 const articleStyle = computed(() => ({
@@ -93,8 +97,10 @@ const articleStyle = computed(() => ({
 
 const paragraphContainerStyle = computed(() => ({
   fontSize: `${appearance.fontSizePx.value}px`,
+  fontWeight: appearance.fontWeight.value,
   lineHeight: String(appearance.lineHeight.value),
   letterSpacing: `${appearance.letterSpacingEm.value}em`,
+  textAlign: appearance.textAlign.value,
 }))
 
 const paragraphItemStyle = computed(() => ({
@@ -103,8 +109,20 @@ const paragraphItemStyle = computed(() => ({
 }))
 
 const chapterTitleStyle = computed(() => ({
-  fontSize: `${Math.round(appearance.fontSizePx.value * 1.3)}px`,
+  fontSize: `${appearance.chapterFontSizePx.value}px`,
 }))
+
+const chapterHeaderAlignClass = computed(() => {
+  if (appearance.chapterAlign.value === 'center') return 'text-center items-center'
+  if (appearance.chapterAlign.value === 'right') return 'text-right items-end'
+  return 'text-left items-start'
+})
+
+const chapterBadgesAlignClass = computed(() => {
+  if (appearance.chapterAlign.value === 'center') return 'justify-center'
+  if (appearance.chapterAlign.value === 'right') return 'justify-end'
+  return 'justify-start'
+})
 
 defineExpose({
   scrollContainerRef,
@@ -154,13 +172,20 @@ defineExpose({
           v-for="(item, itemIdx) in chapters"
           :key="`ch-${item.pos}-${item.chapterIndex}`"
           :data-chapter-pos="item.pos"
-          :class="itemIdx > 0 ? 'mt-16 pt-4' : ''"
+          :style="itemIdx > 0 ? { marginTop: `${Math.max(24, appearance.chapterSpacingPx.value * 2)}px` } : undefined"
+          :class="itemIdx > 0 ? 'pt-4' : ''"
         >
-          <header class="mb-8 flex items-start justify-between gap-3 rounded-corner-lg bg-on-surface/[0.04] px-4 py-3.5">
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2 text-label-medium text-primary">
+          <header
+            class="flex items-start justify-between gap-3 rounded-corner-lg bg-on-surface/[0.04] px-4 py-3.5"
+            :style="{ marginBottom: `${appearance.chapterSpacingPx.value}px` }"
+          >
+            <div class="flex min-w-0 flex-1 flex-col" :class="chapterHeaderAlignClass">
+              <div
+                class="flex flex-wrap items-center gap-2 text-label-medium text-primary"
+                :class="chapterBadgesAlignClass"
+              >
                 <span
-                  v-if="item.volumeTitle"
+                  v-if="item.volumeTitle && appearance.chapterShowVolume.value"
                   class="rounded-corner-full bg-primary-container px-2.5 py-0.5 text-on-primary-container"
                 >
                   {{ item.volumeTitle }}

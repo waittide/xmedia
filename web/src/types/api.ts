@@ -4,6 +4,25 @@ export type LocaleCode = 'zh-CN' | 'en-US'
 export type MediaKind = 'book' | 'comic' | 'music' | 'video'
 export type UserRole = 'admin' | 'member'
 export type ReadingFlow = 'paginated' | 'scrolled'
+export type ReaderTextAlign = 'justify' | 'left'
+export type ReaderHorizontalAlign = 'left' | 'center' | 'right'
+export type ChapterProgressDisplayMode = 'percent' | 'pages'
+export type BookProgressDisplayMode = 'percent' | 'chapters' | 'pages'
+export type ReaderToolbarWidget =
+  | 'time'
+  | 'battery'
+  | 'chapter_progress'
+  | 'book_progress'
+  | 'chapter_title'
+  | 'volume_title'
+  | 'book_title'
+export type ReaderToolbarSlotKey =
+  | 'top_left'
+  | 'top_center'
+  | 'top_right'
+  | 'bottom_left'
+  | 'bottom_center'
+  | 'bottom_right'
 export type ComicReaderMode = 'rtl_double' | 'ltr_single' | 'ltr_double' | 'webtoon'
 export type ComicFitMode = 'fit_height' | 'fit_width' | 'original'
 export type ComicTapZonePreset = 'standard' | 'l_shape' | 'kindle' | 'vertical'
@@ -24,9 +43,27 @@ export interface CustomFontDto {
   created_at: string
 }
 
-export interface ReaderPreferences {
+export interface ReaderToolbarConfig {
+  enabled: boolean
+  font_size: number
+  color?: string | null
+  chapter_progress_mode: ChapterProgressDisplayMode
+  book_progress_mode: BookProgressDisplayMode
+  top_left: ReaderToolbarWidget[]
+  top_center: ReaderToolbarWidget[]
+  top_right: ReaderToolbarWidget[]
+  bottom_left: ReaderToolbarWidget[]
+  bottom_center: ReaderToolbarWidget[]
+  bottom_right: ReaderToolbarWidget[]
+}
+
+export interface ReaderScheme {
+  id: string
+  name: string
+  builtin?: boolean
   font_family: string
   font_size: number
+  font_weight: number
   line_height: number
   margin_px: number
   margin_top_px: number
@@ -36,9 +73,43 @@ export interface ReaderPreferences {
   paragraph_indent_em: number
   letter_spacing_em: number
   paragraph_spacing_px: number
+  chapter_spacing_px: number
+  text_align: ReaderTextAlign
   text_color?: string | null
   bg_color?: string | null
   flow: ReadingFlow
+  chapter_align: ReaderHorizontalAlign
+  chapter_font_size: number
+  chapter_show_volume: boolean
+  toolbar: ReaderToolbarConfig
+}
+
+export interface ReaderPreferences {
+  font_family: string
+  font_size: number
+  font_weight: number
+  line_height: number
+  margin_px: number
+  margin_top_px: number
+  margin_bottom_px: number
+  margin_left_px: number
+  margin_right_px: number
+  paragraph_indent_em: number
+  letter_spacing_em: number
+  paragraph_spacing_px: number
+  chapter_spacing_px: number
+  text_align: ReaderTextAlign
+  text_color?: string | null
+  bg_color?: string | null
+  flow: ReadingFlow
+  chapter_align: ReaderHorizontalAlign
+  chapter_font_size: number
+  chapter_show_volume: boolean
+  toolbar: ReaderToolbarConfig
+  active_scheme_id?: string | null
+  schemes?: ReaderScheme[]
+  cache_concurrency: number
+  cache_interval_ms: number
   pdf_scale: number
 }
 

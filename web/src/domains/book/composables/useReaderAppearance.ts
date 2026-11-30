@@ -86,7 +86,11 @@ export function useReaderAppearance() {
   })
 
   const fontSizePx = computed<number>(() => preferencesStore.reader.font_size || 17)
+  const fontWeight = computed<number>(() => preferencesStore.reader.font_weight || 400)
   const lineHeight = computed<number>(() => preferencesStore.reader.line_height || 1.7)
+  const textAlign = computed<'justify' | 'left'>(() =>
+    preferencesStore.reader.text_align === 'left' ? 'left' : 'justify',
+  )
 
   const letterSpacingEm = computed<number>(() => {
     const val = preferencesStore.reader.letter_spacing_em
@@ -102,6 +106,53 @@ export function useReaderAppearance() {
     const val = preferencesStore.reader.paragraph_spacing_px
     return typeof val === 'number' && Number.isFinite(val) ? val : 16
   })
+
+  const chapterSpacingPx = computed<number>(() => {
+    const val = preferencesStore.reader.chapter_spacing_px
+    return typeof val === 'number' && Number.isFinite(val) ? val : 28
+  })
+
+  const chapterAlign = computed<'left' | 'center' | 'right'>(() => {
+    const val = preferencesStore.reader.chapter_align
+    return val === 'center' || val === 'right' ? val : 'left'
+  })
+
+  const chapterFontSizePx = computed<number>(
+    () => preferencesStore.reader.chapter_font_size || 22,
+  )
+
+  const chapterShowVolume = computed<boolean>(
+    () => preferencesStore.reader.chapter_show_volume !== false,
+  )
+
+  const toolbar = computed(() => preferencesStore.reader.toolbar)
+
+  const hasTopToolbar = computed<boolean>(
+    () =>
+      Boolean(toolbar.value?.enabled) &&
+      (toolbar.value.top_left.length > 0 ||
+        toolbar.value.top_center.length > 0 ||
+        toolbar.value.top_right.length > 0),
+  )
+
+  const hasBottomToolbar = computed<boolean>(
+    () =>
+      Boolean(toolbar.value?.enabled) &&
+      (toolbar.value.bottom_left.length > 0 ||
+        toolbar.value.bottom_center.length > 0 ||
+        toolbar.value.bottom_right.length > 0),
+  )
+
+  const customToolbarColor = computed<string | null>(() => {
+    const raw = toolbar.value?.color
+    if (!raw) return null
+    const hex = normalizeHex(raw, '')
+    return hex || null
+  })
+
+  const resolvedToolbarColor = computed<string>(
+    () => customToolbarColor.value ?? resolvedTextColor.value,
+  )
 
   const marginTopPx = computed<number>(() => {
     const val = preferencesStore.reader.margin_top_px
@@ -133,8 +184,12 @@ export function useReaderAppearance() {
   const viewportFrameStyle = computed(() => ({
     backgroundColor: resolvedBgColor.value,
     color: resolvedTextColor.value,
-    paddingTop: `calc(var(--safe-area-top) + ${marginTopPx.value}px)`,
-    paddingBottom: `calc(var(--safe-area-bottom) + ${marginBottomPx.value}px)`,
+    paddingTop: hasTopToolbar.value
+      ? `${marginTopPx.value}px`
+      : `calc(var(--safe-area-top) + ${marginTopPx.value}px)`,
+    paddingBottom: hasBottomToolbar.value
+      ? `${marginBottomPx.value}px`
+      : `calc(var(--safe-area-bottom) + ${marginBottomPx.value}px)`,
     paddingLeft: `calc(var(--safe-area-left) + ${marginLeftPx.value}px * var(--reader-inline-margin-scale, 1))`,
     paddingRight: `calc(var(--safe-area-right) + ${marginRightPx.value}px * var(--reader-inline-margin-scale, 1))`,
   }))
@@ -142,15 +197,26 @@ export function useReaderAppearance() {
   return {
     customBgColor,
     customTextColor,
+    customToolbarColor,
     resolvedBgColor,
     resolvedTextColor,
+    resolvedToolbarColor,
     resolvedLinkColor,
     fontStack,
     fontSizePx,
+    fontWeight,
     lineHeight,
+    textAlign,
     letterSpacingEm,
     paragraphIndentEm,
     paragraphSpacingPx,
+    chapterSpacingPx,
+    chapterAlign,
+    chapterFontSizePx,
+    chapterShowVolume,
+    toolbar,
+    hasTopToolbar,
+    hasBottomToolbar,
     marginTopPx,
     marginBottomPx,
     marginLeftPx,

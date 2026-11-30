@@ -478,6 +478,10 @@ export default {
     navLibraries: 'Libraries',
     navSources: 'Plugins',
     navDomainProtocols: 'Protocols',
+    navBookReading: 'Reading Settings',
+    summaryBookReading: 'Reading schemes, typography, colors, chapter headings, and status toolbar',
+    navBookCache: 'Cache Settings',
+    summaryBookCache: 'Batch caching worker concurrency and chapter fetch interval',
     navDomainDataSources: 'Online Plugins',
     navDomainLibraries: 'Local Libraries',
     domainSettingsTitle: {

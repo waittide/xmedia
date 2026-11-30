@@ -1,6 +1,17 @@
 import { onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, postKeepaliveJson } from '@/api/client'
+import {
+  applySchemeToPrefs,
+  cloneToolbarConfig,
+  createStarterReaderSchemes,
+  DEFAULT_READER_TOOLBAR,
+  extractSchemeStyleFromPrefs,
+  generateSchemeId,
+  normalizeReaderScheme,
+  normalizeToolbarConfig,
+  parseImportedReaderSchemes,
+} from '@/domains/book/readerSchemes'
 import { isMediaKind } from '@/sources/routes'
 import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -17,15 +28,17 @@ import type {
   LocaleCode,
   PlaybackPreferences,
   ReaderPreferences,
+  ReaderScheme,
   UserPreferences,
   VideoPlaybackPreferences,
 } from '@/types/api'
 
 export { PREFS_STORAGE_KEY, readStoredPreferencesRaw, type VisualPreferencesSnapshot }
 
-export const DEFAULT_BOOK_PREFS: ReaderPreferences = {
+const BASE_BOOK_STYLE_DEFAULTS = {
   font_family: 'system-ui',
   font_size: 17,
+  font_weight: 400,
   line_height: 1.7,
   margin_px: 36,
   margin_top_px: 24,
@@ -35,21 +48,47 @@ export const DEFAULT_BOOK_PREFS: ReaderPreferences = {
   paragraph_indent_em: 2.0,
   letter_spacing_em: 0,
   paragraph_spacing_px: 16,
+  chapter_spacing_px: 28,
+  text_align: 'justify' as const,
   text_color: null,
   bg_color: null,
-  flow: 'paginated',
+  flow: 'paginated' as const,
+  chapter_align: 'left' as const,
+  chapter_font_size: 22,
+  chapter_show_volume: true,
+  toolbar: cloneToolbarConfig(DEFAULT_READER_TOOLBAR),
+}
+
+export const DEFAULT_BOOK_PREFS: ReaderPreferences = {
+  ...BASE_BOOK_STYLE_DEFAULTS,
+  toolbar: cloneToolbarConfig(DEFAULT_READER_TOOLBAR),
+  active_scheme_id: 'scheme-default',
+  schemes: createStarterReaderSchemes(BASE_BOOK_STYLE_DEFAULTS),
+  cache_concurrency: 4,
+  cache_interval_ms: 40,
   pdf_scale: 1.25,
 }
 
 function mergeReaderPrefs(raw?: Partial<ReaderPreferences> | null): ReaderPreferences {
-  if (!raw) return { ...DEFAULT_BOOK_PREFS }
+  if (!raw) {
+    return {
+      ...DEFAULT_BOOK_PREFS,
+      toolbar: cloneToolbarConfig(DEFAULT_READER_TOOLBAR),
+      schemes: createStarterReaderSchemes(BASE_BOOK_STYLE_DEFAULTS),
+    }
+  }
   const fallbackSideMargin =
     typeof raw.margin_px === 'number' && Number.isFinite(raw.margin_px)
       ? raw.margin_px
       : DEFAULT_BOOK_PREFS.margin_px
-  return {
+  const toolbar = normalizeToolbarConfig(raw.toolbar)
+  const mergedBase: ReaderPreferences = {
     ...DEFAULT_BOOK_PREFS,
     ...raw,
+    font_weight:
+      typeof raw.font_weight === 'number' && Number.isFinite(raw.font_weight)
+        ? Math.min(700, Math.max(300, Math.round(raw.font_weight)))
+        : DEFAULT_BOOK_PREFS.font_weight,
     margin_left_px:
       typeof raw.margin_left_px === 'number' && Number.isFinite(raw.margin_left_px)
         ? raw.margin_left_px
@@ -58,6 +97,59 @@ function mergeReaderPrefs(raw?: Partial<ReaderPreferences> | null): ReaderPrefer
       typeof raw.margin_right_px === 'number' && Number.isFinite(raw.margin_right_px)
         ? raw.margin_right_px
         : fallbackSideMargin,
+    chapter_spacing_px:
+      typeof raw.chapter_spacing_px === 'number' && Number.isFinite(raw.chapter_spacing_px)
+        ? Math.min(120, Math.max(0, Math.round(raw.chapter_spacing_px)))
+        : DEFAULT_BOOK_PREFS.chapter_spacing_px,
+    text_align: raw.text_align === 'left' ? 'left' : 'justify',
+    chapter_align:
+      raw.chapter_align === 'center' || raw.chapter_align === 'right'
+        ? raw.chapter_align
+        : 'left',
+    chapter_font_size:
+      typeof raw.chapter_font_size === 'number' && Number.isFinite(raw.chapter_font_size)
+        ? Math.min(56, Math.max(12, Math.round(raw.chapter_font_size)))
+        : DEFAULT_BOOK_PREFS.chapter_font_size,
+    chapter_show_volume: raw.chapter_show_volume !== false,
+    toolbar,
+    cache_concurrency:
+      typeof raw.cache_concurrency === 'number' && Number.isFinite(raw.cache_concurrency)
+        ? Math.min(16, Math.max(1, Math.round(raw.cache_concurrency)))
+        : DEFAULT_BOOK_PREFS.cache_concurrency,
+    cache_interval_ms:
+      typeof raw.cache_interval_ms === 'number' && Number.isFinite(raw.cache_interval_ms)
+        ? Math.min(10_000, Math.max(0, Math.round(raw.cache_interval_ms)))
+        : DEFAULT_BOOK_PREFS.cache_interval_ms,
+  }
+
+  const currentStyle = extractSchemeStyleFromPrefs(mergedBase)
+  let schemes: ReaderScheme[] = []
+  if (Array.isArray(raw.schemes) && raw.schemes.length > 0) {
+    const seen = new Set<string>()
+    for (const item of raw.schemes) {
+      if (!item || typeof item !== 'object') continue
+      const norm = normalizeReaderScheme(item, currentStyle)
+      if (norm && !seen.has(norm.id)) {
+        seen.add(norm.id)
+        schemes.push(norm)
+        if (schemes.length >= 32) break
+      }
+    }
+  }
+  if (schemes.length === 0) {
+    schemes = createStarterReaderSchemes(currentStyle)
+  }
+
+  const activeId =
+    typeof raw.active_scheme_id === 'string' &&
+    schemes.some((s) => s.id === raw.active_scheme_id)
+      ? raw.active_scheme_id
+      : schemes[0]!.id
+
+  return {
+    ...mergedBase,
+    active_scheme_id: activeId,
+    schemes,
   }
 }
 
@@ -238,7 +330,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   function resetState(): void {
     sessionEpoch += 1
     clearPendingSync()
-    reader.value = { ...DEFAULT_BOOK_PREFS }
+    reader.value = mergeReaderPrefs(null)
     comic.value = { ...DEFAULT_COMIC_PREFS }
     playback.value = { ...DEFAULT_MUSIC_PREFS }
     video.value = { ...DEFAULT_VIDEO_PREFS }
@@ -248,13 +340,151 @@ export const usePreferencesStore = defineStore('preferences', () => {
     patch: Partial<ReaderPreferences>,
     options?: { immediate?: boolean; notifyOnError?: boolean },
   ): void {
-    reader.value = { ...reader.value, ...patch }
+    const nextToolbar = patch.toolbar
+      ? normalizeToolbarConfig({ ...reader.value.toolbar, ...patch.toolbar })
+      : reader.value.toolbar
+    const next: ReaderPreferences = {
+      ...reader.value,
+      ...patch,
+      toolbar: nextToolbar,
+    }
+    if (!patch.schemes && Array.isArray(next.schemes) && next.schemes.length > 0) {
+      const activeId = next.active_scheme_id ?? next.schemes[0]!.id
+      const updatedStyle = extractSchemeStyleFromPrefs(next)
+      next.schemes = next.schemes.map((s) =>
+        s.id === activeId
+          ? {
+              ...s,
+              ...updatedStyle,
+              toolbar: cloneToolbarConfig(updatedStyle.toolbar),
+            }
+          : s,
+      )
+      next.active_scheme_id = activeId
+    }
+    reader.value = next
     persistAndSync(options)
   }
 
+  function selectReaderScheme(schemeId: string): void {
+    const schemes = reader.value.schemes ?? []
+    const target = schemes.find((s) => s.id === schemeId)
+    if (!target) return
+    reader.value = applySchemeToPrefs(reader.value, target)
+    persistAndSync({ immediate: true, notifyOnError: true })
+  }
+
+  function createReaderScheme(name: string): ReaderScheme | null {
+    const cleanName = name.trim().slice(0, 64)
+    if (!cleanName) return null
+    const schemes = [...(reader.value.schemes ?? [])]
+    if (schemes.length >= 32) return null
+    const created: ReaderScheme = {
+      id: generateSchemeId(),
+      name: cleanName,
+      builtin: false,
+      ...extractSchemeStyleFromPrefs(reader.value),
+    }
+    schemes.push(created)
+    reader.value = {
+      ...applySchemeToPrefs(reader.value, created),
+      schemes,
+    }
+    persistAndSync({ immediate: true, notifyOnError: true })
+    return created
+  }
+
+  function duplicateReaderScheme(schemeId: string, copyName: string): ReaderScheme | null {
+    const cleanName = copyName.trim().slice(0, 64)
+    if (!cleanName) return null
+    const schemes = [...(reader.value.schemes ?? [])]
+    if (schemes.length >= 32) return null
+    const src = schemes.find((s) => s.id === schemeId)
+    if (!src) return null
+    const cloned: ReaderScheme = {
+      ...src,
+      id: generateSchemeId(),
+      name: cleanName,
+      builtin: false,
+      toolbar: cloneToolbarConfig(src.toolbar),
+    }
+    schemes.push(cloned)
+    reader.value = {
+      ...applySchemeToPrefs(reader.value, cloned),
+      schemes,
+    }
+    persistAndSync({ immediate: true, notifyOnError: true })
+    return cloned
+  }
+
+  function renameReaderScheme(schemeId: string, nextName: string): boolean {
+    const cleanName = nextName.trim().slice(0, 64)
+    if (!cleanName) return false
+    const schemes = reader.value.schemes ?? []
+    if (!schemes.some((s) => s.id === schemeId)) return false
+    reader.value = {
+      ...reader.value,
+      schemes: schemes.map((s) => (s.id === schemeId ? { ...s, name: cleanName } : s)),
+    }
+    persistAndSync({ immediate: true, notifyOnError: true })
+    return true
+  }
+
+  function deleteReaderScheme(schemeId: string): boolean {
+    const schemes = reader.value.schemes ?? []
+    if (schemes.length <= 1) return false
+    const remaining = schemes.filter((s) => s.id !== schemeId)
+    if (remaining.length === schemes.length) return false
+    let next: ReaderPreferences = {
+      ...reader.value,
+      schemes: remaining,
+    }
+    if (reader.value.active_scheme_id === schemeId) {
+      next = applySchemeToPrefs(next, remaining[0]!)
+    }
+    reader.value = next
+    persistAndSync({ immediate: true, notifyOnError: true })
+    return true
+  }
+
+  function importReaderSchemes(rawJson: string): number {
+    const existing = [...(reader.value.schemes ?? [])]
+    const imported = parseImportedReaderSchemes(
+      rawJson,
+      extractSchemeStyleFromPrefs(reader.value),
+    )
+    if (imported.length === 0) return 0
+    const combined = [...existing, ...imported].slice(0, 32)
+    const addedCount = combined.length - existing.length
+    if (addedCount <= 0) return 0
+    const latestImported = combined[combined.length - 1]!
+    reader.value = {
+      ...applySchemeToPrefs(reader.value, latestImported),
+      schemes: combined,
+    }
+    persistAndSync({ immediate: true, notifyOnError: true })
+    return addedCount
+  }
+
   const disposeFontDeleted = onCustomFontDeleted((deletedId) => {
-    if (reader.value.font_family === `font:${deletedId}`) {
-      updateReaderPreferences({ font_family: 'system-ui' }, { immediate: true })
+    const targetSpec = `font:${deletedId}`
+    const activeMatched = reader.value.font_family === targetSpec
+    const schemes = reader.value.schemes ?? []
+    const schemeMatched = schemes.some((s) => s.font_family === targetSpec)
+    if (activeMatched || schemeMatched) {
+      updateReaderPreferences(
+        {
+          ...(activeMatched ? { font_family: 'system-ui' } : {}),
+          ...(schemeMatched
+            ? {
+                schemes: schemes.map((s) =>
+                  s.font_family === targetSpec ? { ...s, font_family: 'system-ui' } : s,
+                ),
+              }
+            : {}),
+        },
+        { immediate: true },
+      )
     }
   })
   onScopeDispose(disposeFontDeleted)
@@ -296,6 +526,12 @@ export const usePreferencesStore = defineStore('preferences', () => {
     persistAndSync,
     hydrateDomainPreferences,
     updateReaderPreferences,
+    selectReaderScheme,
+    createReaderScheme,
+    duplicateReaderScheme,
+    renameReaderScheme,
+    deleteReaderScheme,
+    importReaderSchemes,
     updateComicPreferences,
     updatePlaybackPreferences,
     updateVideoPreferences,

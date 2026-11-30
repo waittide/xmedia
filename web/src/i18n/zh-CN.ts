@@ -478,6 +478,10 @@ export default {
     navLibraries: '媒体库',
     navSources: '插件',
     navDomainProtocols: '开放协议',
+    navBookReading: '阅读设置',
+    summaryBookReading: '阅读方案、字体样式、配色主题、章节标题与状态工具栏',
+    navBookCache: '缓存设置',
+    summaryBookCache: '批量缓存并发线程数与章节抓取间隔配置',
     navDomainDataSources: '在线插件',
     navDomainLibraries: '本地媒体库',
     domainSettingsTitle: {

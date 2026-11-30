@@ -39,9 +39,11 @@ import BookBookmarksSheet from '@/domains/book/components/reader/BookBookmarksSh
 import BookIllustrationsSheet from '@/domains/book/components/reader/BookIllustrationsSheet.vue'
 import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
+import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { onlineBookApi, type AggregatedSearchItemDto } from '@/domains/book/onlineApi'
+import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import type { EpubIllustrationItem } from '@/domains/book/readers/EpubReader.vue'
 import type { PdfFitMode, PdfReaderState } from '@/domains/book/readers/PdfReader.vue'
 import {
@@ -109,6 +111,7 @@ const illustrationsLoading = ref(false)
 const highestUnlockedChapterIndex = ref(0)
 const initialLocation = ref<ReadingLocation | null>(null)
 const currentLocation = ref<ReadingLocation | null>(null)
+const childStatus = ref<Partial<ReaderLiveStatus>>({})
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 
@@ -157,6 +160,54 @@ const progressSubtitle = computed(() => {
   }
   return pctText
 })
+
+const liveReaderStatus = computed<ReaderLiveStatus>(() => {
+  const b = book.value
+  const cs = childStatus.value
+  const loc = currentLocation.value
+  let fallbackChapterTitle: string | null = null
+  let fallbackVolumeTitle: string | null = null
+  if (toc.value.length > 0 && loc) {
+    const chIdx = cs.chapterIndex ?? loc.chapter_index
+    const matchedIdx = toc.value.findIndex(
+      (item) => item.href === loc.locator || (typeof chIdx === 'number' && item.index === chIdx),
+    )
+    if (matchedIdx >= 0) {
+      const matched = toc.value[matchedIdx]!
+      fallbackChapterTitle = matched.title
+      if (matched.level > 0) {
+        for (let i = matchedIdx - 1; i >= 0; i -= 1) {
+          if (toc.value[i]!.level === 0) {
+            fallbackVolumeTitle = toc.value[i]!.title
+            break
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    bookTitle: b?.metadata.title || '',
+    volumeTitle: cs.volumeTitle ?? fallbackVolumeTitle,
+    chapterTitle: cs.chapterTitle ?? fallbackChapterTitle,
+    chapterIndex: cs.chapterIndex ?? loc?.chapter_index ?? null,
+    totalChapters:
+      cs.totalChapters ??
+      b?.online_tracking?.total_chapters ??
+      b?.metadata.chapter_count ??
+      (toc.value.length > 0 ? toc.value.length : null),
+    chapterPage: cs.chapterPage ?? null,
+    chapterTotalPages: cs.chapterTotalPages ?? null,
+    chapterPercent: cs.chapterPercent ?? null,
+    bookPage: cs.bookPage ?? loc?.page_number ?? null,
+    bookTotalPages: cs.bookTotalPages ?? b?.metadata.page_count ?? null,
+    bookPercent: cs.bookPercent ?? loc?.progress_percent ?? null,
+  }
+})
+
+function handleChildStatusUpdate(patch: Partial<ReaderLiveStatus>): void {
+  childStatus.value = { ...childStatus.value, ...patch }
+}
 
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'toc') return `${t('reader.toc')} (${toc.value.length})`
@@ -245,6 +296,7 @@ async function loadBook(id: string): Promise<void> {
   highestUnlockedChapterIndex.value = 0
   initialLocation.value = null
   currentLocation.value = null
+  childStatus.value = {}
   activeSheet.value = null
 
   if (!id) {
@@ -645,39 +697,8 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="book">
-      <TrackedOnlineReader
-        v-if="book.online_tracking"
-        :key="`tracked-${bookId}`"
-        ref="trackedRef"
-        :book-id="bookId"
-        :initial-location="initialLocation"
-        @progress="handleProgressUpdate"
-        @toc-loaded="toc = $event"
-        @switch-source="switchSourceOpen = true"
-        @hide-hud="!activeSheet && !switchSourceOpen && immersiveRef?.hideHud()"
-      />
-      <EpubReader
-        v-else-if="book.format === 'epub'"
-        :key="`epub-${bookId}`"
-        ref="epubRef"
-        :book-id="bookId"
-        :initial-location="initialLocation"
-        :hud-visible="hudVisible"
-        @progress="handleProgressUpdate"
-        @toggle-hud="immersiveRef?.toggleHud()"
-        @reclaim-focus="immersiveRef?.reclaimFocus('iframe-escape')"
-      />
-      <TxtReader
-        v-else-if="isTextChapterBookFormat(book.format)"
-        :key="`txt-${bookId}`"
-        ref="txtRef"
-        :book-id="bookId"
-        :initial-location="initialLocation"
-        @progress="handleProgressUpdate"
-        @hide-hud="!activeSheet && immersiveRef?.hideHud()"
-      />
       <PdfReader
-        v-else
+        v-if="isPdf"
         :key="`pdf-${bookId}`"
         ref="pdfRef"
         :book-id="bookId"
@@ -685,6 +706,46 @@ onBeforeUnmount(() => {
         @progress="handleProgressUpdate"
         @state-change="handlePdfStateChange"
       />
+      <div v-else class="flex h-full w-full flex-col overflow-hidden">
+        <ReaderStatusToolbar position="top" :status="liveReaderStatus" />
+        <div class="relative min-h-0 flex-1 overflow-hidden">
+          <TrackedOnlineReader
+            v-if="book.online_tracking"
+            :key="`tracked-${bookId}`"
+            ref="trackedRef"
+            :book-id="bookId"
+            :initial-location="initialLocation"
+            @progress="handleProgressUpdate"
+            @status="handleChildStatusUpdate"
+            @toc-loaded="toc = $event"
+            @switch-source="switchSourceOpen = true"
+            @hide-hud="!activeSheet && !switchSourceOpen && immersiveRef?.hideHud()"
+          />
+          <EpubReader
+            v-else-if="book.format === 'epub'"
+            :key="`epub-${bookId}`"
+            ref="epubRef"
+            :book-id="bookId"
+            :initial-location="initialLocation"
+            :hud-visible="hudVisible"
+            @progress="handleProgressUpdate"
+            @status="handleChildStatusUpdate"
+            @toggle-hud="immersiveRef?.toggleHud()"
+            @reclaim-focus="immersiveRef?.reclaimFocus('iframe-escape')"
+          />
+          <TxtReader
+            v-else-if="isTextChapterBookFormat(book.format)"
+            :key="`txt-${bookId}`"
+            ref="txtRef"
+            :book-id="bookId"
+            :initial-location="initialLocation"
+            @progress="handleProgressUpdate"
+            @status="handleChildStatusUpdate"
+            @hide-hud="!activeSheet && immersiveRef?.hideHud()"
+          />
+        </div>
+        <ReaderStatusToolbar position="bottom" :status="liveReaderStatus" />
+      </div>
     </template>
 
     <!-- Floating Auto-Hide Bottom Control Bar (PDF only) -->

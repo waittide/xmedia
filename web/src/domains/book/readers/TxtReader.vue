@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/domains/book/api'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
+import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import type { ReadingLocation, TxtChapterContent } from '@/domains/book/types'
 import ContinuousTextArticle from './ContinuousTextArticle.vue'
 import {
@@ -27,6 +28,7 @@ const emit = defineEmits<{
       scroll_ratio?: number | null
     },
   ]
+  status: [payload: Partial<ReaderLiveStatus>]
   'hide-hud': []
 }>()
 
@@ -109,6 +111,29 @@ const reader = useContinuousChapterReader({
     }
   },
   onPrefetch: (pos) => prefetchAdjacent(pos),
+  onMetrics: (m) => {
+    const total = Math.max(1, totalChapters.value)
+    const bookTotalPages = Math.max(m.chapterTotalPages, Math.round(total * m.avgPagesPerChapter))
+    const bookPage = Math.min(
+      bookTotalPages,
+      Math.max(1, Math.round(m.chapterIndex * m.avgPagesPerChapter) + m.chapterPage),
+    )
+    const ratio =
+      m.chapterTotalPages > 1 ? (m.chapterPage - 1) / (m.chapterTotalPages - 1) : 1
+    const bookPct = Math.min(100, Math.max(0, ((m.chapterIndex + ratio) / total) * 100))
+    emit('status', {
+      chapterTitle: m.chapterTitle,
+      volumeTitle: m.volumeTitle ?? null,
+      chapterIndex: m.chapterIndex,
+      totalChapters: totalChapters.value,
+      chapterPage: m.chapterPage,
+      chapterTotalPages: m.chapterTotalPages,
+      chapterPercent: m.chapterPercent,
+      bookPage,
+      bookTotalPages,
+      bookPercent: Number(bookPct.toFixed(2)),
+    })
+  },
   onProgress: ({ chapter, scrollRatio }) => {
     const total = Math.max(1, totalChapters.value)
     const pct = ((chapter.chapterIndex + scrollRatio) / total) * 100

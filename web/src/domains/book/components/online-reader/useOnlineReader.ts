@@ -11,6 +11,7 @@ import {
   useOnlineChapterReaderState,
 } from '@/domains/book/composables/useOnlineChapterReaderState'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
+import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import {
   parseTextParagraphs,
   type ContinuousChapterSection,
@@ -31,6 +32,7 @@ import {
   onlineBookApi,
   type AggregatedSearchItemDto,
   type OnlineChapterItem,
+  type OnlineContentResponseDto,
 } from '../../onlineApi'
 import {
   buildBookJsCtxFrom,
@@ -188,20 +190,76 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     }
   }
 
-  function prefetchReadableChapter(targetPos: number | null, sourceId: string): void {
-    const ctx = readerCtx.value
-    if (!ctx || targetPos === null) return
-    const nextCh = chapters.value[targetPos]
-    if (!nextCh || nextCh.is_volume || !nextCh.url) return
-    void onlineBookApi
+  const MAX_MEM_CHAPTERS = 24
+  const chapterMemCache = new Map<string, OnlineContentResponseDto>()
+  const inflightChapterMap = new Map<string, Promise<OnlineContentResponseDto>>()
+
+  function resolveVolumeTitleForPos(pos: number): string | null {
+    for (let i = pos - 1; i >= 0; i -= 1) {
+      const item = chapters.value[i]
+      if (item?.is_volume && item.title.trim()) {
+        return item.title.trim()
+      }
+    }
+    return null
+  }
+
+  function fetchOnlineChapterDedup(
+    ctx: ReaderContext,
+    ch: OnlineChapterItem,
+    forceRefresh: boolean,
+  ): Promise<OnlineContentResponseDto> {
+    const cacheKey = `${ctx.sourceId}:${ch.url}`
+    if (!forceRefresh) {
+      const cached = chapterMemCache.get(cacheKey)
+      if (cached) {
+        chapterMemCache.delete(cacheKey)
+        chapterMemCache.set(cacheKey, cached)
+        return Promise.resolve(cached)
+      }
+      const inflight = inflightChapterMap.get(cacheKey)
+      if (inflight) return inflight
+    }
+
+    const req = onlineBookApi
       .fetchContent(
-        sourceId,
-        nextCh.url,
-        buildBookJsCtxFrom(ctx, nextCh.index, nextCh.title),
-        { index: nextCh.index, title: nextCh.title, url: nextCh.url },
-        false,
+        ctx.sourceId,
+        ch.url,
+        buildBookJsCtxFrom(ctx, ch.index, ch.title),
+        { index: ch.index, title: ch.title, url: ch.url },
+        forceRefresh,
       )
-      .catch(() => {})
+      .then((res) => {
+        chapterMemCache.delete(cacheKey)
+        chapterMemCache.set(cacheKey, res)
+        if (chapterMemCache.size > MAX_MEM_CHAPTERS) {
+          const oldest = chapterMemCache.keys().next().value
+          if (oldest !== undefined) chapterMemCache.delete(oldest)
+        }
+        return res
+      })
+      .finally(() => {
+        if (inflightChapterMap.get(cacheKey) === req) {
+          inflightChapterMap.delete(cacheKey)
+        }
+      })
+
+    inflightChapterMap.set(cacheKey, req)
+    return req
+  }
+
+  function prefetchReadableFrom(fromPos: number): void {
+    const ctx = readerCtx.value
+    if (!ctx) return
+    let cursor = fromPos
+    for (let step = 0; step < 2; step += 1) {
+      const nextPos = findNextReadablePos(cursor)
+      if (nextPos === null) break
+      cursor = nextPos
+      const nextCh = chapters.value[nextPos]
+      if (!nextCh || nextCh.is_volume || !nextCh.url) continue
+      void fetchOnlineChapterDedup(ctx, nextCh, false).catch(() => {})
+    }
   }
 
   const {
@@ -224,13 +282,7 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
       if (!ctx || !ch || ch.is_volume || !ch.url) return null
       const sourceId = ctx.sourceId
       const bookUrl = ctx.bookUrl
-      const res = await onlineBookApi.fetchContent(
-        sourceId,
-        ch.url,
-        buildBookJsCtxFrom(ctx, ch.index, ch.title),
-        { index: ch.index, title: ch.title, url: ch.url },
-        forceRefresh,
-      )
+      const res = await fetchOnlineChapterDedup(ctx, ch, forceRefresh)
       if (
         isUnmounted() ||
         readerCtx.value?.sourceId !== sourceId ||
@@ -242,14 +294,13 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
         pos,
         chapterIndex: ch.index,
         title: res.content.title || ch.title,
+        volumeTitle: resolveVolumeTitleForPos(pos),
         paragraphs: parseTextParagraphs(res.content.content),
         cached: res.cached,
       }
     },
     onPrefetch: (pos) => {
-      if (readerCtx.value) {
-        prefetchReadableChapter(findNextReadablePos(pos), readerCtx.value.sourceId)
-      }
+      prefetchReadableFrom(pos)
     },
     onProgress: ({ pos, chapter, scrollRatio, immediate }) => {
       persistReadingProgress(pos, chapter.title, scrollRatio, immediate)
@@ -610,12 +661,45 @@ export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
     void initReader()
   })
 
+  const liveStatus = computed<ReaderLiveStatus>(() => {
+    const m = reader.liveMetrics.value
+    const total = Math.max(1, chapters.value.length)
+    const pos = m?.pos ?? reader.activePos.value
+    const avg = m?.avgPagesPerChapter ?? 1
+    const chPage = m?.chapterPage ?? 1
+    const chTotal = m?.chapterTotalPages ?? 1
+    const bookTotalPages = Math.max(chTotal, Math.round(total * avg))
+    const bookPage = Math.min(bookTotalPages, Math.max(1, Math.round(pos * avg) + chPage))
+    const ratio = chTotal > 1 ? (chPage - 1) / (chTotal - 1) : 1
+    const bookPct =
+      chapters.value.length > 0
+        ? Math.min(100, Math.max(0, ((pos + ratio) / total) * 100))
+        : null
+
+    return {
+      bookTitle: readerCtx.value?.name || '',
+      volumeTitle: m?.volumeTitle ?? resolveVolumeTitleForPos(pos),
+      chapterTitle: m?.chapterTitle || chapterTitle.value || null,
+      chapterIndex: chapters.value.length > 0 ? pos : null,
+      totalChapters: chapters.value.length > 0 ? chapters.value.length : null,
+      chapterPage: chapters.value.length > 0 ? chPage : null,
+      chapterTotalPages: chapters.value.length > 0 ? chTotal : null,
+      chapterPercent: m?.chapterPercent ?? null,
+      bookPage: chapters.value.length > 0 ? bookPage : null,
+      bookTotalPages: chapters.value.length > 0 ? bookTotalPages : null,
+      bookPercent: bookPct !== null ? Number(bookPct.toFixed(2)) : null,
+    }
+  })
+
   onBeforeUnmount(() => {
     clearProgressSyncTimer()
+    chapterMemCache.clear()
+    inflightChapterMap.clear()
   })
 
   return {
     readerCtx,
+    liveStatus,
     chapters,
     tocItems,
     activeTocHref,
