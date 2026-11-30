@@ -63,6 +63,7 @@ export interface UseOnlineChapterReaderStateOptions {
   ) => Promise<ContinuousChapterSection | null>
   onPrefetch?: (pos: number) => void
   onProgress?: UseContinuousChapterReaderOptions['onProgress']
+  onMetrics?: UseContinuousChapterReaderOptions['onMetrics']
   progressDebounceMs?: number
 }
 
@@ -80,6 +81,7 @@ export function useOnlineChapterReaderState(options: UseOnlineChapterReaderState
     fetchChapter: options.fetchChapter,
     onPrefetch: options.onPrefetch,
     onProgress: options.onProgress,
+    onMetrics: options.onMetrics,
     progressDebounceMs: options.progressDebounceMs ?? 250,
   })
 

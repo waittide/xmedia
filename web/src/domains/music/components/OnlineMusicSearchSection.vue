@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
 import { LuArrowLeft, LuCompass, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
+import { PaginationBar } from '@/components/domain'
 import MediaItemCard from '@/components/domain/MediaItemCard.vue'
 import { mediaGridClassFor } from '@/components/domain/mediaLayout'
 import OnlineMediaSearchShell from '@/components/online-sources/OnlineMediaSearchShell.vue'
@@ -111,17 +112,20 @@ async function fetchPlaylistPage(playlist: OnlineMusicTrackDto, page: number): P
     })
     if (seq !== playlistReqSeq || controller.signal.aborted) return
     const incoming = (res.results ?? []).filter((tr) => !isPlaylistItem(tr))
+    let appendedCount = incoming.length
     if (isAppend) {
+      const prevLen = playlistTracks.value.length
       const seen = new Set(playlistTracks.value.map((tr) => buildOnlineTrackKey(tr)))
       playlistTracks.value = [
         ...playlistTracks.value,
         ...incoming.filter((tr) => !seen.has(buildOnlineTrackKey(tr))),
       ]
+      appendedCount = playlistTracks.value.length - prevLen
     } else {
       playlistTracks.value = incoming
     }
     playlistPage.value = page
-    playlistHasMore.value = incoming.length >= 50
+    playlistHasMore.value = incoming.length >= 50 && appendedCount > 0
   } catch (err) {
     if (seq !== playlistReqSeq || controller.signal.aborted) return
     playlistError.value = err instanceof Error ? err.message : String(err)
@@ -427,15 +431,13 @@ defineExpose({
 
     <template v-else>
       <OnlineTrackTable :tracks="playlistTracks" />
-      <div v-if="playlistHasMore" class="flex justify-center pt-2">
-        <MdButton
-          variant="tonal"
-          :loading="playlistLoadingMore"
-          @click="loadMorePlaylistTracks"
-        >
-          {{ t('online.loadMore') }}
-        </MdButton>
-      </div>
+      <PaginationBar
+        mode="load-more"
+        :has-more="playlistHasMore"
+        :loading="playlistLoadingMore"
+        :load-more-label="t('online.loadMore')"
+        @load-more="loadMorePlaylistTracks"
+      />
     </template>
   </div>
 

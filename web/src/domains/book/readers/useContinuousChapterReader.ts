@@ -8,7 +8,18 @@ import {
   type Ref,
 } from 'vue'
 
-export const CONTINUOUS_AUTO_LOAD_THRESHOLD_PX = 400
+export const CONTINUOUS_AUTO_LOAD_THRESHOLD_PX = 1200
+
+export interface ContinuousChapterMetrics {
+  pos: number
+  chapterIndex: number
+  chapterTitle: string
+  volumeTitle?: string | null
+  chapterPage: number
+  chapterTotalPages: number
+  chapterPercent: number
+  avgPagesPerChapter: number
+}
 
 export interface ContinuousChapterSection {
   pos: number
@@ -38,6 +49,8 @@ export interface UseContinuousChapterReaderOptions {
     scrollRatio: number
     immediate: boolean
   }) => void
+  /** Called whenever live viewport metrics (chapter page/total/percent) update. */
+  onMetrics?: (metrics: ContinuousChapterMetrics) => void
   /** Optional external guard disabling scroll/keyboard interactions (e.g. while TOC is loading). */
   isBlocked?: () => boolean
   /** Debounce ms for scroll progress reporting. Default: 220ms. */
@@ -55,6 +68,7 @@ export interface UseContinuousChapterReaderReturn {
   prevPos: ComputedRef<number | null>
   nextPos: ComputedRef<number | null>
   nextAppendablePos: ComputedRef<number | null>
+  liveMetrics: Ref<ContinuousChapterMetrics | null>
   openChapter: (
     pos: number,
     opts?: { forceRefresh?: boolean; scrollRatio?: number; silentLoading?: boolean },
@@ -93,10 +107,12 @@ export function useContinuousChapterReader(
   const appendingNext = ref(false)
   const appendError = ref<string | null>(null)
   const errorMsg = ref<string | null>(null)
+  const liveMetrics = ref<ContinuousChapterMetrics | null>(null)
 
   let loadSeq = 0
   let unmounted = false
   let scrollTimer: ReturnType<typeof setTimeout> | null = null
+  let shortAppendChain = 0
 
   const activeChapter = computed<ContinuousChapterSection | null>(
     () =>
@@ -124,27 +140,100 @@ export function useContinuousChapterReader(
     }
   }
 
-  function computeActiveChapterScrollRatio(): number {
+  function updateLiveMetrics(explicitRatio?: number): number {
     const el = options.scrollContainerRef.value
     const cur = activeChapter.value
-    if (!el || !cur) return 0
+    if (!cur) return 0
+    if (!el) {
+      const ratio = explicitRatio ?? 0
+      const m: ContinuousChapterMetrics = {
+        pos: cur.pos,
+        chapterIndex: cur.chapterIndex,
+        chapterTitle: cur.title,
+        volumeTitle: cur.volumeTitle ?? null,
+        chapterPage: 1,
+        chapterTotalPages: 1,
+        chapterPercent: Math.min(100, Math.max(0, Math.round(ratio * 100))),
+        avgPagesPerChapter: 1,
+      }
+      liveMetrics.value = m
+      options.onMetrics?.(m)
+      return ratio
+    }
+
+    const vh = Math.max(1, el.clientHeight)
     const activeSection = el.querySelector<HTMLElement>(`[data-chapter-pos="${cur.pos}"]`)
+    let ratio = explicitRatio ?? 0
+    let chapterPage = 1
+    let chapterTotalPages = 1
+
     if (activeSection) {
       const containerRect = el.getBoundingClientRect()
       const secRect = activeSection.getBoundingClientRect()
-      const scrollable = Math.max(1, secRect.height - containerRect.height)
-      const scrolledInside = containerRect.top - secRect.top
-      return Math.min(1, Math.max(0, scrolledInside / scrollable))
+      const secHeight = Math.max(1, secRect.height)
+      chapterTotalPages = Math.max(1, Math.ceil(secHeight / vh))
+      const scrolledInside = Math.max(0, containerRect.top - secRect.top)
+      chapterPage = Math.min(
+        chapterTotalPages,
+        Math.max(1, Math.floor((scrolledInside + vh * 0.15) / vh) + 1),
+      )
+      if (explicitRatio === undefined) {
+        const scrollable = secHeight - vh
+        ratio =
+          scrollable > 4
+            ? Math.min(1, Math.max(0, scrolledInside / scrollable))
+            : 1
+      }
+    } else {
+      const maxScroll = el.scrollHeight - vh
+      chapterTotalPages = Math.max(1, Math.ceil(el.scrollHeight / vh))
+      chapterPage = Math.min(
+        chapterTotalPages,
+        Math.max(1, Math.floor((el.scrollTop + vh * 0.15) / vh) + 1),
+      )
+      if (explicitRatio === undefined) {
+        ratio = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 1
+      }
     }
-    const maxScroll = el.scrollHeight - el.clientHeight
-    return maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
+
+    const allSections = el.querySelectorAll<HTMLElement>('[data-chapter-pos]')
+    let sumPages = 0
+    let countSec = 0
+    for (const sec of allSections) {
+      const h = sec.offsetHeight
+      if (h > 0) {
+        sumPages += Math.max(1, Math.ceil(h / vh))
+        countSec += 1
+      }
+    }
+    const avgPagesPerChapter =
+      countSec > 0 ? Math.max(1, sumPages / countSec) : chapterTotalPages
+
+    const pct =
+      chapterTotalPages <= 1
+        ? 100
+        : Math.min(100, Math.max(0, Math.round(ratio * 100)))
+
+    const m: ContinuousChapterMetrics = {
+      pos: cur.pos,
+      chapterIndex: cur.chapterIndex,
+      chapterTitle: cur.title,
+      volumeTitle: cur.volumeTitle ?? null,
+      chapterPage,
+      chapterTotalPages,
+      chapterPercent: pct,
+      avgPagesPerChapter,
+    }
+    liveMetrics.value = m
+    options.onMetrics?.(m)
+    return ratio
   }
 
   function reportProgress(explicitRatio?: number, immediate = false): void {
     if (unmounted) return
     const cur = activeChapter.value
     if (!cur) return
-    const ratio = explicitRatio !== undefined ? explicitRatio : computeActiveChapterScrollRatio()
+    const ratio = updateLiveMetrics(explicitRatio)
     const clamped = Math.min(1, Math.max(0, Number(ratio.toFixed(4))))
     options.onProgress?.({
       pos: cur.pos,
@@ -164,12 +253,14 @@ export function useContinuousChapterReader(
   function resetState(): void {
     clearScrollTimer()
     loadSeq += 1
+    shortAppendChain = 0
     activePos.value = 0
     loadedChapters.value = []
     loadingChapter.value = false
     appendingNext.value = false
     appendError.value = null
     errorMsg.value = null
+    liveMetrics.value = null
   }
 
   async function openChapter(
@@ -213,14 +304,15 @@ export function useContinuousChapterReader(
 
       reportProgress(targetRatio, true)
       options.onPrefetch?.(section.pos)
+      shortAppendChain = 0
 
-      // Auto-append one chapter if a short non-empty chapter doesn't fill the viewport
+      // Proactively append upcoming chapter if content doesn't exceed preload buffer
       const upcoming = options.getNextPos(section.pos)
       if (
         section.paragraphs.length > 0 &&
         upcoming !== null &&
         el &&
-        el.scrollHeight <= el.clientHeight + 120
+        el.scrollHeight <= el.clientHeight + Math.max(CONTINUOUS_AUTO_LOAD_THRESHOLD_PX, Math.round(el.clientHeight * 1.5))
       ) {
         void appendNextChapter()
       }
@@ -258,6 +350,27 @@ export function useContinuousChapterReader(
         appendingNext.value = false
       }
     }
+
+    await nextTick()
+    if (unmounted || seq !== loadSeq) return
+    updateLiveMetrics()
+    const el = options.scrollContainerRef.value
+    if (
+      el &&
+      !appendError.value &&
+      shortAppendChain < 2 &&
+      nextAppendablePos.value !== null
+    ) {
+      const threshold = Math.max(
+        CONTINUOUS_AUTO_LOAD_THRESHOLD_PX,
+        Math.round(el.clientHeight * 1.5),
+      )
+      const remaining = el.scrollHeight - el.scrollTop - el.clientHeight
+      if (remaining <= threshold) {
+        shortAppendChain += 1
+        void appendNextChapter()
+      }
+    }
   }
 
   function handleScroll(): void {
@@ -265,6 +378,7 @@ export function useContinuousChapterReader(
     if (!el || options.isBlocked?.() || loadingChapter.value || loadedChapters.value.length === 0) {
       return
     }
+    shortAppendChain = 0
 
     const containerRect = el.getBoundingClientRect()
     const anchorY = containerRect.top + Math.min(200, containerRect.height * 0.35)
@@ -288,9 +402,15 @@ export function useContinuousChapterReader(
       options.onPrefetch?.(visiblePos)
     }
 
+    updateLiveMetrics()
+
+    const threshold = Math.max(
+      CONTINUOUS_AUTO_LOAD_THRESHOLD_PX,
+      Math.round(el.clientHeight * 1.5),
+    )
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight
     if (
-      remaining <= CONTINUOUS_AUTO_LOAD_THRESHOLD_PX &&
+      remaining <= threshold &&
       !appendingNext.value &&
       !appendError.value &&
       nextAppendablePos.value !== null
@@ -342,6 +462,7 @@ export function useContinuousChapterReader(
     prevPos,
     nextPos,
     nextAppendablePos,
+    liveMetrics,
     openChapter,
     appendNextChapter,
     handleScroll,

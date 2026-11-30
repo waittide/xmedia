@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuChevronDown, LuChevronLeft, LuChevronRight } from 'vue-icons-plus/lu'
 import { MdButton, MdIconButton } from '@/components/ui'
 
 export type PaginationMode = 'pages' | 'load-more'
+
+const PRELOAD_ROOT_MARGIN_PX = 720
+const MAX_CONSECUTIVE_AUTO_FILLS = 2
 
 type PageToken = number | 'ellipsis-start' | 'ellipsis-end'
 
@@ -138,16 +141,176 @@ function goToPage(nextPage: number): void {
   emit('update:page', clamped)
   emit('change', clamped)
 }
+
+const sentinelRef = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | null = null
+let observedScrollRoot: HTMLElement | Window | null = null
+let scrollRafId: number | null = null
+let autoFillTimer: ReturnType<typeof setTimeout> | null = null
+let autoFillCount = 0
+let lastAutoEmitAt = 0
+
+function findNearestScrollParent(el: HTMLElement | null): HTMLElement | null {
+  if (typeof window === 'undefined' || !el) return null
+  let cur: HTMLElement | null = el.parentElement
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = window.getComputedStyle(cur)
+    const oy = style.overflowY
+    if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+      return cur
+    }
+    cur = cur.parentElement
+  }
+  return null
+}
+
+function isSentinelNearBottom(): boolean {
+  const el = sentinelRef.value
+  if (typeof window === 'undefined' || !el || !el.isConnected) return false
+  const rect = el.getBoundingClientRect()
+  if (rect.width === 0 && rect.height === 0) return false
+  const rootEl =
+    observedScrollRoot && observedScrollRoot !== window
+      ? (observedScrollRoot as HTMLElement)
+      : null
+  const viewportBottom = rootEl ? rootEl.getBoundingClientRect().bottom : window.innerHeight
+  const viewportTop = rootEl ? rootEl.getBoundingClientRect().top : 0
+  return (
+    rect.top <= viewportBottom + PRELOAD_ROOT_MARGIN_PX &&
+    rect.bottom >= viewportTop - PRELOAD_ROOT_MARGIN_PX
+  )
+}
+
+function tryAutoTriggerLoadMore(fromScrollEvent: boolean): void {
+  if (
+    props.mode !== 'load-more' ||
+    !props.hasMore ||
+    props.loading ||
+    props.disabled
+  ) {
+    return
+  }
+  if (fromScrollEvent) {
+    autoFillCount = 0
+  } else if (autoFillCount >= MAX_CONSECUTIVE_AUTO_FILLS) {
+    return
+  }
+  const now = Date.now()
+  if (now - lastAutoEmitAt < 120) return
+  if (!isSentinelNearBottom()) return
+
+  lastAutoEmitAt = now
+  if (!fromScrollEvent) {
+    autoFillCount += 1
+  }
+  emit('load-more')
+}
+
+function onContainerScroll(): void {
+  if (scrollRafId !== null) return
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = null
+    tryAutoTriggerLoadMore(true)
+  })
+}
+
+function teardownAutoLoad(): void {
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
+  if (observedScrollRoot) {
+    observedScrollRoot.removeEventListener('scroll', onContainerScroll)
+    observedScrollRoot = null
+  }
+  if (scrollRafId !== null && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
+  if (autoFillTimer !== null) {
+    clearTimeout(autoFillTimer)
+    autoFillTimer = null
+  }
+}
+
+function setupAutoLoad(): void {
+  teardownAutoLoad()
+  if (
+    typeof window === 'undefined' ||
+    props.mode !== 'load-more' ||
+    !shouldRender.value ||
+    !sentinelRef.value
+  ) {
+    return
+  }
+  const scrollParent = findNearestScrollParent(sentinelRef.value)
+  observedScrollRoot = scrollParent ?? window
+  observedScrollRoot.addEventListener('scroll', onContainerScroll, { passive: true })
+
+  if (typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          tryAutoTriggerLoadMore(false)
+        }
+      },
+      {
+        root: scrollParent,
+        rootMargin: `0px 0px ${PRELOAD_ROOT_MARGIN_PX}px 0px`,
+        threshold: 0,
+      },
+    )
+    observer.observe(sentinelRef.value)
+  }
+}
+
+watch(
+  () => [props.mode, shouldRender.value, sentinelRef.value] as const,
+  () => {
+    void nextTick(() => {
+      setupAutoLoad()
+    })
+  },
+  { flush: 'post' },
+)
+
+watch(
+  () => props.loading,
+  (isLoading, wasLoading) => {
+    if (wasLoading && !isLoading && props.mode === 'load-more' && props.hasMore) {
+      if (autoFillTimer !== null) clearTimeout(autoFillTimer)
+      autoFillTimer = setTimeout(() => {
+        autoFillTimer = null
+        tryAutoTriggerLoadMore(false)
+      }, 140)
+    }
+  },
+)
+
+onMounted(() => {
+  setupAutoLoad()
+})
+
+onBeforeUnmount(() => {
+  teardownAutoLoad()
+})
 </script>
 
 <template>
-  <div v-if="shouldRender && mode === 'load-more'" class="flex justify-center pt-2">
+  <div
+    v-if="shouldRender && mode === 'load-more'"
+    ref="sentinelRef"
+    class="flex justify-center pt-2"
+  >
     <MdButton
       variant="tonal"
       :icon="LuChevronDown"
       :loading="loading"
       :disabled="disabled || !hasMore"
-      @click="emit('load-more')"
+      @click="
+        autoFillCount = 0;
+        emit('load-more')
+      "
     >
       {{ resolvedLoadMoreLabel }}
     </MdButton>
