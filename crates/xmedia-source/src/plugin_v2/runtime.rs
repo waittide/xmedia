@@ -11,7 +11,7 @@ use xmedia_core::domain::library::MediaKind;
 use super::schema::{
     PluginAuthActionRequest, PluginAuthCapsDto, PluginExploreCategoryDto, PluginFilterFieldDto,
     PluginProfileDto, PluginResolvedUrlPayload, PluginSettingFieldDto, PluginSettingOptionDto,
-    PluginV2Manifest, flatten_setting_leaf_fields,
+    PluginV2Manifest, collect_login_hidden_setting_keys, flatten_setting_leaf_fields,
 };
 use crate::http::{
     HttpClientConfig, LegadoHttpClient, is_forbidden_custom_header, resolve_relative_url,
@@ -309,6 +309,7 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                         description: typeof s.description === 'string' ? s.description : null,
                         placeholder: null,
                         footer: typeof s.footer === 'string' ? s.footer : null,
+                        hide_when_logged_in: Boolean(s.hideWhenLoggedIn || s.hide_when_logged_in),
                         items: childItems
                     };
                 }
@@ -323,6 +324,7 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                     description: typeof s.description === 'string' ? s.description : null,
                     placeholder: typeof s.placeholder === 'string' ? s.placeholder : null,
                     footer: null,
+                    hide_when_logged_in: Boolean(s.hideWhenLoggedIn || s.hide_when_logged_in),
                     items: []
                 };
             }
@@ -1662,6 +1664,9 @@ impl PluginV2Runner {
                         st.cache.remove("oauth_access_token");
                         st.cache.remove("oauth_refresh_token");
                         st.cache.remove(OAUTH_PENDING_CACHE_KEY);
+                        for k in collect_login_hidden_setting_keys(&manifest.settings) {
+                            st.settings.remove(&k);
+                        }
                     }
                     Ok(PluginV2AuthExecResult {
                         ok: true,

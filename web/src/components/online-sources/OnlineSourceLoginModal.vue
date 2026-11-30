@@ -113,15 +113,36 @@ const hasContractAuth = computed(
   () => Boolean(props.runPluginAuth && isContractAuthSupported(props.source?.auth)),
 )
 
+const isLoggedIn = computed(() => Boolean(authProfile.value?.logged_in))
+
 const settingsSchema = computed<PluginSettingFieldDto[]>(
   () => props.source?.settings_schema ?? [],
 )
+
+const visibleSettingsSchema = computed<PluginSettingFieldDto[]>(() => {
+  const hideAuthFields = isLoggedIn.value
+  const out: PluginSettingFieldDto[] = []
+  for (const field of settingsSchema.value) {
+    if (hideAuthFields && field.hide_when_logged_in) continue
+    if (field.type === 'group') {
+      const items = (field.items ?? []).filter(
+        (sub) => !(hideAuthFields && sub.hide_when_logged_in),
+      )
+      if (items.length > 0) {
+        out.push({ ...field, items })
+      }
+    } else {
+      out.push(field)
+    }
+  }
+  return out
+})
 
 const hasDeclarativeSettings = computed(
   () =>
     Boolean(
       props.updatePluginSettings &&
-        flattenPluginSettingLeafFields(settingsSchema.value).length > 0,
+        flattenPluginSettingLeafFields(visibleSettingsSchema.value).length > 0,
     ),
 )
 
@@ -872,6 +893,7 @@ async function handleContractLogout(): Promise<void> {
     statusSeq += 1
     loadingStatus.value = false
     authProfile.value = res.profile ?? { logged_in: false }
+    hydrateSettingsFromSource(res.source)
     emit('updated', res.source)
     emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
     snackbar.show({
@@ -879,6 +901,8 @@ async function handleContractLogout(): Promise<void> {
     })
     if (src.auth?.qr_code && activeAuthTab.value === 'qr') {
       void startQrLogin()
+    } else if (src.auth?.password_captcha && activeAuthTab.value === 'password') {
+      void fetchPasswordCaptcha()
     }
   } catch (err) {
     if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
@@ -900,12 +924,35 @@ function selectOptionsFor(field: PluginSettingFieldDto): SelectOption[] {
 async function handleSaveSettings(): Promise<void> {
   const src = props.source
   if (!src || !props.updatePluginSettings || savingSettings.value) return
+  const sourceId = src.id
+  const currentSession = sessionSeq
   savingSettings.value = true
   try {
-    const updated = await props.updatePluginSettings(src.id, { ...settingsDraft })
+    const updated = await props.updatePluginSettings(sourceId, { ...settingsDraft })
     hydrateSettingsFromSource(updated)
     emit('updated', updated)
     snackbar.show({ message: t('onlineSources.login.settingsSavedToast') })
+    if (hasContractAuth.value && props.runPluginAuth) {
+      const seq = ++statusSeq
+      try {
+        const res = await props.runPluginAuth(sourceId, { action: 'status' })
+        if (
+          currentSession === sessionSeq &&
+          seq === statusSeq &&
+          props.open &&
+          props.source?.id === sourceId &&
+          res.profile
+        ) {
+          const prevLoggedIn = Boolean(authProfile.value?.logged_in)
+          authProfile.value = res.profile
+          if (Boolean(res.profile.logged_in) !== prevLoggedIn) {
+            emitAuthStateInvalidated(sourceId, res.source.auth?.refreshes)
+          }
+        }
+      } catch {
+        // ignore post-save status check errors
+      }
+    }
   } catch (err) {
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
@@ -1065,9 +1112,9 @@ watch(
           </button>
         </div>
 
-        <!-- Auth Method Tabs & Forms -->
+        <!-- Auth Method Tabs & Forms (hidden while checking status or when already logged in) -->
         <div
-          v-if="contractAuthTabs.length > 0"
+          v-else-if="contractAuthTabs.length > 0"
           class="flex flex-col gap-3.5 rounded-corner-lg bg-surface-container p-4"
         >
           <MdTabs
@@ -1400,7 +1447,7 @@ watch(
         </div>
 
         <div class="flex flex-col gap-3">
-          <template v-for="(field, fIdx) in settingsSchema" :key="field.key || `group-${fIdx}`">
+          <template v-for="(field, fIdx) in visibleSettingsSchema" :key="field.key || `group-${fIdx}`">
             <!-- Group Container -->
             <div
               v-if="field.type === 'group'"

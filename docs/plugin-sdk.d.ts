@@ -131,6 +131,7 @@ export interface PluginLeafSettingField {
   options?: PluginSettingOption[];
   description?: string;
   placeholder?: string;
+  hideWhenLoggedIn?: boolean;
 }
 
 export interface PluginGroupSettingField {
@@ -139,6 +140,7 @@ export interface PluginGroupSettingField {
   type: "group";
   description?: string;
   footer?: string;
+  hideWhenLoggedIn?: boolean;
   items: PluginLeafSettingField[];
 }
 

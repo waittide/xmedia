@@ -84,8 +84,27 @@ pub struct PluginSettingFieldDto {
     pub placeholder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub footer: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_when_logged_in: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<PluginSettingFieldDto>,
+}
+
+/// Collects keys of leaf setting fields marked `hide_when_logged_in` (directly or via parent group).
+pub fn collect_login_hidden_setting_keys(schema: &[PluginSettingFieldDto]) -> Vec<String> {
+    let mut out = Vec::new();
+    fn visit(fields: &[PluginSettingFieldDto], inherited_hide: bool, out: &mut Vec<String>) {
+        for f in fields {
+            let hide = inherited_hide || f.hide_when_logged_in;
+            if f.field_type == "group" {
+                visit(&f.items, hide, out);
+            } else if hide && !f.key.trim().is_empty() {
+                out.push(f.key.clone());
+            }
+        }
+    }
+    visit(schema, false, &mut out);
+    out
 }
 
 /// Recursively collects all leaf (non-`group`) setting fields in declaration order.

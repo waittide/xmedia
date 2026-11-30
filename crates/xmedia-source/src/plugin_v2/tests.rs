@@ -798,3 +798,75 @@ export default definePlugin({
     assert!(manifest.has_lyrics);
     assert!(manifest.has_lyrics_search);
 }
+
+#[test]
+fn hide_when_logged_in_settings_parse_and_clear_on_logout() {
+    let js = r#"
+export default definePlugin({
+  id: "token-fallback-book",
+  name: "备用凭证测试源",
+  version: "1.0.0",
+  domain: "book",
+  baseUrl: "https://example.com",
+  settings: [
+    {
+      key: "tokenGroup",
+      type: "group",
+      label: "备用 Token",
+      hideWhenLoggedIn: true,
+      items: [
+        { key: "sid", type: "password", label: "SID" }
+      ]
+    },
+    {
+      key: "mirrorHost",
+      type: "text",
+      label: "镜像节点",
+      default: "https://mirror.example.com"
+    }
+  ],
+  auth: {
+    status(ctx) {
+      return { loggedIn: Boolean(ctx.settings.get("sid")) };
+    },
+    logout(ctx) {
+      ctx.cookies.clear();
+    }
+  },
+  async search() { return []; },
+  async getDetail() { return { name: "x" }; },
+  async getToc() { return []; },
+  async getContent() { return { content: "ok" }; }
+});
+"#;
+    let manifest = inspect_js_plugin_manifest(js).expect("plugin manifest should parse");
+    assert_eq!(manifest.settings.len(), 2);
+    assert!(manifest.settings[0].hide_when_logged_in);
+    assert!(!manifest.settings[1].hide_when_logged_in);
+
+    let mut state = SourceRuntimeState::default();
+    state.settings.insert("sid".into(), "tok_secret_123".into());
+    state
+        .settings
+        .insert("mirrorHost".into(), "https://m2.example.com".into());
+
+    let logged_out = PluginV2Runner::run_auth_action_sync(
+        js,
+        &manifest,
+        state,
+        PluginAuthActionRequest::Logout,
+        &HttpClientConfig::default(),
+        Duration::from_secs(5),
+    )
+    .expect("logout should succeed");
+
+    assert!(!logged_out.state.settings.contains_key("sid"));
+    assert_eq!(
+        logged_out
+            .state
+            .settings
+            .get("mirrorHost")
+            .and_then(serde_json::Value::as_str),
+        Some("https://m2.example.com")
+    );
+}

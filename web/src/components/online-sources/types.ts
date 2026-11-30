@@ -31,6 +31,7 @@ export interface PluginSettingFieldDto {
   description?: string | null
   placeholder?: string | null
   footer?: string | null
+  hide_when_logged_in?: boolean
   items?: PluginSettingFieldDto[]
 }
 
