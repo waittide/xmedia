@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, ref, watch, type Component } from 'vue'
+import { computed, inject, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -15,22 +15,17 @@ import {
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
 import { readSingleQuery } from '@/components/settings/sections'
+import BookCacheSettingsPanel from '@/domains/book/components/BookCacheSettingsPanel.vue'
+import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import { WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useDomainStore } from '@/stores/domain'
 import type { MediaKind } from '@/types/api'
+import DomainHistoryView from '@/views/DomainHistoryView.vue'
 
 defineOptions({ name: 'DomainSettingsView' })
-
-const DomainHistoryView = defineAsyncComponent(() => import('@/views/DomainHistoryView.vue'))
-const BookTypographySheet = defineAsyncComponent(
-  () => import('@/domains/book/components/reader/BookTypographySheet.vue'),
-)
-const BookCacheSettingsPanel = defineAsyncComponent(
-  () => import('@/domains/book/components/BookCacheSettingsPanel.vue'),
-)
 
 export type DomainSettingsSection =
   | 'reading'

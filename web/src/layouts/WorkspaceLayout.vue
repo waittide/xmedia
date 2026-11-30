@@ -324,6 +324,10 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
 
 function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
   switch (section) {
+    case 'reading':
+      return d === 'book' ? t('settings.navBookReading') : ''
+    case 'cache':
+      return d === 'book' ? t('settings.navBookCache') : ''
     case 'history':
       return t(`history.domainTitle.${d}`)
     case 'sources':

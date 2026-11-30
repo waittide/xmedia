@@ -924,6 +924,10 @@ a,
 
 /* Scoped scrollbar styling on fine-pointer viewports so touch devices keep native auto-hiding overlay scrollbars */
 @media (hover: hover) and (pointer: fine) {
+  main {
+    scrollbar-gutter: stable;
+  }
+
   :root,
   body,
   main,
