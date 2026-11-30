@@ -14,6 +14,7 @@ pub(super) use xmedia_source::concurrency::{
 use crate::domain::online::{ConcurrentRateSpec, PackChapterInput, sanitize_novel_stem};
 
 use super::dto::{DownloadJobStatus, OnlineDownloadJobDto};
+#[cfg(test)]
 use super::{DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_DOWNLOAD_MIN_INTERVAL_MS};
 
 pub(super) struct StoredDownloadJob {
@@ -65,7 +66,20 @@ pub(crate) struct DownloadRateLimiter {
 }
 
 impl DownloadRateLimiter {
+    #[cfg(test)]
     pub(crate) fn from_spec(spec: Option<ConcurrentRateSpec>) -> (usize, Self) {
+        Self::from_spec_with_fallback(
+            spec,
+            DEFAULT_DOWNLOAD_CONCURRENCY,
+            DEFAULT_DOWNLOAD_MIN_INTERVAL_MS,
+        )
+    }
+
+    pub(crate) fn from_spec_with_fallback(
+        spec: Option<ConcurrentRateSpec>,
+        fallback_concurrency: usize,
+        fallback_min_interval_ms: u64,
+    ) -> (usize, Self) {
         match spec {
             Some(s) => (
                 s.max_concurrency,
@@ -76,17 +90,24 @@ impl DownloadRateLimiter {
                     history: Mutex::new(VecDeque::with_capacity(s.window_requests.min(64))),
                 },
             ),
-            None => (
-                DEFAULT_DOWNLOAD_CONCURRENCY,
-                Self {
-                    window_requests: DEFAULT_DOWNLOAD_CONCURRENCY,
-                    window: Duration::from_millis(
-                        DEFAULT_DOWNLOAD_MIN_INTERVAL_MS * DEFAULT_DOWNLOAD_CONCURRENCY as u64,
-                    ),
-                    min_interval: Duration::from_millis(DEFAULT_DOWNLOAD_MIN_INTERVAL_MS),
-                    history: Mutex::new(VecDeque::with_capacity(DEFAULT_DOWNLOAD_CONCURRENCY)),
-                },
-            ),
+            None => {
+                let conc = fallback_concurrency.clamp(1, 16);
+                let interval_ms = fallback_min_interval_ms.min(10_000);
+                let window = if interval_ms == 0 {
+                    Duration::ZERO
+                } else {
+                    Duration::from_millis(interval_ms.saturating_mul(conc as u64))
+                };
+                (
+                    conc,
+                    Self {
+                        window_requests: conc,
+                        window,
+                        min_interval: Duration::from_millis(interval_ms),
+                        history: Mutex::new(VecDeque::with_capacity(conc)),
+                    },
+                )
+            }
         }
     }
 
@@ -96,6 +117,9 @@ impl DownloadRateLimiter {
         cancel_flag: &AtomicBool,
         cancel_cond: &(Mutex<bool>, Condvar),
     ) -> bool {
+        if self.window.is_zero() && self.min_interval.is_zero() {
+            return !cancel_flag.load(Ordering::Acquire);
+        }
         loop {
             if cancel_flag.load(Ordering::Acquire) {
                 return false;

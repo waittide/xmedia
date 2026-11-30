@@ -57,13 +57,13 @@ export const useOnlineDownloadsStore = defineStore('onlineDownloads', () => {
   function maybeNotifyStatusTransition(job: OnlineDownloadJobDto, isInitialHydration: boolean): void {
     const prevStatus = previousStatusById.get(job.id)
     if (isInitialHydration && prevStatus === undefined) {
-      if (job.status === 'completed' && job.imported_book_id) {
+      if (job.status === 'completed') {
         notifiedImportedIds.add(job.id)
       }
       return
     }
     if (job.status === 'completed' && prevStatus !== 'completed') {
-      if (job.imported_book_id && !notifiedImportedIds.has(job.id)) {
+      if (!notifiedImportedIds.has(job.id)) {
         notifiedImportedIds.add(job.id)
         useEventsStore().bumpDomain('book')
       }

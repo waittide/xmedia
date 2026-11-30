@@ -405,13 +405,37 @@ pub(crate) fn fetch_chapter_content_v2_sync(
         serde_json::Value::Object(obj) => {
             let t = val_str(obj, &["title"]).unwrap_or_else(|| chapter_ctx.title.clone());
             let raw_h = val_str(obj, &["rawHtml", "raw_html", "html"]).unwrap_or_default();
-            let c = val_str(obj, &["content", "text"]).unwrap_or_else(|| {
-                if !raw_h.is_empty() {
-                    clean_chapter_html_to_text(&raw_h)
-                } else {
-                    String::new()
+            let raw_c = val_str(obj, &["content", "text"]);
+            let c = match raw_c {
+                Some(s) => {
+                    let lower = s.to_ascii_lowercase();
+                    let has_html = (!raw_h.is_empty() && s == raw_h)
+                        || lower.contains("<p>")
+                        || lower.contains("<p ")
+                        || lower.contains("</p>")
+                        || lower.contains("<br")
+                        || lower.contains("<div")
+                        || lower.contains("<img")
+                        || lower.contains("&nbsp;");
+                    if has_html {
+                        let cleaned = clean_chapter_html_to_text(&s);
+                        if cleaned.trim().is_empty() {
+                            s
+                        } else {
+                            cleaned
+                        }
+                    } else {
+                        s
+                    }
                 }
-            });
+                None => {
+                    if !raw_h.is_empty() {
+                        clean_chapter_html_to_text(&raw_h)
+                    } else {
+                        String::new()
+                    }
+                }
+            };
             let html = if raw_h.is_empty() { c.clone() } else { raw_h };
             (t, c, html)
         }

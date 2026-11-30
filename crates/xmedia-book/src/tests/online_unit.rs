@@ -2308,3 +2308,132 @@ export default definePlugin({
     assert!(merged_msg.contains("kA=valA"), "got: {merged_msg}");
     assert!(merged_msg.contains("kB=valB"), "got: {merged_msg}");
 }
+
+#[tokio::test]
+async fn tracked_book_batch_cache_without_import_flag_updates_epub_file() {
+    let mock_app = Router::new()
+        .route(
+            "/toc",
+            get(|| async {
+                r#"<html><body><ul id="toc">
+                        <li><a href="/ch/1">第一章 起源</a></li>
+                        <li><a href="/ch/2">第二章 远征</a></li>
+                    </ul></body></html>"#
+            }),
+        )
+        .route(
+            "/ch/1",
+            get(|| async { r#"<div id="body"><p>第一章的完整缓存内容。</p></div>"# }),
+        )
+        .route(
+            "/ch/2",
+            get(|| async { r#"<div id="body"><p>第二章的完整缓存内容。</p></div>"# }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _srv = tokio::spawn(async move {
+        axum::serve(listener, mock_app).await.unwrap();
+    });
+
+    let (_tmp, admin, _member, online_svc) = setup_test_online_service_with_member().await;
+    let raw_src =
+        build_toc_content_book_plugin("cache.src", "缓存测试源", &format!("http://{addr}"), None);
+    let src_id = online_svc
+        .sources()
+        .import_sources(&admin, &raw_src)
+        .await
+        .unwrap()
+        .sources[0]
+        .id;
+
+    let tracked = online_svc
+        .track_online_book(
+            &admin,
+            TrackOnlineBookInput {
+                source_id: src_id,
+                name: "追更缓存测试".into(),
+                author: "测试作者".into(),
+                book_url: format!("http://{addr}/book"),
+                toc_url: format!("http://{addr}/toc"),
+                cover_url: None,
+                intro: Some("简介".into()),
+                kind: None,
+                last_chapter: None,
+            },
+        )
+        .await
+        .unwrap();
+    let initial_size = tracked.file_size;
+    assert_eq!(tracked.online_tracking.as_ref().unwrap().cached_chapters, 0);
+
+    // Simulate clicking "缓存章节" on BookDetailView with import_to_library = false
+    let job = online_svc
+        .start_download(
+            &admin,
+            StartDownloadInput {
+                book_id: Some(tracked.id.0),
+                source_id: src_id,
+                book_name: "追更缓存测试".into(),
+                author: "测试作者".into(),
+                book_url: format!("http://{addr}/book"),
+                toc_url: format!("http://{addr}/toc"),
+                cover_url: None,
+                intro: Some("简介".into()),
+                format: OnlineDownloadFormat::Epub,
+                start_chapter: None,
+                end_chapter: None,
+                import_to_library: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    for _ in 0..100 {
+        let st = online_svc.get_download(admin.id, job.id).await.unwrap();
+        if st.status == DownloadJobStatus::Completed {
+            break;
+        }
+        assert_ne!(st.status, DownloadJobStatus::Failed, "err: {:?}", st.error);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let refreshed = online_svc
+        .catalog()
+        .get_book(Some(&admin), tracked.id)
+        .await
+        .unwrap();
+    let tr = refreshed.online_tracking.as_ref().unwrap();
+    assert_eq!(tr.cached_chapters, 2);
+    assert!(!tr.epub_dirty);
+    assert!(refreshed.file_size > initial_size);
+
+    let (_fname, _mime, epub_bytes) = online_svc
+        .read_download_file(admin.id, job.id)
+        .await
+        .unwrap();
+    assert!(epub_bytes.starts_with(b"PK"));
+    let toc_items = online_svc
+        .catalog()
+        .get_toc(&admin, tracked.id)
+        .await
+        .unwrap();
+    assert_eq!(toc_items.len(), 2);
+    assert_eq!(toc_items[0].title, "第一章 起源");
+}
+
+#[test]
+fn download_rate_limiter_prefers_plugin_spec_over_user_fallback() {
+    let (conc_plugin, _lim_plugin) = DownloadRateLimiter::from_spec_with_fallback(
+        Some(ConcurrentRateSpec {
+            max_concurrency: 2,
+            window_requests: 2,
+            window_ms: 1000,
+        }),
+        12,
+        250,
+    );
+    assert_eq!(conc_plugin, 2);
+
+    let (conc_fallback, _lim_fallback) = DownloadRateLimiter::from_spec_with_fallback(None, 8, 120);
+    assert_eq!(conc_fallback, 8);
+}

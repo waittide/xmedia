@@ -12,6 +12,7 @@ import type { Bookmark, BookSummaryDto, TocItem } from '@/domains/book/types'
 import { libraryRoute } from '@/sources'
 import { useClientTransfersStore } from '@/stores/clientTransfers'
 import { useDialogStore } from '@/stores/dialog'
+import { useEventsStore } from '@/stores/events'
 import { useSnackbarStore } from '@/stores/snackbar'
 
 export function useBookDetailActions() {
@@ -21,6 +22,7 @@ export function useBookDetailActions() {
   const router = useRouter()
   const catalogStore = useCatalogStore()
   const onlineDownloadsStore = useOnlineDownloadsStore()
+  const eventsStore = useEventsStore()
   const snackbarStore = useSnackbarStore()
   const dialogStore = useDialogStore()
 
@@ -111,6 +113,16 @@ export function useBookDetailActions() {
     (nextId) => {
       if (nextId) {
         void loadDetail(String(nextId))
+      }
+    },
+  )
+
+  watch(
+    () => eventsStore.domainRefreshTick.book,
+    () => {
+      const currentId = book.value?.id
+      if (currentId && !loading.value) {
+        void loadDetail(currentId)
       }
     },
   )

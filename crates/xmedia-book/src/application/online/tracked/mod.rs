@@ -137,6 +137,9 @@ impl BookOnlineService {
             }
         }
 
+        let mut initial_chapters = Vec::new();
+        let mut initial_cached_chapters = 0u32;
+
         if !toc_url.is_empty()
             && let Ok(toc_res) = self
                 .fetch_toc_internal(
@@ -166,14 +169,42 @@ impl BookOnlineService {
                 }
                 total_chapters = clean_chapters.len() as u32;
                 let store = Arc::clone(&self.tracked_store);
-                if let Err(err) = tokio::task::spawn_blocking(move || {
-                    store.update_manifest_from_toc(book_id, &clean_chapters, false)
+                let sid = input.source_id;
+                match tokio::task::spawn_blocking(move || {
+                    store.update_manifest_from_toc(book_id, &clean_chapters, false)?;
+                    for (idx, ch) in clean_chapters.iter().enumerate() {
+                        if let Some(cached) = store.read_cached_online_chapter(sid, &ch.url)
+                            && !cached.content.trim().is_empty()
+                        {
+                            let title = if cached.title.trim().is_empty() {
+                                ch.title.clone()
+                            } else {
+                                cached.title
+                            };
+                            let _ = store.save_chapter(
+                                book_id,
+                                &TrackedChapterFile {
+                                    index: idx,
+                                    title,
+                                    url: ch.url.clone(),
+                                    content: cached.content,
+                                },
+                            );
+                        }
+                    }
+                    Ok::<_, String>(store.collect_cached_chapters_for_epub(book_id))
                 })
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|r| r)
                 {
-                    tracing::warn!(book_id = %book_id, error = %err, "failed to save initial tracked manifest");
+                    Ok((packed, cached_cnt, _)) => {
+                        initial_chapters = packed;
+                        initial_cached_chapters = cached_cnt;
+                    }
+                    Err(err) => {
+                        tracing::warn!(book_id = %book_id, error = %err, "failed to save initial tracked manifest");
+                    }
                 }
             }
         }
@@ -188,11 +219,12 @@ impl BookOnlineService {
                 .map(|c| (c.bytes.to_vec(), c.mime_type.clone())),
         };
         let packager = Arc::clone(&self.packager);
-        let epub_bytes =
-            tokio::task::spawn_blocking(move || packager.package_epub(&pack_meta, &[]))
-                .await
-                .map_err(|e| DomainError::Storage(format!("生成初始 EPUB3 失败: {e}")))?
-                .map_err(DomainError::Storage)?;
+        let epub_bytes = tokio::task::spawn_blocking(move || {
+            packager.package_epub(&pack_meta, &initial_chapters)
+        })
+        .await
+        .map_err(|e| DomainError::Storage(format!("生成初始 EPUB3 失败: {e}")))?
+        .map_err(DomainError::Storage)?;
 
         let (stored, cover_key) = self
             .catalog
@@ -217,7 +249,7 @@ impl BookOnlineService {
                 book_url: input.book_url,
                 toc_url,
                 last_chapter,
-                cached_chapters: 0,
+                cached_chapters: initial_cached_chapters,
                 total_chapters,
                 epub_dirty: false,
             },

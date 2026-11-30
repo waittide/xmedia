@@ -209,17 +209,29 @@ impl BookOnlineService {
 
     pub async fn ensure_tracked_epub_synced(self: &Arc<Self>, book_id: BookId) -> DomainResult<()> {
         let book = self.catalog.find_book_raw(book_id).await?;
-        let is_dirty = matches!(
-            &book.source,
+        let (is_dirty, recorded_cached) = match &book.source {
             BookSource::OnlineTracked {
-                epub_dirty: true,
+                epub_dirty,
+                cached_chapters,
                 ..
-            }
-        );
-        if !is_dirty {
+            } => (*epub_dirty, *cached_chapters),
+            _ => return Ok(()),
+        };
+        let needs_sync = if is_dirty {
+            true
+        } else {
+            let store = Arc::clone(&self.tracked_store);
+            let disk_count = tokio::task::spawn_blocking(move || {
+                store.collect_cached_chapters_for_epub(book_id).1
+            })
+            .await
+            .unwrap_or(0);
+            disk_count > 0 && disk_count != recorded_cached
+        };
+        if !needs_sync {
             return Ok(());
         }
-        let _ = self.sync_tracked_epub(book_id, false).await?;
+        let _ = self.sync_tracked_epub(book_id, true).await?;
         Ok(())
     }
 

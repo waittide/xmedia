@@ -27,7 +27,9 @@ const SEARCH_MAX_CONCURRENCY: usize = 16;
 const SEARCH_PER_SOURCE_TIMEOUT: Duration = Duration::from_secs(20);
 const DETAIL_OP_TIMEOUT: Duration = Duration::from_secs(45);
 const SOURCE_TEST_TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
+#[cfg(test)]
 const DEFAULT_DOWNLOAD_CONCURRENCY: usize = 4;
+#[cfg(test)]
 const DEFAULT_DOWNLOAD_MIN_INTERVAL_MS: u64 = 40;
 const DOWNLOAD_STATE_PERSIST_BATCH: usize = 20;
 const MAX_ACTIVE_DOWNLOADS_PER_USER: usize = 3;

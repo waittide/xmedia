@@ -169,7 +169,7 @@ watch(
     useRange.value = false
     startChapter.value = '1'
     endChapter.value = String(Math.max(1, props.target.totalChapters || 100))
-    importToLibrary.value = authStore.isAdmin
+    importToLibrary.value = authStore.isAdmin && !props.target.bookId
   },
   { immediate: true },
 )
@@ -388,7 +388,7 @@ function openImportedBook(): void {
         </div>
 
         <div
-          v-if="authStore.isAdmin"
+          v-if="authStore.isAdmin && !target.bookId"
           class="rounded-corner-md bg-surface-container p-3.5"
         >
           <AppCheckbox v-model="importToLibrary" :label="t('online.autoImportToggle')" />
@@ -492,7 +492,7 @@ function openImportedBook(): void {
 
         <template v-if="activeJob?.status === 'completed'">
           <MdButton
-            v-if="activeJob.imported_book_id"
+            v-if="activeJob.imported_book_id && activeJob.imported_book_id !== target?.bookId"
             variant="tonal"
             :icon="LuBookOpen"
             @click="openImportedBook"

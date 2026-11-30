@@ -543,7 +543,7 @@ impl BookOnlineService {
             ChapterFetchOptions {
                 force_refresh,
                 include_logs: actor.role.is_admin(),
-                allow_shared_cache_write: actor.role.is_admin(),
+                allow_shared_cache_write: true,
             },
         )
         .await

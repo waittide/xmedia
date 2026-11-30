@@ -77,7 +77,7 @@ impl BookOnlineService {
         let mut last_persisted_state = src_rec.runtime_state.clone();
         let reusable_ctx = match self.engine.prepare_batch_context(
             Arc::clone(&parsed_source),
-            src_rec.runtime_state,
+            src_rec.runtime_state.clone(),
             cancel_flag.clone(),
         ) {
             Ok(c) => c,
@@ -88,11 +88,37 @@ impl BookOnlineService {
             }
         };
 
+        let mut effective_toc_url = input.toc_url.trim().to_string();
+        if effective_toc_url.is_empty() {
+            if let Ok(info) = self
+                .fetch_book_info_internal(
+                    src_rec,
+                    &input.book_url,
+                    Some(BookJsContext {
+                        name: input.book_name.clone(),
+                        author: input.author.clone(),
+                        book_url: input.book_url.clone(),
+                        toc_url: String::new(),
+                        cover_url: input.cover_url.clone(),
+                        intro: input.intro.clone(),
+                        ..Default::default()
+                    }),
+                    false,
+                )
+                .await
+                && !info.detail.toc_url.trim().is_empty()
+            {
+                effective_toc_url = info.detail.toc_url;
+            } else {
+                effective_toc_url = input.book_url.clone();
+            }
+        }
+
         let book_ctx = BookJsContext {
             name: input.book_name.clone(),
             author: input.author.clone(),
             book_url: input.book_url.clone(),
-            toc_url: input.toc_url.clone(),
+            toc_url: effective_toc_url.clone(),
             cover_url: input.cover_url.clone(),
             intro: input.intro.clone(),
             ..Default::default()
@@ -107,7 +133,7 @@ impl BookOnlineService {
 
         let toc_task = {
             let ctx = Arc::clone(&reusable_ctx);
-            let toc_url = input.toc_url.clone();
+            let toc_url = effective_toc_url.clone();
             let bctx = book_ctx.clone();
             tokio::task::spawn_blocking(move || ctx.fetch_toc_sync(&toc_url, &bctx))
         };
@@ -155,39 +181,39 @@ impl BookOnlineService {
             .max(start);
         let selected: Vec<OnlineChapterItem> = all_chapters[start..end].to_vec();
 
-        let target_tracked_book_id: Option<BookId> =
-            if input.import_to_library && actor.role.is_admin() {
-                if let Some(bid) = input.book_id {
-                    self.catalog
-                        .find_book_raw(BookId(bid))
-                        .await
-                        .ok()
-                        .filter(|b| {
-                            matches!(
-                                &b.source,
-                                BookSource::OnlineTracked {
-                                    source_id,
-                                    toc_url,
-                                    ..
-                                } if *source_id == input.source_id
-                                    && (toc_url.trim().is_empty()
-                                        || toc_url.trim() == input.toc_url.trim())
-                            )
-                        })
-                        .map(|b| b.id)
-                } else if input.format == OnlineDownloadFormat::Epub {
-                    self.catalog
-                        .find_online_tracked_book(input.source_id, &input.book_url)
-                        .await
-                        .ok()
-                        .flatten()
-                        .map(|b| b.id)
-                } else {
-                    None
-                }
+        let target_tracked_book_id: Option<BookId> = if actor.role.is_admin() {
+            if let Some(bid) = input.book_id {
+                self.catalog
+                    .find_book_raw(BookId(bid))
+                    .await
+                    .ok()
+                    .filter(|b| {
+                        matches!(
+                            &b.source,
+                            BookSource::OnlineTracked {
+                                source_id,
+                                toc_url,
+                                ..
+                            } if *source_id == input.source_id
+                                && (toc_url.trim().is_empty()
+                                    || toc_url.trim() == input.toc_url.trim()
+                                    || toc_url.trim() == effective_toc_url.trim())
+                        )
+                    })
+                    .map(|b| b.id)
+            } else if input.import_to_library && input.format == OnlineDownloadFormat::Epub {
+                self.catalog
+                    .find_online_tracked_book(input.source_id, &input.book_url)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|b| b.id)
             } else {
                 None
-            };
+            }
+        } else {
+            None
+        };
 
         if let Some(bid) = target_tracked_book_id {
             let state_lock = self.book_state_lock_for(bid);
@@ -224,8 +250,12 @@ impl BookOnlineService {
         })
         .await;
 
-        let (concurrency, rate_limiter) =
-            DownloadRateLimiter::from_spec(parsed_source.parse_concurrent_rate());
+        let user_book_prefs = actor.preferences.book();
+        let (concurrency, rate_limiter) = DownloadRateLimiter::from_spec_with_fallback(
+            parsed_source.parse_concurrent_rate(),
+            usize::from(user_book_prefs.cache_concurrency),
+            u64::from(user_book_prefs.cache_interval_ms),
+        );
         let rate_limiter = Arc::new(rate_limiter);
         let selected_arc = Arc::new(selected);
         let cursor = Arc::new(AtomicUsize::new(0));
@@ -499,9 +529,9 @@ impl BookOnlineService {
         let mut output_path = None;
         let file_size: u64;
 
-        if input.import_to_library
+        if let Some(bid) = target_tracked_book_id
             && input.format == OnlineDownloadFormat::Epub
-            && let Some(bid) = target_tracked_book_id
+            && (input.book_id.is_some() || input.import_to_library)
         {
             self.update_job(job_id, |j| {
                 j.current_chapter_title = Some("正在同步标准 EPUB 3.0 文件…".into());
@@ -527,6 +557,21 @@ impl BookOnlineService {
                 }
             }
         } else {
+            if let Some(bid) = target_tracked_book_id
+                && tracked_chapters_written > 0
+            {
+                self.update_job(job_id, |j| {
+                    j.current_chapter_title = Some("正在同步标准 EPUB 3.0 文件…".into());
+                    j.elapsed_ms = started_at.elapsed().as_millis() as u64;
+                    j.chapters_per_sec =
+                        compute_chapters_per_sec(j.processed_chapters, j.elapsed_ms);
+                })
+                .await;
+                if let Err(err) = self.sync_tracked_epub(bid, true).await {
+                    tracing::warn!(book_id = %bid, error = %err, "failed to sync tracked EPUB after TXT download");
+                }
+            }
+
             let cover_bytes = if input.format == OnlineDownloadFormat::Epub
                 && let Some(ref cover_url) = input.cover_url
                 && !cover_url.trim().is_empty()
@@ -582,7 +627,7 @@ impl BookOnlineService {
 
             file_size = bytes.len() as u64;
 
-            if input.import_to_library {
+            if input.import_to_library && target_tracked_book_id.is_none() {
                 self.update_job(job_id, |j| {
                     j.current_chapter_title = Some("正在导入本地图书库…".into());
                     j.elapsed_ms = started_at.elapsed().as_millis() as u64;
