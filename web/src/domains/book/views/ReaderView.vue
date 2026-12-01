@@ -11,6 +11,8 @@ import {
   LuMoveHorizontal,
   LuRepeat,
   LuSlidersHorizontal,
+  LuVolume2,
+  LuVolumeX,
   LuZoomIn,
   LuZoomOut,
 } from 'vue-icons-plus/lu'
@@ -20,6 +22,7 @@ import {
   type ImmersiveTapMode,
 } from '@/components/domain'
 import {
+  ImageLightbox,
   MdButton,
   MdCircularProgress,
   MdIconButton,
@@ -38,8 +41,10 @@ import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDi
 import BookBookmarksSheet from '@/domains/book/components/reader/BookBookmarksSheet.vue'
 import BookIllustrationsSheet from '@/domains/book/components/reader/BookIllustrationsSheet.vue'
 import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
+import BookTtsBar from '@/domains/book/components/reader/BookTtsBar.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
+import { useBookTts } from '@/domains/book/composables/useBookTts'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { onlineBookApi, type AggregatedSearchItemDto } from '@/domains/book/onlineApi'
@@ -69,6 +74,8 @@ const TrackedOnlineReader = defineAsyncComponent(
 
 interface BasicReaderHandle {
   navigateTo: (target: string, scrollRatio?: number) => Promise<void>
+  getSpeakableParagraphs?: () => string[]
+  goNextChapter?: () => Promise<boolean>
 }
 
 interface PagedReaderHandle extends BasicReaderHandle {
@@ -119,6 +126,53 @@ const hudVisible = ref(true)
 const activeSheet = ref<ReaderSheet>(null)
 const switchSourceOpen = ref(false)
 const switchingSourceKey = ref<string | null>(null)
+const lightboxSrc = ref<string | null>(null)
+const lightboxAlt = ref('')
+
+const tts = useBookTts()
+
+function openLightbox(src: string, alt = ''): void {
+  lightboxSrc.value = src
+  lightboxAlt.value = alt
+}
+
+function closeLightbox(): void {
+  lightboxSrc.value = null
+  lightboxAlt.value = ''
+}
+
+function activeSpeakableHandle(): BasicReaderHandle | null {
+  if (!book.value || isPdf.value) return null
+  if (book.value.online_tracking) return trackedRef.value
+  if (book.value.format === 'epub') return epubRef.value
+  return txtRef.value
+}
+
+function startTtsFromActiveReader(): boolean {
+  const handle = activeSpeakableHandle()
+  const paragraphs = handle?.getSpeakableParagraphs?.() ?? []
+  if (paragraphs.length === 0) {
+    snackbarStore.show(t('reader.ttsNoContent'))
+    return false
+  }
+  return tts.start({
+    paragraphs,
+    onQueueComplete: async () => {
+      const moved = await handle?.goNextChapter?.()
+      if (!moved) return false
+      await new Promise((resolve) => setTimeout(resolve, 260))
+      return startTtsFromActiveReader()
+    },
+  })
+}
+
+function toggleTts(): void {
+  if (tts.isActive.value) {
+    tts.stop()
+    return
+  }
+  startTtsFromActiveReader()
+}
 
 const pdfState = ref<PdfReaderState>({
   currentPage: 1,
@@ -663,6 +717,17 @@ onBeforeUnmount(() => {
       />
 
       <MdIconButton
+        v-if="!isPdf && tts.isAvailable.value"
+        size="sm"
+        variant="standard"
+        :selected="tts.isActive.value"
+        :icon="tts.isActive.value ? LuVolumeX : LuVolume2"
+        :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
+        :tooltip="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
+        @click="toggleTts"
+      />
+
+      <MdIconButton
         v-if="!isPdf"
         size="sm"
         variant="standard"
@@ -732,6 +797,7 @@ onBeforeUnmount(() => {
             @status="handleChildStatusUpdate"
             @toggle-hud="immersiveRef?.toggleHud()"
             @reclaim-focus="immersiveRef?.reclaimFocus('iframe-escape')"
+            @open-image="openLightbox"
           />
           <TxtReader
             v-else-if="isTextChapterBookFormat(book.format)"
@@ -742,6 +808,23 @@ onBeforeUnmount(() => {
             @progress="handleProgressUpdate"
             @status="handleChildStatusUpdate"
             @hide-hud="!activeSheet && immersiveRef?.hideHud()"
+          />
+        </div>
+        <div
+          v-if="tts.isActive.value"
+          class="pointer-events-none px-3 pb-2"
+        >
+          <BookTtsBar
+            :snapshot="tts.snapshot.value"
+            :voices="tts.voices.value"
+            :engines="tts.engines.value"
+            @toggle-play="tts.togglePlayPause()"
+            @prev="tts.prevSegment()"
+            @next="tts.nextSegment()"
+            @cycle-rate="tts.cycleRate()"
+            @select-voice="tts.setVoice($event)"
+            @select-engine="tts.selectEngine($event)"
+            @stop="tts.stop()"
           />
         </div>
         <ReaderStatusToolbar position="bottom" :status="liveReaderStatus" />
@@ -885,6 +968,12 @@ onBeforeUnmount(() => {
         show-clear-cache-option
         @close="switchSourceOpen = false"
         @select="handleSwitchTrackedSource"
+      />
+
+      <ImageLightbox
+        :src="lightboxSrc"
+        :alt="lightboxAlt"
+        @close="closeLightbox"
       />
     </template>
   </ImmersiveMediaTemplate>

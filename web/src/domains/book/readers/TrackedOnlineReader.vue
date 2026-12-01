@@ -258,7 +258,32 @@ onMounted(() => {
   void loadInitial()
 })
 
-defineExpose({ navigateTo, reload })
+const prevChapterTitle = computed(() => {
+  const prev = reader.prevPos.value
+  return prev !== null ? (chapters.value[prev]?.title ?? null) : null
+})
+
+const nextChapterTitle = computed(() => {
+  const next = reader.nextAppendablePos.value
+  return next !== null ? (chapters.value[next]?.title ?? null) : null
+})
+
+function getSpeakableParagraphs(): string[] {
+  const active =
+    reader.loadedChapters.value.find((ch) => ch.pos === reader.activePos.value) ??
+    reader.loadedChapters.value[0]
+  if (!active) return []
+  return [active.title, ...active.paragraphs].filter((s) => s.trim().length > 0)
+}
+
+async function goNextChapter(): Promise<boolean> {
+  const next = reader.nextAppendablePos.value
+  if (next === null) return false
+  await reader.openChapter(next)
+  return true
+}
+
+defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
 </script>
 
 <template>
@@ -274,6 +299,8 @@ defineExpose({ navigateTo, reload })
     :append-error="reader.appendError.value"
     :has-prev="reader.prevPos.value !== null"
     :has-next="reader.nextAppendablePos.value !== null"
+    :prev-chapter-title="prevChapterTitle"
+    :next-chapter-title="nextChapterTitle"
     :cached-summary="cachedSummary"
     show-chapter-refetch
     :show-switch-source-on-error="authStore.isAdmin"

@@ -9,6 +9,8 @@ import {
   LuRefreshCw,
   LuRepeat,
   LuSlidersHorizontal,
+  LuVolume2,
+  LuVolumeX,
 } from 'vue-icons-plus/lu'
 import { ImmersiveMediaTemplate } from '@/components/domain'
 import { MdButton, MdIconButton, MdMenu, MdMenuItem } from '@/components/ui'
@@ -16,15 +18,20 @@ import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDi
 import OnlineDownloadModal from '@/domains/book/components/OnlineDownloadModal.vue'
 import { useOnlineReader } from '@/domains/book/components/online-reader/useOnlineReader'
 import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
+import BookTtsBar from '@/domains/book/components/reader/BookTtsBar.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
+import { useBookTts } from '@/domains/book/composables/useBookTts'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
+import { useSnackbarStore } from '@/stores/snackbar'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import ContinuousTextArticle from '@/domains/book/readers/ContinuousTextArticle.vue'
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const readerAppearance = useReaderAppearance()
+const snackbarStore = useSnackbarStore()
+const tts = useBookTts()
 
 const articleRef = ref<InstanceType<typeof ContinuousTextArticle> | null>(null)
 const contentScrollRef = computed<HTMLElement | null>(
@@ -100,6 +107,44 @@ const sheetSubtitle = computed(() =>
   activeSheet.value === 'typography' ? t('reader.typographySubtitle') : '',
 )
 
+const prevChapterTitle = computed(() =>
+  prevReadableIndex.value !== null ? (chapters.value[prevReadableIndex.value]?.title ?? null) : null,
+)
+
+const nextChapterTitle = computed(() =>
+  nextAppendableIndex.value !== null
+    ? (chapters.value[nextAppendableIndex.value]?.title ?? null)
+    : null,
+)
+
+function startTtsForActiveChapter(): boolean {
+  const active =
+    loadedChapters.value.find((ch) => ch.pos === activeIndex.value) ?? loadedChapters.value[0]
+  if (!active || active.paragraphs.length === 0) {
+    snackbarStore.show(t('reader.ttsNoContent'))
+    return false
+  }
+  const paragraphs = [active.title, ...active.paragraphs].filter((s) => s.trim().length > 0)
+  return tts.start({
+    paragraphs,
+    onQueueComplete: async () => {
+      const nextIdx = nextAppendableIndex.value
+      if (nextIdx === null) return false
+      await openChapter(nextIdx)
+      await new Promise((resolve) => setTimeout(resolve, 260))
+      return startTtsForActiveChapter()
+    },
+  })
+}
+
+function toggleTts(): void {
+  if (tts.isActive.value) {
+    tts.stop()
+    return
+  }
+  startTtsForActiveChapter()
+}
+
 function handleRetryPrimary(): void {
   if (currentChapter.value) {
     void openChapter(activeIndex.value, true)
@@ -155,6 +200,17 @@ function handleRetryPrimary(): void {
         :aria-label="t('reader.toc')"
         :tooltip="t('reader.toc')"
         @click="openOverlay('toc')"
+      />
+
+      <MdIconButton
+        v-if="tts.isAvailable.value"
+        size="sm"
+        variant="standard"
+        :selected="tts.isActive.value"
+        :icon="tts.isActive.value ? LuVolumeX : LuVolume2"
+        :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
+        :tooltip="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
+        @click="toggleTts"
       />
 
       <MdIconButton
@@ -218,6 +274,8 @@ function handleRetryPrimary(): void {
           :append-error="appendError"
           :has-prev="prevReadableIndex !== null"
           :has-next="nextAppendableIndex !== null"
+          :prev-chapter-title="prevChapterTitle"
+          :next-chapter-title="nextChapterTitle"
           show-toc-button
           show-switch-source-on-error
           @scroll="handleContentScroll"
@@ -228,6 +286,23 @@ function handleRetryPrimary(): void {
           @next-chapter="nextAppendableIndex !== null && openChapter(nextAppendableIndex)"
           @open-toc="openOverlay('toc')"
           @switch-source="openOverlay('switch-source')"
+        />
+      </div>
+      <div
+        v-if="tts.isActive.value"
+        class="pointer-events-none px-3 pb-2"
+      >
+        <BookTtsBar
+          :snapshot="tts.snapshot.value"
+          :voices="tts.voices.value"
+          :engines="tts.engines.value"
+          @toggle-play="tts.togglePlayPause()"
+          @prev="tts.prevSegment()"
+          @next="tts.nextSegment()"
+          @cycle-rate="tts.cycleRate()"
+          @select-voice="tts.setVoice($event)"
+          @select-engine="tts.selectEngine($event)"
+          @stop="tts.stop()"
         />
       </div>
       <ReaderStatusToolbar

@@ -26,6 +26,8 @@ const props = withDefaults(
     appendError?: string | null
     hasPrev?: boolean
     hasNext?: boolean
+    prevChapterTitle?: string | null
+    nextChapterTitle?: string | null
     showChapterRefetch?: boolean
     showSwitchSourceOnError?: boolean
     showTocButton?: boolean
@@ -39,6 +41,8 @@ const props = withDefaults(
     appendError: null,
     hasPrev: false,
     hasNext: false,
+    prevChapterTitle: null,
+    nextChapterTitle: null,
     showChapterRefetch: false,
     showSwitchSourceOnError: false,
     showTocButton: false,
@@ -272,47 +276,66 @@ defineExpose({
           </span>
         </div>
 
-        <!-- Chapter Navigation Footer -->
-        <div
-          class="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-on-surface/[0.04] px-3 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-3"
-        >
-          <MdButton
-            variant="tonal"
-            :icon="LuChevronLeft"
-            :disabled="!hasPrev"
-            class="px-3.5 sm:px-6"
-            @click="emit('prev-chapter')"
-          >
-            {{ t('reader.prevChapter') }}
-          </MdButton>
+        <!-- Chapter Navigation Footer (Two-Column Tonal Cards) -->
+        <div class="mt-8 border-t border-outline-variant/25 pt-6 select-none">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              :disabled="!hasPrev"
+              class="md-state flex min-h-16 flex-col justify-center gap-1 rounded-corner-lg-increased border border-outline-variant/25 bg-on-surface/[0.04] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              @click="emit('prev-chapter')"
+            >
+              <span class="text-label-small inline-flex items-center gap-1 font-medium text-primary">
+                <LuChevronLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{{ t('reader.prevChapter') }}</span>
+              </span>
+              <span
+                v-if="prevChapterTitle"
+                class="text-title-small line-clamp-2 text-on-surface"
+              >
+                {{ prevChapterTitle }}
+              </span>
+            </button>
 
-          <MdButton
-            v-if="showTocButton"
-            variant="text"
-            :icon="LuList"
-            class="px-2.5 sm:px-3"
-            @click="emit('open-toc')"
-          >
-            {{ t('reader.toc') }}
-          </MdButton>
-          <span
-            v-else-if="totalChapters > 0"
-            class="text-label-medium tabular-nums text-on-surface-variant"
-          >
-            {{ activePos + 1 }} / {{ totalChapters }}
-          </span>
+            <button
+              type="button"
+              :disabled="!hasNext || appendingNext"
+              class="md-state flex min-h-16 flex-col justify-center gap-1 rounded-corner-lg-increased border border-outline-variant/25 bg-on-surface/[0.04] px-4 py-3 text-left sm:items-end sm:text-right transition-colors hover:bg-on-surface/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              @click="emit('next-chapter')"
+            >
+              <span class="text-label-small inline-flex items-center gap-1 font-medium text-primary">
+                <span>{{ t('reader.nextChapter') }}</span>
+                <LuChevronRight class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </span>
+              <span
+                v-if="nextChapterTitle"
+                class="text-title-small line-clamp-2 text-on-surface"
+              >
+                {{ nextChapterTitle }}
+              </span>
+            </button>
+          </div>
 
-          <MdButton
-            variant="filled"
-            :disabled="!hasNext || appendingNext"
-            class="px-3.5 sm:px-6"
-            @click="emit('next-chapter')"
+          <div
+            v-if="showTocButton || totalChapters > 0"
+            class="mt-3 flex items-center justify-center gap-3"
           >
-            <span>{{ t('reader.nextChapter') }}</span>
-            <template #trailing>
-              <LuChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
-            </template>
-          </MdButton>
+            <MdButton
+              v-if="showTocButton"
+              variant="text"
+              size="sm"
+              :icon="LuList"
+              @click="emit('open-toc')"
+            >
+              {{ t('reader.toc') }}
+            </MdButton>
+            <span
+              v-if="totalChapters > 0"
+              class="text-label-small tabular-nums text-on-surface-variant"
+            >
+              {{ activePos + 1 }} / {{ totalChapters }}
+            </span>
+          </div>
         </div>
       </article>
       </div>

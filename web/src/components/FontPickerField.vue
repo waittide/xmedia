@@ -11,6 +11,7 @@ import {
   ensureCustomFontsLoaded,
   ensureLocalSystemFontsLoaded,
   localSystemFonts,
+  resolveFontStack,
   sanitizeFontFamilyName,
   uploadedFonts,
   uploadCustomFontFiles,
@@ -61,17 +62,19 @@ const selectOptions = computed<SelectOption[]>(() => {
   }
 
   opts.push(
-    { value: 'system-ui', label: t('theme.fonts.presetSystem') },
-    { value: 'sans', label: t('theme.fonts.presetSans') },
-    { value: 'serif', label: t('theme.fonts.presetSerif') },
-    { value: 'mono', label: t('theme.fonts.presetMono') },
+    { value: 'system-ui', label: t('theme.fonts.presetSystem'), previewFont: resolveFontStack('system-ui') },
+    { value: 'sans', label: t('theme.fonts.presetSans'), previewFont: resolveFontStack('sans') },
+    { value: 'serif', label: t('theme.fonts.presetSerif'), previewFont: resolveFontStack('serif') },
+    { value: 'mono', label: t('theme.fonts.presetMono'), previewFont: resolveFontStack('mono') },
   )
 
   for (const font of uploadedFonts.value) {
+    const val = `font:${font.id}`
     opts.push({
-      value: `font:${font.id}`,
+      value: val,
       label: font.name,
       badge: font.format.toUpperCase(),
+      previewFont: resolveFontStack(val),
     })
   }
 
@@ -97,6 +100,7 @@ const selectOptions = computed<SelectOption[]>(() => {
         value: current,
         label: current,
         badge: t('theme.fonts.localBadge'),
+        previewFont: resolveFontStack(current),
       })
     }
   }
@@ -106,6 +110,7 @@ const selectOptions = computed<SelectOption[]>(() => {
       value: fam,
       label: fam,
       badge: t('theme.fonts.localBadge'),
+      previewFont: resolveFontStack(fam),
     })
   }
 

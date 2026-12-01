@@ -63,6 +63,7 @@ const emit = defineEmits<{
   status: [payload: Partial<ReaderLiveStatus>]
   'toggle-hud': []
   'reclaim-focus': []
+  'open-image': [src: string, alt: string]
 }>()
 
 const { t } = useI18n()
@@ -278,6 +279,9 @@ function applyRenditionTheme(): void {
       'max-width': '100% !important',
       height: 'auto !important',
     },
+    img: {
+      cursor: 'zoom-in',
+    },
     p: {
       color: `${fg} !important`,
       'font-family': `${fontStack} !important`,
@@ -323,6 +327,13 @@ function handleRenditionClick(...args: unknown[]): void {
   if (!ev) return
   const target = ev.target as HTMLElement | null
   if (target?.closest('a, button, input, select, textarea')) return
+  const img = target?.closest('img') as HTMLImageElement | null
+  if (img && img.src) {
+    ev.preventDefault?.()
+    ev.stopPropagation?.()
+    emit('open-image', img.src, img.alt || '')
+    return
+  }
   const doc = target?.ownerDocument
   const sel = doc?.getSelection?.()
   if (sel && sel.toString().trim().length > 0) return
@@ -903,7 +914,49 @@ async function listIllustrations(tocItems: TocItem[] = []): Promise<EpubIllustra
   return cachedIllustrationsPromise
 }
 
-defineExpose({ navigateTo, prevPage, nextPage, listIllustrations })
+function getSpeakableParagraphs(): string[] {
+  const r = rendition as EpubRenditionWithOff | null
+  if (!r || typeof r.getContents !== 'function') return []
+  const raw = r.getContents()
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : []
+  const paragraphs: string[] = []
+  for (const view of list) {
+    const body = view?.document?.body
+    if (!body) continue
+    const blocks = body.querySelectorAll('h1, h2, h3, h4, p, li, blockquote')
+    if (blocks.length > 0) {
+      for (const el of Array.from(blocks)) {
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
+        if (text) paragraphs.push(text)
+      }
+    } else {
+      const text = (body.innerText || body.textContent || '').trim()
+      if (text) {
+        for (const line of text.split(/\r?\n+/)) {
+          const clean = line.trim()
+          if (clean) paragraphs.push(clean)
+        }
+      }
+    }
+  }
+  return paragraphs
+}
+
+async function goNextChapter(): Promise<boolean> {
+  if (!rendition) return false
+  const prevCfi = lastKnownCfi
+  await nextPage()
+  return Boolean(lastKnownCfi && lastKnownCfi !== prevCfi)
+}
+
+defineExpose({
+  navigateTo,
+  prevPage,
+  nextPage,
+  listIllustrations,
+  getSpeakableParagraphs,
+  goNextChapter,
+})
 
 onMounted(() => {
   unmounted = false

@@ -8,6 +8,7 @@ export interface SelectOption<T extends string = string> {
   value: T
   label: string
   badge?: string | number
+  previewFont?: string
 }
 
 defineOptions({ inheritAttrs: false })
@@ -300,7 +301,10 @@ onBeforeUnmount(unbindGlobalListeners)
     @click="toggleMenu"
     @keydown="onTriggerKeydown"
   >
-    <span class="truncate">
+    <span
+      class="truncate"
+      :style="selectedOption?.previewFont ? { fontFamily: selectedOption.previewFont } : undefined"
+    >
       {{ selectedOption ? selectedOption.label : placeholder }}
     </span>
     <LuChevronDown
@@ -354,7 +358,10 @@ onBeforeUnmount(unbindGlobalListeners)
             @mouseenter="highlightedIdx = idx"
             @click="selectValue(opt.value)"
           >
-            <span class="truncate">{{ opt.label }}</span>
+            <span
+              class="truncate"
+              :style="opt.previewFont ? { fontFamily: opt.previewFont } : undefined"
+            >{{ opt.label }}</span>
             <span class="flex shrink-0 items-center gap-1.5">
               <span
                 v-if="opt.badge !== undefined"

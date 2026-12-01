@@ -185,7 +185,34 @@ onBeforeUnmount(() => {
   inflightFetches.clear()
 })
 
-defineExpose({ navigateTo })
+const prevChapterTitle = computed(() => {
+  const prev = reader.prevPos.value
+  if (prev === null) return null
+  return chapterCache.get(prev)?.title ?? null
+})
+
+const nextChapterTitle = computed(() => {
+  const next = reader.nextAppendablePos.value
+  if (next === null) return null
+  return chapterCache.get(next)?.title ?? null
+})
+
+function getSpeakableParagraphs(): string[] {
+  const active =
+    reader.loadedChapters.value.find((ch) => ch.pos === reader.activePos.value) ??
+    reader.loadedChapters.value[0]
+  if (!active) return []
+  return [active.title, ...active.paragraphs].filter((s) => s.trim().length > 0)
+}
+
+async function goNextChapter(): Promise<boolean> {
+  const next = reader.nextAppendablePos.value
+  if (next === null) return false
+  await openAt(next, 0)
+  return true
+}
+
+defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
 </script>
 
 <template>
@@ -201,6 +228,8 @@ defineExpose({ navigateTo })
     :append-error="reader.appendError.value"
     :has-prev="reader.prevPos.value !== null"
     :has-next="reader.nextAppendablePos.value !== null"
+    :prev-chapter-title="prevChapterTitle"
+    :next-chapter-title="nextChapterTitle"
     @scroll="reader.handleScroll()"
     @hide-hud="emit('hide-hud')"
     @retry="openAt(reader.activePos.value)"
