@@ -1267,12 +1267,12 @@ onBeforeUnmount(() => {
                 </button>
 
                 <!-- Individual Installed Plugins (Direct-DOM GPU sortable + manual FLIP for buttons) -->
-                <div ref="pluginListRef" class="divide-y divide-outline-variant/25">
+                <div ref="pluginListRef">
                   <div
                     v-for="(src, idx) in orderedOnlineSources"
                     :key="`plugin-${src.id}`"
                     :data-sortable-id="src.id"
-                    class="group relative flex min-h-13 items-center gap-2 bg-surface-container-low px-4 py-2"
+                    class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
                     :class="[
                       !src.enabled ? 'opacity-60' : '',
                       idx === 0 && (reorderMode || enabledOnlineSources.length === 0)
@@ -1280,8 +1280,13 @@ onBeforeUnmount(() => {
                         : '',
                       idx === orderedOnlineSources.length - 1 ? 'rounded-b-corner-xl' : '',
                       sortable.isDragging(src.id)
-                        ? 'rounded-corner-lg bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
-                        : 'transition-colors hover:bg-surface-container',
+                        ? 'rounded-corner-lg border-transparent bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
+                        : [
+                            'bg-surface-container-low transition-colors hover:bg-surface-container',
+                            idx < orderedOnlineSources.length - 1
+                              ? 'border-outline-variant/25'
+                              : 'border-transparent',
+                          ],
                     ]"
                       @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
                       @touchmove.passive="pluginLongPress.onTouchMove($event)"
