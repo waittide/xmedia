@@ -34,9 +34,15 @@ import {
   MdEmptyState,
   MdIconButton,
   MdMenuItem,
-  MdSheet,
   MdSkeleton,
 } from '@/components/ui'
+import RemoteOpdsDetailSheet from './RemoteOpdsDetailSheet.vue'
+import {
+  buildOpdsFilename,
+  formatOpdsNavTitle as formatOpdsNavTitleRaw,
+  opdsImportKey,
+  type TaggedOpdsEntry,
+} from './opdsLabels'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import type { MediaItemVM } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
@@ -66,66 +72,8 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 
-const OPDS_STANDARD_LABEL_KEYS: Record<string, string> = {
-  'recently added': 'remote.opdsNavLabels.recentlyAdded',
-  'new arrivals': 'remote.opdsNavLabels.recentlyAdded',
-  'all books': 'remote.opdsNavLabels.allBooks',
-  'all books (a-z)': 'remote.opdsNavLabels.allBooks',
-  'continue reading': 'remote.opdsNavLabels.continueReading',
-  'keep reading': 'remote.opdsNavLabels.continueReading',
-  'my favorites': 'remote.opdsNavLabels.favorites',
-  favorites: 'remote.opdsNavLabels.favorites',
-  libraries: 'remote.opdsNavLabels.libraries',
-  'by library': 'remote.opdsNavLabels.libraries',
-  'comic libraries': 'remote.opdsNavLabels.libraries',
-  authors: 'remote.opdsNavLabels.authors',
-  'by author': 'remote.opdsNavLabels.authors',
-  tags: 'remote.opdsNavLabels.tags',
-  'by tag': 'remote.opdsNavLabels.tags',
-  'tags & genres': 'remote.opdsNavLabels.tagsAndGenres',
-  genres: 'remote.opdsNavLabels.genres',
-  'personal shelves': 'remote.opdsNavLabels.shelves',
-  shelves: 'remote.opdsNavLabels.shelves',
-  'shelves & favorites': 'remote.opdsNavLabels.shelvesAndFavorites',
-  'latest updated': 'remote.opdsNavLabels.latestUpdated',
-  'latest updated series': 'remote.opdsNavLabels.latestUpdated',
-  'recently updated': 'remote.opdsNavLabels.latestUpdated',
-  'all series': 'remote.opdsNavLabels.allSeries',
-  'all comic series': 'remote.opdsNavLabels.allSeries',
-  series: 'remote.opdsNavLabels.series',
-  collections: 'remote.opdsNavLabels.collections',
-  'read lists': 'remote.opdsNavLabels.readLists',
-  'reading lists': 'remote.opdsNavLabels.readLists',
-  publishers: 'remote.opdsNavLabels.publishers',
-  'on deck': 'remote.opdsNavLabels.onDeck',
-}
-
 function formatOpdsNavTitle(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return raw
-
-  if (trimmed.includes(' / ')) {
-    const parts = trimmed.split(' / ').map((p) => p.trim()).filter(Boolean)
-    if (parts.length === 2) {
-      const enKey = OPDS_STANDARD_LABEL_KEYS[parts[0]!.toLowerCase()]
-      if (enKey) return t(enKey)
-      return String(locale.value).startsWith('zh') ? parts[1]! : parts[0]!
-    }
-  }
-
-  const key = OPDS_STANDARD_LABEL_KEYS[trimmed.toLowerCase()]
-  return key ? t(key) : trimmed
-}
-
-function formatUpdatedDate(raw: string | null | undefined): string {
-  if (!raw) return ''
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return raw
-  return date.toLocaleDateString(String(locale.value || undefined), {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+  return formatOpdsNavTitleRaw(raw, t, String(locale.value))
 }
 
 const router = useRouter()
@@ -137,12 +85,6 @@ const viewMode = useLibraryViewMode(() => props.domain)
 interface OpdsTrailItem {
   title: string
   url: string
-}
-
-interface TaggedOpdsEntry {
-  sourceId: string
-  sourceName: string
-  entry: OpdsEntryDto
 }
 
 const isAggregateMode = computed(() => !props.selectedSourceId)
@@ -204,10 +146,6 @@ const currentSubNavLinks = computed<OpdsNavLinkDto[]>(() => {
 function sourceNameFor(sourceId: string): string {
   const src = appClientStore.opdsSources.find((s) => s.id === sourceId)
   return src?.name || t('remote.unnamed')
-}
-
-function opdsImportKey(sourceId: string, href: string): string {
-  return `${sourceId}::${href}`
 }
 
 function getPrimaryDownload(entry: OpdsEntryDto): OpdsDownloadLinkDto | null {
@@ -276,15 +214,6 @@ const cardItems = computed<OpdsCardItem[]>(() =>
     }
   }),
 )
-
-function buildOpdsFilename(entry: OpdsEntryDto, dl: OpdsDownloadLinkDto): string {
-  const safeBase = (entry.title || 'book')
-    .replace(/[\\/:*?"<>|]+/g, '_')
-    .trim()
-    .slice(0, 120)
-  const ext = dl.format.replace(/^\.+/, '').toLowerCase()
-  return ext ? `${safeBase}.${ext}` : safeBase
-}
 
 function applyFeedResult(sourceId: string, feed: OpdsFeedDto, resolvedUrl?: string): void {
   const sName = sourceNameFor(sourceId)
@@ -907,183 +836,14 @@ defineExpose({
     </div>
 
     <!-- OPDS Entry Detail Sheet (Fixed 2:3 Cover, Clean Layout, Full-Screen Subpage on Mobile) -->
-    <MdSheet
-      :open="opdsDetailItem !== null"
-      :title="opdsDetailItem?.entry.title || t('remote.opdsDetailTitle')"
-      :subtitle="opdsDetailItem?.entry.authors.join(', ') || t('remote.opdsUnknownAuthor')"
-      size="md"
+    <RemoteOpdsDetailSheet
+      :item="opdsDetailItem"
+      :cover-failed="opdsCoverFailed"
+      :importing-keys="opdsImportingKeys"
+      :imported-keys="opdsImportedKeys"
       @close="opdsDetailItem = null"
-    >
-      <template v-if="opdsDetailItem">
-        <div class="space-y-5">
-          <!-- Top Hero: Fixed 2:3 Cover (self-start prevents flex stretching) + Meta & Primary Action -->
-          <div class="flex items-start gap-4">
-            <div
-              class="book-shadow relative aspect-[2/3] w-24 shrink-0 self-start overflow-hidden rounded-corner-md bg-surface-container sm:w-28"
-            >
-              <img
-                v-if="
-                  opdsDetailItem.entry.cover_url &&
-                  !opdsCoverFailed[`${opdsDetailItem.sourceId}:${opdsDetailItem.entry.id}`]
-                "
-                :src="opdsDetailItem.entry.cover_url"
-                :alt="opdsDetailItem.entry.title"
-                class="absolute inset-0 block h-full w-full object-cover"
-                @error="
-                  opdsCoverFailed = {
-                    ...opdsCoverFailed,
-                    [`${opdsDetailItem.sourceId}:${opdsDetailItem.entry.id}`]: true,
-                  }
-                "
-              />
-              <div
-                v-else
-                class="flex h-full w-full items-center justify-center text-on-surface-variant/50"
-              >
-                <LuBookOpen class="h-8 w-8" />
-              </div>
-            </div>
-
-            <div class="flex min-w-0 flex-1 flex-col gap-2.5">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span
-                  class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-surface-container-high px-2.5 py-0.5 text-on-surface-variant"
-                >
-                  <LuCloud class="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span class="truncate">{{ opdsDetailItem.sourceName }}</span>
-                </span>
-                <span
-                  v-if="opdsDetailItem.entry.updated"
-                  class="text-label-small rounded-corner-full bg-surface-container px-2.5 py-0.5 text-on-surface-variant"
-                >
-                  {{ formatUpdatedDate(opdsDetailItem.entry.updated) }}
-                </span>
-              </div>
-
-              <!-- Quick Primary Import Button when at least one format exists -->
-              <div v-if="opdsDetailItem.entry.downloads[0]" class="flex flex-wrap items-center gap-2 pt-1">
-                <MdButton
-                  variant="filled"
-                  size="sm"
-                  :icon="
-                    opdsImportedKeys[
-                      opdsImportKey(
-                        opdsDetailItem.sourceId,
-                        opdsDetailItem.entry.downloads[0].href,
-                      )
-                    ]
-                      ? LuCheck
-                      : LuDownload
-                  "
-                  :disabled="
-                    Boolean(
-                      opdsImportingKeys[
-                        opdsImportKey(
-                          opdsDetailItem.sourceId,
-                          opdsDetailItem.entry.downloads[0].href,
-                        )
-                      ],
-                    )
-                  "
-                  @click="
-                    handleImportOpds(
-                      opdsDetailItem.sourceId,
-                      opdsDetailItem.entry,
-                      opdsDetailItem.entry.downloads[0],
-                    )
-                  "
-                >
-                  {{
-                    opdsImportingKeys[
-                      opdsImportKey(
-                        opdsDetailItem.sourceId,
-                        opdsDetailItem.entry.downloads[0].href,
-                      )
-                    ]
-                      ? t('remote.importingBtn')
-                      : opdsImportedKeys[
-                            opdsImportKey(
-                              opdsDetailItem.sourceId,
-                              opdsDetailItem.entry.downloads[0].href,
-                            )
-                          ]
-                        ? t('remote.importedBtn')
-                        : `${t('remote.importBtn')} (${(opdsDetailItem.entry.downloads[0].format || 'FILE').toUpperCase()})`
-                  }}
-                </MdButton>
-              </div>
-            </div>
-          </div>
-
-          <!-- Summary Block (full width below cover for comfortable reading) -->
-          <div
-            v-if="opdsDetailItem.entry.summary"
-            class="rounded-corner-lg bg-surface-container-low px-4 py-3"
-          >
-            <p class="text-body-small whitespace-pre-line leading-relaxed text-on-surface-variant">
-              {{ opdsDetailItem.entry.summary }}
-            </p>
-          </div>
-
-          <!-- Available Formats List -->
-          <div class="space-y-2">
-            <h4 class="text-label-medium text-on-surface-variant">
-              {{ t('remote.opdsFormats') }}
-            </h4>
-            <div
-              v-if="opdsDetailItem.entry.downloads.length === 0"
-              class="text-body-small rounded-corner-lg bg-surface-container p-4 text-center text-on-surface-variant"
-            >
-              {{ t('remote.opdsNoDownload') }}
-            </div>
-            <div v-else class="space-y-2">
-              <div
-                v-for="dl in opdsDetailItem.entry.downloads"
-                :key="dl.href"
-                class="flex items-center justify-between gap-3 rounded-corner-lg bg-surface-container px-3.5 py-2.5"
-              >
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span
-                      class="text-label-small rounded-corner-xs bg-primary-container px-1.5 py-0.5 font-mono uppercase text-on-primary-container"
-                    >
-                      {{ dl.format || 'FILE' }}
-                    </span>
-                    <span class="truncate text-xs font-medium text-on-surface">
-                      {{ dl.title || dl.format }}
-                    </span>
-                  </div>
-                  <p class="mt-0.5 truncate font-mono text-[10px] text-on-surface-variant">
-                    {{ dl.media_type }}
-                  </p>
-                </div>
-
-                <MdButton
-                  variant="tonal"
-                  size="sm"
-                  :icon="
-                    opdsImportedKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
-                      ? LuCheck
-                      : LuDownload
-                  "
-                  :disabled="
-                    Boolean(opdsImportingKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)])
-                  "
-                  @click="handleImportOpds(opdsDetailItem.sourceId, opdsDetailItem.entry, dl)"
-                >
-                  {{
-                    opdsImportingKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
-                      ? t('remote.importingBtn')
-                      : opdsImportedKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
-                        ? t('remote.importedBtn')
-                        : t('remote.importBtn')
-                  }}
-                </MdButton>
-              </div>
-            </div>
-          </div>
-        </div>
-      </template>
-    </MdSheet>
+      @import="handleImportOpds"
+      @cover-error="opdsCoverFailed = { ...opdsCoverFailed, [$event]: true }"
+    />
   </div>
 </template>

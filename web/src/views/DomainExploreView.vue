@@ -17,24 +17,15 @@ import {
   LuArrowDownToLine,
   LuArrowLeft,
   LuArrowUp,
-  LuArrowUpDown,
   LuArrowUpToLine,
-  LuCheck,
-  LuChevronRight,
   LuCloud,
-  LuCode2,
   LuDatabase,
   LuDownload,
-  LuFileUp,
   LuFlaskConical,
   LuGlobe,
-  LuGripVertical,
   LuKeyRound,
-  LuLibrary,
-  LuLink,
   LuMoreVertical,
   LuPencil,
-  LuPlus,
   LuPower,
   LuRefreshCw,
   LuSearch,
@@ -44,25 +35,20 @@ import {
   LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
-import type { RemoteSourceSummaryDto } from '@/api/appHost'
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
+import ExplorePluginHubSection from '@/components/explore/ExplorePluginHubSection.vue'
+import ExploreRemoteHubSection from '@/components/explore/ExploreRemoteHubSection.vue'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
 import OnlineSourceStorePanel from '@/components/online-sources/OnlineSourceStorePanel.vue'
-import { parseSourceGroups } from '@/components/online-sources/sourceGroups'
 import {
   extractApiError,
   hasSourceAuthOrSettings,
-  isSafeHttpUrl,
   type OnlineSourceSummaryDto,
 } from '@/components/online-sources/types'
 import {
   ActionBottomSheet,
-  MdButton,
-  MdEmptyState,
   MdIconButton,
-  MdMenu,
-  MdMenuItem,
   MdSkeleton,
   MdTextField,
   PullRefreshIndicator,
@@ -70,9 +56,7 @@ import {
 } from '@/components/ui'
 import { clearOnlineBrowseSnapshot } from '@/composables/useBrowseSessionCache'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
-import { useLongPress } from '@/composables/useLongPress'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
-import { useSortableList } from '@/composables/useSortableList'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
@@ -184,22 +168,12 @@ const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
 const hubRootRef = ref<HTMLElement | null>(null)
 const storePanelRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 
-// Plugin settings & management state (lives directly inside Explore -> Plugins)
-const fileInputRef = ref<HTMLInputElement | null>(null)
-const showImportBox = ref(false)
-const importMode = ref<'paste' | 'url'>('paste')
-const importScriptText = ref('')
-const subscriptionUrl = ref('')
-const importing = ref(false)
-const importError = ref('')
+// Hub section refs & reorder states
 const busySourceId = ref<string | null>(null)
 const reorderMode = ref(false)
-const pluginListRef = ref<HTMLElement | null>(null)
-let reorderSeq = 0
-
 const remoteReorderMode = ref(false)
-const remoteListRef = ref<HTMLElement | null>(null)
-const remoteActionSheetSource = ref<RemoteSourceSummaryDto | null>(null)
+const remoteHubRef = ref<InstanceType<typeof ExploreRemoteHubSection> | null>(null)
+const pluginHubRef = ref<InstanceType<typeof ExplorePluginHubSection> | null>(null)
 
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
 const editSheetSource = ref<OnlineSourceSummaryDto | null>(null)
@@ -220,9 +194,6 @@ let syncingRoute = false
 
 const enabledOnlineSources = computed(() => onlineSources.value.filter((s) => s.enabled))
 const orderedOnlineSources = computed(() => onlineSources.value)
-const canDragReorder = computed(
-  () => orderedOnlineSources.value.length > 1 && busySourceId.value === null,
-)
 
 const activeOnlineSource = computed<OnlineSourceSummaryDto | null>(() => {
   if (activeScope.value !== 'online' || !selectedOnlineSourceId.value) return null
@@ -238,8 +209,6 @@ const remoteProtocolSources = computed(() => {
   if (remoteProtocol.value === 'jellyfin') return appClientStore.jellyfinSources
   return []
 })
-
-const canDragRemoteReorder = computed(() => remoteProtocolSources.value.length > 1)
 
 const hasRemoteOrPoolSources = computed(
   () => remoteProtocolSources.value.length > 0 || poolLibraries.value.length > 0,
@@ -291,76 +260,6 @@ const activeSourceLabel = computed(() => {
     if (src) return src.name
   }
   return t('onlineSearch.allSources', { count: enabledOnlineSources.value.length })
-})
-
-const pluginLongPress = useLongPress<OnlineSourceSummaryDto>(
-  (src) => {
-    actionSheetSource.value = src
-  },
-  {
-    disabled: () => busySourceId.value !== null || reorderMode.value,
-  },
-)
-
-const remoteLongPress = useLongPress<RemoteSourceSummaryDto>(
-  (srv) => {
-    remoteActionSheetSource.value = srv
-  },
-  {
-    disabled: () => remoteReorderMode.value,
-  },
-)
-
-const remoteActionSheetItems = computed<ActionSheetItem[]>(() => {
-  const srv = remoteActionSheetSource.value
-  if (!srv) return []
-  const idx = remoteProtocolSources.value.findIndex((item) => item.id === srv.id)
-  const total = remoteProtocolSources.value.length
-  const canMoveUp = idx > 0
-  const canMoveDown = idx >= 0 && idx < total - 1
-  const items: ActionSheetItem[] = []
-  if (total > 1) {
-    if (canMoveUp) {
-      items.push({
-        id: 'remote-move-up',
-        label: t('onlineSources.menu.moveUp'),
-        icon: LuArrowUp,
-        onSelect: () => void handleMoveRemoteSource(srv, -1),
-      })
-    }
-    if (canMoveDown) {
-      items.push({
-        id: 'remote-move-down',
-        label: t('onlineSources.menu.moveDown'),
-        icon: LuArrowDown,
-        onSelect: () => void handleMoveRemoteSource(srv, 1),
-      })
-    }
-    if (canMoveUp) {
-      items.push({
-        id: 'remote-pin-top',
-        label: t('onlineSources.menu.pinTop'),
-        icon: LuArrowUpToLine,
-        onSelect: () => void handlePinRemoteSource(srv, 'top'),
-      })
-    }
-    if (canMoveDown) {
-      items.push({
-        id: 'remote-pin-bottom',
-        label: t('onlineSources.menu.pinBottom'),
-        icon: LuArrowDownToLine,
-        onSelect: () => void handlePinRemoteSource(srv, 'bottom'),
-      })
-    }
-  }
-  items.push({
-    id: 'remote-manage',
-    label: t('common.manage'),
-    icon: LuSlidersHorizontal,
-    dividerBefore: items.length > 0,
-    onSelect: () => goManageRemote(),
-  })
-  return items
 })
 
 const actionSheetItems = computed<ActionSheetItem[]>(() => {
@@ -561,18 +460,9 @@ function selectHubTab(tab: ExploreHubTab): void {
   if (activeHubTab.value === tab && !isDrilledIn.value) return
   activeHubTab.value = tab
   isDrilledIn.value = false
-  showImportBox.value = false
+  pluginHubRef.value?.closeImportBox()
   exitReorderMode()
   pushExploreQuery(tab === 'store' ? { tab: 'store' } : {}, true)
-}
-
-function handlePluginRowClick(src: OnlineSourceSummaryDto, ev: MouseEvent): void {
-  if (pluginLongPress.consumeSuppressedClick(ev)) return
-  if (!src.enabled) {
-    actionSheetSource.value = src
-    return
-  }
-  enterOnlinePlugin(src.id)
 }
 
 function openPluginQuickSettings(src: OnlineSourceSummaryDto): void {
@@ -594,11 +484,6 @@ function enterOnlinePlugin(sourceId: string | null): void {
     ? { scope: 'online', source: sourceId }
     : { scope: 'online', all: '1' }
   pushExploreQuery(query, false)
-}
-
-function handleRemoteRowClick(srv: RemoteSourceSummaryDto, ev: MouseEvent): void {
-  if (remoteLongPress.consumeSuppressedClick(ev)) return
-  enterRemoteSource(srv.id)
 }
 
 function enterRemoteSource(sourceId: string | null): void {
@@ -640,130 +525,6 @@ function goManageRemote(): void {
   void router.push(`/${domain.value}/settings/remote`)
 }
 
-// --- Plugin CRUD / Settings Handlers inside Explore -> Plugins ---
-function triggerImportFile(): void {
-  fileInputRef.value?.click()
-}
-
-function openImportBox(mode: 'paste' | 'url'): void {
-  importMode.value = mode
-  importError.value = ''
-  showImportBox.value = true
-}
-
-async function handleImportFileChange(ev: Event): Promise<void> {
-  const input = ev.target as HTMLInputElement
-  const files = input.files ? Array.from(input.files) : []
-  input.value = ''
-  if (files.length === 0) return
-  importing.value = true
-  importError.value = ''
-  try {
-    let importedTotal = 0
-    let updatedTotal = 0
-    for (const file of files) {
-      const content = await file.text()
-      const rep = await activeOnlineAdapter.value.importSources(content)
-      importedTotal += rep.imported_count
-      updatedTotal += rep.updated_count
-    }
-    snackbar.show(
-      t('onlineSources.manager.importSuccess', {
-        imported: importedTotal,
-        updated: updatedTotal,
-      }),
-    )
-    await loadSourcesForDomain(domain.value)
-  } catch (err) {
-    const msg = extractApiError(err)
-    importError.value = msg
-    snackbar.show({ message: msg, tone: 'error' })
-  } finally {
-    importing.value = false
-  }
-}
-
-async function handleImportSubmit(): Promise<void> {
-  if (importing.value) return
-  importError.value = ''
-  if (importMode.value === 'url') {
-    const url = subscriptionUrl.value.trim()
-    if (!url || !isSafeHttpUrl(url)) {
-      importError.value = t('onlineSources.market.invalidRepoUrl')
-      return
-    }
-    importing.value = true
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 15_000)
-    try {
-      const res = await fetch(url, {
-        method: 'GET',
-        mode: 'cors',
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        headers: { Accept: 'text/javascript, text/plain, */*' },
-        signal: controller.signal,
-      })
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
-      }
-      const MAX_SCRIPT_BYTES = 2 * 1024 * 1024
-      const declaredLen = Number(res.headers.get('content-length') || '0')
-      if (Number.isFinite(declaredLen) && declaredLen > MAX_SCRIPT_BYTES) {
-        throw new Error(`Script exceeds maximum size limit (${Math.round(MAX_SCRIPT_BYTES / 1024 / 1024)} MB)`)
-      }
-      const text = await res.text()
-      if (new Blob([text]).size > MAX_SCRIPT_BYTES) {
-        throw new Error(`Script exceeds maximum size limit (${Math.round(MAX_SCRIPT_BYTES / 1024 / 1024)} MB)`)
-      }
-      const trimmed = text.trim()
-      if (!trimmed) {
-        throw new Error(t('onlineSources.edit.jsonEmptyError'))
-      }
-      const rep = await activeOnlineAdapter.value.importSources(trimmed)
-      snackbar.show(
-        t('onlineSources.manager.importSuccess', {
-          imported: rep.imported_count,
-          updated: rep.updated_count,
-        }),
-      )
-      subscriptionUrl.value = ''
-      showImportBox.value = false
-      await loadSourcesForDomain(domain.value)
-    } catch (err) {
-      if (err instanceof TypeError) {
-        importError.value = `${extractApiError(err)} (CORS or network blocked)`
-      } else {
-        importError.value = extractApiError(err)
-      }
-    } finally {
-      clearTimeout(timeoutId)
-      importing.value = false
-    }
-    return
-  }
-
-  const raw = importScriptText.value.trim()
-  if (!raw) return
-  importing.value = true
-  try {
-    const rep = await activeOnlineAdapter.value.importSources(raw)
-    snackbar.show(
-      t('onlineSources.manager.importSuccess', {
-        imported: rep.imported_count,
-        updated: rep.updated_count,
-      }),
-    )
-    importScriptText.value = ''
-    showImportBox.value = false
-    await loadSourcesForDomain(domain.value)
-  } catch (err) {
-    importError.value = extractApiError(err)
-  } finally {
-    importing.value = false
-  }
-}
-
 async function handleToggleSourceEnabled(
   src: OnlineSourceSummaryDto,
   enabled: boolean,
@@ -785,59 +546,25 @@ async function handleToggleSourceEnabled(
   }
 }
 
-function toggleReorderMode(): void {
-  if (reorderMode.value) {
-    exitReorderMode()
-  } else {
-    showImportBox.value = false
-    reorderMode.value = true
-  }
-}
-
 function exitReorderMode(): void {
-  sortable.cancelDrag()
+  pluginHubRef.value?.cancelDrag()
   reorderMode.value = false
-  remoteSortable.cancelDrag()
+  remoteHubRef.value?.cancelDrag()
   remoteReorderMode.value = false
 }
 
-function toggleRemoteReorderMode(): void {
-  if (remoteReorderMode.value) {
-    remoteSortable.cancelDrag()
-    remoteReorderMode.value = false
-  } else {
-    remoteReorderMode.value = true
-  }
-}
-
-async function persistPluginOrder(
+async function persistPluginOrderFallback(
   nextList: OnlineSourceSummaryDto[],
   prevList: OnlineSourceSummaryDto[],
-  animate = false,
 ): Promise<void> {
-  if (
-    nextList.length === prevList.length &&
-    nextList.every((item, idx) => item.id === prevList[idx]?.id)
-  ) {
-    return
-  }
-  const seq = ++reorderSeq
-  if (animate) {
-    await sortable.animateMutation(() => {
-      onlineSources.value = nextList
-    })
-  } else {
-    onlineSources.value = nextList
-  }
+  onlineSources.value = nextList
   try {
     const saved = await activeOnlineAdapter.value.reorderSources(nextList.map((s) => s.id))
-    if (seq === reorderSeq && Array.isArray(saved) && saved.length > 0) {
+    if (Array.isArray(saved) && saved.length > 0) {
       onlineSources.value = saved
     }
   } catch (err) {
-    if (seq === reorderSeq) {
-      onlineSources.value = prevList
-    }
+    onlineSources.value = prevList
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   }
 }
@@ -846,6 +573,10 @@ async function handleMoveSource(
   src: OnlineSourceSummaryDto,
   delta: -1 | 1,
 ): Promise<void> {
+  if (pluginHubRef.value) {
+    await pluginHubRef.value.moveSource(src, delta)
+    return
+  }
   const prev = [...onlineSources.value]
   const idx = prev.findIndex((s) => s.id === src.id)
   const targetIdx = idx + delta
@@ -854,80 +585,21 @@ async function handleMoveSource(
   const [moved] = next.splice(idx, 1)
   if (!moved) return
   next.splice(targetIdx, 0, moved)
-  await persistPluginOrder(next, prev, true)
+  await persistPluginOrderFallback(next, prev)
 }
 
 async function handlePinSource(
   src: OnlineSourceSummaryDto,
   position: 'top' | 'bottom',
 ): Promise<void> {
+  if (pluginHubRef.value) {
+    await pluginHubRef.value.pinSource(src, position)
+    return
+  }
   const prev = [...onlineSources.value]
   const rest = prev.filter((s) => s.id !== src.id)
   const next = position === 'top' ? [src, ...rest] : [...rest, src]
-  await persistPluginOrder(next, prev, true)
-}
-
-const sortable = useSortableList<OnlineSourceSummaryDto>({
-  containerRef: pluginListRef,
-  items: onlineSources,
-  getId: (src) => src.id,
-  enabled: canDragReorder,
-  onCommit: (next, prev) => persistPluginOrder(next, prev),
-})
-
-const remoteSortable = useSortableList<RemoteSourceSummaryDto>({
-  containerRef: remoteListRef,
-  items: remoteProtocolSources,
-  getId: (srv) => srv.id,
-  enabled: canDragRemoteReorder,
-  onCommit: (next) => {
-    const proto = remoteProtocol.value
-    if (proto) {
-      appClientStore.reorderProtocolSources(
-        proto,
-        next.map((s) => s.id),
-      )
-    }
-  },
-})
-
-async function handleMoveRemoteSource(
-  srv: RemoteSourceSummaryDto,
-  delta: -1 | 1,
-): Promise<void> {
-  const proto = remoteProtocol.value
-  if (!proto) return
-  const prev = [...remoteProtocolSources.value]
-  const idx = prev.findIndex((s) => s.id === srv.id)
-  const targetIdx = idx + delta
-  if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return
-  const next = [...prev]
-  const [moved] = next.splice(idx, 1)
-  if (!moved) return
-  next.splice(targetIdx, 0, moved)
-  await remoteSortable.animateMutation(() => {
-    appClientStore.reorderProtocolSources(
-      proto,
-      next.map((s) => s.id),
-    )
-  })
-}
-
-async function handlePinRemoteSource(
-  srv: RemoteSourceSummaryDto,
-  position: 'top' | 'bottom',
-): Promise<void> {
-  const proto = remoteProtocol.value
-  if (!proto) return
-  const prev = [...remoteProtocolSources.value]
-  const rest = prev.filter((s) => s.id !== srv.id)
-  const next = position === 'top' ? [srv, ...rest] : [...rest, srv]
-  await remoteSortable.animateMutation(() => {
-    appClientStore.reorderProtocolSources(
-      proto,
-      next.map((s) => s.id),
-    )
-  })
+  await persistPluginOrderFallback(next, prev)
 }
 
 async function handleDeleteSource(src: OnlineSourceSummaryDto): Promise<void> {
@@ -1082,7 +754,7 @@ watch(
     selectedRemoteSourceId.value = null
     selectedPoolLibraryId.value = null
     searchOpen.value = false
-    showImportBox.value = false
+    pluginHubRef.value?.closeImportBox()
     applyRouteQuery()
     void loadSourcesForDomain(nextDomain)
   },
@@ -1102,8 +774,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  sortable.cancelDrag()
-  remoteSortable.cancelDrag()
+  pluginHubRef.value?.cancelDrag()
+  remoteHubRef.value?.cancelDrag()
 })
 </script>
 
@@ -1201,566 +873,34 @@ onBeforeUnmount(() => {
 
           <template v-else>
             <!-- Section 1: Remote Sources & Shared Pool Libraries -->
-            <section v-if="hasRemoteOrPoolSources" class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2 px-1">
-                <div class="min-w-0">
-                  <h2 class="text-label-large text-primary">
-                    {{ t('domainUi.exploreRemoteSectionTitle') }}
-                    <span v-if="remoteProtocolSources.length > 0" class="tabular-nums opacity-75">
-                      ({{ remoteProtocolSources.length }})
-                    </span>
-                  </h2>
-                  <p v-if="remoteReorderMode" class="text-body-small mt-0.5 text-on-surface-variant">
-                    {{ t('domainUi.exploreReorderHint') }}
-                  </p>
-                </div>
-
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <MdButton
-                    v-if="remoteReorderMode"
-                    variant="filled"
-                    size="sm"
-                    :icon="LuCheck"
-                    @click="toggleRemoteReorderMode"
-                  >
-                    {{ t('common.done') }}
-                  </MdButton>
-
-                  <template v-else>
-                    <MdButton
-                      v-if="remoteProtocolSources.length > 1"
-                      variant="text"
-                      size="sm"
-                      :icon="LuArrowUpDown"
-                      @click="toggleRemoteReorderMode"
-                    >
-                      {{ t('domainUi.exploreReorderBtn') }}
-                    </MdButton>
-                    <MdButton
-                      v-if="appClientStore.isStandaloneApp && remoteProtocol"
-                      variant="text"
-                      size="sm"
-                      @click="goManageRemote"
-                    >
-                      {{ t('common.manage') }}
-                    </MdButton>
-                  </template>
-                </div>
-              </div>
-
-              <div class="overflow-visible rounded-corner-xl bg-surface-container-low">
-                <!-- FIRST ITEM: All Remote Sources Aggregate Browse & Search -->
-                <button
-                  v-if="!remoteReorderMode && remoteProtocolSources.length > 0"
-                  type="button"
-                  class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
-                  @click="enterRemoteSource(null)"
-                >
-                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-primary-container/70 text-on-primary-container">
-                    <LuCloud class="h-4.5 w-4.5" aria-hidden="true" />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="text-body-large block truncate text-on-surface">
-                      {{ t('domainUi.exploreAllRemoteSources', { count: remoteProtocolSources.length }) }}
-                    </span>
-                    <span class="text-body-small block truncate text-on-surface-variant">
-                      {{ t('domainUi.exploreAggregateRemoteHint') }}
-                    </span>
-                  </span>
-                  <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                </button>
-
-                <!-- Standalone App Remote Protocol Servers (GPU drag-and-drop + Reorder Mode) -->
-                <div v-if="remoteProtocolSources.length > 0" ref="remoteListRef">
-                  <div
-                    v-for="(srv, idx) in remoteProtocolSources"
-                    :key="`remote-${srv.id}`"
-                    :data-sortable-id="srv.id"
-                    class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
-                    :class="[
-                      idx === 0 && remoteReorderMode ? 'rounded-t-corner-xl' : '',
-                      idx === remoteProtocolSources.length - 1 && poolLibraries.length === 0
-                        ? 'rounded-b-corner-xl'
-                        : '',
-                      remoteSortable.isDragging(srv.id)
-                        ? 'rounded-corner-lg border-transparent bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
-                        : [
-                            'bg-surface-container-low transition-colors hover:bg-surface-container',
-                            idx < remoteProtocolSources.length - 1 || poolLibraries.length > 0
-                              ? 'border-outline-variant/25'
-                              : 'border-transparent',
-                          ],
-                    ]"
-                    @touchstart.passive="remoteLongPress.onTouchStart(srv, $event)"
-                    @touchmove.passive="remoteLongPress.onTouchMove($event)"
-                    @touchend="remoteLongPress.onTouchEnd()"
-                    @touchcancel="remoteLongPress.onTouchCancel()"
-                    @contextmenu="remoteLongPress.onContextMenu(srv, $event)"
-                  >
-                    <!-- Reorder Mode: Touch & Pointer Drag Handle -->
-                    <div
-                      v-if="remoteReorderMode"
-                      role="button"
-                      tabindex="0"
-                      :aria-label="t('domainUi.exploreDragRemoteHandleLabel')"
-                      :title="t('domainUi.exploreDragRemoteHandleLabel')"
-                      class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
-                      @pointerdown.prevent="remoteSortable.startDrag(srv, $event)"
-                    >
-                      <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
-                    </div>
-
-                    <!-- Normal Mode: Desktop Pointer Drag Grip -->
-                    <div
-                      v-else-if="canDragRemoteReorder"
-                      role="button"
-                      tabindex="-1"
-                      :aria-label="t('domainUi.exploreDragRemoteHandleLabel')"
-                      :title="t('domainUi.exploreDragRemoteHandleLabel')"
-                      class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
-                      @pointerdown.prevent="remoteSortable.startDrag(srv, $event)"
-                    >
-                      <LuGripVertical class="h-4 w-4" aria-hidden="true" />
-                    </div>
-
-                    <component
-                      :is="remoteReorderMode ? 'div' : 'button'"
-                      :type="remoteReorderMode ? undefined : 'button'"
-                      class="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left"
-                      :class="remoteReorderMode ? 'select-none' : 'cursor-pointer'"
-                      @click="!remoteReorderMode ? handleRemoteRowClick(srv, $event) : undefined"
-                    >
-                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
-                        <LuCloud class="h-4.5 w-4.5" aria-hidden="true" />
-                      </span>
-                      <span class="min-w-0 flex-1">
-                        <span class="text-body-large block truncate text-on-surface">
-                          {{ srv.name }}
-                        </span>
-                        <span class="text-body-small block truncate text-on-surface-variant">
-                          {{ srv.protocol.toUpperCase() }} · {{ srv.url }}
-                        </span>
-                      </span>
-                    </component>
-
-                    <!-- Reorder Mode Trailing Up/Down Buttons -->
-                    <div v-if="remoteReorderMode" class="flex shrink-0 items-center gap-0.5">
-                      <MdIconButton
-                        size="sm"
-                        variant="standard"
-                        :icon="LuArrowUp"
-                        :disabled="idx === 0"
-                        :aria-label="t('onlineSources.menu.moveUp')"
-                        :tooltip="t('onlineSources.menu.moveUp')"
-                        @click.stop="handleMoveRemoteSource(srv, -1)"
-                      />
-                      <MdIconButton
-                        size="sm"
-                        variant="standard"
-                        :icon="LuArrowDown"
-                        :disabled="idx === remoteProtocolSources.length - 1"
-                        :aria-label="t('onlineSources.menu.moveDown')"
-                        :tooltip="t('onlineSources.menu.moveDown')"
-                        @click.stop="handleMoveRemoteSource(srv, 1)"
-                      />
-                    </div>
-
-                    <!-- Normal Mode Trailing Actions -->
-                    <div v-else class="flex shrink-0 items-center gap-0.5">
-                      <MdIconButton
-                        size="sm"
-                        variant="standard"
-                        :icon="LuMoreVertical"
-                        :aria-label="t('common.moreActions')"
-                        :tooltip="t('common.moreActions')"
-                        @click.stop="remoteActionSheetSource = srv"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Server Shared Pool Libraries -->
-                <template v-if="!remoteReorderMode && poolLibraries.length > 0">
-                  <button
-                    v-if="poolLibraries.length > 1 && remoteProtocolSources.length === 0"
-                    type="button"
-                    class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
-                    @click="enterPoolLibrary(null)"
-                  >
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
-                      <LuDatabase class="h-4.5 w-4.5" aria-hidden="true" />
-                    </span>
-                    <span class="min-w-0 flex-1">
-                      <span class="text-body-large block truncate text-on-surface">
-                        {{ t('domainUi.exploreAllPools') }} ({{ poolLibraries.length }})
-                      </span>
-                      <span class="text-body-small block truncate text-on-surface-variant">
-                        {{ t('domainUi.exploreAggregateRemoteHint') }}
-                      </span>
-                    </span>
-                    <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    v-for="(lib, libIdx) in poolLibraries"
-                    :key="`pool-${lib.id}`"
-                    type="button"
-                    class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 border-b px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
-                    :class="[
-                      libIdx === 0 && remoteProtocolSources.length === 0 && poolLibraries.length === 1
-                        ? 'rounded-t-corner-xl'
-                        : '',
-                      libIdx === poolLibraries.length - 1
-                        ? 'rounded-b-corner-xl border-transparent'
-                        : 'border-outline-variant/25',
-                    ]"
-                    @click="enterPoolLibrary(lib.id)"
-                  >
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
-                      <LuLibrary class="h-4.5 w-4.5" aria-hidden="true" />
-                    </span>
-                    <span class="min-w-0 flex-1">
-                      <span class="text-body-large block truncate text-on-surface">
-                        {{ lib.name }}
-                      </span>
-                      <span class="text-body-small block truncate text-on-surface-variant">
-                        {{ t('domainUi.explorePoolGroup') }} · {{ lib.item_count }}
-                      </span>
-                    </span>
-                    <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                  </button>
-                </template>
-              </div>
-            </section>
+            <ExploreRemoteHubSection
+              v-if="hasRemoteOrPoolSources"
+              ref="remoteHubRef"
+              v-model:reorder-mode="remoteReorderMode"
+              :remote-sources="remoteProtocolSources"
+              :pool-libraries="poolLibraries"
+              :remote-protocol="remoteProtocol"
+              :is-standalone-app="appClientStore.isStandaloneApp"
+              @enter-remote="enterRemoteSource"
+              @enter-pool="enterPoolLibrary"
+              @manage-remote="goManageRemote"
+            />
 
             <!-- Section 2: Installed Plugins List & Direct Settings -->
-            <section class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2 px-1">
-                <div class="min-w-0">
-                  <h2 class="text-label-large text-primary">
-                    {{ t('domainUi.explorePluginsSectionTitle') }}
-                    <span v-if="onlineSources.length > 0" class="tabular-nums opacity-75">
-                      ({{ enabledOnlineSources.length }}/{{ onlineSources.length }})
-                    </span>
-                  </h2>
-                  <p v-if="reorderMode" class="text-body-small mt-0.5 text-on-surface-variant">
-                    {{ t('domainUi.exploreReorderHint') }}
-                  </p>
-                </div>
-
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <MdButton
-                    v-if="reorderMode"
-                    variant="filled"
-                    size="sm"
-                    :icon="LuCheck"
-                    @click="exitReorderMode"
-                  >
-                    {{ t('common.done') }}
-                  </MdButton>
-
-                  <template v-else>
-                    <MdButton
-                      v-if="orderedOnlineSources.length > 1"
-                      variant="text"
-                      size="sm"
-                      :icon="LuArrowUpDown"
-                      @click="toggleReorderMode"
-                    >
-                      {{ t('domainUi.exploreReorderBtn') }}
-                    </MdButton>
-
-                    <input
-                      ref="fileInputRef"
-                      type="file"
-                      multiple
-                      accept=".js,.mjs,text/javascript"
-                      class="hidden"
-                      @change="handleImportFileChange"
-                    />
-                    <MdMenu placement="bottom-end" :min-width="180" :aria-label="t('onlineSources.toolbar.importJsonBtn')">
-                      <template #trigger="{ toggle, triggerAttrs }">
-                        <MdButton
-                          v-bind="triggerAttrs"
-                          variant="tonal"
-                          size="sm"
-                          :icon="LuPlus"
-                          @click="toggle"
-                        >
-                          {{ t('onlineSources.toolbar.importJsonBtn') }}
-                        </MdButton>
-                      </template>
-                      <MdMenuItem
-                        :icon="LuFileUp"
-                        :label="t('onlineSources.toolbar.importJsonFileOption')"
-                        @select="triggerImportFile"
-                      />
-                      <MdMenuItem
-                        :icon="LuCode2"
-                        :label="t('onlineSources.toolbar.pasteJsonOption')"
-                        @select="openImportBox('paste')"
-                      />
-                      <MdMenuItem
-                        :icon="LuLink"
-                        :label="t('onlineSources.toolbar.subscribeUrlOption')"
-                        @select="openImportBox('url')"
-                      />
-                    </MdMenu>
-                  </template>
-                </div>
-              </div>
-
-              <!-- Inline Import Box (Paste JS / Subscribe URL) -->
-              <div
-                v-if="showImportBox"
-                class="space-y-3 rounded-corner-xl bg-surface-container-low p-4"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-title-small text-on-surface">
-                    {{
-                      importMode === 'url'
-                        ? t('onlineSources.toolbar.subscribeUrlOption')
-                        : t('onlineSources.toolbar.pasteJsonOption')
-                    }}
-                  </span>
-                  <MdIconButton
-                    size="sm"
-                    variant="standard"
-                    :icon="LuX"
-                    :aria-label="t('common.close')"
-                    @click="showImportBox = false"
-                  />
-                </div>
-
-                <div
-                  v-if="importError"
-                  role="alert"
-                  class="text-body-small rounded-corner-md bg-error-container px-3 py-2 text-on-error-container"
-                >
-                  {{ importError }}
-                </div>
-
-                <MdTextField
-                  v-if="importMode === 'url'"
-                  v-model="subscriptionUrl"
-                  type="url"
-                  size="sm"
-                  :placeholder="t('onlineSources.toolbar.subscribeUrlPlaceholder')"
-                  @keydown.enter.prevent="handleImportSubmit"
-                />
-
-                <textarea
-                  v-else
-                  v-model="importScriptText"
-                  rows="5"
-                  class="md-input w-full resize-y font-mono text-xs"
-                  :placeholder="t('onlineSources.toolbar.pasteJsonPlaceholder')"
-                />
-
-                <div class="flex justify-end gap-2">
-                  <MdButton variant="text" size="sm" @click="showImportBox = false">
-                    {{ t('common.cancel') }}
-                  </MdButton>
-                  <MdButton
-                    variant="filled"
-                    size="sm"
-                    :disabled="importing"
-                    @click="handleImportSubmit"
-                  >
-                    {{ t('onlineSources.toolbar.confirmImportBtn') }}
-                  </MdButton>
-                </div>
-              </div>
-
-              <div
-                v-if="orderedOnlineSources.length > 0"
-                class="overflow-visible rounded-corner-xl bg-surface-container-low"
-              >
-                <!-- FIRST ITEM: All Plugins Aggregate Explore (hidden while sorting) -->
-                <button
-                  v-if="!reorderMode && enabledOnlineSources.length > 0"
-                  type="button"
-                  class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
-                  @click="enterOnlinePlugin(null)"
-                >
-                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
-                    <LuGlobe class="h-4.5 w-4.5" aria-hidden="true" />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="text-body-large block truncate text-on-surface">
-                      {{ t('onlineSearch.allSources', { count: enabledOnlineSources.length }) }}
-                    </span>
-                    <span class="text-body-small block truncate text-on-surface-variant">
-                      {{ t('domainUi.exploreAggregateSearchHint') }}
-                    </span>
-                  </span>
-                  <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                </button>
-
-                <!-- Individual Installed Plugins (Direct-DOM GPU sortable + manual FLIP for buttons) -->
-                <div ref="pluginListRef">
-                  <div
-                    v-for="(src, idx) in orderedOnlineSources"
-                    :key="`plugin-${src.id}`"
-                    :data-sortable-id="src.id"
-                    class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
-                    :class="[
-                      !src.enabled ? 'opacity-60' : '',
-                      idx === 0 && (reorderMode || enabledOnlineSources.length === 0)
-                        ? 'rounded-t-corner-xl'
-                        : '',
-                      idx === orderedOnlineSources.length - 1 ? 'rounded-b-corner-xl' : '',
-                      sortable.isDragging(src.id)
-                        ? 'rounded-corner-lg border-transparent bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
-                        : [
-                            'bg-surface-container-low transition-colors hover:bg-surface-container',
-                            idx < orderedOnlineSources.length - 1
-                              ? 'border-outline-variant/25'
-                              : 'border-transparent',
-                          ],
-                    ]"
-                      @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
-                      @touchmove.passive="pluginLongPress.onTouchMove($event)"
-                      @touchend="pluginLongPress.onTouchEnd()"
-                      @touchcancel="pluginLongPress.onTouchCancel()"
-                      @contextmenu="pluginLongPress.onContextMenu(src, $event)"
-                    >
-                      <!-- Reorder Mode: Touch & Pointer Drag Handle -->
-                      <div
-                        v-if="reorderMode"
-                        role="button"
-                        tabindex="0"
-                        :aria-label="t('domainUi.exploreDragHandleLabel')"
-                        :title="t('domainUi.exploreDragHandleLabel')"
-                        class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
-                        @pointerdown.prevent="sortable.startDrag(src, $event)"
-                      >
-                        <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
-                      </div>
-
-                      <!-- Normal Mode: Desktop Pointer Drag Grip -->
-                      <div
-                        v-else-if="canDragReorder"
-                        role="button"
-                        tabindex="-1"
-                        :aria-label="t('domainUi.exploreDragHandleLabel')"
-                        :title="t('domainUi.exploreDragHandleLabel')"
-                        class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
-                        @pointerdown.prevent="sortable.startDrag(src, $event)"
-                      >
-                        <LuGripVertical class="h-4 w-4" aria-hidden="true" />
-                      </div>
-
-                  <component
-                    :is="reorderMode ? 'div' : 'button'"
-                    :type="reorderMode ? undefined : 'button'"
-                    class="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left"
-                    :class="reorderMode ? 'select-none' : 'cursor-pointer'"
-                    @click="!reorderMode ? handlePluginRowClick(src, $event) : undefined"
-                  >
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
-                      <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
-                    </span>
-                    <span class="min-w-0 flex-1">
-                      <span class="flex items-center gap-1.5">
-                        <span class="text-body-large truncate text-on-surface">
-                          {{ src.name }}
-                        </span>
-                        <span
-                          v-if="!src.enabled"
-                          class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
-                        >
-                          {{ t('onlineSources.toolbar.disabledLabel') }}
-                        </span>
-                      </span>
-                      <span
-                        v-if="!reorderMode && parseSourceGroups(src.group_name).length > 0"
-                        class="mt-0.5 flex flex-wrap items-center gap-1"
-                      >
-                        <span
-                          v-for="grp in parseSourceGroups(src.group_name)"
-                          :key="grp"
-                          class="text-label-small rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
-                        >
-                          {{ grp }}
-                        </span>
-                      </span>
-                    </span>
-                  </component>
-
-                  <!-- Reorder Mode Trailing Up/Down Buttons -->
-                  <div v-if="reorderMode" class="flex shrink-0 items-center gap-0.5">
-                    <MdIconButton
-                      size="sm"
-                      variant="standard"
-                      :icon="LuArrowUp"
-                      :disabled="idx === 0"
-                      :aria-label="t('onlineSources.menu.moveUp')"
-                      :tooltip="t('onlineSources.menu.moveUp')"
-                      @click.stop="handleMoveSource(src, -1)"
-                    />
-                    <MdIconButton
-                      size="sm"
-                      variant="standard"
-                      :icon="LuArrowDown"
-                      :disabled="idx === orderedOnlineSources.length - 1"
-                      :aria-label="t('onlineSources.menu.moveDown')"
-                      :tooltip="t('onlineSources.menu.moveDown')"
-                      @click.stop="handleMoveSource(src, 1)"
-                    />
-                  </div>
-
-                  <!-- Normal Mode Trailing Settings & More Actions -->
-                  <div v-else class="flex shrink-0 items-center gap-0.5">
-                    <MdIconButton
-                      size="sm"
-                      variant="standard"
-                      :icon="LuSlidersHorizontal"
-                      :aria-label="t('onlineSources.menu.login')"
-                      :tooltip="t('onlineSources.menu.login')"
-                      @click.stop="openPluginQuickSettings(src)"
-                    />
-                    <MdIconButton
-                      size="sm"
-                      variant="standard"
-                      :icon="LuMoreVertical"
-                      :aria-label="t('common.moreActions')"
-                      :tooltip="t('common.moreActions')"
-                      @click.stop="actionSheetSource = src"
-                    />
-                  </div>
-                </div>
-                </div>
-              </div>
-
-              <MdEmptyState
-                v-else
-                compact
-                :icon="LuGlobe"
-                :title="t('domainUi.exploreNoPluginsTitle')"
-                :description="t('domainUi.exploreNoPluginsHint')"
-              >
-                <template #action>
-                  <div class="flex flex-wrap items-center justify-center gap-2">
-                    <MdButton
-                      v-if="hasStoreSupport"
-                      variant="filled"
-                      :icon="LuStore"
-                      @click="selectHubTab('store')"
-                    >
-                      {{ t('domainUi.exploreGoStoreBtn') }}
-                    </MdButton>
-                    <MdButton
-                      variant="tonal"
-                      :icon="LuPlus"
-                      @click="openImportBox('paste')"
-                    >
-                      {{ t('onlineSources.toolbar.importJsonBtn') }}
-                    </MdButton>
-                  </div>
-                </template>
-              </MdEmptyState>
-            </section>
+            <ExplorePluginHubSection
+              ref="pluginHubRef"
+              v-model:reorder-mode="reorderMode"
+              :sources="onlineSources"
+              :adapter="activeOnlineAdapter"
+              :busy-source-id="busySourceId"
+              :has-store-support="hasStoreSupport"
+              @update:sources="onlineSources = $event"
+              @reload-sources="loadSourcesForDomain(domain)"
+              @enter-plugin="enterOnlinePlugin"
+              @open-quick-settings="openPluginQuickSettings"
+              @open-more="actionSheetSource = $event"
+              @open-store="selectHubTab('store')"
+            />
           </template>
         </div>
 
@@ -1961,16 +1101,6 @@ onBeforeUnmount(() => {
           />
         </template>
       </template>
-
-      <!-- Remote Source Quick Actions (Move Up / Down / Top / Bottom / Manage) -->
-      <ActionBottomSheet
-        v-if="remoteActionSheetSource !== null"
-        :open="remoteActionSheetSource !== null"
-        :title="remoteActionSheetSource?.name || ''"
-        :subtitle="remoteActionSheetSource?.url || ''"
-        :items="remoteActionSheetItems"
-        @close="remoteActionSheetSource = null"
-      />
 
       <!-- Plugin Settings / Login / Edit / Debug / Quick Actions -->
       <ActionBottomSheet
