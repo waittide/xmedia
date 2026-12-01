@@ -321,9 +321,6 @@ watch(
           <SettingsDomainDataSourcesTab
             v-else-if="activeSection === 'remote'"
             :domain="domain"
-            mode="remote"
-            hide-domain-selector
-            @error="errorMsg = $event"
           />
 
           <!-- 3b. Open Protocols (Server mode; scoped to current domain) -->
