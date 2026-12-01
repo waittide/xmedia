@@ -44,6 +44,7 @@ const { t } = useI18n()
       :adapter="adapter"
       :active="open"
       compact-list
+      show-repo-editor
       @installed="emit('installed')"
     />
 

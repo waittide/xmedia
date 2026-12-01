@@ -8,12 +8,14 @@ import {
   LuChevronUp,
   LuDownload,
   LuGlobe,
-  LuLoader2,
   LuPlus,
   LuRefreshCw,
   LuSearch,
+  LuSettings2,
   LuTrash2,
 } from 'vue-icons-plus/lu'
+import { useRouter } from 'vue-router'
+import { MdSkeleton } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { parseSourceGroups } from './sourceGroups'
 import {
@@ -32,10 +34,12 @@ const props = withDefaults(
     adapter: OnlineSourceManagerAdapter<S>
     active?: boolean
     compactList?: boolean
+    showRepoEditor?: boolean
   }>(),
   {
     active: true,
     compactList: false,
+    showRepoEditor: false,
   },
 )
 
@@ -44,6 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const router = useRouter()
 const snackbar = useSnackbarStore()
 
 const loadingCatalog = ref(false)
@@ -234,6 +239,10 @@ async function handleUpdateAll(): Promise<void> {
   }
 }
 
+function goManageRepos(): void {
+  void router.push(`/${props.adapter.domain}/settings/sources`)
+}
+
 function toggleDomainScope(all: boolean): void {
   if (scopeAllDomains.value === all) return
   scopeAllDomains.value = all
@@ -265,8 +274,8 @@ defineExpose({
 
 <template>
   <div class="flex flex-col gap-3.5">
-    <!-- Subscribed Repositories Collapsible Card -->
-    <div class="rounded-corner-xl bg-surface-container-low px-4 py-3">
+    <!-- Subscribed Repositories Collapsible Card (inline editor only when showRepoEditor=true) -->
+    <div v-if="showRepoEditor" class="rounded-corner-xl bg-surface-container-low px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -290,7 +299,7 @@ defineExpose({
           class="md-btn md-btn-text md-state h-8 px-2.5 text-xs"
           @click="refreshCatalogOnly"
         >
-          <LuRefreshCw class="h-3.5 w-3.5" :class="loadingCatalog ? 'animate-spin' : ''" />
+          <LuRefreshCw class="h-3.5 w-3.5" />
           <span>{{ t('onlineSources.market.refreshCatalogBtn') }}</span>
         </button>
       </div>
@@ -335,7 +344,6 @@ defineExpose({
             class="md-btn md-btn-filled md-state h-9 px-3.5 text-xs"
             @click="handleSaveRepos"
           >
-            <LuLoader2 v-if="savingRepos" class="h-3.5 w-3.5 animate-spin" />
             <span>{{ t('onlineSources.market.saveReposBtn') }}</span>
           </button>
         </div>
@@ -384,14 +392,23 @@ defineExpose({
         </button>
 
         <button
+          v-if="!showRepoEditor"
+          type="button"
+          class="md-btn md-btn-text md-state h-8 px-2.5 text-xs"
+          @click="goManageRepos"
+        >
+          <LuSettings2 class="h-3.5 w-3.5" />
+          <span>{{ t('onlineSources.market.reposSectionTitle') }} ({{ repos.length }})</span>
+        </button>
+
+        <button
           v-if="updatablePlugins.length > 0"
           type="button"
           :disabled="updatingAll"
           class="md-btn md-btn-filled md-state h-8 px-3 text-xs"
           @click="handleUpdateAll"
         >
-          <LuLoader2 v-if="updatingAll" class="h-3.5 w-3.5 animate-spin" />
-          <LuDownload v-else class="h-3.5 w-3.5" />
+          <LuDownload class="h-3.5 w-3.5" />
           <span>
             {{ t('onlineSources.market.updateAllBtn', { count: updatablePlugins.length }) }}
           </span>
@@ -417,10 +434,9 @@ defineExpose({
     <!-- Catalog List -->
     <div
       v-if="loadingCatalog && catalogPlugins.length === 0"
-      class="flex items-center justify-center gap-2 py-12 text-sm text-on-surface-variant"
+      class="space-y-2"
     >
-      <LuLoader2 class="h-5 w-5 animate-spin text-primary" />
-      <span>{{ t('onlineSources.market.loadingCatalog') }}</span>
+      <MdSkeleton v-for="i in 5" :key="`cat-sk-${i}`" variant="rect" height="72px" />
     </div>
 
     <div
@@ -501,11 +517,7 @@ defineExpose({
             "
             @click="handleInstallSingle(entry)"
           >
-            <LuLoader2
-              v-if="installingKeys.has(pluginKey(entry))"
-              class="h-3.5 w-3.5 animate-spin"
-            />
-            <LuDownload v-else class="h-3.5 w-3.5" />
+            <LuDownload class="h-3.5 w-3.5" />
             <span>
               {{
                 entry.has_update

@@ -7,42 +7,69 @@ import {
   onMounted,
   ref,
   watch,
+  type Component,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
+  LuArrowDownToLine,
   LuArrowLeft,
+  LuArrowUpToLine,
   LuChevronRight,
   LuCloud,
+  LuCode2,
   LuDatabase,
+  LuDownload,
+  LuFileUp,
+  LuFlaskConical,
   LuGlobe,
+  LuKeyRound,
   LuLibrary,
+  LuLink,
+  LuMoreVertical,
+  LuPencil,
+  LuPlus,
+  LuPower,
   LuRefreshCw,
   LuSearch,
-  LuSettings2,
+  LuSlidersHorizontal,
   LuSparkles,
   LuStore,
+  LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
+import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
 import OnlineSourceStorePanel from '@/components/online-sources/OnlineSourceStorePanel.vue'
 import { parseSourceGroups } from '@/components/online-sources/sourceGroups'
-import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import {
+  extractApiError,
+  hasSourceAuthOrSettings,
+  isSafeHttpUrl,
+  type OnlineSourceSummaryDto,
+} from '@/components/online-sources/types'
+import {
+  ActionBottomSheet,
   MdButton,
   MdEmptyState,
   MdIconButton,
+  MdMenu,
+  MdMenuItem,
   MdSkeleton,
   MdTextField,
   PullRefreshIndicator,
+  type ActionSheetItem,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useLongPress } from '@/composables/useLongPress'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
+import { useDialogStore } from '@/stores/dialog'
 import { useDomainStore } from '@/stores/domain'
+import { useSnackbarStore } from '@/stores/snackbar'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainExploreView' })
@@ -72,11 +99,16 @@ const RemoteJellyfinSection = defineAsyncComponent(
 type ExploreScope = Exclude<SourceScope, 'local'>
 type ExploreHubTab = 'plugins' | 'store'
 
+const asyncEditSheetCache = new Map<MediaKind, Component>()
+const asyncDebugSheetCache = new Map<MediaKind, Component>()
+
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const domainStore = useDomainStore()
 const appClientStore = useAppClientStore()
+const dialogStore = useDialogStore()
+const snackbar = useSnackbarStore()
 const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const domain = computed<MediaKind>(() => {
@@ -92,6 +124,26 @@ const activeOnlineAdapter = computed(() =>
 const hasStoreSupport = computed(() =>
   Boolean(activeOnlineAdapter.value.fetchRepoCatalog && activeOnlineAdapter.value.installRepoPlugins),
 )
+
+const activeEditSheet = computed<Component>(() => {
+  const kind = domain.value
+  let cached = asyncEditSheetCache.get(kind)
+  if (!cached) {
+    cached = defineAsyncComponent(getDomainPlugin(kind).onlineSources.loadEditSheet)
+    asyncEditSheetCache.set(kind, cached)
+  }
+  return cached
+})
+
+const activeDebugSheet = computed<Component>(() => {
+  const kind = domain.value
+  let cached = asyncDebugSheetCache.get(kind)
+  if (!cached) {
+    cached = defineAsyncComponent(getDomainPlugin(kind).onlineSources.loadDebugSheet)
+    asyncDebugSheetCache.set(kind, cached)
+  }
+  return cached
+})
 
 function readQueryStr(key: string): string {
   const raw = route.query[key]
@@ -123,6 +175,21 @@ const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
 const hubRootRef = ref<HTMLElement | null>(null)
 const storePanelRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 
+// Plugin settings & management state (lives directly inside Explore -> Plugins)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const showImportBox = ref(false)
+const importMode = ref<'paste' | 'url'>('paste')
+const importScriptText = ref('')
+const subscriptionUrl = ref('')
+const importing = ref(false)
+const importError = ref('')
+const busySourceId = ref<string | null>(null)
+
+const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
+const editSheetSource = ref<OnlineSourceSummaryDto | null>(null)
+const debugSheetSource = ref<OnlineSourceSummaryDto | null>(null)
+const actionSheetSource = ref<OnlineSourceSummaryDto | null>(null)
+
 const poolRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineBookRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineComicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
@@ -135,6 +202,16 @@ let metaSeq = 0
 let syncingRoute = false
 
 const enabledOnlineSources = computed(() => onlineSources.value.filter((s) => s.enabled))
+const orderedOnlineSources = computed(() => {
+  const enabled = onlineSources.value.filter((s) => s.enabled)
+  const disabled = onlineSources.value.filter((s) => !s.enabled)
+  return [...enabled, ...disabled]
+})
+
+const activeOnlineSource = computed<OnlineSourceSummaryDto | null>(() => {
+  if (activeScope.value !== 'online' || !selectedOnlineSourceId.value) return null
+  return onlineSources.value.find((s) => s.id === selectedOnlineSourceId.value) ?? null
+})
 
 const remoteProtocol = computed(() => getDomainPlugin(domain.value).onlineSources.remoteProtocol)
 
@@ -196,10 +273,90 @@ const activeSourceLabel = computed(() => {
     return t('settings.navDomainRemote')
   }
   if (selectedOnlineSourceId.value) {
-    const src = enabledOnlineSources.value.find((s) => s.id === selectedOnlineSourceId.value)
+    const src = onlineSources.value.find((s) => s.id === selectedOnlineSourceId.value)
     if (src) return src.name
   }
   return t('onlineSearch.allSources', { count: enabledOnlineSources.value.length })
+})
+
+const pluginLongPress = useLongPress<OnlineSourceSummaryDto>(
+  (src) => {
+    actionSheetSource.value = src
+  },
+  {
+    disabled: () => busySourceId.value !== null,
+  },
+)
+
+const actionSheetItems = computed<ActionSheetItem[]>(() => {
+  const src = actionSheetSource.value
+  if (!src) return []
+  const items: ActionSheetItem[] = []
+  if (hasSourceAuthOrSettings(src)) {
+    items.push({
+      id: 'login',
+      label: t('onlineSources.menu.login'),
+      icon: LuKeyRound,
+      onSelect: () => {
+        loginModalSource.value = src
+      },
+    })
+  }
+  items.push(
+    {
+      id: 'toggle-enabled',
+      label: src.enabled
+        ? t('onlineSources.toolbar.disableBtn')
+        : t('onlineSources.toolbar.enableBtn'),
+      icon: LuPower,
+      onSelect: () => void handleToggleSourceEnabled(src, !src.enabled),
+    },
+    {
+      id: 'edit',
+      label: t('onlineSources.menu.edit'),
+      icon: LuPencil,
+      onSelect: () => {
+        editSheetSource.value = src
+      },
+    },
+    {
+      id: 'debug',
+      label: t('onlineSources.menu.debug'),
+      icon: LuFlaskConical,
+      onSelect: () => {
+        debugSheetSource.value = src
+      },
+    },
+    {
+      id: 'pin-top',
+      label: t('onlineSources.menu.pinTop'),
+      icon: LuArrowUpToLine,
+      dividerBefore: true,
+      onSelect: () => void handlePinSource(src, 'top'),
+    },
+    {
+      id: 'pin-bottom',
+      label: t('onlineSources.menu.pinBottom'),
+      icon: LuArrowDownToLine,
+      onSelect: () => void handlePinSource(src, 'bottom'),
+    },
+    {
+      id: 'export',
+      label: t('onlineSources.menu.exportJs'),
+      icon: LuDownload,
+      href: activeOnlineAdapter.value.exportSourceUrl(src.id),
+      download: `${src.name}.js`,
+    },
+    {
+      id: 'delete',
+      label: t('onlineSources.menu.delete'),
+      icon: LuTrash2,
+      destructive: true,
+      dividerBefore: true,
+      onSelect: () => void handleDeleteSource(src),
+    },
+  )
+  return items
 })
 
 function pushExploreQuery(query: LocationQueryRaw, replace = false): void {
@@ -223,7 +380,6 @@ function applyRouteQuery(): void {
   searchInput.value = rawQ
   committedQuery.value = rawQ
 
-  // Explicit deep link into a plugin, remote source, pool library, or search query
   if (rawScope === 'pool') {
     isDrilledIn.value = true
     activeScope.value = 'pool'
@@ -252,7 +408,6 @@ function applyRouteQuery(): void {
     return
   }
 
-  // Otherwise stay on the Explore Hub (50/50 Plugins & Store tabs)
   isDrilledIn.value = false
   activeHubTab.value = rawTab === 'store' && hasStoreSupport.value ? 'store' : 'plugins'
 }
@@ -295,7 +450,25 @@ function selectHubTab(tab: ExploreHubTab): void {
   if (activeHubTab.value === tab && !isDrilledIn.value) return
   activeHubTab.value = tab
   isDrilledIn.value = false
+  showImportBox.value = false
   pushExploreQuery(tab === 'store' ? { tab: 'store' } : {}, true)
+}
+
+function handlePluginRowClick(src: OnlineSourceSummaryDto, ev: MouseEvent): void {
+  if (pluginLongPress.consumeSuppressedClick(ev)) return
+  if (!src.enabled) {
+    actionSheetSource.value = src
+    return
+  }
+  enterOnlinePlugin(src.id)
+}
+
+function openPluginQuickSettings(src: OnlineSourceSummaryDto): void {
+  if (hasSourceAuthOrSettings(src)) {
+    loginModalSource.value = src
+  } else {
+    actionSheetSource.value = src
+  }
 }
 
 function enterOnlinePlugin(sourceId: string | null): void {
@@ -343,12 +516,195 @@ function backToHub(): void {
   pushExploreQuery({}, false)
 }
 
-function goManageSources(): void {
-  void router.push(`/${domain.value}/settings/sources`)
-}
-
 function goManageRemote(): void {
   void router.push(`/${domain.value}/settings/remote`)
+}
+
+// --- Plugin CRUD / Settings Handlers inside Explore -> Plugins ---
+function triggerImportFile(): void {
+  fileInputRef.value?.click()
+}
+
+function openImportBox(mode: 'paste' | 'url'): void {
+  importMode.value = mode
+  importError.value = ''
+  showImportBox.value = true
+}
+
+async function handleImportFileChange(ev: Event): Promise<void> {
+  const input = ev.target as HTMLInputElement
+  const files = input.files ? Array.from(input.files) : []
+  input.value = ''
+  if (files.length === 0) return
+  importing.value = true
+  importError.value = ''
+  try {
+    let importedTotal = 0
+    let updatedTotal = 0
+    for (const file of files) {
+      const content = await file.text()
+      const rep = await activeOnlineAdapter.value.importSources(content)
+      importedTotal += rep.imported_count
+      updatedTotal += rep.updated_count
+    }
+    snackbar.show(
+      t('onlineSources.manager.importSuccess', {
+        imported: importedTotal,
+        updated: updatedTotal,
+      }),
+    )
+    await loadSourcesForDomain(domain.value)
+  } catch (err) {
+    const msg = extractApiError(err)
+    importError.value = msg
+    snackbar.show({ message: msg, tone: 'error' })
+  } finally {
+    importing.value = false
+  }
+}
+
+async function handleImportSubmit(): Promise<void> {
+  if (importing.value) return
+  importError.value = ''
+  if (importMode.value === 'url') {
+    const url = subscriptionUrl.value.trim()
+    if (!url || !isSafeHttpUrl(url)) {
+      importError.value = t('onlineSources.market.invalidRepoUrl')
+      return
+    }
+    importing.value = true
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15_000)
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        headers: { Accept: 'text/javascript, text/plain, */*' },
+        signal: controller.signal,
+      })
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+      }
+      const trimmed = (await res.text()).trim()
+      if (!trimmed) {
+        throw new Error(t('onlineSources.edit.jsonEmptyError'))
+      }
+      const rep = await activeOnlineAdapter.value.importSources(trimmed)
+      snackbar.show(
+        t('onlineSources.manager.importSuccess', {
+          imported: rep.imported_count,
+          updated: rep.updated_count,
+        }),
+      )
+      subscriptionUrl.value = ''
+      showImportBox.value = false
+      await loadSourcesForDomain(domain.value)
+    } catch (err) {
+      importError.value = extractApiError(err)
+    } finally {
+      clearTimeout(timeoutId)
+      importing.value = false
+    }
+    return
+  }
+
+  const raw = importScriptText.value.trim()
+  if (!raw) return
+  importing.value = true
+  try {
+    const rep = await activeOnlineAdapter.value.importSources(raw)
+    snackbar.show(
+      t('onlineSources.manager.importSuccess', {
+        imported: rep.imported_count,
+        updated: rep.updated_count,
+      }),
+    )
+    importScriptText.value = ''
+    showImportBox.value = false
+    await loadSourcesForDomain(domain.value)
+  } catch (err) {
+    importError.value = extractApiError(err)
+  } finally {
+    importing.value = false
+  }
+}
+
+async function handleToggleSourceEnabled(
+  src: OnlineSourceSummaryDto,
+  enabled: boolean,
+): Promise<void> {
+  if (busySourceId.value) return
+  busySourceId.value = src.id
+  try {
+    const updated = await activeOnlineAdapter.value.updateSource(src.id, { enabled })
+    onlineSources.value = onlineSources.value.map((item) =>
+      item.id === updated.id ? updated : item,
+    )
+    if (!enabled && isDrilledIn.value && selectedOnlineSourceId.value === src.id) {
+      backToHub()
+    }
+  } catch (err) {
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    busySourceId.value = null
+  }
+}
+
+async function handlePinSource(
+  src: OnlineSourceSummaryDto,
+  position: 'top' | 'bottom',
+): Promise<void> {
+  if (busySourceId.value) return
+  const list = [...onlineSources.value]
+  const rest = list.filter((s) => s.id !== src.id)
+  const reordered = position === 'top' ? [src, ...rest] : [...rest, src]
+  busySourceId.value = src.id
+  try {
+    await activeOnlineAdapter.value.reorderSources(reordered.map((s) => s.id))
+    onlineSources.value = reordered
+  } catch (err) {
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    busySourceId.value = null
+  }
+}
+
+async function handleDeleteSource(src: OnlineSourceSummaryDto): Promise<void> {
+  const confirmed = await dialogStore.confirm({
+    title: t('onlineSources.menu.delete'),
+    message: t('onlineSources.manager.deleteConfirm', { name: src.name }),
+    confirmText: t('onlineSources.menu.delete'),
+    danger: true,
+  })
+  if (!confirmed) return
+  busySourceId.value = src.id
+  try {
+    await activeOnlineAdapter.value.deleteSource(src.id)
+    onlineSources.value = onlineSources.value.filter((s) => s.id !== src.id)
+    if (isDrilledIn.value && selectedOnlineSourceId.value === src.id) {
+      backToHub()
+    }
+    snackbar.show(t('common.deleted'))
+  } catch (err) {
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  } finally {
+    busySourceId.value = null
+  }
+}
+
+function handleSourceUpdated(updated: OnlineSourceSummaryDto): void {
+  onlineSources.value = onlineSources.value.map((s) => (s.id === updated.id ? updated : s))
+  if (loginModalSource.value?.id === updated.id) {
+    loginModalSource.value = updated
+  }
+}
+
+function handleSavedAndDebug(src: OnlineSourceSummaryDto): void {
+  editSheetSource.value = null
+  debugSheetSource.value = src
+  void loadSourcesForDomain(domain.value)
 }
 
 function openSearch(): void {
@@ -460,6 +816,7 @@ watch(
     selectedRemoteSourceId.value = null
     selectedPoolLibraryId.value = null
     searchOpen.value = false
+    showImportBox.value = false
     applyRouteQuery()
     void loadSourcesForDomain(nextDomain)
   },
@@ -497,7 +854,7 @@ onMounted(() => {
         :refreshing="manualRefreshing"
       />
 
-      <!-- TopAppBar Actions -->
+      <!-- TopAppBar Actions (no spinning loading animation) -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
         <MdIconButton
           v-if="supportsTopSearch"
@@ -513,7 +870,7 @@ onMounted(() => {
           variant="standard"
           size="sm"
           :icon="LuRefreshCw"
-          :loading="manualRefreshing"
+          :disabled="manualRefreshing"
           :aria-label="t('common.refresh')"
           :tooltip="t('common.refresh')"
           @click="handleRefresh"
@@ -564,10 +921,10 @@ onMounted(() => {
           </button>
         </div>
 
-        <!-- TAB 1: PLUGINS (Remote Sources + Shared Pools on top, Installed Plugins below) -->
+        <!-- TAB 1: PLUGINS (Remote Sources on top when present; All Plugins first in plugins list) -->
         <div v-if="activeHubTab === 'plugins'" class="space-y-5">
           <!-- Loading Skeleton -->
-          <div v-if="showHubSkeleton && enabledOnlineSources.length === 0 && !hasRemoteOrPoolSources" class="space-y-2.5">
+          <div v-if="showHubSkeleton && onlineSources.length === 0 && !hasRemoteOrPoolSources" class="space-y-2.5">
             <MdSkeleton v-for="i in 4" :key="`hub-sk-${i}`" variant="rect" height="52px" />
           </div>
 
@@ -635,63 +992,125 @@ onMounted(() => {
               </div>
             </section>
 
-            <!-- Section 2: Installed Plugins List -->
-            <section class="space-y-2">
+            <!-- Section 2: Installed Plugins List & Direct Settings -->
+            <section class="space-y-2.5">
               <div class="flex items-center justify-between gap-2 px-1">
                 <h2 class="text-label-large text-primary">
                   {{ t('domainUi.explorePluginsSectionTitle') }}
-                  <span v-if="enabledOnlineSources.length > 0" class="tabular-nums opacity-75">
-                    ({{ enabledOnlineSources.length }})
+                  <span v-if="onlineSources.length > 0" class="tabular-nums opacity-75">
+                    ({{ enabledOnlineSources.length }}/{{ onlineSources.length }})
                   </span>
                 </h2>
-                <button
-                  type="button"
-                  class="text-label-medium inline-flex cursor-pointer items-center gap-1 text-on-surface-variant transition-colors hover:text-primary"
-                  @click="goManageSources"
+
+                <div class="flex items-center gap-1.5">
+                  <input
+                    ref="fileInputRef"
+                    type="file"
+                    multiple
+                    accept=".js,.mjs,text/javascript"
+                    class="hidden"
+                    @change="handleImportFileChange"
+                  />
+                  <MdMenu placement="bottom-end" :min-width="180" :aria-label="t('onlineSources.toolbar.importJsonBtn')">
+                    <template #trigger="{ toggle, triggerAttrs }">
+                      <MdButton
+                        v-bind="triggerAttrs"
+                        variant="tonal"
+                        size="sm"
+                        :icon="LuPlus"
+                        @click="toggle"
+                      >
+                        {{ t('onlineSources.toolbar.importJsonBtn') }}
+                      </MdButton>
+                    </template>
+                    <MdMenuItem
+                      :icon="LuFileUp"
+                      :label="t('onlineSources.toolbar.importJsonFileOption')"
+                      @select="triggerImportFile"
+                    />
+                    <MdMenuItem
+                      :icon="LuCode2"
+                      :label="t('onlineSources.toolbar.pasteJsonOption')"
+                      @select="openImportBox('paste')"
+                    />
+                    <MdMenuItem
+                      :icon="LuLink"
+                      :label="t('onlineSources.toolbar.subscribeUrlOption')"
+                      @select="openImportBox('url')"
+                    />
+                  </MdMenu>
+                </div>
+              </div>
+
+              <!-- Inline Import Box (Paste JS / Subscribe URL) -->
+              <div
+                v-if="showImportBox"
+                class="space-y-3 rounded-corner-xl bg-surface-container-low p-4"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-title-small text-on-surface">
+                    {{
+                      importMode === 'url'
+                        ? t('onlineSources.toolbar.subscribeUrlOption')
+                        : t('onlineSources.toolbar.pasteJsonOption')
+                    }}
+                  </span>
+                  <MdIconButton
+                    size="sm"
+                    variant="standard"
+                    :icon="LuX"
+                    :aria-label="t('common.close')"
+                    @click="showImportBox = false"
+                  />
+                </div>
+
+                <div
+                  v-if="importError"
+                  role="alert"
+                  class="text-body-small rounded-corner-md bg-error-container px-3 py-2 text-on-error-container"
                 >
-                  <LuSettings2 class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{{ t('domainUi.manageSourcesEntry') }}</span>
-                </button>
+                  {{ importError }}
+                </div>
+
+                <MdTextField
+                  v-if="importMode === 'url'"
+                  v-model="subscriptionUrl"
+                  type="url"
+                  size="sm"
+                  :placeholder="t('onlineSources.toolbar.subscribeUrlPlaceholder')"
+                  @keydown.enter.prevent="handleImportSubmit"
+                />
+
+                <textarea
+                  v-else
+                  v-model="importScriptText"
+                  rows="5"
+                  class="md-input w-full resize-y font-mono text-xs"
+                  :placeholder="t('onlineSources.toolbar.pasteJsonPlaceholder')"
+                />
+
+                <div class="flex justify-end gap-2">
+                  <MdButton variant="text" size="sm" @click="showImportBox = false">
+                    {{ t('common.cancel') }}
+                  </MdButton>
+                  <MdButton
+                    variant="filled"
+                    size="sm"
+                    :disabled="importing"
+                    @click="handleImportSubmit"
+                  >
+                    {{ t('onlineSources.toolbar.confirmImportBtn') }}
+                  </MdButton>
+                </div>
               </div>
 
               <div
-                v-if="enabledOnlineSources.length > 0"
+                v-if="orderedOnlineSources.length > 0"
                 class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
               >
-                <!-- Individual Plugins -->
+                <!-- FIRST ITEM: All Plugins Aggregate Explore -->
                 <button
-                  v-for="src in enabledOnlineSources"
-                  :key="`plugin-${src.id}`"
-                  type="button"
-                  class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
-                  @click="enterOnlinePlugin(src.id)"
-                >
-                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
-                    <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="text-body-large block truncate text-on-surface">
-                      {{ src.name }}
-                    </span>
-                    <span
-                      v-if="parseSourceGroups(src.group_name).length > 0"
-                      class="mt-0.5 flex flex-wrap items-center gap-1"
-                    >
-                      <span
-                        v-for="grp in parseSourceGroups(src.group_name)"
-                        :key="grp"
-                        class="text-label-small rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
-                      >
-                        {{ grp }}
-                      </span>
-                    </span>
-                  </span>
-                  <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                </button>
-
-                <!-- Aggregate Multi-Plugin Search Entry -->
-                <button
-                  v-if="enabledOnlineSources.length > 1"
+                  v-if="enabledOnlineSources.length > 0"
                   type="button"
                   class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
                   @click="enterOnlinePlugin(null)"
@@ -709,6 +1128,73 @@ onMounted(() => {
                   </span>
                   <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
                 </button>
+
+                <!-- Individual Installed Plugins (Click to Browse; Settings & More Actions inline) -->
+                <div
+                  v-for="src in orderedOnlineSources"
+                  :key="`plugin-${src.id}`"
+                  class="flex min-h-13 items-center gap-2 px-4 py-2 transition-colors hover:bg-surface-container"
+                  :class="!src.enabled ? 'opacity-60' : ''"
+                  @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
+                  @touchmove.passive="pluginLongPress.onTouchMove($event)"
+                  @touchend="pluginLongPress.onTouchEnd()"
+                  @touchcancel="pluginLongPress.onTouchCancel()"
+                  @contextmenu="pluginLongPress.onContextMenu(src, $event)"
+                >
+                  <button
+                    type="button"
+                    class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-0.5 text-left"
+                    @click="handlePluginRowClick(src, $event)"
+                  >
+                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+                      <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center gap-1.5">
+                        <span class="text-body-large truncate text-on-surface">
+                          {{ src.name }}
+                        </span>
+                        <span
+                          v-if="!src.enabled"
+                          class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                        >
+                          {{ t('onlineSources.toolbar.disabledLabel') }}
+                        </span>
+                      </span>
+                      <span
+                        v-if="parseSourceGroups(src.group_name).length > 0"
+                        class="mt-0.5 flex flex-wrap items-center gap-1"
+                      >
+                        <span
+                          v-for="grp in parseSourceGroups(src.group_name)"
+                          :key="grp"
+                          class="text-label-small rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                        >
+                          {{ grp }}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <div class="flex shrink-0 items-center gap-0.5">
+                    <MdIconButton
+                      size="sm"
+                      variant="standard"
+                      :icon="LuSlidersHorizontal"
+                      :aria-label="t('onlineSources.menu.login')"
+                      :tooltip="t('onlineSources.menu.login')"
+                      @click.stop="openPluginQuickSettings(src)"
+                    />
+                    <MdIconButton
+                      size="sm"
+                      variant="standard"
+                      :icon="LuMoreVertical"
+                      :aria-label="t('common.moreActions')"
+                      :tooltip="t('common.moreActions')"
+                      @click.stop="actionSheetSource = src"
+                    />
+                  </div>
+                </div>
               </div>
 
               <MdEmptyState
@@ -730,10 +1216,10 @@ onMounted(() => {
                     </MdButton>
                     <MdButton
                       variant="tonal"
-                      :icon="LuSettings2"
-                      @click="goManageSources"
+                      :icon="LuPlus"
+                      @click="openImportBox('paste')"
                     >
-                      {{ t('domainUi.manageSourcesEntry') }}
+                      {{ t('onlineSources.toolbar.importJsonBtn') }}
                     </MdButton>
                   </div>
                 </template>
@@ -757,7 +1243,7 @@ onMounted(() => {
       <!-- MODE B: DEDICATED PLUGIN / REMOTE / POOL EXPLORE DISPLAY PAGE   -->
       <!-- =============================================================== -->
       <template v-else>
-        <!-- Dedicated Subpage Header Bar with Back to Hub + Search -->
+        <!-- Dedicated Subpage Header Bar with Back to Hub + Plugin Settings + Search -->
         <div class="flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2.5">
             <div class="flex min-w-0 flex-1 items-center gap-1.5">
@@ -777,6 +1263,24 @@ onMounted(() => {
               <h2 class="text-title-medium min-w-0 truncate text-on-surface">
                 {{ activeSourceLabel }}
               </h2>
+              <MdIconButton
+                v-if="activeOnlineSource"
+                size="sm"
+                variant="standard"
+                :icon="LuSlidersHorizontal"
+                :aria-label="t('onlineSources.menu.login')"
+                :tooltip="t('onlineSources.menu.login')"
+                @click="openPluginQuickSettings(activeOnlineSource)"
+              />
+              <MdIconButton
+                v-if="activeOnlineSource"
+                size="sm"
+                variant="standard"
+                :icon="LuMoreVertical"
+                :aria-label="t('common.moreActions')"
+                :tooltip="t('common.moreActions')"
+                @click="actionSheetSource = activeOnlineSource"
+              />
             </div>
 
             <!-- Desktop (>=600px) Inline Search Capsule -->
@@ -918,6 +1422,44 @@ onMounted(() => {
           />
         </template>
       </template>
+
+      <!-- Plugin Settings / Login / Edit / Debug / Quick Actions -->
+      <ActionBottomSheet
+        v-if="actionSheetSource !== null"
+        :open="actionSheetSource !== null"
+        :title="actionSheetSource?.name || ''"
+        :subtitle="actionSheetSource?.group_name || domainLabel"
+        :items="actionSheetItems"
+        @close="actionSheetSource = null"
+      />
+
+      <OnlineSourceLoginModal
+        :open="loginModalSource !== null"
+        :domain-label="domainLabel"
+        :source="loginModalSource"
+        :run-plugin-auth="activeOnlineAdapter.runPluginAuth"
+        :update-plugin-settings="activeOnlineAdapter.updatePluginSettings"
+        :build-proxy-image-url="activeOnlineAdapter.buildProxyImageUrl"
+        @close="loginModalSource = null"
+        @updated="handleSourceUpdated"
+      />
+
+      <component
+        :is="activeEditSheet"
+        :open="editSheetSource !== null"
+        :source="editSheetSource"
+        @close="editSheetSource = null"
+        @saved="loadSourcesForDomain(domain)"
+        @saved-and-debug="handleSavedAndDebug"
+      />
+
+      <component
+        :is="activeDebugSheet"
+        :open="debugSheetSource !== null"
+        :source="debugSheetSource"
+        @close="debugSheetSource = null"
+        @tested="loadSourcesForDomain(domain)"
+      />
     </div>
   </div>
 </template>

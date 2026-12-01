@@ -14,6 +14,7 @@ import {
 } from 'vue-icons-plus/lu'
 import DomainAppearancePanel from '@/components/settings/DomainAppearancePanel.vue'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
+import SettingsPluginReposTab from '@/components/settings/SettingsPluginReposTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
 import { readSingleQuery } from '@/components/settings/sections'
 import BookCacheSettingsPanel from '@/domains/book/components/BookCacheSettingsPanel.vue'
@@ -295,12 +296,10 @@ watch(
             embedded
           />
 
-          <!-- 2. Online Plugins -->
-          <SettingsDomainDataSourcesTab
+          <!-- 2. Plugin Store Repositories Management -->
+          <SettingsPluginReposTab
             v-else-if="activeSection === 'sources'"
             :domain="domain"
-            mode="online"
-            hide-domain-selector
             @error="errorMsg = $event"
           />
 
