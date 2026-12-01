@@ -2,18 +2,31 @@
 import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  LuArrowDownToLine,
+  LuArrowUpToLine,
   LuBan,
   LuCheckCircle2,
+  LuDownload,
+  LuFlaskConical,
   LuFolder,
+  LuKeyRound,
   LuLoader2,
+  LuPencil,
+  LuPower,
+  LuSearch,
   LuTrash2,
 } from 'vue-icons-plus/lu'
+import { ActionBottomSheet, type ActionSheetItem } from '@/components/ui'
 import OnlineSourceCard from './OnlineSourceCard.vue'
 import OnlineSourceLoginModal from './OnlineSourceLoginModal.vue'
 import OnlineSourceOverflowMenu from './OnlineSourceOverflowMenu.vue'
 import OnlineSourceRepoModal from './OnlineSourceRepoModal.vue'
 import OnlineSourceToolbar from './OnlineSourceToolbar.vue'
-import type { OnlineSourceManagerAdapter, OnlineSourceSummaryDto } from './types'
+import {
+  hasSourceAuthOrSettings,
+  type OnlineSourceManagerAdapter,
+  type OnlineSourceSummaryDto,
+} from './types'
 import { useOnlineSourceManager } from './useOnlineSourceManager'
 
 const props = defineProps<{
@@ -97,9 +110,83 @@ const menuExportUrl = computed(() =>
 )
 
 const repoModalOpen = ref(false)
+const actionSheetSource = ref<S | null>(null)
 const hasRepoMarket = computed(() =>
   Boolean(props.adapter.fetchRepoCatalog && props.adapter.installRepoPlugins),
 )
+
+const actionSheetItems = computed<ActionSheetItem[]>(() => {
+  const src = actionSheetSource.value
+  if (!src) return []
+  const items: ActionSheetItem[] = [
+    {
+      id: 'toggle-enabled',
+      label: src.enabled
+        ? t('onlineSources.toolbar.disableBtn')
+        : t('onlineSources.toolbar.enableBtn'),
+      icon: LuPower,
+      onSelect: () => handleToggleEnabled(src, !src.enabled),
+    },
+    {
+      id: 'pin-top',
+      label: t('onlineSources.menu.pinTop'),
+      icon: LuArrowUpToLine,
+      onSelect: () => handlePinSource(src, 'top'),
+    },
+    {
+      id: 'pin-bottom',
+      label: t('onlineSources.menu.pinBottom'),
+      icon: LuArrowDownToLine,
+      onSelect: () => handlePinSource(src, 'bottom'),
+    },
+  ]
+  if (hasSourceAuthOrSettings(src)) {
+    items.push({
+      id: 'login',
+      label: t('onlineSources.menu.login'),
+      icon: LuKeyRound,
+      onSelect: () => handleOpenLogin(src),
+    })
+  }
+  items.push(
+    {
+      id: 'edit',
+      label: t('onlineSources.menu.edit'),
+      icon: LuPencil,
+      onSelect: () => {
+        editSheetSource.value = src
+      },
+    },
+    {
+      id: 'search',
+      label: t('onlineSources.menu.search'),
+      icon: LuSearch,
+      onSelect: () => handleSearchWithSource(src),
+    },
+    {
+      id: 'debug',
+      label: t('onlineSources.menu.debug'),
+      icon: LuFlaskConical,
+      onSelect: () => handleOpenDebug(src),
+    },
+    {
+      id: 'export',
+      label: t('onlineSources.menu.exportJs'),
+      icon: LuDownload,
+      href: props.adapter.exportSourceUrl(src.id),
+      download: `${src.name}.js`,
+    },
+    {
+      id: 'delete',
+      label: t('onlineSources.menu.delete'),
+      icon: LuTrash2,
+      destructive: true,
+      dividerBefore: true,
+      onSelect: () => handleDeleteSource(src),
+    },
+  )
+  return items
+})
 
 function closeEditSheet(): void {
   editSheetSource.value = null
@@ -205,6 +292,7 @@ function closeDebugSheet(): void {
         @toggle-select="toggleSelectItem(src.id, $event)"
         @toggle-enabled="handleToggleEnabled(src, $event)"
         @toggle-menu="toggleSourceMenu(src, $event)"
+        @open-actions="actionSheetSource = src"
         @drag-start="handleDragStart(src, $event)"
         @drag-over="handleDragOver(src, $event)"
         @drag-leave="handleDragLeave(src, $event)"
@@ -278,6 +366,14 @@ function closeDebugSheet(): void {
       @search="handleSearchWithSource"
       @debug="handleOpenDebug"
       @delete="handleDeleteSource"
+    />
+
+    <ActionBottomSheet
+      :open="actionSheetSource !== null"
+      :title="actionSheetSource?.name || ''"
+      :subtitle="actionSheetSource?.group_name || domainLabel"
+      :items="actionSheetItems"
+      @close="actionSheetSource = null"
     />
 
     <OnlineSourceLoginModal

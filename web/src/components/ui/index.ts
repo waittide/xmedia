@@ -31,6 +31,12 @@ export { default as MdMenuItem } from './MdMenuItem.vue'
 export { default as MdSheet } from './MdSheet.vue'
 export type { MdSheetSize } from './MdSheet.vue'
 
+export { default as ActionBottomSheet } from './ActionBottomSheet.vue'
+export type { ActionSheetItem } from './ActionBottomSheet.vue'
+
+export { default as ImageLightbox } from './ImageLightbox.vue'
+export { default as PullRefreshIndicator } from './PullRefreshIndicator.vue'
+
 export { default as MdSearchView } from './MdSearchView.vue'
 
 export { default as MdDialog } from './MdDialog.vue'

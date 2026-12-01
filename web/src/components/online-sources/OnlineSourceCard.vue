@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { LuGripVertical, LuMoreVertical } from 'vue-icons-plus/lu'
+import { useLongPress } from '@/composables/useLongPress'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import MdSwitch from '@/components/ui/MdSwitch.vue'
 import type { OnlineSourceSummaryDto } from './types'
 
-defineProps<{
+const props = defineProps<{
   domainLabel: string
   source: OnlineSourceSummaryDto
   totalCount: number
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   'toggle-select': [shiftKey: boolean]
   'toggle-enabled': [enabled: boolean]
   'toggle-menu': [ev: MouseEvent]
+  'open-actions': []
   'drag-start': [ev: DragEvent]
   'drag-over': [ev: DragEvent]
   'drag-leave': [ev: DragEvent]
@@ -30,6 +32,22 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const longPress = useLongPress(
+  () => {
+    emit('open-actions')
+  },
+  {
+    disabled: () => props.selectionMode || props.busy,
+  },
+)
+
+function handleCardClick(ev: MouseEvent): void {
+  if (longPress.consumeSuppressedClick(ev)) return
+  if (props.selectionMode) {
+    emit('toggle-select', ev.shiftKey)
+  }
+}
 </script>
 
 <template>
@@ -45,7 +63,12 @@ const { t } = useI18n()
       !source.enabled && !selected ? 'opacity-60' : '',
       dragging ? 'opacity-40 bg-surface-container-high' : '',
     ]"
-    @click="selectionMode ? emit('toggle-select', $event.shiftKey) : undefined"
+    @click="handleCardClick"
+    @touchstart.passive="longPress.onTouchStart(undefined, $event)"
+    @touchmove.passive="longPress.onTouchMove($event)"
+    @touchend="longPress.onTouchEnd()"
+    @touchcancel="longPress.onTouchCancel()"
+    @contextmenu="longPress.onContextMenu(undefined, $event)"
     @dragstart="emit('drag-start', $event)"
     @dragover="emit('drag-over', $event)"
     @dragleave="emit('drag-leave', $event)"

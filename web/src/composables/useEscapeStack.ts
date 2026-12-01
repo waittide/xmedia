@@ -1,25 +1,40 @@
 import { onBeforeUnmount, watch, type WatchSource } from 'vue'
+import {
+  pushNavigationOverlayLayer,
+  setNavigationOverlayPopHandler,
+} from './useNavigationStack'
 
 interface EscapeEntry {
   id: symbol
   handler: () => boolean | void
+  releaseHistory: () => void
 }
 
 const stack: EscapeEntry[] = []
 let listenerAttached = false
 
-function handleWindowKeydown(ev: KeyboardEvent): void {
-  if (ev.key !== 'Escape' || ev.defaultPrevented || stack.length === 0) return
-
+function popTopEscapeLayer(): boolean {
   for (let i = stack.length - 1; i >= 0; i -= 1) {
     const entry = stack[i]
     if (!entry) continue
     const handled = entry.handler()
     if (handled !== false) {
-      ev.preventDefault()
-      ev.stopImmediatePropagation()
-      return
+      return true
     }
+  }
+  return false
+}
+
+setNavigationOverlayPopHandler(() => {
+  popTopEscapeLayer()
+})
+
+function handleWindowKeydown(ev: KeyboardEvent): void {
+  if (ev.key !== 'Escape' || ev.defaultPrevented || stack.length === 0) return
+
+  if (popTopEscapeLayer()) {
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
   }
 }
 
@@ -38,11 +53,15 @@ function maybeDetachListener(): void {
 function pushEscapeHandler(handler: () => boolean | void): () => void {
   ensureListener()
   const id = Symbol('escape-layer')
-  stack.push({ id, handler })
+  const releaseHistory = pushNavigationOverlayLayer()
+  stack.push({ id, handler, releaseHistory })
   return () => {
     const idx = stack.findIndex((item) => item.id === id)
     if (idx !== -1) {
-      stack.splice(idx, 1)
+      const [removed] = stack.splice(idx, 1)
+      removed?.releaseHistory()
+    } else {
+      releaseHistory()
     }
     maybeDetachListener()
   }

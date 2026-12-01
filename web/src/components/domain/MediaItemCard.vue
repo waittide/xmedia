@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
+import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
   LuAlertTriangle,
+  LuCopy,
+  LuExternalLink,
   LuMoreVertical,
+  LuPlay,
 } from 'vue-icons-plus/lu'
-import { MdIconButton, MdLinearProgress, MdMenu, MediaCoverImage } from '@/components/ui'
+import {
+  ActionBottomSheet,
+  MdIconButton,
+  MdLinearProgress,
+  MdMenu,
+  MediaCoverImage,
+  type ActionSheetItem,
+} from '@/components/ui'
+import { useLongPress } from '@/composables/useLongPress'
+import { useSnackbarStore } from '@/stores/snackbar'
 import { isAvailabilityBlocked, type MediaItemVM } from '@/sources'
 import {
   aspectClassFor,
@@ -53,6 +65,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const router = useRouter()
+const snackbarStore = useSnackbarStore()
+const contextSheetOpen = ref(false)
 
 const isBlocked = computed(
   () => Boolean(props.item.badge?.blocked) || isAvailabilityBlocked(props.item.badge?.availability),
@@ -116,7 +131,71 @@ const sourceBadgeText = computed(() => {
 
 const moreAriaLabel = computed(() => t('common.moreActions'))
 
-function onPrimaryClick(): void {
+const longPress = useLongPress(
+  () => {
+    contextSheetOpen.value = true
+  },
+  {
+    disabled: () => props.disabled,
+  },
+)
+
+const contextSheetItems = computed<ActionSheetItem[]>(() => {
+  const items: ActionSheetItem[] = []
+  if (props.item.to) {
+    items.push({
+      id: 'open-detail',
+      label: t('common.viewDetails'),
+      icon: LuExternalLink,
+      onSelect: () => {
+        if (props.asButton) {
+          emit('select', props.item)
+        } else if (props.item.to) {
+          void router.push(props.item.to)
+        }
+      },
+    })
+  } else {
+    items.push({
+      id: 'select-item',
+      label: t('common.open'),
+      icon: LuExternalLink,
+      onSelect: () => emit('select', props.item),
+    })
+  }
+  if (props.item.playTo && !isBlocked.value) {
+    items.push({
+      id: 'open-play',
+      label:
+        props.item.ref.domain === 'book' || props.item.ref.domain === 'comic'
+          ? t('common.startReading')
+          : t('common.playNow'),
+      icon: LuPlay,
+      onSelect: () => {
+        if (props.item.playTo) {
+          void router.push(props.item.playTo)
+        }
+      },
+    })
+  }
+  items.push({
+    id: 'copy-title',
+    label: t('common.copyTitle'),
+    icon: LuCopy,
+    dividerBefore: true,
+    onSelect: () => {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(props.item.title).then(() => {
+          snackbarStore.show(t('common.copied'))
+        })
+      }
+    },
+  })
+  return items
+})
+
+function onPrimaryClick(ev: MouseEvent): void {
+  if (longPress.consumeSuppressedClick(ev)) return
   if (props.disabled) return
   emit('select', props.item)
 }
@@ -128,6 +207,11 @@ function onPrimaryClick(): void {
     v-if="layout === 'horizontal'"
     class="md-state group relative flex items-center gap-3 rounded-corner-md bg-surface-container-highest p-2.5 text-on-surface"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
+    @touchstart.passive="longPress.onTouchStart(undefined, $event)"
+    @touchmove.passive="longPress.onTouchMove($event)"
+    @touchend="longPress.onTouchEnd()"
+    @touchcancel="longPress.onTouchCancel()"
+    @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
     <div class="relative shrink-0 overflow-hidden rounded-corner-sm" :class="horizontalCoverClass">
       <MediaCoverImage
@@ -217,6 +301,11 @@ function onPrimaryClick(): void {
     v-else
     class="group relative flex flex-col text-on-surface"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
+    @touchstart.passive="longPress.onTouchStart(undefined, $event)"
+    @touchmove.passive="longPress.onTouchMove($event)"
+    @touchend="longPress.onTouchEnd()"
+    @touchcancel="longPress.onTouchCancel()"
+    @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
     <div
       class="relative overflow-hidden rounded-corner-md ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
@@ -327,4 +416,13 @@ function onPrimaryClick(): void {
       </div>
     </div>
   </article>
+
+  <ActionBottomSheet
+    v-if="contextSheetOpen"
+    :open="contextSheetOpen"
+    :title="item.title"
+    :subtitle="item.subtitle || sourceBadgeText"
+    :items="contextSheetItems"
+    @close="contextSheetOpen = false"
+  />
 </template>

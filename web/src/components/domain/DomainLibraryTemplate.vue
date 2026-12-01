@@ -21,7 +21,9 @@ import {
   MdSheet,
   MdSkeleton,
   MdTextField,
+  PullRefreshIndicator,
 } from '@/components/ui'
+import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { useSourceFilter, type SourceScope } from '@/sources'
@@ -219,9 +221,19 @@ const hasActionsMenu = computed(
 
 const skeletonGridClass = computed(() => mediaGridClassFor(resolvedAspect.value))
 
+const rootRef = ref<HTMLElement | null>(null)
 const showSkeleton = useDelayedLoading(() => props.loading)
 const searchOpen = ref(false)
 const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+
+const ptrEnabled = computed(() => props.showRefresh && resolvedScope.value !== 'online')
+const ptrRefreshing = computed(() => props.refreshing)
+const ptr = usePullToRefresh(
+  rootRef,
+  ptrRefreshing,
+  () => emit('refresh'),
+  { enabled: ptrEnabled },
+)
 const isSearchExpanded = computed(
   () => searchOpen.value || props.searchQuery.trim().length > 0,
 )
@@ -285,7 +297,22 @@ defineExpose({
 </script>
 
 <template>
-  <div class="mx-auto w-full space-y-3 sm:space-y-3.5" :class="maxWidthClass">
+  <div
+    ref="rootRef"
+    class="mx-auto w-full space-y-3 sm:space-y-3.5"
+    :class="maxWidthClass"
+    @touchstart.passive="ptr.onTouchStart"
+    @touchmove="ptr.onTouchMove"
+    @touchend="ptr.onTouchEnd"
+    @touchcancel="ptr.onTouchEnd"
+  >
+    <PullRefreshIndicator
+      v-if="ptrEnabled"
+      :pull-distance="ptr.pullDistance.value"
+      :progress="ptr.progress.value"
+      :ready="ptr.readyToRelease.value"
+      :refreshing="ptrRefreshing"
+    />
     <!-- Unified TopAppBar Actions across all viewports (Search, Filter/Sort, Trailing, Upload) -->
     <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
       <MdIconButton

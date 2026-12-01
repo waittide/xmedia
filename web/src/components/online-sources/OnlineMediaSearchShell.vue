@@ -43,6 +43,8 @@ import {
   type SelectOption,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { usePullToRefresh } from '@/composables/usePullToRefresh'
+import { PullRefreshIndicator } from '@/components/ui'
 import {
   useOnlineItemStates,
   type MediaItemVM,
@@ -477,7 +479,25 @@ function itemKey(item: MediaItemVM, idx: number): string {
   return `${item.ref.scope}:${item.ref.sourceId}:${item.ref.ref}:${idx}`
 }
 
+const shellRootRef = ref<HTMLElement | null>(null)
 const showSkeleton = useDelayedLoading(isLoadingContent)
+
+const ptrEnabled = computed(() => props.enabledSources.length > 0 && !props.loadingInit)
+const ptrRefreshing = computed(() => Boolean(props.searching || props.browsing))
+const ptr = usePullToRefresh(
+  shellRootRef,
+  ptrRefreshing,
+  () => {
+    if (props.showBrowseView) {
+      emit('retry-browse')
+    } else if (props.keyword.trim().length > 0) {
+      emit('retry-search')
+    } else {
+      emit('retry-browse')
+    }
+  },
+  { enabled: ptrEnabled },
+)
 
 function handleKeywordClear(): void {
   emit('update:keyword', '')
@@ -486,7 +506,21 @@ function handleKeywordClear(): void {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div
+    ref="shellRootRef"
+    class="space-y-4"
+    @touchstart.passive="ptr.onTouchStart"
+    @touchmove="ptr.onTouchMove"
+    @touchend="ptr.onTouchEnd"
+    @touchcancel="ptr.onTouchEnd"
+  >
+    <PullRefreshIndicator
+      v-if="ptrEnabled"
+      :pull-distance="ptr.pullDistance.value"
+      :progress="ptr.progress.value"
+      :ready="ptr.readyToRelease.value"
+      :refreshing="ptrRefreshing"
+    />
     <!-- Optional Single Search Bar (omitted when nested inside DomainLibraryTemplate) -->
     <form
       v-if="showSearchInput"
