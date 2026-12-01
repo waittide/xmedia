@@ -296,6 +296,9 @@ export default {
     exploreNoPluginsTitle: '尚未启用插件',
     exploreNoPluginsHint: '可以从插件商店一键安装，或在设置中导入本地插件脚本。',
     exploreGoStoreBtn: '前往商店',
+    exploreReorderBtn: '排序',
+    exploreReorderHint: '拖动左侧手柄或点击上下箭头调整顺序',
+    exploreDragHandleLabel: '拖动调整插件顺序',
   },
   pool: {
     title: '远程',
@@ -777,6 +780,8 @@ export default {
       moreAction: '更多操作',
     },
     menu: {
+      moveUp: '上移',
+      moveDown: '下移',
       pinTop: '置顶',
       pinBottom: '置底',
       login: '登录',

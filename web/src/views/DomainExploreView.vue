@@ -4,6 +4,7 @@ import {
   defineAsyncComponent,
   inject,
   nextTick,
+  onBeforeUnmount,
   onMounted,
   ref,
   watch,
@@ -12,9 +13,13 @@ import {
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
+  LuArrowDown,
   LuArrowDownToLine,
   LuArrowLeft,
+  LuArrowUp,
+  LuArrowUpDown,
   LuArrowUpToLine,
+  LuCheck,
   LuChevronRight,
   LuCloud,
   LuCode2,
@@ -23,6 +28,7 @@ import {
   LuFileUp,
   LuFlaskConical,
   LuGlobe,
+  LuGripVertical,
   LuKeyRound,
   LuLibrary,
   LuLink,
@@ -184,6 +190,14 @@ const subscriptionUrl = ref('')
 const importing = ref(false)
 const importError = ref('')
 const busySourceId = ref<string | null>(null)
+const reorderMode = ref(false)
+const pluginListRef = ref<HTMLElement | null>(null)
+const draggingId = ref<string | null>(null)
+const dropTargetId = ref<string | null>(null)
+const dropPosition = ref<'before' | 'after'>('before')
+const pointerDragId = ref<string | null>(null)
+let pointerDragSnapshot: OnlineSourceSummaryDto[] | null = null
+let reorderSeq = 0
 
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
 const editSheetSource = ref<OnlineSourceSummaryDto | null>(null)
@@ -202,11 +216,10 @@ let metaSeq = 0
 let syncingRoute = false
 
 const enabledOnlineSources = computed(() => onlineSources.value.filter((s) => s.enabled))
-const orderedOnlineSources = computed(() => {
-  const enabled = onlineSources.value.filter((s) => s.enabled)
-  const disabled = onlineSources.value.filter((s) => !s.enabled)
-  return [...enabled, ...disabled]
-})
+const orderedOnlineSources = computed(() => onlineSources.value)
+const canDragReorder = computed(
+  () => orderedOnlineSources.value.length > 1 && busySourceId.value === null,
+)
 
 const activeOnlineSource = computed<OnlineSourceSummaryDto | null>(() => {
   if (activeScope.value !== 'online' || !selectedOnlineSourceId.value) return null
@@ -284,13 +297,17 @@ const pluginLongPress = useLongPress<OnlineSourceSummaryDto>(
     actionSheetSource.value = src
   },
   {
-    disabled: () => busySourceId.value !== null,
+    disabled: () => busySourceId.value !== null || reorderMode.value,
   },
 )
 
 const actionSheetItems = computed<ActionSheetItem[]>(() => {
   const src = actionSheetSource.value
   if (!src) return []
+  const srcIndex = orderedOnlineSources.value.findIndex((item) => item.id === src.id)
+  const totalSources = orderedOnlineSources.value.length
+  const canMoveUp = srcIndex > 0
+  const canMoveDown = srcIndex >= 0 && srcIndex < totalSources - 1
   const items: ActionSheetItem[] = []
   if (hasSourceAuthOrSettings(src)) {
     items.push({
@@ -327,19 +344,50 @@ const actionSheetItems = computed<ActionSheetItem[]>(() => {
         debugSheetSource.value = src
       },
     },
-    {
-      id: 'pin-top',
-      label: t('onlineSources.menu.pinTop'),
-      icon: LuArrowUpToLine,
-      dividerBefore: true,
-      onSelect: () => void handlePinSource(src, 'top'),
-    },
-    {
-      id: 'pin-bottom',
-      label: t('onlineSources.menu.pinBottom'),
-      icon: LuArrowDownToLine,
-      onSelect: () => void handlePinSource(src, 'bottom'),
-    },
+  )
+  if (totalSources > 1) {
+    let addedDivider = false
+    if (canMoveUp) {
+      items.push({
+        id: 'move-up',
+        label: t('onlineSources.menu.moveUp'),
+        icon: LuArrowUp,
+        dividerBefore: !addedDivider,
+        onSelect: () => void handleMoveSource(src, -1),
+      })
+      addedDivider = true
+    }
+    if (canMoveDown) {
+      items.push({
+        id: 'move-down',
+        label: t('onlineSources.menu.moveDown'),
+        icon: LuArrowDown,
+        dividerBefore: !addedDivider,
+        onSelect: () => void handleMoveSource(src, 1),
+      })
+      addedDivider = true
+    }
+    if (canMoveUp) {
+      items.push({
+        id: 'pin-top',
+        label: t('onlineSources.menu.pinTop'),
+        icon: LuArrowUpToLine,
+        dividerBefore: !addedDivider,
+        onSelect: () => void handlePinSource(src, 'top'),
+      })
+      addedDivider = true
+    }
+    if (canMoveDown) {
+      items.push({
+        id: 'pin-bottom',
+        label: t('onlineSources.menu.pinBottom'),
+        icon: LuArrowDownToLine,
+        dividerBefore: !addedDivider,
+        onSelect: () => void handlePinSource(src, 'bottom'),
+      })
+    }
+  }
+  items.push(
     {
       id: 'export',
       label: t('onlineSources.menu.exportJs'),
@@ -451,6 +499,7 @@ function selectHubTab(tab: ExploreHubTab): void {
   activeHubTab.value = tab
   isDrilledIn.value = false
   showImportBox.value = false
+  exitReorderMode()
   pushExploreQuery(tab === 'store' ? { tab: 'store' } : {}, true)
 }
 
@@ -652,22 +701,195 @@ async function handleToggleSourceEnabled(
   }
 }
 
+function toggleReorderMode(): void {
+  if (reorderMode.value) {
+    exitReorderMode()
+  } else {
+    showImportBox.value = false
+    reorderMode.value = true
+  }
+}
+
+function exitReorderMode(): void {
+  cleanupPointerDrag()
+  reorderMode.value = false
+  draggingId.value = null
+  dropTargetId.value = null
+}
+
+async function persistPluginOrder(
+  nextList: OnlineSourceSummaryDto[],
+  prevList: OnlineSourceSummaryDto[],
+): Promise<void> {
+  if (
+    nextList.length === prevList.length &&
+    nextList.every((item, idx) => item.id === prevList[idx]?.id)
+  ) {
+    return
+  }
+  const seq = ++reorderSeq
+  onlineSources.value = nextList
+  try {
+    const saved = await activeOnlineAdapter.value.reorderSources(nextList.map((s) => s.id))
+    if (seq === reorderSeq && Array.isArray(saved) && saved.length > 0) {
+      onlineSources.value = saved
+    }
+  } catch (err) {
+    if (seq === reorderSeq) {
+      onlineSources.value = prevList
+    }
+    snackbar.show({ message: extractApiError(err), tone: 'error' })
+  }
+}
+
+async function handleMoveSource(
+  src: OnlineSourceSummaryDto,
+  delta: -1 | 1,
+): Promise<void> {
+  const prev = [...onlineSources.value]
+  const idx = prev.findIndex((s) => s.id === src.id)
+  const targetIdx = idx + delta
+  if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return
+  const next = [...prev]
+  const [moved] = next.splice(idx, 1)
+  if (!moved) return
+  next.splice(targetIdx, 0, moved)
+  await persistPluginOrder(next, prev)
+}
+
 async function handlePinSource(
   src: OnlineSourceSummaryDto,
   position: 'top' | 'bottom',
 ): Promise<void> {
-  if (busySourceId.value) return
-  const list = [...onlineSources.value]
-  const rest = list.filter((s) => s.id !== src.id)
-  const reordered = position === 'top' ? [src, ...rest] : [...rest, src]
-  busySourceId.value = src.id
-  try {
-    await activeOnlineAdapter.value.reorderSources(reordered.map((s) => s.id))
-    onlineSources.value = reordered
-  } catch (err) {
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    busySourceId.value = null
+  const prev = [...onlineSources.value]
+  const rest = prev.filter((s) => s.id !== src.id)
+  const next = position === 'top' ? [src, ...rest] : [...rest, src]
+  await persistPluginOrder(next, prev)
+}
+
+// Desktop HTML5 Drag-and-Drop (works directly in normal mode)
+function handleDragStart(src: OnlineSourceSummaryDto, ev: DragEvent): void {
+  if (!canDragReorder.value || reorderMode.value) {
+    ev.preventDefault()
+    return
+  }
+  draggingId.value = src.id
+  dropTargetId.value = null
+  if (ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = 'move'
+    ev.dataTransfer.setData('text/plain', src.id)
+  }
+}
+
+function handleDragOver(src: OnlineSourceSummaryDto, ev: DragEvent): void {
+  if (!draggingId.value || draggingId.value === src.id || !canDragReorder.value) return
+  ev.preventDefault()
+  if (ev.dataTransfer) {
+    ev.dataTransfer.dropEffect = 'move'
+  }
+  const el = ev.currentTarget as HTMLElement | null
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    dropPosition.value = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  }
+  dropTargetId.value = src.id
+}
+
+function handleDragLeave(src: OnlineSourceSummaryDto, ev: DragEvent): void {
+  const el = ev.currentTarget as HTMLElement | null
+  if (el && ev.relatedTarget instanceof Node && el.contains(ev.relatedTarget)) return
+  if (dropTargetId.value === src.id) dropTargetId.value = null
+}
+
+async function handleDrop(targetSrc: OnlineSourceSummaryDto, ev: DragEvent): Promise<void> {
+  ev.preventDefault()
+  const fromId = draggingId.value || ev.dataTransfer?.getData('text/plain') || null
+  const pos = dropPosition.value
+  draggingId.value = null
+  dropTargetId.value = null
+
+  if (!fromId || fromId === targetSrc.id || !canDragReorder.value) return
+  const prev = [...onlineSources.value]
+  const next = [...prev]
+  const fromIdx = next.findIndex((s) => s.id === fromId)
+  if (fromIdx < 0) return
+
+  const [moved] = next.splice(fromIdx, 1)
+  if (!moved) return
+  let targetIdx = next.findIndex((s) => s.id === targetSrc.id)
+  if (targetIdx < 0) return
+  if (pos === 'after') targetIdx += 1
+  next.splice(targetIdx, 0, moved)
+
+  await persistPluginOrder(next, prev)
+}
+
+function handleDragEnd(): void {
+  draggingId.value = null
+  dropTargetId.value = null
+}
+
+// Pointer Drag-and-Drop (works seamlessly on mobile touch & desktop inside Reorder Mode)
+function handlePointerDragMove(ev: PointerEvent): void {
+  const activeId = pointerDragId.value
+  const listEl = pluginListRef.value
+  if (!activeId || !listEl) return
+
+  const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-plugin-row-id]'))
+  if (rows.length < 2) return
+
+  let targetIndex = -1
+  for (let i = 0; i < rows.length; i += 1) {
+    const rect = rows[i]!.getBoundingClientRect()
+    const midY = rect.top + rect.height / 2
+    if (ev.clientY < midY) {
+      targetIndex = i
+      break
+    }
+  }
+  if (targetIndex < 0) {
+    targetIndex = rows.length - 1
+  }
+
+  const currentIdx = onlineSources.value.findIndex((s) => s.id === activeId)
+  if (currentIdx < 0 || currentIdx === targetIndex) return
+
+  const next = [...onlineSources.value]
+  const [moved] = next.splice(currentIdx, 1)
+  if (!moved) return
+  next.splice(targetIndex, 0, moved)
+  onlineSources.value = next
+}
+
+function handlePointerDragEnd(): void {
+  const snapshot = pointerDragSnapshot
+  const current = [...onlineSources.value]
+  cleanupPointerDrag()
+  if (snapshot) {
+    void persistPluginOrder(current, snapshot)
+  }
+}
+
+function cleanupPointerDrag(): void {
+  pointerDragId.value = null
+  pointerDragSnapshot = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pointermove', handlePointerDragMove)
+    window.removeEventListener('pointerup', handlePointerDragEnd)
+    window.removeEventListener('pointercancel', handlePointerDragEnd)
+  }
+}
+
+function handlePointerDragStart(src: OnlineSourceSummaryDto, ev: PointerEvent): void {
+  if (!reorderMode.value || !canDragReorder.value) return
+  if (ev.button !== 0 && ev.pointerType === 'mouse') return
+  cleanupPointerDrag()
+  pointerDragId.value = src.id
+  pointerDragSnapshot = [...onlineSources.value]
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointermove', handlePointerDragMove, { passive: true })
+    window.addEventListener('pointerup', handlePointerDragEnd)
+    window.addEventListener('pointercancel', handlePointerDragEnd)
   }
 }
 
@@ -802,7 +1024,7 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
-const hubPtrEnabled = computed(() => !isDrilledIn.value)
+const hubPtrEnabled = computed(() => !isDrilledIn.value && !reorderMode.value)
 const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
   enabled: hubPtrEnabled,
 })
@@ -810,6 +1032,7 @@ const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
 watch(
   domain,
   (nextDomain) => {
+    exitReorderMode()
     poolLibraries.value = []
     onlineSources.value = []
     selectedOnlineSourceId.value = null
@@ -833,6 +1056,10 @@ watch(
 
 onMounted(() => {
   applyRouteQuery()
+})
+
+onBeforeUnmount(() => {
+  cleanupPointerDrag()
 })
 </script>
 
@@ -995,50 +1222,77 @@ onMounted(() => {
             <!-- Section 2: Installed Plugins List & Direct Settings -->
             <section class="space-y-2.5">
               <div class="flex items-center justify-between gap-2 px-1">
-                <h2 class="text-label-large text-primary">
-                  {{ t('domainUi.explorePluginsSectionTitle') }}
-                  <span v-if="onlineSources.length > 0" class="tabular-nums opacity-75">
-                    ({{ enabledOnlineSources.length }}/{{ onlineSources.length }})
-                  </span>
-                </h2>
+                <div class="min-w-0">
+                  <h2 class="text-label-large text-primary">
+                    {{ t('domainUi.explorePluginsSectionTitle') }}
+                    <span v-if="onlineSources.length > 0" class="tabular-nums opacity-75">
+                      ({{ enabledOnlineSources.length }}/{{ onlineSources.length }})
+                    </span>
+                  </h2>
+                  <p v-if="reorderMode" class="text-body-small mt-0.5 text-on-surface-variant">
+                    {{ t('domainUi.exploreReorderHint') }}
+                  </p>
+                </div>
 
-                <div class="flex items-center gap-1.5">
-                  <input
-                    ref="fileInputRef"
-                    type="file"
-                    multiple
-                    accept=".js,.mjs,text/javascript"
-                    class="hidden"
-                    @change="handleImportFileChange"
-                  />
-                  <MdMenu placement="bottom-end" :min-width="180" :aria-label="t('onlineSources.toolbar.importJsonBtn')">
-                    <template #trigger="{ toggle, triggerAttrs }">
-                      <MdButton
-                        v-bind="triggerAttrs"
-                        variant="tonal"
-                        size="sm"
-                        :icon="LuPlus"
-                        @click="toggle"
-                      >
-                        {{ t('onlineSources.toolbar.importJsonBtn') }}
-                      </MdButton>
-                    </template>
-                    <MdMenuItem
-                      :icon="LuFileUp"
-                      :label="t('onlineSources.toolbar.importJsonFileOption')"
-                      @select="triggerImportFile"
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <MdButton
+                    v-if="reorderMode"
+                    variant="filled"
+                    size="sm"
+                    :icon="LuCheck"
+                    @click="exitReorderMode"
+                  >
+                    {{ t('common.done') }}
+                  </MdButton>
+
+                  <template v-else>
+                    <MdButton
+                      v-if="orderedOnlineSources.length > 1"
+                      variant="text"
+                      size="sm"
+                      :icon="LuArrowUpDown"
+                      @click="toggleReorderMode"
+                    >
+                      {{ t('domainUi.exploreReorderBtn') }}
+                    </MdButton>
+
+                    <input
+                      ref="fileInputRef"
+                      type="file"
+                      multiple
+                      accept=".js,.mjs,text/javascript"
+                      class="hidden"
+                      @change="handleImportFileChange"
                     />
-                    <MdMenuItem
-                      :icon="LuCode2"
-                      :label="t('onlineSources.toolbar.pasteJsonOption')"
-                      @select="openImportBox('paste')"
-                    />
-                    <MdMenuItem
-                      :icon="LuLink"
-                      :label="t('onlineSources.toolbar.subscribeUrlOption')"
-                      @select="openImportBox('url')"
-                    />
-                  </MdMenu>
+                    <MdMenu placement="bottom-end" :min-width="180" :aria-label="t('onlineSources.toolbar.importJsonBtn')">
+                      <template #trigger="{ toggle, triggerAttrs }">
+                        <MdButton
+                          v-bind="triggerAttrs"
+                          variant="tonal"
+                          size="sm"
+                          :icon="LuPlus"
+                          @click="toggle"
+                        >
+                          {{ t('onlineSources.toolbar.importJsonBtn') }}
+                        </MdButton>
+                      </template>
+                      <MdMenuItem
+                        :icon="LuFileUp"
+                        :label="t('onlineSources.toolbar.importJsonFileOption')"
+                        @select="triggerImportFile"
+                      />
+                      <MdMenuItem
+                        :icon="LuCode2"
+                        :label="t('onlineSources.toolbar.pasteJsonOption')"
+                        @select="openImportBox('paste')"
+                      />
+                      <MdMenuItem
+                        :icon="LuLink"
+                        :label="t('onlineSources.toolbar.subscribeUrlOption')"
+                        @select="openImportBox('url')"
+                      />
+                    </MdMenu>
+                  </template>
                 </div>
               </div>
 
@@ -1106,11 +1360,12 @@ onMounted(() => {
 
               <div
                 v-if="orderedOnlineSources.length > 0"
+                ref="pluginListRef"
                 class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
               >
-                <!-- FIRST ITEM: All Plugins Aggregate Explore -->
+                <!-- FIRST ITEM: All Plugins Aggregate Explore (hidden while sorting) -->
                 <button
-                  v-if="enabledOnlineSources.length > 0"
+                  v-if="!reorderMode && enabledOnlineSources.length > 0"
                   type="button"
                   class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
                   @click="enterOnlinePlugin(null)"
@@ -1129,22 +1384,66 @@ onMounted(() => {
                   <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
                 </button>
 
-                <!-- Individual Installed Plugins (Click to Browse; Settings & More Actions inline) -->
+                <!-- Individual Installed Plugins (Desktop drag-drop + Reorder Mode touch drag & up/down) -->
                 <div
-                  v-for="src in orderedOnlineSources"
+                  v-for="(src, idx) in orderedOnlineSources"
                   :key="`plugin-${src.id}`"
-                  class="flex min-h-13 items-center gap-2 px-4 py-2 transition-colors hover:bg-surface-container"
-                  :class="!src.enabled ? 'opacity-60' : ''"
+                  :data-plugin-row-id="src.id"
+                  :draggable="!reorderMode && canDragReorder"
+                  class="group relative flex min-h-13 items-center gap-2 px-4 py-2 transition-colors hover:bg-surface-container"
+                  :class="[
+                    !src.enabled ? 'opacity-60' : '',
+                    draggingId === src.id ? 'opacity-40' : '',
+                    pointerDragId === src.id
+                      ? 'z-10 bg-secondary-container/50 ring-1 ring-primary/40 shadow-elevation-1'
+                      : '',
+                    dropTargetId === src.id && dropPosition === 'before'
+                      ? 'border-t-2 border-t-primary'
+                      : '',
+                    dropTargetId === src.id && dropPosition === 'after'
+                      ? 'border-b-2 border-b-primary'
+                      : '',
+                  ]"
+                  @dragstart="handleDragStart(src, $event)"
+                  @dragover="handleDragOver(src, $event)"
+                  @dragleave="handleDragLeave(src, $event)"
+                  @drop="handleDrop(src, $event)"
+                  @dragend="handleDragEnd"
                   @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
                   @touchmove.passive="pluginLongPress.onTouchMove($event)"
                   @touchend="pluginLongPress.onTouchEnd()"
                   @touchcancel="pluginLongPress.onTouchCancel()"
                   @contextmenu="pluginLongPress.onContextMenu(src, $event)"
                 >
-                  <button
-                    type="button"
-                    class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-0.5 text-left"
-                    @click="handlePluginRowClick(src, $event)"
+                  <!-- Reorder Mode: Touch & Pointer Drag Handle -->
+                  <div
+                    v-if="reorderMode"
+                    role="button"
+                    tabindex="0"
+                    :aria-label="t('domainUi.exploreDragHandleLabel')"
+                    :title="t('domainUi.exploreDragHandleLabel')"
+                    class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
+                    @pointerdown.prevent="handlePointerDragStart(src, $event)"
+                  >
+                    <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
+                  </div>
+
+                  <!-- Normal Mode: Subtle Desktop Drag Grip (visible on sm+ hover) -->
+                  <div
+                    v-else-if="canDragReorder"
+                    :title="t('domainUi.exploreDragHandleLabel')"
+                    class="hidden h-7 w-4 shrink-0 cursor-grab items-center justify-center text-on-surface-variant/35 transition-opacity group-hover:text-on-surface-variant sm:flex active:cursor-grabbing"
+                    aria-hidden="true"
+                  >
+                    <LuGripVertical class="h-4 w-4" />
+                  </div>
+
+                  <component
+                    :is="reorderMode ? 'div' : 'button'"
+                    :type="reorderMode ? undefined : 'button'"
+                    class="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left"
+                    :class="reorderMode ? 'select-none' : 'cursor-pointer'"
+                    @click="!reorderMode ? handlePluginRowClick(src, $event) : undefined"
                   >
                     <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
                       <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
@@ -1162,7 +1461,7 @@ onMounted(() => {
                         </span>
                       </span>
                       <span
-                        v-if="parseSourceGroups(src.group_name).length > 0"
+                        v-if="!reorderMode && parseSourceGroups(src.group_name).length > 0"
                         class="mt-0.5 flex flex-wrap items-center gap-1"
                       >
                         <span
@@ -1174,9 +1473,32 @@ onMounted(() => {
                         </span>
                       </span>
                     </span>
-                  </button>
+                  </component>
 
-                  <div class="flex shrink-0 items-center gap-0.5">
+                  <!-- Reorder Mode Trailing Up/Down Buttons -->
+                  <div v-if="reorderMode" class="flex shrink-0 items-center gap-0.5">
+                    <MdIconButton
+                      size="sm"
+                      variant="standard"
+                      :icon="LuArrowUp"
+                      :disabled="idx === 0"
+                      :aria-label="t('onlineSources.menu.moveUp')"
+                      :tooltip="t('onlineSources.menu.moveUp')"
+                      @click.stop="handleMoveSource(src, -1)"
+                    />
+                    <MdIconButton
+                      size="sm"
+                      variant="standard"
+                      :icon="LuArrowDown"
+                      :disabled="idx === orderedOnlineSources.length - 1"
+                      :aria-label="t('onlineSources.menu.moveDown')"
+                      :tooltip="t('onlineSources.menu.moveDown')"
+                      @click.stop="handleMoveSource(src, 1)"
+                    />
+                  </div>
+
+                  <!-- Normal Mode Trailing Settings & More Actions -->
+                  <div v-else class="flex shrink-0 items-center gap-0.5">
                     <MdIconButton
                       size="sm"
                       variant="standard"

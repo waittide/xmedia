@@ -296,6 +296,9 @@ export default {
     exploreNoPluginsTitle: 'No enabled plugins',
     exploreNoPluginsHint: 'Install plugins from the Store tab or import plugin scripts in Settings.',
     exploreGoStoreBtn: 'Open Store',
+    exploreReorderBtn: 'Reorder',
+    exploreReorderHint: 'Drag handles or use arrows to adjust order',
+    exploreDragHandleLabel: 'Drag to reorder plugin',
   },
   pool: {
     title: 'Remote',
@@ -777,6 +780,8 @@ export default {
       moreAction: 'More actions',
     },
     menu: {
+      moveUp: 'Move Up',
+      moveDown: 'Move Down',
       pinTop: 'Pin to Top',
       pinBottom: 'Pin to Bottom',
       login: 'Login',
