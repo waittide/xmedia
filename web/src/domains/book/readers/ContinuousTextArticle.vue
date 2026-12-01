@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  LuCheckCircle2,
   LuChevronLeft,
   LuChevronRight,
   LuList,
@@ -116,16 +115,11 @@ const chapterTitleStyle = computed(() => ({
   fontSize: `${appearance.chapterFontSizePx.value}px`,
 }))
 
-const chapterHeaderAlignClass = computed(() => {
-  if (appearance.chapterAlign.value === 'center') return 'text-center items-center'
-  if (appearance.chapterAlign.value === 'right') return 'text-right items-end'
-  return 'text-left items-start'
-})
-
-const chapterBadgesAlignClass = computed(() => {
-  if (appearance.chapterAlign.value === 'center') return 'justify-center'
-  if (appearance.chapterAlign.value === 'right') return 'justify-end'
-  return 'justify-start'
+const chapterTitlePadClass = computed(() => {
+  if (!props.showChapterRefetch) return ''
+  if (appearance.chapterAlign.value === 'center') return 'px-9'
+  if (appearance.chapterAlign.value === 'right') return 'pl-9'
+  return 'pr-9'
 })
 
 defineExpose({
@@ -180,44 +174,26 @@ defineExpose({
           :class="itemIdx > 0 ? 'pt-4' : ''"
         >
           <header
-            class="flex items-start justify-between gap-3 rounded-corner-lg bg-on-surface/[0.04] px-4 py-3.5"
-            :style="{ marginBottom: `${appearance.chapterSpacingPx.value}px` }"
+            class="group/ch relative pt-2"
+            :style="{
+              textAlign: appearance.chapterAlign.value,
+              marginBottom: `${appearance.chapterSpacingPx.value}px`,
+            }"
           >
-            <div class="flex min-w-0 flex-1 flex-col" :class="chapterHeaderAlignClass">
-              <div
-                class="flex flex-wrap items-center gap-2 text-label-medium text-primary"
-                :class="chapterBadgesAlignClass"
-              >
-                <span
-                  v-if="item.volumeTitle && appearance.chapterShowVolume.value"
-                  class="rounded-corner-full bg-primary-container px-2.5 py-0.5 text-on-primary-container"
-                >
-                  {{ item.volumeTitle }}
-                </span>
-                <span v-if="totalChapters > 0" class="tabular-nums text-on-surface-variant">
-                  {{
-                    t('reader.chapterIndicator', {
-                      current: item.pos + 1,
-                      total: totalChapters,
-                    })
-                  }}
-                </span>
-                <span
-                  v-if="cachedSummary"
-                  class="inline-flex items-center gap-1 text-on-surface-variant"
-                >
-                  <LuCheckCircle2 class="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                  <span>{{ cachedSummary }}</span>
-                </span>
-              </div>
+            <span
+              v-if="item.volumeTitle && appearance.chapterShowVolume.value"
+              class="text-label-small mb-1.5 inline-block rounded-corner-full bg-current/10 px-2.5 py-0.5 opacity-80"
+            >
+              {{ item.volumeTitle }}
+            </span>
 
-              <h1
-                class="mt-2 leading-snug tracking-tight"
-                :style="chapterTitleStyle"
-              >
-                {{ item.title }}
-              </h1>
-            </div>
+            <h1
+              class="leading-snug font-semibold tracking-tight"
+              :class="chapterTitlePadClass"
+              :style="chapterTitleStyle"
+            >
+              {{ item.title }}
+            </h1>
 
             <MdIconButton
               v-if="showChapterRefetch"
@@ -226,6 +202,8 @@ defineExpose({
               :icon="LuRefreshCw"
               :aria-label="t('reader.refetchChapter')"
               :tooltip="t('reader.refetchChapter')"
+              class="absolute top-1.5 opacity-35 transition-opacity hover:opacity-100 group-hover/ch:opacity-80"
+              :class="appearance.chapterAlign.value === 'right' ? 'left-0' : 'right-0'"
               @click="emit('refetch-chapter', item.pos)"
             />
           </header>
