@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuCheck, LuCopy, LuRadio } from 'vue-icons-plus/lu'
+import { LuCheck, LuCopy, LuEye, LuEyeOff, LuKeyRound, LuRadio } from 'vue-icons-plus/lu'
 import { MdEmptyState, MdIconButton } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import type { MediaKind } from '@/types/api'
@@ -29,6 +29,15 @@ const authStore = useAuthStore()
 const { copiedKey, copyText } = useCopyFeedback()
 
 const originUrl = computed(() => window.location.origin)
+const showApiKey = ref(false)
+const userApiKey = computed(() => authStore.user?.api_key?.trim() || '')
+const maskedApiKey = computed(() => {
+  const key = userApiKey.value
+  if (!key) return ''
+  if (showApiKey.value) return key
+  if (key.length <= 10) return '••••••••'
+  return `${key.slice(0, 6)}••••••••${key.slice(-4)}`
+})
 
 function includeDomain(kind: MediaKind): boolean {
   if (props.domain) return props.domain === kind && authStore.hasModule(kind)
@@ -95,14 +104,55 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
     id="protocols"
     class="scroll-mt-20 space-y-2"
   >
-    <div class="flex items-center gap-1.5 px-1">
-      <LuRadio class="h-4 w-4 text-primary" aria-hidden="true" />
-      <h2 class="text-label-large text-primary">
-        {{ t('settings.protocolsGuideTitle') }}
-      </h2>
+    <div class="flex items-center justify-between gap-2 px-1">
+      <div class="flex items-center gap-1.5">
+        <LuRadio class="h-4 w-4 text-primary" aria-hidden="true" />
+        <h2 class="text-label-large text-primary">
+          {{ t('settings.protocolsGuideTitle') }}
+        </h2>
+      </div>
+      <span class="text-label-small rounded-corner-full bg-success-container px-2.5 py-0.5 font-medium text-on-success-container">
+        {{ t('settings.protocolActive') }}
+      </span>
     </div>
 
     <div class="overflow-hidden rounded-corner-xl bg-surface-container-low">
+      <div
+        v-if="userApiKey"
+        class="flex h-12 items-center justify-between gap-2.5 border-b border-outline-variant/25 bg-surface-container/60 px-4 sm:px-5"
+      >
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <LuKeyRound class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span class="text-body-medium shrink-0 text-on-surface">{{ t('settings.apiKeyTitle') }}</span>
+          <code
+            class="text-label-small min-w-0 flex-1 truncate font-mono text-primary"
+            :title="showApiKey ? userApiKey : undefined"
+          >
+            {{ maskedApiKey }}
+          </code>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-0.5">
+          <MdIconButton
+            size="sm"
+            variant="standard"
+            :icon="showApiKey ? LuEyeOff : LuEye"
+            :selected="showApiKey"
+            :tooltip="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
+            :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
+            @click="showApiKey = !showApiKey"
+          />
+          <MdIconButton
+            size="sm"
+            variant="standard"
+            :icon="copiedKey === 'protocolApiKey' ? LuCheck : LuCopy"
+            :tooltip="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')"
+            :aria-label="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')"
+            @click="copyText('protocolApiKey', userApiKey)"
+          />
+        </div>
+      </div>
+
       <ul class="divide-y divide-outline-variant/25">
         <li
           v-for="ep in protocolEndpoints"

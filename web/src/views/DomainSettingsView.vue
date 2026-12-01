@@ -256,15 +256,13 @@ watch(
           class="min-w-0 flex-col gap-4 sm:gap-5"
           :class="mobileShowDetail ? 'flex' : 'hidden md:flex'"
         >
-          <!-- Desktop Section Heading (omitted for History which has its own rich summary card) -->
-          <div v-if="activeSection !== 'history'" class="hidden md:block">
-            <h2 class="text-title-large text-on-surface">
-              {{ activeItem.label }}
-            </h2>
-            <p class="text-body-small mt-0.5 text-on-surface-variant">
-              {{ activeItem.summary }}
-            </p>
-          </div>
+          <!-- Desktop Section Heading (minimal single-line; omitted for History) -->
+          <h2
+            v-if="activeSection !== 'history'"
+            class="text-title-large hidden text-on-surface md:block"
+          >
+            {{ activeItem.label }}
+          </h2>
 
           <div
             v-if="errorMsg"

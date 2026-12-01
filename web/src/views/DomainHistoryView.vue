@@ -33,9 +33,11 @@ import {
   MdSkeleton,
   MdTextField,
   MediaCoverImage,
+  PullRefreshIndicator,
 } from '@/components/ui'
 import { activityFlushRevision, livePendingSeconds } from '@/composables/useActivityTracker'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import {
   snapshotToOnlineMusicTrack,
@@ -378,14 +380,30 @@ watch(
   { immediate: true },
 )
 
+const historyRootRef = ref<HTMLElement | null>(null)
+const ptr = usePullToRefresh(historyRootRef, manualRefreshing, () => handleManualRefresh())
+
 watch(activityFlushRevision, () => {
   void fetchHeatmap(true)
 })
 </script>
 
 <template>
-  <div :class="embedded ? '' : 'px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8'">
+  <div
+    ref="historyRootRef"
+    :class="embedded ? '' : 'px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8'"
+    @touchstart.passive="ptr.onTouchStart"
+    @touchmove="ptr.onTouchMove"
+    @touchend="ptr.onTouchEnd"
+    @touchcancel="ptr.onTouchEnd"
+  >
     <div :class="embedded ? 'w-full space-y-4 sm:space-y-5' : 'mx-auto w-full max-w-4xl space-y-4 sm:space-y-5'">
+      <PullRefreshIndicator
+        :pull-distance="ptr.pullDistance.value"
+        :progress="ptr.progress.value"
+        :ready="ptr.readyToRelease.value"
+        :refreshing="manualRefreshing"
+      />
       <!-- Contribute Search / Calendar Heatmap / Refresh actions to single TopAppBar -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
         <MdIconButton
@@ -545,16 +563,16 @@ watch(activityFlushRevision, () => {
           </div>
         </button>
 
-        <!-- Chronological Date-Grouped Timeline (SplicedColumnGroup per date) -->
-        <div v-if="timelineGroups.length > 0" class="space-y-4">
+        <!-- Chronological Date-Grouped Timeline (Seamless Sticky Date Headers) -->
+        <div v-if="timelineGroups.length > 0">
           <section
             v-for="group in timelineGroups"
             :key="group.key"
-            class="space-y-1.5"
+            class="pb-4 last:pb-0"
             :aria-label="group.label"
           >
-            <!-- Clean minimal date heading + daily total duration -->
-            <div class="flex items-center justify-between gap-2 px-1">
+            <!-- Opaque sticky date heading (internal pb-4 eliminates gap on date handoff) -->
+            <div class="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-surface px-2 py-2">
               <div class="flex items-center gap-2">
                 <span
                   class="h-1.5 w-1.5 rounded-corner-full"

@@ -45,10 +45,6 @@ function sectionLabel(item: SettingsSectionDef): string {
   return t(item.labelKey)
 }
 
-function sectionSummary(item: SettingsSectionDef): string {
-  return t(item.summaryKey)
-}
-
 function syncRoute(section: SettingsSection): void {
   void router.push({ path: `/settings/${section}` })
 }
@@ -148,15 +144,10 @@ function selectSection(section: SettingsSection): void {
           class="min-w-0 flex-col gap-4 sm:gap-6"
           :class="mobileShowDetail ? 'flex' : 'hidden md:flex'"
         >
-          <!-- Desktop Active Section Header -->
-          <div class="hidden md:block">
-            <h2 class="text-title-large text-on-surface">
-              {{ sectionLabel(activeSectionDef) }}
-            </h2>
-            <p class="text-body-small mt-0.5 text-on-surface-variant">
-              {{ sectionSummary(activeSectionDef) }}
-            </p>
-          </div>
+          <!-- Desktop Active Section Header (minimal single-line, no redundant subtitle) -->
+          <h2 class="text-title-large hidden text-on-surface md:block">
+            {{ sectionLabel(activeSectionDef) }}
+          </h2>
 
           <div
             v-if="errorMsg"
