@@ -49,7 +49,6 @@ const scrollContainerRef = computed<HTMLElement | null>(
 )
 
 const chapters = ref<TrackedChapterMetaDto[]>([])
-const cachedCount = ref(0)
 const totalCount = ref(0)
 const tocLoadFailed = ref(false)
 const preloadedSet = new Set<number>()
@@ -76,7 +75,6 @@ function fetchTrackedChapterDedup(
     .getTrackedChapter(targetBookId, chapterIdx, forceRefresh)
     .then((res) => {
       if (!isUnmounted() && props.bookId === targetBookId) {
-        cachedCount.value = res.cached_chapters
         totalCount.value = res.total_chapters
         const entry = chapters.value.find((c) => c.index === chapterIdx)
         if (entry) entry.cached = true
@@ -179,12 +177,6 @@ const {
   },
 })
 
-const cachedSummary = computed(() =>
-  totalCount.value > 0
-    ? t('reader.cachedProgress', { cached: cachedCount.value, total: totalCount.value })
-    : null,
-)
-
 async function loadInitial(): Promise<void> {
   const targetBookId = props.bookId
   const seq = beginTocLoad()
@@ -194,7 +186,6 @@ async function loadInitial(): Promise<void> {
     if (!isCurrentTocSeq(seq) || props.bookId !== targetBookId) return
 
     chapters.value = tocRes.chapters
-    cachedCount.value = tocRes.cached_chapters
     totalCount.value = tocRes.total_chapters
     emit('toc-loaded', trackedChaptersToTocItems(tocRes.chapters))
 
@@ -301,7 +292,6 @@ defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
     :has-next="reader.nextAppendablePos.value !== null"
     :prev-chapter-title="prevChapterTitle"
     :next-chapter-title="nextChapterTitle"
-    :cached-summary="cachedSummary"
     show-chapter-refetch
     :show-switch-source-on-error="authStore.isAdmin"
     @scroll="reader.handleScroll()"

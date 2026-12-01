@@ -8,7 +8,7 @@ import {
   LuRepeat,
 } from 'vue-icons-plus/lu'
 import { MediaErrorState } from '@/components/domain'
-import { MdButton, MdCircularProgress, MdIconButton } from '@/components/ui'
+import { MdButton, MdIconButton, MdSkeleton } from '@/components/ui'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { ContinuousChapterSection } from './useContinuousChapterReader'
@@ -30,7 +30,6 @@ const props = withDefaults(
     showChapterRefetch?: boolean
     showSwitchSourceOnError?: boolean
     showTocButton?: boolean
-    cachedSummary?: string | null
   }>(),
   {
     loading: false,
@@ -45,7 +44,6 @@ const props = withDefaults(
     showChapterRefetch: false,
     showSwitchSourceOnError: false,
     showTocButton: false,
-    cachedSummary: null,
   },
 )
 
@@ -142,10 +140,19 @@ defineExpose({
       <!-- Primary Loading -->
       <div
         v-if="loading"
-        class="flex flex-col items-center justify-center gap-3 py-24 text-on-surface-variant"
+        class="mx-auto flex max-w-2xl flex-col gap-4 py-12"
+        aria-busy="true"
       >
-        <MdCircularProgress indeterminate :size="32" :stroke-width="3" />
-        <span class="text-body-small">{{ loadingLabel || t('reader.loadingBook') }}</span>
+        <MdSkeleton variant="text" width="42%" height="26px" />
+        <div class="space-y-3 pt-2">
+          <MdSkeleton variant="text" width="100%" height="16px" />
+          <MdSkeleton variant="text" width="96%" height="16px" />
+          <MdSkeleton variant="text" width="92%" height="16px" />
+          <MdSkeleton variant="text" width="84%" height="16px" />
+        </div>
+        <span class="text-body-small pt-2 text-center text-on-surface-variant">
+          {{ loadingLabel || t('reader.loadingBook') }}
+        </span>
       </div>
 
       <!-- Primary Error -->
@@ -233,8 +240,7 @@ defineExpose({
 
         <!-- Continuous Scroll Auto-Append Status -->
         <div class="mt-10 flex flex-col items-center gap-3 text-body-small text-on-surface-variant">
-          <div v-if="appendingNext" class="flex items-center gap-2 py-2">
-            <MdCircularProgress indeterminate :size="18" :stroke-width="2.5" />
+          <div v-if="appendingNext" class="py-2 text-on-surface-variant">
             <span>{{ t('reader.loadingNextChapter') }}</span>
           </div>
 

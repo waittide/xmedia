@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookMarked,
@@ -117,22 +117,40 @@ const nextChapterTitle = computed(() =>
     : null,
 )
 
-function startTtsForActiveChapter(): boolean {
+let readerDisposed = false
+onBeforeUnmount(() => {
+  readerDisposed = true
+})
+
+function extractActiveChapterParagraphs(targetPos?: number): string[] {
+  const pos = targetPos ?? activeIndex.value
   const active =
-    loadedChapters.value.find((ch) => ch.pos === activeIndex.value) ?? loadedChapters.value[0]
-  if (!active || active.paragraphs.length === 0) {
+    loadedChapters.value.find((ch) => ch.pos === pos) ?? loadedChapters.value[0]
+  if (!active || active.paragraphs.length === 0) return []
+  return [active.title, ...active.paragraphs].filter((s) => s.trim().length > 0)
+}
+
+function startTtsForActiveChapter(): boolean {
+  const paragraphs = extractActiveChapterParagraphs()
+  if (paragraphs.length === 0) {
     snackbarStore.show(t('reader.ttsNoContent'))
     return false
   }
-  const paragraphs = [active.title, ...active.paragraphs].filter((s) => s.trim().length > 0)
   return tts.start({
     paragraphs,
     onQueueComplete: async () => {
+      if (readerDisposed || !tts.isActive.value) return null
       const nextIdx = nextAppendableIndex.value
-      if (nextIdx === null) return false
+      if (nextIdx === null) return null
       await openChapter(nextIdx)
-      await new Promise((resolve) => setTimeout(resolve, 260))
-      return startTtsForActiveChapter()
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        if (readerDisposed || !tts.isActive.value) return null
+        await nextTick()
+        const nextParagraphs = extractActiveChapterParagraphs(nextIdx)
+        if (nextParagraphs.length > 0) return nextParagraphs
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      return null
     },
   })
 }

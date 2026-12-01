@@ -13,11 +13,13 @@ import {
 
 export type TtsStatusListener = (snapshot: TtsStatusSnapshot) => void
 
+export type TtsQueueCompleteResult = readonly string[] | boolean | null | undefined
+
 export interface TtsStartRequest {
   paragraphs: readonly string[]
   startIndex?: number
   lang?: string
-  onQueueComplete?: () => Promise<boolean> | boolean
+  onQueueComplete?: () => Promise<TtsQueueCompleteResult> | TtsQueueCompleteResult
 }
 
 /**
@@ -41,7 +43,7 @@ export class TtsSessionService {
   private lang = 'zh-CN'
   private errorMessage: string | null = null
   private sessionSeq = 0
-  private onQueueComplete?: () => Promise<boolean> | boolean
+  private onQueueComplete?: () => Promise<TtsQueueCompleteResult> | TtsQueueCompleteResult
 
   constructor(storage?: TtsPreferenceStoragePort) {
     this.storage = storage
@@ -201,6 +203,8 @@ export class TtsSessionService {
       this.pause()
     } else if (this.state === 'paused') {
       this.resume()
+    } else if (this.state === 'error' && this.segments.length > 0) {
+      this.playCurrentSegment()
     }
   }
 
@@ -312,10 +316,26 @@ export class TtsSessionService {
     const cb = this.onQueueComplete
     if (cb) {
       try {
-        const continued = await cb()
-        if (continued) return
-      } catch {
-        // Fall through to idle on failure
+        const result = await cb()
+        if (seq !== this.sessionSeq) return
+        if (Array.isArray(result) && result.length > 0) {
+          const built = buildTtsSegmentsFromParagraphs(result)
+          if (built.length > 0) {
+            this.segments = built
+            this.segmentIndex = 0
+            this.errorMessage = null
+            this.playCurrentSegment()
+            return
+          }
+        } else if (result === true) {
+          return
+        }
+      } catch (err) {
+        if (seq !== this.sessionSeq) return
+        this.state = 'error'
+        this.errorMessage = err instanceof Error ? err.message : String(err)
+        this.emit()
+        return
       }
     }
     if (seq !== this.sessionSeq) return

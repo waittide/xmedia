@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LuBookmark,
@@ -148,6 +148,19 @@ function activeSpeakableHandle(): BasicReaderHandle | null {
   return txtRef.value
 }
 
+async function waitForNextSpeakableParagraphs(
+  handle: BasicReaderHandle,
+): Promise<string[] | null> {
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    if (disposed || !tts.isActive.value) return null
+    await nextTick()
+    const nextParagraphs = handle.getSpeakableParagraphs?.() ?? []
+    if (nextParagraphs.length > 0) return nextParagraphs
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return null
+}
+
 function startTtsFromActiveReader(): boolean {
   const handle = activeSpeakableHandle()
   const paragraphs = handle?.getSpeakableParagraphs?.() ?? []
@@ -158,10 +171,10 @@ function startTtsFromActiveReader(): boolean {
   return tts.start({
     paragraphs,
     onQueueComplete: async () => {
-      const moved = await handle?.goNextChapter?.()
-      if (!moved) return false
-      await new Promise((resolve) => setTimeout(resolve, 260))
-      return startTtsFromActiveReader()
+      if (disposed || !tts.isActive.value || !handle) return null
+      const moved = await handle.goNextChapter?.()
+      if (!moved || disposed || !tts.isActive.value) return null
+      return waitForNextSpeakableParagraphs(handle)
     },
   })
 }

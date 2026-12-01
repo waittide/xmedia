@@ -25,7 +25,8 @@ export function useBookTts() {
     () =>
       snapshot.value.state === 'loading' ||
       snapshot.value.state === 'speaking' ||
-      snapshot.value.state === 'paused',
+      snapshot.value.state === 'paused' ||
+      snapshot.value.state === 'error',
   )
   const isSpeaking = computed(
     () => snapshot.value.state === 'speaking' || snapshot.value.state === 'loading',

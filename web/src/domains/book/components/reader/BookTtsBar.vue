@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
+  LuAlertCircle,
   LuPause,
   LuPlay,
   LuSkipBack,
@@ -34,6 +35,7 @@ const { t } = useI18n()
 const isPlaying = computed(
   () => props.snapshot.state === 'speaking' || props.snapshot.state === 'loading',
 )
+const isError = computed(() => props.snapshot.state === 'error')
 
 const rateLabel = computed(() => `${props.snapshot.rate.toFixed(props.snapshot.rate % 1 === 0 ? 1 : 2)}x`)
 
@@ -85,7 +87,13 @@ const availableEngines = computed(() => props.engines.filter((e) => e.available)
     </div>
 
     <div class="min-w-0 flex-1 px-1">
-      <div class="flex items-center gap-1.5">
+      <div v-if="isError" role="alert" class="flex items-center gap-1.5 text-error">
+        <LuAlertCircle class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <p class="text-body-small truncate">
+          {{ snapshot.errorMessage || t('reader.ttsSpeaking') }}
+        </p>
+      </div>
+      <div v-else class="flex items-center gap-1.5">
         <LuVolume2 class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
         <p class="text-body-small truncate text-on-surface">
           {{ excerpt || t('reader.ttsSpeaking') }}
