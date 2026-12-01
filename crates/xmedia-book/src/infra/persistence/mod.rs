@@ -39,24 +39,19 @@ pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult
 
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();
-    if BookReadingProgressModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "book_reading_progresses").await {
         <BookReadingProgressModel as Model>::register(&mut missing);
-        labels.push("book_reading_progress");
+        labels.push("book_reading_progresses");
     }
-    if BookBookmarkModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "book_bookmarks").await {
         <BookBookmarkModel as Model>::register(&mut missing);
         labels.push("book_bookmarks");
     }
-    if BookFavoriteModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "book_favorites").await {
         <BookFavoriteModel as Model>::register(&mut missing);
         labels.push("book_favorites");
     }
-    if BookShelfModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "book_shelves").await {
         <BookShelfModel as Model>::register(&mut missing);
         labels.push("book_shelves");
     }

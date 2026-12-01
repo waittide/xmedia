@@ -29,8 +29,7 @@ pub fn register_core_models(set: &mut ModelSet) {
 }
 
 pub async fn is_core_schema_initialized(db: &mut Db) -> bool {
-    UserModel::all().limit(1).exec(db).await.is_ok()
-        && LibraryModel::all().limit(1).exec(db).await.is_ok()
+    sql_table_exists(db, "users").await && sql_table_exists(db, "libraries").await
 }
 
 fn is_mysql_duplicate_index(msg: &str) -> bool {
@@ -174,35 +173,20 @@ async fn collect_missing_core_tables(
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();
 
-    if OnlineLibraryItemModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "online_library_items").await {
         <OnlineLibraryItemModel as Model>::register(&mut missing);
         labels.push("online_library_items");
     }
-    if UserActivityDailyModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "user_activity_daily").await {
         <UserActivityDailyModel as Model>::register(&mut missing);
         labels.push("user_activity_daily");
     }
-    if UserMediaBindingModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "user_media_bindings").await {
         <UserMediaBindingModel as Model>::register(&mut missing);
         labels.push("user_media_bindings");
         report.bindings_table_created = true;
     }
-    if UserPluginModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "user_plugins").await {
         <UserPluginModel as Model>::register(&mut missing);
         labels.push("user_plugins");
         report.plugins_table_created = true;

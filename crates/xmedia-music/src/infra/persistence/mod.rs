@@ -5,7 +5,7 @@ use toasty::Db;
 use toasty::schema::{Model, ModelSet};
 use tracing::info;
 use xmedia_core::domain::error::DomainResult;
-use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
+use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set, sql_table_exists};
 
 use models::{
     MusicAlbumModel, MusicArtistModel, MusicBookmarkModel, MusicPlayQueueModel, MusicPlayStatModel,
@@ -38,12 +38,12 @@ pub fn register_music_models(set: &mut ModelSet) {
 }
 
 pub async fn ensure_music_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if MusicTrackModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_tracks").await {
         info!("initializing music database schema via toasty");
         let mut set = ModelSet::new();
         register_music_models(&mut set);
         push_model_set(database_url, "music database", set).await?;
-        if MusicTrackModel::all().limit(1).exec(db).await.is_ok() {
+        if sql_table_exists(db, "music_tracks").await {
             ensure_music_indexes(db).await?;
         }
         return Ok(());
@@ -51,43 +51,43 @@ pub async fn ensure_music_schema(db: &mut Db, database_url: &str) -> DomainResul
 
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();
-    if MusicArtistModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_artists").await {
         <MusicArtistModel as Model>::register(&mut missing);
         labels.push("music_artists");
     }
-    if MusicAlbumModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_albums").await {
         <MusicAlbumModel as Model>::register(&mut missing);
         labels.push("music_albums");
     }
-    if MusicPlaylistModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_playlists").await {
         <MusicPlaylistModel as Model>::register(&mut missing);
         labels.push("music_playlists");
     }
-    if MusicStarredModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_starred_items").await {
         <MusicStarredModel as Model>::register(&mut missing);
-        labels.push("music_starred");
+        labels.push("music_starred_items");
     }
-    if MusicRatingModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_ratings").await {
         <MusicRatingModel as Model>::register(&mut missing);
         labels.push("music_ratings");
     }
-    if MusicPlayStatModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_play_stats").await {
         <MusicPlayStatModel as Model>::register(&mut missing);
         labels.push("music_play_stats");
     }
-    if MusicScrobbleModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_scrobbles").await {
         <MusicScrobbleModel as Model>::register(&mut missing);
         labels.push("music_scrobbles");
     }
-    if MusicPlayQueueModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_play_queues").await {
         <MusicPlayQueueModel as Model>::register(&mut missing);
         labels.push("music_play_queues");
     }
-    if MusicBookmarkModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_bookmarks").await {
         <MusicBookmarkModel as Model>::register(&mut missing);
         labels.push("music_bookmarks");
     }
-    if MusicTrackTagModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "music_track_tags").await {
         <MusicTrackTagModel as Model>::register(&mut missing);
         labels.push("music_track_tags");
     }

@@ -65,6 +65,12 @@ const COMIC_SERIES_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
 ];
 
 const COMIC_CHAPTERS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
+    SqlColumnSpec::new(
+        "source_kind",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "VARCHAR(64) NOT NULL DEFAULT 'local'",
+    ),
     SqlColumnSpec::uuid_nullable("online_source_id"),
     SqlColumnSpec::text_nullable("online_chapter_url"),
     SqlColumnSpec::text_nullable("cached_archive_path"),
@@ -77,7 +83,7 @@ pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResul
         let mut set = ModelSet::new();
         register_comic_models(&mut set);
         push_model_set(database_url, "comic database", set).await?;
-        if ComicSeriesModel::all().limit(1).exec(db).await.is_ok() {
+        if sql_table_exists(db, "comic_series").await {
             ensure_comic_indexes(db).await?;
         }
         return Ok(());
@@ -93,38 +99,23 @@ pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResul
     } else {
         ensure_sql_columns(db, "comic_chapters", COMIC_CHAPTERS_LEGACY_COLUMNS).await?;
     }
-    if ComicChapterProgressModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "comic_chapter_progresses").await {
         <ComicChapterProgressModel as Model>::register(&mut missing);
         labels.push("comic_chapter_progresses");
     }
-    if ComicSeriesReaderPrefModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "comic_series_reader_prefs").await {
         <ComicSeriesReaderPrefModel as Model>::register(&mut missing);
         labels.push("comic_series_reader_prefs");
     }
-    if ComicFavoriteSeriesModel::all()
-        .limit(1)
-        .exec(db)
-        .await
-        .is_err()
-    {
+    if !sql_table_exists(db, "comic_favorite_series").await {
         <ComicFavoriteSeriesModel as Model>::register(&mut missing);
         labels.push("comic_favorite_series");
     }
-    if ComicShelfModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "comic_shelves").await {
         <ComicShelfModel as Model>::register(&mut missing);
         labels.push("comic_shelves");
     }
-    if ComicBookmarkModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "comic_bookmarks").await {
         <ComicBookmarkModel as Model>::register(&mut missing);
         labels.push("comic_bookmarks");
     }
@@ -226,6 +217,84 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn ensure_comic_schema_migrates_legacy_series_and_chapters_missing_columns() {
+        let tmp = TempDir::new().unwrap();
+        let db_url = format!("sqlite:{}", tmp.path().join("legacy_comic.db").display());
+        let mut set = ModelSet::new();
+        register_comic_models(&mut set);
+        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
+
+        toasty::sql::statement(
+            r#"CREATE TABLE "comic_series" (
+                "id" BLOB NOT NULL PRIMARY KEY,
+                "library_id" BLOB NOT NULL,
+                "title" TEXT NOT NULL,
+                "sort_title" TEXT NOT NULL,
+                "alt_titles" TEXT NOT NULL,
+                "summary" TEXT NOT NULL,
+                "writers" TEXT NOT NULL,
+                "pencillers" TEXT NOT NULL,
+                "publisher" TEXT,
+                "status" TEXT NOT NULL,
+                "reading_direction" TEXT NOT NULL,
+                "age_rating" TEXT,
+                "genres" TEXT NOT NULL,
+                "tags" TEXT NOT NULL,
+                "language" TEXT,
+                "year" BIGINT,
+                "cover_path" TEXT,
+                "chapter_count" BIGINT NOT NULL,
+                "source_dir" TEXT NOT NULL,
+                "metadata_locked" BOOLEAN NOT NULL,
+                "created_at" TEXT NOT NULL,
+                "updated_at" TEXT NOT NULL
+            )"#,
+        )
+        .exec(&mut db)
+        .await
+        .unwrap();
+
+        toasty::sql::statement(
+            r#"CREATE TABLE "comic_chapters" (
+                "id" BLOB NOT NULL PRIMARY KEY,
+                "series_id" BLOB NOT NULL,
+                "library_id" BLOB NOT NULL,
+                "kind" TEXT NOT NULL,
+                "number" REAL NOT NULL,
+                "volume_number" REAL,
+                "title" TEXT NOT NULL,
+                "sort_key" TEXT NOT NULL,
+                "page_count" BIGINT NOT NULL,
+                "source_path" TEXT NOT NULL,
+                "file_size" BIGINT NOT NULL,
+                "file_hash" TEXT NOT NULL,
+                "cover_path" TEXT,
+                "summary" TEXT NOT NULL,
+                "writers" TEXT NOT NULL,
+                "pencillers" TEXT NOT NULL,
+                "is_missing" BOOLEAN NOT NULL,
+                "created_at" TEXT NOT NULL,
+                "updated_at" TEXT NOT NULL
+            )"#,
+        )
+        .exec(&mut db)
+        .await
+        .unwrap();
+
+        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+
+        assert!(ComicSeriesModel::all().limit(1).exec(&mut db).await.is_ok());
+        assert!(
+            ComicChapterModel::all()
+                .limit(1)
+                .exec(&mut db)
+                .await
+                .is_ok()
         );
     }
 }

@@ -53,7 +53,7 @@ pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResul
         let mut set = ModelSet::new();
         register_video_models(&mut set);
         push_model_set(database_url, "video database", set).await?;
-        if VideoItemModel::all().limit(1).exec(db).await.is_ok() {
+        if sql_table_exists(db, "video_items").await {
             ensure_video_indexes(db).await?;
         }
         return Ok(());
@@ -67,15 +67,15 @@ pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResul
     } else {
         ensure_sql_columns(db, "video_shows", VIDEO_SHOWS_LEGACY_COLUMNS).await?;
     }
-    if VideoProgressModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "video_watch_progress").await {
         <VideoProgressModel as Model>::register(&mut missing);
-        labels.push("video_progress");
+        labels.push("video_watch_progress");
     }
-    if VideoFavoriteModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "video_favorites").await {
         <VideoFavoriteModel as Model>::register(&mut missing);
         labels.push("video_favorites");
     }
-    if VideoShelfModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "video_shelves").await {
         <VideoShelfModel as Model>::register(&mut missing);
         labels.push("video_shelves");
     }
@@ -127,5 +127,45 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn ensure_video_schema_migrates_legacy_video_shows_missing_columns() {
+        let tmp = TempDir::new().unwrap();
+        let db_url = format!("sqlite:{}", tmp.path().join("legacy_video.db").display());
+        let mut set = ModelSet::new();
+        register_video_models(&mut set);
+        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
+
+        ensure_video_schema(&mut db, &db_url).await.unwrap();
+        toasty::sql::statement(r#"DROP TABLE "video_shows""#)
+            .exec(&mut db)
+            .await
+            .unwrap();
+        toasty::sql::statement(
+            r#"CREATE TABLE "video_shows" (
+                "id" BLOB NOT NULL PRIMARY KEY,
+                "library_id" BLOB NOT NULL,
+                "show_key" TEXT NOT NULL UNIQUE,
+                "title" TEXT NOT NULL,
+                "summary" TEXT NOT NULL,
+                "year" BIGINT,
+                "genres" TEXT NOT NULL,
+                "tags" TEXT NOT NULL,
+                "poster_key" TEXT,
+                "season_count" BIGINT NOT NULL,
+                "episode_count" BIGINT NOT NULL,
+                "created_at" TEXT NOT NULL,
+                "updated_at" TEXT NOT NULL
+            )"#,
+        )
+        .exec(&mut db)
+        .await
+        .unwrap();
+
+        ensure_video_schema(&mut db, &db_url).await.unwrap();
+        ensure_video_schema(&mut db, &db_url).await.unwrap();
+
+        assert!(VideoShowModel::all().limit(1).exec(&mut db).await.is_ok());
     }
 }
