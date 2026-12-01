@@ -973,22 +973,22 @@ export async function runTier3(context = {}) {
         try {
           await withCdpBrowser(async (cdp) => {
             await browserLogin(cdp, baseUrl, ADMIN_CREDS);
-            await cdp.goto(`${baseUrl}/comic/settings?tab=sources&advanced=1`);
+            await cdp.goto(`${baseUrl}/comic/explore`);
             await cdp.waitForFn(
               `document.body.textContent.includes('Mock XKCD')`,
-              { timeoutMs: 10000, label: 'Mock XKCD visible in Settings comic datasources' },
+              { timeoutMs: 10000, label: 'Mock XKCD visible in Comic Explore Plugins hub' },
             );
             cdp.clearErrors();
 
-            // Update group via API or edit sheet and verify Settings & Online Search remain healthy
+            // Update group via API and verify Explore Hub & Online Search remain healthy
             await admin.failLoudlyRequest('PATCH', `/api/v1/plugins/${src.id}`, {
               body: { group_name: 'UI-Group-T3', weight: 150 },
               expectedStatus: 200,
             });
-            await cdp.goto(`${baseUrl}/comic/settings?tab=sources&advanced=1`);
+            await cdp.goto(`${baseUrl}/comic/explore`);
             await cdp.waitForFn(
               `document.body.textContent.includes('UI-Group-T3')`,
-              { timeoutMs: 10000, label: 'Updated group chip visible in Settings' },
+              { timeoutMs: 10000, label: 'Updated group chip visible in Explore Hub' },
             );
 
             await cdp.goto(`${baseUrl}/comic/library?scope=online&q=Mock`);

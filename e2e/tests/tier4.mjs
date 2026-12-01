@@ -573,10 +573,10 @@ export async function runTier4(context = {}) {
       async () => {
         await withCdpBrowser(async (cdp) => {
           await browserLogin(cdp, baseUrl, ADMIN_CREDS);
-          await cdp.goto(`${baseUrl}/comic/settings?tab=sources&advanced=1`);
+          await cdp.goto(`${baseUrl}/comic/explore`);
           await cdp.waitForFn(
             `document.body.textContent.includes('导入') || document.body.textContent.toLowerCase().includes('import')`,
-            { timeoutMs: 10000, label: 'Comic data sources manager rendered in Settings' },
+            { timeoutMs: 10000, label: 'Comic plugin hub rendered in Explore' },
           );
 
           // Open Import dropdown -> Paste JSON box and import cookieGated source
@@ -643,19 +643,19 @@ export async function runTier4(context = {}) {
           const v2Plugin = v2Imp.sources[0];
           assert.equal(v2Plugin.version, '1.0.0');
 
-          await cdp.goto(`${baseUrl}/music/settings?tab=sources`);
+          await cdp.goto(`${baseUrl}/music/explore`);
           await cdp.waitForFn(
             `document.body.textContent.includes('E2E V2 QR Music')`,
-            { timeoutMs: 10000, label: 'Plugin v2 JS module visible in Music Settings' },
+            { timeoutMs: 10000, label: 'Plugin v2 JS module visible in Music Explore' },
           );
-          await clickButtonMatching(cdp, [/登录|配置|login|settings/i], { rootSelector: 'main' });
+          await clickButtonMatching(cdp, [/登录|配置|设置|login|settings/i], { rootSelector: '[data-plugin-row]' });
           await cdp.waitForFn(
             `Boolean(document.querySelector('[data-contract-auth-qr] [data-qrcode-svg] svg'))`,
             { timeoutMs: 10000, label: 'Contract Auth QR SVG auto-rendered in modal' },
           );
           await cdp.pressKey('Escape');
 
-          await cdp.goto(`${baseUrl}/comic/settings?tab=sources&advanced=1`);
+          await cdp.goto(`${baseUrl}/comic/explore`);
           await cdp.waitForFn(
             `document.body.textContent.includes('Edge Cookie Gated Comic')`,
             { timeoutMs: 10000, label: 'Source still visible after test' },
@@ -981,18 +981,18 @@ export async function runTier4(context = {}) {
             assert.ok(listRes.json.length >= packMeta[domain].length);
           }
 
-          // Verify Settings UI renders imported sources cleanly
+          // Verify Explore Plugins Hub renders imported sources cleanly
           await withCdpBrowser(async (cdp) => {
             await browserLogin(cdp, targetUrl, ADMIN_CREDS);
             for (const domain of domains) {
-              await cdp.goto(`${targetUrl}/${domain}/settings?tab=sources`);
+              await cdp.goto(`${targetUrl}/${domain}/explore`);
               const firstName = packMeta[domain][0].name;
               await cdp.waitForFn(
                 `document.body.textContent.includes(${JSON.stringify(firstName)})`,
-                { timeoutMs: 10000, label: `Imported ${domain} source visible in Settings UI` },
+                { timeoutMs: 10000, label: `Imported ${domain} source visible in Explore UI` },
               );
             }
-            cdp.assertNoErrors('T4-08 Source Pack Settings UI');
+            cdp.assertNoErrors('T4-08 Source Pack Explore UI');
           });
 
           if (!localMgr) {

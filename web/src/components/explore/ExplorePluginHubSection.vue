@@ -393,6 +393,7 @@ defineExpose({
     <!-- Inline Import Box (Paste JS / Subscribe URL) -->
     <div
       v-if="showImportBox"
+      data-plugin-import-box
       class="space-y-3 rounded-corner-xl bg-surface-container-low p-4"
     >
       <div class="flex items-center justify-between gap-2">
@@ -482,6 +483,7 @@ defineExpose({
         <div
           v-for="(src, idx) in orderedSources"
           :key="`plugin-${src.id}`"
+          data-plugin-row
           :data-sortable-id="src.id"
           class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
           :class="[

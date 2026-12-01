@@ -1646,7 +1646,7 @@ function buildTier1Cases() {
       id: 'T1-F12-01',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin opens Settings Data Sources comic tab & imports JS plugin source',
+      title: 'Browser: Admin opens Comic Explore Plugins hub & imports JS plugin source',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
         const comics = buildMockComicSources(ctx.mockBaseUrl);
@@ -1654,22 +1654,19 @@ function buildTier1Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
-          await cdp.waitForSelector('[data-domain-settings-tab="sources"], [data-settings-tab="sources"]', {
-            visible: true,
-          });
-          await clickButtonMatching(cdp, [/导入|import/i]);
+          await clickButtonMatching(cdp, [/导入|import/i], { rootSelector: 'main' });
           await clickButtonMatching(cdp, [/粘贴|paste/i], { rootSelector: '[role="menu"]' });
-          await cdp.waitForSelector('textarea', { visible: true });
-          await cdp.type('textarea', comics.xkcd);
+          await cdp.waitForSelector('[data-plugin-import-box] textarea', { visible: true });
+          await cdp.type('[data-plugin-import-box] textarea', comics.xkcd);
           await clickButtonMatching(cdp, [/确认导入|导入|submit|import/i], {
-            rootSelector: '[role="dialog"], form, .space-y-4',
+            rootSelector: '[data-plugin-import-box]',
           });
           await cdp.waitForFn(
             `document.body.innerText.includes('Mock XKCD')`,
-            { timeoutMs: 10000, label: 'Mock XKCD source card rendered' },
+            { timeoutMs: 10000, label: 'Mock XKCD source row rendered in Explore' },
           );
           cdp.assertNoErrors('T1-F12-01');
         } finally {
@@ -1681,7 +1678,7 @@ function buildTier1Cases() {
       id: 'T1-F12-02',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin switches to music & video source tabs with filters and toggles',
+      title: 'Browser: Admin opens music & video Explore plugin hubs and drills into aggregate search',
       async run(ctx) {
         await ensureMusicMocks(ctx.admin, ctx.mockBaseUrl);
         await ensureVideoMocks(ctx.admin, ctx.mockBaseUrl);
@@ -1689,18 +1686,19 @@ function buildTier1Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/music/settings?tab=sources&advanced=1',
+          '/music/explore',
         );
         try {
           await cdp.waitForFn(
             `document.body.innerText.includes('Mock GDStudio')`,
-            { timeoutMs: 10000, label: 'music source card rendered' },
+            { timeoutMs: 10000, label: 'music plugin row rendered in Explore' },
           );
+          await cdp.goto(`${ctx.baseUrl}/music/explore?scope=online&all=1`);
           await cdp.waitForSelector('main input[type="text"], main input[type="search"]', { visible: true });
-          await cdp.goto(`${ctx.baseUrl}/video/settings?tab=sources&advanced=1`);
+          await cdp.goto(`${ctx.baseUrl}/video/explore`);
           await cdp.waitForFn(
             `document.body.innerText.includes('Mock AppleCMS')`,
-            { timeoutMs: 10000, label: 'video source card rendered' },
+            { timeoutMs: 10000, label: 'video plugin row rendered in Explore' },
           );
           cdp.assertNoErrors('T1-F12-02');
         } finally {
@@ -1712,21 +1710,21 @@ function buildTier1Cases() {
       id: 'T1-F12-03',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin edits source group_name in Edit Sheet and saves',
+      title: 'Browser: Admin edits source group_name in Edit Sheet from Explore Plugins and saves',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
             timeoutMs: 10000,
           });
-          await clickButtonMatching(cdp, [/编辑|edit/i]);
-          await cdp.waitForSelector('[role="dialog"]', { visible: true });
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/编辑|edit/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForSelector('[role="dialog"] input[name="group_name"]', {
             visible: true,
             timeoutMs: 8000,
@@ -1756,21 +1754,21 @@ function buildTier1Cases() {
       id: 'T1-F12-04',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin opens Debug Sheet and runs full test on mock comic source',
+      title: 'Browser: Admin opens Debug Sheet from Explore Plugins and runs full test on mock comic source',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
             timeoutMs: 10000,
           });
-          await clickButtonMatching(cdp, [/更多|more|菜单|menu|⋮/i]);
-          await clickButtonMatching(cdp, [/调试|测试|debug|test/i]);
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/调试|测试|debug|test/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForSelector('[role="dialog"]', { visible: true });
           await clickButtonMatching(cdp, [/开始测试|测试|运行|run|test/i], {
             rootSelector: '[role="dialog"]',
@@ -1789,27 +1787,31 @@ function buildTier1Cases() {
       id: 'T1-F12-05',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin uses batch selection toolbar to disable and enable sources',
+      title: 'Browser: Admin disables and re-enables a plugin from Explore Plugins action sheet',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
             timeoutMs: 10000,
           });
-          await clickButtonMatching(cdp, [/批量|batch|多选|select/i]);
-          await clickButtonMatching(cdp, [/全选|select all/i]);
-          await clickButtonMatching(cdp, [/禁用|disable/i]);
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/禁用|disable/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForFn(
             `document.body.innerText.includes('已禁用') || document.body.innerText.match(/disabled/i)`,
-            { timeoutMs: 8000, label: 'batch disable reflected' },
+            { timeoutMs: 8000, label: 'plugin disable badge reflected' },
           );
-          await clickButtonMatching(cdp, [/启用|enable/i]);
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/启用|enable/i], { rootSelector: '[role="dialog"]' });
+          await cdp.waitForFn(
+            `!document.body.innerText.includes('已禁用') && !/\bdisabled\b/i.test(document.body.innerText)`,
+            { timeoutMs: 8000, label: 'plugin re-enabled reflected' },
+          );
           cdp.assertNoErrors('T1-F12-05');
         } finally {
           await cdp.close();

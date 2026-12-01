@@ -1473,7 +1473,7 @@ function buildTier2Cases() {
       id: 'T2-F12-01',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser (Non-Admin): /:domain/settings?tab=sources&advanced=1 opens personal plugin manager without leaking admin plugins',
+      title: 'Browser (Non-Admin): /:domain/explore opens personal plugin hub without leaking admin plugins',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         await ensureMusicMocks(ctx.admin, ctx.mockBaseUrl);
@@ -1485,22 +1485,22 @@ function buildTier2Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.member,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(
             `!/Mock MangaDex/.test(document.body.innerText) && /导入|Import/i.test(document.body.innerText)`,
-            { timeoutMs: 8000, label: 'member personal comic plugin manager displayed without admin plugins' },
+            { timeoutMs: 8000, label: 'member personal comic plugin hub displayed without admin plugins' },
           );
-          await cdp.goto(`${ctx.baseUrl}/music/settings?tab=sources&advanced=1`);
+          await cdp.goto(`${ctx.baseUrl}/music/explore`);
           await cdp.waitForFn(
             `!/Mock GDStudio/.test(document.body.innerText) && /导入|Import/i.test(document.body.innerText)`,
-            { timeoutMs: 8000, label: 'member personal music plugin manager displayed without admin plugins' },
+            { timeoutMs: 8000, label: 'member personal music plugin hub displayed without admin plugins' },
           );
-          await cdp.goto(`${ctx.baseUrl}/video/settings?tab=sources&advanced=1`);
+          await cdp.goto(`${ctx.baseUrl}/video/explore`);
           await cdp.waitForFn(
             `!/Mock AppleCMS/.test(document.body.innerText) && /导入|Import/i.test(document.body.innerText)`,
-            { timeoutMs: 8000, label: 'member personal video plugin manager displayed without admin plugins' },
+            { timeoutMs: 8000, label: 'member personal video plugin hub displayed without admin plugins' },
           );
           cdp.assertNoErrors('T2-F12-01');
         } finally {
@@ -1512,21 +1512,21 @@ function buildTier2Cases() {
       id: 'T2-F12-02',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser (Admin): Pasting invalid JSON in Import modal shows inline error without crashing SPA',
+      title: 'Browser (Admin): Pasting invalid JSON in Explore Import box shows inline error without crashing SPA',
       async run(ctx) {
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
-          await clickButtonMatching(cdp, [/导入|import/i]);
+          await clickButtonMatching(cdp, [/导入|import/i], { rootSelector: 'main' });
           await clickButtonMatching(cdp, [/粘贴|paste/i], { rootSelector: '[role="menu"]' });
-          await cdp.waitForSelector('textarea', { visible: true });
-          await cdp.type('textarea', '{not valid json');
+          await cdp.waitForSelector('[data-plugin-import-box] textarea', { visible: true });
+          await cdp.type('[data-plugin-import-box] textarea', '{not valid json');
           await clickButtonMatching(cdp, [/确认导入|导入|submit|import/i], {
-            rootSelector: '[role="dialog"], form, .space-y-4',
+            rootSelector: '[data-plugin-import-box]',
           });
           await cdp.waitForFn(
             `/error|无效|失败|invalid|parse|json/i.test(document.body.innerText)`,
@@ -1551,14 +1551,14 @@ function buildTier2Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Edge Slow Timeout Source')`, {
             timeoutMs: 10000,
           });
-          await clickButtonMatching(cdp, [/更多|more|菜单|menu|⋮/i]);
-          await clickButtonMatching(cdp, [/调试|测试|debug|test/i]);
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/调试|测试|debug|test/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForSelector('[role="dialog"]', { visible: true });
           await clickButtonMatching(cdp, [/开始测试|测试|运行|run|test/i], {
             rootSelector: '[role="dialog"]',
@@ -1598,7 +1598,7 @@ function buildTier2Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock XKCD')`, { timeoutMs: 10000 });
@@ -1614,7 +1614,8 @@ function buildTier2Cases() {
             }
           });
 
-          await clickButtonMatching(cdp, [/编辑|edit/i]);
+          await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+          await clickButtonMatching(cdp, [/编辑|edit/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForFn(
             `Boolean(document.querySelector('[role="dialog"]')) && Boolean(document.querySelector('[role="dialog"] .animate-spin'))`,
             { timeoutMs: 600, label: 'OnlineSourceEditShell opens immediately with loading spinner' },
@@ -1647,7 +1648,7 @@ function buildTier2Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/settings?tab=sources&advanced=1',
+          '/comic/explore',
         );
         try {
           await cdp.waitForFn(
@@ -1671,12 +1672,14 @@ function buildTier2Cases() {
             }
           });
 
-          // Open Source A edit sheet and click Save (PATCH held in-flight)
+          // Open Source A edit sheet via More -> Edit and click Save (PATCH held in-flight)
           await cdp.evalJs(`(() => {
-            const btn = [...document.querySelectorAll('main button:not([role="switch"])')].find((b) => /编辑|edit/i.test(b.title || b.getAttribute('aria-label') || b.innerText || ''));
-            if (!btn) throw new Error('missing Edit button for Alpha source');
+            const row = [...document.querySelectorAll('[data-plugin-row]')].find((el) => (el.innerText || '').includes('Alpha Edit Source'));
+            const btn = row && [...row.querySelectorAll('button')].find((b) => /更多|more/i.test(b.title || b.getAttribute('aria-label') || ''));
+            if (!btn) throw new Error('missing More button for Alpha source');
             btn.click();
           })()`);
+          await clickButtonMatching(cdp, [/编辑|edit/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForFn(
             `Boolean(document.querySelector('[role="dialog"] textarea')) && (document.querySelector('[role="dialog"]')?.innerText || '').includes('Alpha Edit Source')`,
             { timeoutMs: 8000, label: 'Alpha Edit sheet loaded' },
@@ -1695,10 +1698,12 @@ function buildTier2Cases() {
           });
 
           await cdp.evalJs(`(() => {
-            const btns = [...document.querySelectorAll('main button:not([role="switch"])')].filter((b) => /编辑|edit/i.test(b.title || b.getAttribute('aria-label') || b.innerText || ''));
-            if (btns.length < 2) throw new Error('missing Edit button for Beta source');
-            btns[1].click();
+            const row = [...document.querySelectorAll('[data-plugin-row]')].find((el) => (el.innerText || '').includes('Beta Edit Source'));
+            const btn = row && [...row.querySelectorAll('button')].find((b) => /更多|more/i.test(b.title || b.getAttribute('aria-label') || ''));
+            if (!btn) throw new Error('missing More button for Beta source');
+            btn.click();
           })()`);
+          await clickButtonMatching(cdp, [/编辑|edit/i], { rootSelector: '[role="dialog"]' });
           await cdp.waitForFn(
             `Boolean(document.querySelector('[role="dialog"] textarea')) && (document.querySelector('[role="dialog"]')?.innerText || '').includes('Beta Edit Source')`,
             { timeoutMs: 8000, label: 'Beta Edit sheet loaded' },
@@ -1773,7 +1778,7 @@ function buildTier2Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/book/settings?tab=sources',
+          '/book/explore',
         );
         try {
           let authPostCount = 0;
@@ -1822,13 +1827,14 @@ function buildTier2Cases() {
           );
           await cdp.pressKey('Escape');
 
-          // Also verify Comic password login flow updates Cookie(1) badge in advanced list
-          await cdp.goto(`${ctx.baseUrl}/comic/settings?tab=sources&advanced=1`);
+          // Also verify Comic password login flow populates cookie_hosts in Login modal
+          await cdp.goto(`${ctx.baseUrl}/comic/explore`);
           await cdp.waitForFn(`document.body.innerText.includes('Edge Cookie Gated Comic')`, {
             timeoutMs: 10000,
           });
-          await clickButtonMatching(cdp, [/更多|more|菜单|menu|⋮/i]);
-          await clickButtonMatching(cdp, [/登录|login|凭证/i]);
+          await clickButtonMatching(cdp, [/登录|配置|设置|login|settings/i], {
+            rootSelector: '[data-plugin-row]',
+          });
           await cdp.waitForSelector('[role="dialog"]', { visible: true });
           await cdp.evalJs(`(() => {
             const dlg = document.querySelector('[role="dialog"]');
@@ -1842,12 +1848,23 @@ function buildTier2Cases() {
             if (inputs[1]) setVal(inputs[1], 'secret');
           })()`);
           await clickButtonMatching(cdp, [/登录|提交|确认|submit|login/i], {
-            rootSelector: '[role="dialog"]',
+            rootSelector: '[role="dialog"] [data-contract-auth-password]',
           });
-          await cdp.waitForFn(`document.body.innerText.includes('Cookie(1)')`, {
-            timeoutMs: 10000,
-            label: 'cookie_hosts updated in UI',
-          });
+          await cdp.waitForFn(
+            `Boolean(document.querySelector('[data-contract-auth-profile]')) || /cookie/i.test(document.querySelector('[role="dialog"]')?.innerText || '')`,
+            {
+              timeoutMs: 10000,
+              label: 'password login updated cookie_hosts in modal',
+            },
+          );
+          const comicSourcesAfter = (
+            await ctx.admin.failLoudlyRequest('GET', '/api/v1/plugins?domain=comic', { expectedStatus: 200 })
+          ).json;
+          const gatedAfter = comicSourcesAfter.find((s) => s.name === 'Edge Cookie Gated Comic');
+          assert.ok(
+            (gatedAfter?.cookie_hosts || []).length >= 1,
+            'Expected comic password login to store cookie_hosts',
+          );
           cdp.assertNoErrors('T2-F12-04');
         } finally {
           await cdp.close();
@@ -1886,13 +1903,14 @@ function buildTier2Cases() {
             })()`);
             assert.equal(rawKeyLeak, null, `Detected untranslated i18n key in ${locale}: ${rawKeyLeak}`);
 
-            // Regression check: editing a Book JS plugin loads ES Module editor with zero raw i18n keys
-            await cdp.goto(`${ctx.baseUrl}/book/settings?tab=sources&advanced=1`);
+            // Regression check: editing a Book JS plugin from Explore loads ES Module editor with zero raw i18n keys
+            await cdp.goto(`${ctx.baseUrl}/book/explore`);
             await cdp.waitForFn(`document.body.innerText.includes('Mock Legado Book')`, {
               timeoutMs: 8000,
               label: `Mock Legado Book rendered in ${locale}`,
             });
-            await clickButtonMatching(cdp, [/编辑|edit/i]);
+            await clickButtonMatching(cdp, [/更多|more/i], { rootSelector: '[data-plugin-row]' });
+            await clickButtonMatching(cdp, [/编辑|edit/i], { rootSelector: '[role="dialog"]' });
             await cdp.waitForSelector('[role="dialog"]', { visible: true, timeoutMs: 8000 });
             await cdp.waitForFn(
               `(() => {
