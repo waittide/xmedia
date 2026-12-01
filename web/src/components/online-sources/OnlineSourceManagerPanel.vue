@@ -29,10 +29,16 @@ import {
 } from './types'
 import { useOnlineSourceManager } from './useOnlineSourceManager'
 
-const props = defineProps<{
-  sources: S[]
-  adapter: OnlineSourceManagerAdapter<S>
-}>()
+const props = withDefaults(
+  defineProps<{
+    sources: S[]
+    adapter: OnlineSourceManagerAdapter<S>
+    showRepoMarket?: boolean
+  }>(),
+  {
+    showRepoMarket: false,
+  },
+)
 
 const emit = defineEmits<{
   refresh: []
@@ -111,8 +117,10 @@ const menuExportUrl = computed(() =>
 
 const repoModalOpen = ref(false)
 const actionSheetSource = ref<S | null>(null)
-const hasRepoMarket = computed(() =>
-  Boolean(props.adapter.fetchRepoCatalog && props.adapter.installRepoPlugins),
+const hasRepoMarket = computed(
+  () =>
+    props.showRepoMarket &&
+    Boolean(props.adapter.fetchRepoCatalog && props.adapter.installRepoPlugins),
 )
 
 const actionSheetItems = computed<ActionSheetItem[]>(() => {

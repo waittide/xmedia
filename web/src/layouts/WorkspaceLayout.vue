@@ -325,17 +325,18 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
 function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
   switch (section) {
     case 'reading':
-      return d === 'book' ? t('settings.navBookReading') : ''
+    case 'preferences':
+      return t('settings.navDomainAppearance')
     case 'cache':
-      return d === 'book' ? t('settings.navBookCache') : ''
+      return d === 'book' ? t('settings.navDomainCache') : ''
     case 'history':
-      return t(`history.domainTitle.${d}`)
+      return t('settings.navDomainHistory')
     case 'sources':
-      return t('settings.navDomainDataSources')
+      return t('settings.navDomainPlugins')
     case 'remote':
-      return t('settings.remoteServersTitle')
+      return t('settings.navDomainRemote')
     case 'libraries':
-      return t('settings.navDomainLibraries')
+      return t('settings.navDomainLocalLibs')
     case 'appearance':
       return t('settings.navAppearance')
     case 'account':
