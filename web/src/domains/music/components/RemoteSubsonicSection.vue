@@ -275,6 +275,7 @@ onMounted(() => {
 
 defineExpose({
   reload: reloadCurrent,
+  refresh: reloadCurrent,
 })
 </script>
 
@@ -322,10 +323,11 @@ defineExpose({
             :show-check="false"
           />
           <MdIconButton
+            v-if="!hideSourceSelector"
             size="sm"
             variant="standard"
             :icon="LuRefreshCw"
-            :loading="loading"
+            :disabled="loading"
             :aria-label="globalT('common.refresh')"
             @click="reloadCurrent"
           />

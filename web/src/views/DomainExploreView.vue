@@ -192,9 +192,6 @@ const importError = ref('')
 const busySourceId = ref<string | null>(null)
 const reorderMode = ref(false)
 const pluginListRef = ref<HTMLElement | null>(null)
-const draggingId = ref<string | null>(null)
-const dropTargetId = ref<string | null>(null)
-const dropPosition = ref<'before' | 'after'>('before')
 const pointerDragId = ref<string | null>(null)
 let pointerDragSnapshot: OnlineSourceSummaryDto[] | null = null
 let reorderSeq = 0
@@ -209,6 +206,7 @@ const onlineBookRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineComicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineMusicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineVideoRef = ref<{ refresh?: () => Promise<void> } | null>(null)
+const remoteOpdsRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteSubsonicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteJellyfinRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 
@@ -244,13 +242,7 @@ const isSearchExpanded = computed(
   () => searchOpen.value || searchInput.value.trim().length > 0,
 )
 
-const supportsTopSearch = computed(() => {
-  if (!isDrilledIn.value) return false
-  if (activeScope.value === 'remote' && (domain.value === 'book' || domain.value === 'comic')) {
-    return false
-  }
-  return true
-})
+const supportsTopSearch = computed(() => isDrilledIn.value)
 
 const searchPlaceholder = computed(() => {
   switch (domain.value) {
@@ -713,8 +705,6 @@ function toggleReorderMode(): void {
 function exitReorderMode(): void {
   cleanupPointerDrag()
   reorderMode.value = false
-  draggingId.value = null
-  dropTargetId.value = null
 }
 
 async function persistPluginOrder(
@@ -767,69 +757,7 @@ async function handlePinSource(
   await persistPluginOrder(next, prev)
 }
 
-// Desktop HTML5 Drag-and-Drop (works directly in normal mode)
-function handleDragStart(src: OnlineSourceSummaryDto, ev: DragEvent): void {
-  if (!canDragReorder.value || reorderMode.value) {
-    ev.preventDefault()
-    return
-  }
-  draggingId.value = src.id
-  dropTargetId.value = null
-  if (ev.dataTransfer) {
-    ev.dataTransfer.effectAllowed = 'move'
-    ev.dataTransfer.setData('text/plain', src.id)
-  }
-}
-
-function handleDragOver(src: OnlineSourceSummaryDto, ev: DragEvent): void {
-  if (!draggingId.value || draggingId.value === src.id || !canDragReorder.value) return
-  ev.preventDefault()
-  if (ev.dataTransfer) {
-    ev.dataTransfer.dropEffect = 'move'
-  }
-  const el = ev.currentTarget as HTMLElement | null
-  if (el) {
-    const rect = el.getBoundingClientRect()
-    dropPosition.value = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
-  }
-  dropTargetId.value = src.id
-}
-
-function handleDragLeave(src: OnlineSourceSummaryDto, ev: DragEvent): void {
-  const el = ev.currentTarget as HTMLElement | null
-  if (el && ev.relatedTarget instanceof Node && el.contains(ev.relatedTarget)) return
-  if (dropTargetId.value === src.id) dropTargetId.value = null
-}
-
-async function handleDrop(targetSrc: OnlineSourceSummaryDto, ev: DragEvent): Promise<void> {
-  ev.preventDefault()
-  const fromId = draggingId.value || ev.dataTransfer?.getData('text/plain') || null
-  const pos = dropPosition.value
-  draggingId.value = null
-  dropTargetId.value = null
-
-  if (!fromId || fromId === targetSrc.id || !canDragReorder.value) return
-  const prev = [...onlineSources.value]
-  const next = [...prev]
-  const fromIdx = next.findIndex((s) => s.id === fromId)
-  if (fromIdx < 0) return
-
-  const [moved] = next.splice(fromIdx, 1)
-  if (!moved) return
-  let targetIdx = next.findIndex((s) => s.id === targetSrc.id)
-  if (targetIdx < 0) return
-  if (pos === 'after') targetIdx += 1
-  next.splice(targetIdx, 0, moved)
-
-  await persistPluginOrder(next, prev)
-}
-
-function handleDragEnd(): void {
-  draggingId.value = null
-  dropTargetId.value = null
-}
-
-// Pointer Drag-and-Drop (works seamlessly on mobile touch & desktop inside Reorder Mode)
+// Pointer Drag-and-Drop (smooth live-swap on both desktop grip handle & mobile Reorder Mode, no native oversized ghost)
 function handlePointerDragMove(ev: PointerEvent): void {
   const activeId = pointerDragId.value
   const listEl = pluginListRef.value
@@ -881,7 +809,7 @@ function cleanupPointerDrag(): void {
 }
 
 function handlePointerDragStart(src: OnlineSourceSummaryDto, ev: PointerEvent): void {
-  if (!reorderMode.value || !canDragReorder.value) return
+  if (!canDragReorder.value) return
   if (ev.button !== 0 && ev.pointerType === 'mouse') return
   cleanupPointerDrag()
   pointerDragId.value = src.id
@@ -1011,7 +939,7 @@ async function handleRefresh(): Promise<void> {
       } else if (domain.value === 'video') {
         await remoteJellyfinRef.value?.refresh?.()
       } else {
-        await appClientStore.refreshSources()
+        await remoteOpdsRef.value?.refresh?.()
       }
     } else {
       if (domain.value === 'book') await onlineBookRef.value?.refresh?.()
@@ -1384,31 +1312,18 @@ onBeforeUnmount(() => {
                   <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
                 </button>
 
-                <!-- Individual Installed Plugins (Desktop drag-drop + Reorder Mode touch drag & up/down) -->
+                <!-- Individual Installed Plugins (Zero-ghost Pointer Drag + Reorder Mode touch drag & up/down) -->
                 <div
                   v-for="(src, idx) in orderedOnlineSources"
                   :key="`plugin-${src.id}`"
                   :data-plugin-row-id="src.id"
-                  :draggable="!reorderMode && canDragReorder"
                   class="group relative flex min-h-13 items-center gap-2 px-4 py-2 transition-colors hover:bg-surface-container"
                   :class="[
                     !src.enabled ? 'opacity-60' : '',
-                    draggingId === src.id ? 'opacity-40' : '',
                     pointerDragId === src.id
-                      ? 'z-10 bg-secondary-container/50 ring-1 ring-primary/40 shadow-elevation-1'
-                      : '',
-                    dropTargetId === src.id && dropPosition === 'before'
-                      ? 'border-t-2 border-t-primary'
-                      : '',
-                    dropTargetId === src.id && dropPosition === 'after'
-                      ? 'border-b-2 border-b-primary'
+                      ? 'z-10 bg-secondary-container/60 ring-1 ring-primary/45 shadow-elevation-1'
                       : '',
                   ]"
-                  @dragstart="handleDragStart(src, $event)"
-                  @dragover="handleDragOver(src, $event)"
-                  @dragleave="handleDragLeave(src, $event)"
-                  @drop="handleDrop(src, $event)"
-                  @dragend="handleDragEnd"
                   @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
                   @touchmove.passive="pluginLongPress.onTouchMove($event)"
                   @touchend="pluginLongPress.onTouchEnd()"
@@ -1428,14 +1343,17 @@ onBeforeUnmount(() => {
                     <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
                   </div>
 
-                  <!-- Normal Mode: Subtle Desktop Drag Grip (visible on sm+ hover) -->
+                  <!-- Normal Mode: Desktop Pointer Drag Grip (live-swap with zero oversized native drag ghost) -->
                   <div
                     v-else-if="canDragReorder"
+                    role="button"
+                    tabindex="-1"
+                    :aria-label="t('domainUi.exploreDragHandleLabel')"
                     :title="t('domainUi.exploreDragHandleLabel')"
-                    class="hidden h-7 w-4 shrink-0 cursor-grab items-center justify-center text-on-surface-variant/35 transition-opacity group-hover:text-on-surface-variant sm:flex active:cursor-grabbing"
-                    aria-hidden="true"
+                    class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
+                    @pointerdown.prevent="handlePointerDragStart(src, $event)"
                   >
-                    <LuGripVertical class="h-4 w-4" />
+                    <LuGripVertical class="h-4 w-4" aria-hidden="true" />
                   </div>
 
                   <component
@@ -1668,7 +1586,10 @@ onBeforeUnmount(() => {
         <template v-else-if="activeScope === 'remote'">
           <RemoteOpdsBrowser
             v-if="domain === 'book' || domain === 'comic'"
+            ref="remoteOpdsRef"
+            :domain="domain"
             :selected-source-id="selectedRemoteSourceId ?? ''"
+            :keyword="committedQuery"
             :active="true"
             hide-source-selector
             @update:selected-source-id="enterRemoteSource"

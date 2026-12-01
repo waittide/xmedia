@@ -194,7 +194,7 @@ function reload(): void {
   void loadCatalog()
 }
 
-defineExpose({ reload })
+defineExpose({ reload, refresh: reload })
 
 watch(
   [activeSourceId, () => props.keyword],
