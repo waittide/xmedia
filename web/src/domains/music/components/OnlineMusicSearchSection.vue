@@ -351,6 +351,7 @@ defineExpose({
   submitSearch,
   clearSearch,
   retryInit: browse.retryInit,
+  refresh: browse.retryInit,
 })
 </script>
 

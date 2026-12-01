@@ -339,6 +339,13 @@ export function useOnlineSearchBrowse<
 
   function persistSessionSnapshot(): void {
     if (!adapter.domain || loadingInit.value || sourcesLoadError.value) return
+    const hasUsefulContent = hasSearched.value
+      ? searchResults.value.length > 0
+      : browseItems.value.length > 0 || homeSections.value.length > 0
+    if (!hasUsefulContent) {
+      clearOnlineBrowseSnapshot(adapter.domain)
+      return
+    }
     saveOnlineBrowseSnapshot(adapter.domain, {
       sources: [...sources.value],
       selectedSourceIds: [...selectedSourceIds.value],
@@ -699,9 +706,7 @@ export function useOnlineSearchBrowse<
           : snap.selectedSourceIds.length <= 1
         const hasRestorableContent = snap.hasSearched
           ? snap.searchResults.length > 0
-          : snap.browseItems.length > 0 ||
-            snap.homeSections.length > 0 ||
-            snap.browseCategories.length > 0
+          : snap.browseItems.length > 0 || snap.homeSections.length > 0
 
         if (sourceMatches && hasRestorableContent) {
           const seq = ++initSeq

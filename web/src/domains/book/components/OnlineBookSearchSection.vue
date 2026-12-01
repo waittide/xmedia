@@ -416,7 +416,8 @@ function clearSearch(): void {
 defineExpose({
   submitSearch,
   clearSearch,
-  refreshSources: () => searchState.init(),
+  refresh: () => searchState.retryInit(),
+  refreshSources: () => searchState.retryInit(),
 })
 </script>
 
