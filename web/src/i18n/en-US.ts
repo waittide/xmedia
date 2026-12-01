@@ -739,6 +739,7 @@ export default {
       subtitle: 'Subscribe to static index.min.json repositories with SHA-256 verification and one-click updates',
       reposSectionTitle: 'Subscribed Repositories',
       repoInputPlaceholder: 'https://raw.githubusercontent.com/.../index.min.json',
+      invalidRepoUrl: 'Please enter a valid http:// or https:// URL',
       addRepoBtn: 'Add Repo',
       saveReposBtn: 'Save Repos',
       reposSavedToast: 'Updated plugin repository subscriptions',

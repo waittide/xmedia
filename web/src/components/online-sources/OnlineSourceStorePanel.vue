@@ -327,7 +327,7 @@ defineExpose({
             v-model="newRepoInput"
             type="url"
             class="md-input h-9 min-w-[14rem] flex-1 text-xs"
-            :placeholder="t('onlineSources.market.addRepoPlaceholder')"
+            :placeholder="t('onlineSources.market.repoInputPlaceholder')"
             @keydown.enter.prevent="handleAddRepo"
           />
           <button
@@ -376,7 +376,7 @@ defineExpose({
           "
           @click="toggleDomainScope(false)"
         >
-          {{ t('onlineSources.market.scopeCurrentDomain', { domain: domainLabel }) }}
+          {{ t(`app.domains.${adapter.domain}`) }}
         </button>
         <button
           type="button"

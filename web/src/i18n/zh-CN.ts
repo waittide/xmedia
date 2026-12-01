@@ -739,6 +739,7 @@ export default {
       subtitle: '订阅静态插件源索引（index.min.json），支持 SHA-256 校验与一键安装/更新',
       reposSectionTitle: '订阅仓库源',
       repoInputPlaceholder: 'https://raw.githubusercontent.com/.../index.min.json',
+      invalidRepoUrl: '请输入有效的 http:// 或 https:// 地址',
       addRepoBtn: '添加源',
       saveReposBtn: '保存订阅',
       reposSavedToast: '已更新插件仓库订阅列表',

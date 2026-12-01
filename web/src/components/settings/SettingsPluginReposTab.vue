@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
@@ -44,7 +44,9 @@ const loading = ref(false)
 const showSkeleton = useDelayedLoading(loading)
 const saving = ref(false)
 const repos = ref<string[]>([])
+const showAddForm = ref(false)
 const newRepoUrl = ref('')
+const inputFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
 
 const activeAdapter = computed(() =>
   getDomainPlugin(props.domain).onlineSources.getAdapter(),
@@ -88,6 +90,18 @@ async function persistRepos(nextRepos: string[], toastMsg?: string): Promise<boo
   }
 }
 
+function openAddForm(): void {
+  showAddForm.value = true
+  void nextTick(() => {
+    inputFieldRef.value?.focus()
+  })
+}
+
+function closeAddForm(): void {
+  showAddForm.value = false
+  newRepoUrl.value = ''
+}
+
 async function handleAddRepo(): Promise<void> {
   const url = newRepoUrl.value.trim()
   if (!url) return
@@ -99,7 +113,7 @@ async function handleAddRepo(): Promise<void> {
     return
   }
   if (repos.value.includes(url)) {
-    newRepoUrl.value = ''
+    closeAddForm()
     return
   }
   const ok = await persistRepos(
@@ -107,7 +121,7 @@ async function handleAddRepo(): Promise<void> {
     t('onlineSources.market.reposSavedToast'),
   )
   if (ok) {
-    newRepoUrl.value = ''
+    closeAddForm()
   }
 }
 
@@ -123,6 +137,7 @@ function goExploreStore(): void {
 watch(
   () => props.domain,
   () => {
+    closeAddForm()
     void loadRepos()
   },
 )
@@ -134,9 +149,9 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-4">
-    <!-- Add Store Repository Card -->
+    <!-- Header & On-Demand Add Store Repository Card -->
     <section class="rounded-corner-xl bg-surface-container-low p-4 sm:p-5">
-      <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
           <h3 class="text-title-small text-on-surface">
             {{ t('onlineSources.market.reposSectionTitle') }}
@@ -146,39 +161,64 @@ onMounted(() => {
           </p>
         </div>
 
-        <MdButton
-          variant="tonal"
-          size="sm"
-          :icon="LuStore"
-          @click="goExploreStore"
-        >
-          {{ t('domainUi.exploreGoStoreBtn') }}
-        </MdButton>
+        <div class="flex shrink-0 items-center gap-2">
+          <MdButton
+            v-if="!showAddForm"
+            variant="filled"
+            size="sm"
+            :icon="LuPlus"
+            @click="openAddForm"
+          >
+            {{ t('onlineSources.market.addRepoBtn') }}
+          </MdButton>
+          <MdButton
+            variant="tonal"
+            size="sm"
+            :icon="LuStore"
+            @click="goExploreStore"
+          >
+            {{ t('domainUi.exploreGoStoreBtn') }}
+          </MdButton>
+        </div>
       </div>
 
       <form
+        v-if="showAddForm"
         class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
         @submit.prevent="handleAddRepo"
+        @keydown.esc.prevent="closeAddForm"
       >
         <div class="min-w-0 flex-1">
           <MdTextField
+            ref="inputFieldRef"
             v-model="newRepoUrl"
             type="url"
             size="sm"
             :disabled="saving"
-            :placeholder="t('onlineSources.market.addRepoPlaceholder')"
-            :aria-label="t('onlineSources.market.addRepoPlaceholder')"
+            :placeholder="t('onlineSources.market.repoInputPlaceholder')"
+            :aria-label="t('onlineSources.market.repoInputPlaceholder')"
           />
         </div>
-        <MdButton
-          type="submit"
-          variant="filled"
-          size="sm"
-          :icon="LuPlus"
-          :disabled="saving || !newRepoUrl.trim()"
-        >
-          {{ t('onlineSources.market.addRepoBtn') }}
-        </MdButton>
+        <div class="flex shrink-0 items-center justify-end gap-1.5">
+          <MdButton
+            type="button"
+            variant="text"
+            size="sm"
+            :disabled="saving"
+            @click="closeAddForm"
+          >
+            {{ t('common.cancel') }}
+          </MdButton>
+          <MdButton
+            type="submit"
+            variant="filled"
+            size="sm"
+            :icon="LuPlus"
+            :disabled="saving || !newRepoUrl.trim()"
+          >
+            {{ t('common.confirm') }}
+          </MdButton>
+        </div>
       </form>
     </section>
 
