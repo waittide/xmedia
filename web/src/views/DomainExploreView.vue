@@ -70,6 +70,7 @@ import {
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useLongPress } from '@/composables/useLongPress'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
+import { useSortableList } from '@/composables/useSortableList'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
@@ -192,8 +193,6 @@ const importError = ref('')
 const busySourceId = ref<string | null>(null)
 const reorderMode = ref(false)
 const pluginListRef = ref<HTMLElement | null>(null)
-const pointerDragId = ref<string | null>(null)
-let pointerDragSnapshot: OnlineSourceSummaryDto[] | null = null
 let reorderSeq = 0
 
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
@@ -703,7 +702,7 @@ function toggleReorderMode(): void {
 }
 
 function exitReorderMode(): void {
-  cleanupPointerDrag()
+  sortable.cancelDrag()
   reorderMode.value = false
 }
 
@@ -757,69 +756,13 @@ async function handlePinSource(
   await persistPluginOrder(next, prev)
 }
 
-// Pointer Drag-and-Drop (smooth live-swap on both desktop grip handle & mobile Reorder Mode, no native oversized ghost)
-function handlePointerDragMove(ev: PointerEvent): void {
-  const activeId = pointerDragId.value
-  const listEl = pluginListRef.value
-  if (!activeId || !listEl) return
-
-  const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-plugin-row-id]'))
-  if (rows.length < 2) return
-
-  let targetIndex = -1
-  for (let i = 0; i < rows.length; i += 1) {
-    const rect = rows[i]!.getBoundingClientRect()
-    const midY = rect.top + rect.height / 2
-    if (ev.clientY < midY) {
-      targetIndex = i
-      break
-    }
-  }
-  if (targetIndex < 0) {
-    targetIndex = rows.length - 1
-  }
-
-  const currentIdx = onlineSources.value.findIndex((s) => s.id === activeId)
-  if (currentIdx < 0 || currentIdx === targetIndex) return
-
-  const next = [...onlineSources.value]
-  const [moved] = next.splice(currentIdx, 1)
-  if (!moved) return
-  next.splice(targetIndex, 0, moved)
-  onlineSources.value = next
-}
-
-function handlePointerDragEnd(): void {
-  const snapshot = pointerDragSnapshot
-  const current = [...onlineSources.value]
-  cleanupPointerDrag()
-  if (snapshot) {
-    void persistPluginOrder(current, snapshot)
-  }
-}
-
-function cleanupPointerDrag(): void {
-  pointerDragId.value = null
-  pointerDragSnapshot = null
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('pointermove', handlePointerDragMove)
-    window.removeEventListener('pointerup', handlePointerDragEnd)
-    window.removeEventListener('pointercancel', handlePointerDragEnd)
-  }
-}
-
-function handlePointerDragStart(src: OnlineSourceSummaryDto, ev: PointerEvent): void {
-  if (!canDragReorder.value) return
-  if (ev.button !== 0 && ev.pointerType === 'mouse') return
-  cleanupPointerDrag()
-  pointerDragId.value = src.id
-  pointerDragSnapshot = [...onlineSources.value]
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pointermove', handlePointerDragMove, { passive: true })
-    window.addEventListener('pointerup', handlePointerDragEnd)
-    window.addEventListener('pointercancel', handlePointerDragEnd)
-  }
-}
+const sortable = useSortableList<OnlineSourceSummaryDto>({
+  containerRef: pluginListRef,
+  items: onlineSources,
+  getId: (src) => src.id,
+  enabled: canDragReorder,
+  onCommit: (next, prev) => persistPluginOrder(next, prev),
+})
 
 async function handleDeleteSource(src: OnlineSourceSummaryDto): Promise<void> {
   const confirmed = await dialogStore.confirm({
@@ -987,7 +930,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  cleanupPointerDrag()
+  sortable.cancelDrag()
 })
 </script>
 
@@ -1288,14 +1231,13 @@ onBeforeUnmount(() => {
 
               <div
                 v-if="orderedOnlineSources.length > 0"
-                ref="pluginListRef"
-                class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
+                class="overflow-visible rounded-corner-xl bg-surface-container-low"
               >
                 <!-- FIRST ITEM: All Plugins Aggregate Explore (hidden while sorting) -->
                 <button
                   v-if="!reorderMode && enabledOnlineSources.length > 0"
                   type="button"
-                  class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+                  class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
                   @click="enterOnlinePlugin(null)"
                 >
                   <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
@@ -1312,49 +1254,56 @@ onBeforeUnmount(() => {
                   <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
                 </button>
 
-                <!-- Individual Installed Plugins (Zero-ghost Pointer Drag + Reorder Mode touch drag & up/down) -->
-                <div
-                  v-for="(src, idx) in orderedOnlineSources"
-                  :key="`plugin-${src.id}`"
-                  :data-plugin-row-id="src.id"
-                  class="group relative flex min-h-13 items-center gap-2 px-4 py-2 transition-colors hover:bg-surface-container"
-                  :class="[
-                    !src.enabled ? 'opacity-60' : '',
-                    pointerDragId === src.id
-                      ? 'z-10 bg-secondary-container/60 ring-1 ring-primary/45 shadow-elevation-1'
-                      : '',
-                  ]"
-                  @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
-                  @touchmove.passive="pluginLongPress.onTouchMove($event)"
-                  @touchend="pluginLongPress.onTouchEnd()"
-                  @touchcancel="pluginLongPress.onTouchCancel()"
-                  @contextmenu="pluginLongPress.onContextMenu(src, $event)"
-                >
-                  <!-- Reorder Mode: Touch & Pointer Drag Handle -->
-                  <div
-                    v-if="reorderMode"
-                    role="button"
-                    tabindex="0"
-                    :aria-label="t('domainUi.exploreDragHandleLabel')"
-                    :title="t('domainUi.exploreDragHandleLabel')"
-                    class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
-                    @pointerdown.prevent="handlePointerDragStart(src, $event)"
-                  >
-                    <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
-                  </div>
+                <!-- Individual Installed Plugins (GPU-composited dnd-kit style drag + FLIP transitions) -->
+                <div ref="pluginListRef" class="divide-y divide-outline-variant/25">
+                  <TransitionGroup :name="sortable.isActive.value ? '' : 'plugin-sortable'">
+                    <div
+                      v-for="(src, idx) in orderedOnlineSources"
+                      :key="`plugin-${src.id}`"
+                      :data-sortable-id="src.id"
+                      :style="sortable.getItemStyle(src.id, idx)"
+                      class="group relative flex min-h-13 items-center gap-2 bg-surface-container-low px-4 py-2"
+                      :class="[
+                        !src.enabled ? 'opacity-60' : '',
+                        idx === 0 && (reorderMode || enabledOnlineSources.length === 0)
+                          ? 'rounded-t-corner-xl'
+                          : '',
+                        idx === orderedOnlineSources.length - 1 ? 'rounded-b-corner-xl' : '',
+                        sortable.isDragging(src.id)
+                          ? 'rounded-corner-lg bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
+                          : 'transition-colors hover:bg-surface-container',
+                      ]"
+                      @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
+                      @touchmove.passive="pluginLongPress.onTouchMove($event)"
+                      @touchend="pluginLongPress.onTouchEnd()"
+                      @touchcancel="pluginLongPress.onTouchCancel()"
+                      @contextmenu="pluginLongPress.onContextMenu(src, $event)"
+                    >
+                      <!-- Reorder Mode: Touch & Pointer Drag Handle -->
+                      <div
+                        v-if="reorderMode"
+                        role="button"
+                        tabindex="0"
+                        :aria-label="t('domainUi.exploreDragHandleLabel')"
+                        :title="t('domainUi.exploreDragHandleLabel')"
+                        class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
+                        @pointerdown.prevent="sortable.startDrag(src, $event)"
+                      >
+                        <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
+                      </div>
 
-                  <!-- Normal Mode: Desktop Pointer Drag Grip (live-swap with zero oversized native drag ghost) -->
-                  <div
-                    v-else-if="canDragReorder"
-                    role="button"
-                    tabindex="-1"
-                    :aria-label="t('domainUi.exploreDragHandleLabel')"
-                    :title="t('domainUi.exploreDragHandleLabel')"
-                    class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
-                    @pointerdown.prevent="handlePointerDragStart(src, $event)"
-                  >
-                    <LuGripVertical class="h-4 w-4" aria-hidden="true" />
-                  </div>
+                      <!-- Normal Mode: Desktop Pointer Drag Grip -->
+                      <div
+                        v-else-if="canDragReorder"
+                        role="button"
+                        tabindex="-1"
+                        :aria-label="t('domainUi.exploreDragHandleLabel')"
+                        :title="t('domainUi.exploreDragHandleLabel')"
+                        class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
+                        @pointerdown.prevent="sortable.startDrag(src, $event)"
+                      >
+                        <LuGripVertical class="h-4 w-4" aria-hidden="true" />
+                      </div>
 
                   <component
                     :is="reorderMode ? 'div' : 'button'"
@@ -1434,6 +1383,8 @@ onBeforeUnmount(() => {
                       @click.stop="actionSheetSource = src"
                     />
                   </div>
+                </div>
+                  </TransitionGroup>
                 </div>
               </div>
 
@@ -1706,3 +1657,9 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.plugin-sortable-move {
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+</style>
