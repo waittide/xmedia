@@ -66,7 +66,59 @@ const emit = defineEmits<{
   'add-source': []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+
+const OPDS_STANDARD_LABEL_KEYS: Record<string, string> = {
+  'recently added': 'remote.opdsNavLabels.recentlyAdded',
+  'new arrivals': 'remote.opdsNavLabels.recentlyAdded',
+  'all books': 'remote.opdsNavLabels.allBooks',
+  'all books (a-z)': 'remote.opdsNavLabels.allBooks',
+  'continue reading': 'remote.opdsNavLabels.continueReading',
+  'keep reading': 'remote.opdsNavLabels.continueReading',
+  'my favorites': 'remote.opdsNavLabels.favorites',
+  favorites: 'remote.opdsNavLabels.favorites',
+  libraries: 'remote.opdsNavLabels.libraries',
+  'by library': 'remote.opdsNavLabels.libraries',
+  'comic libraries': 'remote.opdsNavLabels.libraries',
+  authors: 'remote.opdsNavLabels.authors',
+  'by author': 'remote.opdsNavLabels.authors',
+  tags: 'remote.opdsNavLabels.tags',
+  'by tag': 'remote.opdsNavLabels.tags',
+  'tags & genres': 'remote.opdsNavLabels.tagsAndGenres',
+  genres: 'remote.opdsNavLabels.genres',
+  'personal shelves': 'remote.opdsNavLabels.shelves',
+  shelves: 'remote.opdsNavLabels.shelves',
+  'shelves & favorites': 'remote.opdsNavLabels.shelvesAndFavorites',
+  'latest updated': 'remote.opdsNavLabels.latestUpdated',
+  'latest updated series': 'remote.opdsNavLabels.latestUpdated',
+  'recently updated': 'remote.opdsNavLabels.latestUpdated',
+  'all series': 'remote.opdsNavLabels.allSeries',
+  'all comic series': 'remote.opdsNavLabels.allSeries',
+  series: 'remote.opdsNavLabels.series',
+  collections: 'remote.opdsNavLabels.collections',
+  'read lists': 'remote.opdsNavLabels.readLists',
+  'reading lists': 'remote.opdsNavLabels.readLists',
+  publishers: 'remote.opdsNavLabels.publishers',
+  'on deck': 'remote.opdsNavLabels.onDeck',
+}
+
+function formatOpdsNavTitle(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return raw
+
+  // Handle bilingual "English / 中文" titles (e.g. xmedia comic OPDS root feed)
+  if (trimmed.includes(' / ')) {
+    const parts = trimmed.split(' / ').map((p) => p.trim()).filter(Boolean)
+    if (parts.length === 2) {
+      const enKey = OPDS_STANDARD_LABEL_KEYS[parts[0]!.toLowerCase()]
+      if (enKey) return t(enKey)
+      return String(locale.value).startsWith('zh') ? parts[1]! : parts[0]!
+    }
+  }
+
+  const key = OPDS_STANDARD_LABEL_KEYS[trimmed.toLowerCase()]
+  return key ? t(key) : trimmed
+}
 const router = useRouter()
 const appClientStore = useAppClientStore()
 const snackbarStore = useSnackbarStore()
@@ -546,8 +598,8 @@ defineExpose({
           hide-check
           :label="
             link.count !== undefined && link.count !== null
-              ? `${link.title} (${link.count})`
-              : link.title
+              ? `${formatOpdsNavTitle(link.title)} (${link.count})`
+              : formatOpdsNavTitle(link.title)
           "
           :selected="activeRootHref === link.href"
           @click="selectRootCategory(link)"
@@ -568,7 +620,7 @@ defineExpose({
           @click="handleSubBack"
         />
         <span class="text-label-large min-w-0 flex-1 truncate text-on-surface">
-          {{ currentFeed.title }}
+          {{ formatOpdsNavTitle(currentFeed.title) }}
         </span>
         <span
           v-if="entries.length > 0"
@@ -617,8 +669,8 @@ defineExpose({
               :icon="LuFolder"
               :label="
                 link.count !== undefined && link.count !== null
-                  ? `${link.title} (${link.count})`
-                  : link.title
+                  ? `${formatOpdsNavTitle(link.title)} (${link.count})`
+                  : formatOpdsNavTitle(link.title)
               "
               @click="openSubNavLink(link)"
             />
@@ -639,7 +691,7 @@ defineExpose({
                 <LuFolder class="h-4 w-4" aria-hidden="true" />
               </span>
               <span class="text-body-large min-w-0 flex-1 truncate text-on-surface">
-                {{ link.title }}
+                {{ formatOpdsNavTitle(link.title) }}
               </span>
               <span
                 v-if="link.count !== undefined && link.count !== null"
