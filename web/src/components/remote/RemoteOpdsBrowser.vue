@@ -34,10 +34,8 @@ import {
   MdEmptyState,
   MdIconButton,
   MdMenuItem,
-  MdSelect,
   MdSheet,
   MdSkeleton,
-  type SelectOption,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import type { MediaItemVM } from '@/sources'
@@ -49,7 +47,7 @@ import type { MediaKind } from '@/types/api'
 const props = withDefaults(
   defineProps<{
     domain?: MediaKind
-    selectedSourceId: string
+    selectedSourceId: string | null
     active: boolean
     keyword?: string
     hideSourceSelector?: boolean
@@ -106,7 +104,6 @@ function formatOpdsNavTitle(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return raw
 
-  // Handle bilingual "English / 中文" titles (e.g. xmedia comic OPDS root feed)
   if (trimmed.includes(' / ')) {
     const parts = trimmed.split(' / ').map((p) => p.trim()).filter(Boolean)
     if (parts.length === 2) {
@@ -119,6 +116,18 @@ function formatOpdsNavTitle(raw: string): string {
   const key = OPDS_STANDARD_LABEL_KEYS[trimmed.toLowerCase()]
   return key ? t(key) : trimmed
 }
+
+function formatUpdatedDate(raw: string | null | undefined): string {
+  if (!raw) return ''
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return raw
+  return date.toLocaleDateString(String(locale.value || undefined), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
 const router = useRouter()
 const appClientStore = useAppClientStore()
 const snackbarStore = useSnackbarStore()
@@ -130,6 +139,26 @@ interface OpdsTrailItem {
   url: string
 }
 
+interface TaggedOpdsEntry {
+  sourceId: string
+  sourceName: string
+  entry: OpdsEntryDto
+}
+
+const isAggregateMode = computed(() => !props.selectedSourceId)
+const internalBrowseSourceId = ref<string>('')
+
+const effectiveBrowseSourceId = computed<string>(() => {
+  if (props.selectedSourceId) return props.selectedSourceId
+  if (
+    internalBrowseSourceId.value &&
+    appClientStore.opdsSources.some((s) => s.id === internalBrowseSourceId.value)
+  ) {
+    return internalBrowseSourceId.value
+  }
+  return appClientStore.opdsSources[0]?.id ?? ''
+})
+
 const rootFeed = ref<OpdsFeedDto | null>(null)
 const rootNavLinks = ref<OpdsNavLinkDto[]>([])
 const rootHasEntries = ref(false)
@@ -137,28 +166,29 @@ const activeRootHref = ref<string | null>(null)
 
 const currentFeed = ref<OpdsFeedDto | null>(null)
 const currentUrl = ref<string | undefined>(undefined)
-const entries = ref<OpdsEntryDto[]>([])
+const taggedEntries = ref<TaggedOpdsEntry[]>([])
 const nextUrl = ref<string | null>(null)
 const subTrail = ref<OpdsTrailItem[]>([])
 
 const loading = ref(false)
 const loadingMore = ref(false)
-const showSkeleton = useDelayedLoading(() => loading.value && entries.value.length === 0)
+const showSkeleton = useDelayedLoading(() => loading.value && taggedEntries.value.length === 0)
 const errorMsg = ref('')
 
 const opdsCoverFailed = ref<Record<string, boolean>>({})
 const opdsImportingKeys = ref<Record<string, boolean>>({})
 const opdsImportedKeys = ref<Record<string, boolean>>({})
-const opdsDetailEntry = ref<OpdsEntryDto | null>(null)
+const opdsDetailItem = ref<TaggedOpdsEntry | null>(null)
 
 let requestSeq = 0
 
 const activeKeyword = computed(() => props.keyword.trim())
-const opdsSourceOptions = computed<SelectOption[]>(() =>
-  appClientStore.opdsSources.map((src) => ({
-    value: src.id,
-    label: src.name || t('remote.unnamed'),
-  })),
+
+const showSourceChips = computed(
+  () =>
+    !props.hideSourceSelector &&
+    appClientStore.opdsSources.length > 1 &&
+    !(isAggregateMode.value && activeKeyword.value.length > 0),
 )
 
 const showRootChipBar = computed(
@@ -166,11 +196,15 @@ const showRootChipBar = computed(
 )
 
 const currentSubNavLinks = computed<OpdsNavLinkDto[]>(() => {
-  if (!currentFeed.value) return []
-  // Avoid repeating root nav links when viewing the root feed directly
+  if (!currentFeed.value || (isAggregateMode.value && activeKeyword.value.length > 0)) return []
   if (activeRootHref.value === '__root__' && subTrail.value.length === 0) return []
   return currentFeed.value.nav_links ?? []
 })
+
+function sourceNameFor(sourceId: string): string {
+  const src = appClientStore.opdsSources.find((s) => s.id === sourceId)
+  return src?.name || t('remote.unnamed')
+}
 
 function opdsImportKey(sourceId: string, href: string): string {
   return `${sourceId}::${href}`
@@ -180,36 +214,40 @@ function getPrimaryDownload(entry: OpdsEntryDto): OpdsDownloadLinkDto | null {
   return entry.downloads[0] ?? null
 }
 
-function isEntryImported(entry: OpdsEntryDto): boolean {
-  const sourceId = props.selectedSourceId
+function isEntryImported(sourceId: string, entry: OpdsEntryDto): boolean {
   return entry.downloads.some((dl) => Boolean(opdsImportedKeys.value[opdsImportKey(sourceId, dl.href)]))
 }
 
-function isEntryImporting(entry: OpdsEntryDto): boolean {
-  const sourceId = props.selectedSourceId
+function isEntryImporting(sourceId: string, entry: OpdsEntryDto): boolean {
   return entry.downloads.some((dl) => Boolean(opdsImportingKeys.value[opdsImportKey(sourceId, dl.href)]))
 }
 
 interface OpdsCardItem {
-  entry: OpdsEntryDto
+  tagged: TaggedOpdsEntry
   vm: MediaItemVM
   primaryDownload: OpdsDownloadLinkDto | null
   importing: boolean
   imported: boolean
 }
 
-const cardItems = computed<OpdsCardItem[]>(() => {
-  const sourceId = props.selectedSourceId
-  return entries.value.map((entry) => {
+const cardItems = computed<OpdsCardItem[]>(() =>
+  taggedEntries.value.map((tagged) => {
+    const { sourceId, sourceName, entry } = tagged
     const primaryDownload = getPrimaryDownload(entry)
-    const importing = isEntryImporting(entry)
-    const imported = isEntryImported(entry)
+    const importing = isEntryImporting(sourceId, entry)
+    const imported = isEntryImported(sourceId, entry)
     const formatBadge = primaryDownload?.format ? primaryDownload.format.toUpperCase() : undefined
+    const sourceBadge =
+      isAggregateMode.value && activeKeyword.value
+        ? sourceName
+        : formatBadge
     const statusText = importing
       ? t('remote.importingBtn')
       : imported
         ? t('remote.importedBtn')
-        : undefined
+        : isAggregateMode.value && activeKeyword.value
+          ? formatBadge
+          : undefined
     const vm: MediaItemVM = {
       ref: {
         scope: 'remote',
@@ -219,22 +257,25 @@ const cardItems = computed<OpdsCardItem[]>(() => {
       },
       title: entry.title,
       subtitle: entry.authors.join(', ') || t('remote.opdsUnknownAuthor'),
-      cover: entry.cover_url && !opdsCoverFailed.value[entry.id] ? entry.cover_url : undefined,
+      cover:
+        entry.cover_url && !opdsCoverFailed.value[`${sourceId}:${entry.id}`]
+          ? entry.cover_url
+          : undefined,
       badge: {
-        source: formatBadge,
+        source: sourceBadge,
         sourceKind: 'remote',
         status: statusText,
       },
     }
     return {
-      entry,
+      tagged,
       vm,
       primaryDownload,
       importing,
       imported,
     }
-  })
-})
+  }),
+)
 
 function buildOpdsFilename(entry: OpdsEntryDto, dl: OpdsDownloadLinkDto): string {
   const safeBase = (entry.title || 'book')
@@ -245,12 +286,75 @@ function buildOpdsFilename(entry: OpdsEntryDto, dl: OpdsDownloadLinkDto): string
   return ext ? `${safeBase}.${ext}` : safeBase
 }
 
-function applyFeedResult(feed: OpdsFeedDto, resolvedUrl?: string): void {
+function applyFeedResult(sourceId: string, feed: OpdsFeedDto, resolvedUrl?: string): void {
+  const sName = sourceNameFor(sourceId)
   currentFeed.value = feed
   currentUrl.value = resolvedUrl ?? feed.url
-  entries.value = [...(feed.entries ?? [])]
+  taggedEntries.value = (feed.entries ?? []).map((entry) => ({
+    sourceId,
+    sourceName: sName,
+    entry,
+  }))
   nextUrl.value = feed.next_url ?? null
   opdsCoverFailed.value = {}
+}
+
+async function runAggregateSearch(query: string): Promise<void> {
+  const sources = appClientStore.opdsSources
+  if (sources.length === 0) {
+    taggedEntries.value = []
+    nextUrl.value = null
+    return
+  }
+
+  const seq = ++requestSeq
+  loading.value = true
+  errorMsg.value = ''
+  subTrail.value = []
+  nextUrl.value = null
+
+  try {
+    const settled = await Promise.allSettled(
+      sources.map(async (src) => {
+        const feed = await appHostApi.browseOpds(src.id, { q: query })
+        return { src, feed }
+      }),
+    )
+    if (seq !== requestSeq) return
+
+    const merged: TaggedOpdsEntry[] = []
+    const errors: string[] = []
+    let firstFeed: OpdsFeedDto | null = null
+
+    for (const item of settled) {
+      if (item.status === 'fulfilled') {
+        if (!firstFeed) firstFeed = item.value.feed
+        const sName = item.value.src.name || t('remote.unnamed')
+        for (const entry of item.value.feed.entries ?? []) {
+          merged.push({ sourceId: item.value.src.id, sourceName: sName, entry })
+        }
+      } else {
+        errors.push(item.reason instanceof Error ? item.reason.message : String(item.reason))
+      }
+    }
+
+    currentFeed.value = firstFeed ?? {
+      title: query,
+      url: '',
+      opds_version: '',
+      nav_links: [],
+      entries: [],
+    }
+    taggedEntries.value = merged
+    opdsCoverFailed.value = {}
+    if (merged.length === 0 && errors.length > 0) {
+      errorMsg.value = errors[0]!
+    }
+  } finally {
+    if (seq === requestSeq) {
+      loading.value = false
+    }
+  }
 }
 
 async function fetchFeed(opts: {
@@ -258,10 +362,10 @@ async function fetchFeed(opts: {
   q?: string
   sourceId?: string
 }): Promise<OpdsFeedDto | null> {
-  const sourceId = opts.sourceId ?? props.selectedSourceId
+  const sourceId = opts.sourceId ?? effectiveBrowseSourceId.value
   if (!sourceId) {
     currentFeed.value = null
-    entries.value = []
+    taggedEntries.value = []
     nextUrl.value = null
     return null
   }
@@ -274,7 +378,7 @@ async function fetchFeed(opts: {
       q: opts.q,
     })
     if (seq !== requestSeq) return null
-    applyFeedResult(feed, opts.url)
+    applyFeedResult(sourceId, feed, opts.url)
     return feed
   } catch (err) {
     if (seq !== requestSeq) return null
@@ -287,14 +391,19 @@ async function fetchFeed(opts: {
   }
 }
 
-async function loadRootAndInitialCategory(sourceId = props.selectedSourceId): Promise<void> {
+async function loadRootAndInitialCategory(sourceId = effectiveBrowseSourceId.value): Promise<void> {
+  if (isAggregateMode.value && activeKeyword.value) {
+    await runAggregateSearch(activeKeyword.value)
+    return
+  }
+
   if (!sourceId) {
     rootFeed.value = null
     rootNavLinks.value = []
     rootHasEntries.value = false
     activeRootHref.value = null
     currentFeed.value = null
-    entries.value = []
+    taggedEntries.value = []
     nextUrl.value = null
     subTrail.value = []
     return
@@ -313,26 +422,24 @@ async function loadRootAndInitialCategory(sourceId = props.selectedSourceId): Pr
     rootNavLinks.value = [...(root.nav_links ?? [])]
     rootHasEntries.value = (root.entries?.length ?? 0) > 0
 
-    // If an external search keyword is already present, execute search directly
     if (activeKeyword.value) {
       const searchFeed = await appHostApi.browseOpds(sourceId, { q: activeKeyword.value })
       if (seq !== requestSeq) return
-      applyFeedResult(searchFeed)
+      applyFeedResult(sourceId, searchFeed)
       return
     }
 
-    // Standard OPDS root catalogs expose only navigation links; auto-load the first category
     if (!rootHasEntries.value && rootNavLinks.value.length > 0) {
       const firstNav = rootNavLinks.value[0]!
       activeRootHref.value = firstNav.href
       const catFeed = await appHostApi.browseOpds(sourceId, { url: firstNav.href })
       if (seq !== requestSeq) return
-      applyFeedResult(catFeed, firstNav.href)
+      applyFeedResult(sourceId, catFeed, firstNav.href)
       return
     }
 
     activeRootHref.value = '__root__'
-    applyFeedResult(root, root.url)
+    applyFeedResult(sourceId, root, root.url)
   } catch (err) {
     if (seq !== requestSeq) return
     errorMsg.value = err instanceof Error ? err.message : String(err)
@@ -343,20 +450,36 @@ async function loadRootAndInitialCategory(sourceId = props.selectedSourceId): Pr
   }
 }
 
+function selectBrowseSource(nextId: string): void {
+  if (isAggregateMode.value) {
+    if (effectiveBrowseSourceId.value === nextId && rootFeed.value) return
+    internalBrowseSourceId.value = nextId
+    resetState(false)
+    void loadRootAndInitialCategory(nextId)
+  } else {
+    emit('update:selectedSourceId', nextId)
+    resetState(false)
+    if (nextId) {
+      void loadRootAndInitialCategory(nextId)
+    }
+  }
+}
+
 function selectRootCategory(link: OpdsNavLinkDto | null): void {
+  const sourceId = effectiveBrowseSourceId.value
   subTrail.value = []
   if (!link) {
     activeRootHref.value = '__root__'
-    if (rootFeed.value) {
-      applyFeedResult(rootFeed.value, rootFeed.value.url)
+    if (rootFeed.value && sourceId) {
+      applyFeedResult(sourceId, rootFeed.value, rootFeed.value.url)
     } else {
       void loadRootAndInitialCategory()
     }
     return
   }
-  if (activeRootHref.value === link.href && entries.value.length > 0 && !errorMsg.value) return
+  if (activeRootHref.value === link.href && taggedEntries.value.length > 0 && !errorMsg.value) return
   activeRootHref.value = link.href
-  entries.value = []
+  taggedEntries.value = []
   nextUrl.value = null
   void fetchFeed({ url: link.href })
 }
@@ -371,7 +494,7 @@ function openSubNavLink(link: OpdsNavLinkDto): void {
       },
     ]
   }
-  entries.value = []
+  taggedEntries.value = []
   nextUrl.value = null
   void fetchFeed({ url: link.href })
 }
@@ -381,13 +504,13 @@ function handleSubBack(): void {
   const nextTrail = [...subTrail.value]
   const prev = nextTrail.pop()!
   subTrail.value = nextTrail
-  entries.value = []
+  taggedEntries.value = []
   nextUrl.value = null
   void fetchFeed({ url: prev.url })
 }
 
 async function handleLoadMore(): Promise<void> {
-  const sourceId = props.selectedSourceId
+  const sourceId = effectiveBrowseSourceId.value
   const targetUrl = nextUrl.value
   if (!sourceId || !targetUrl || loading.value || loadingMore.value) return
 
@@ -396,9 +519,12 @@ async function handleLoadMore(): Promise<void> {
   try {
     const moreFeed = await appHostApi.browseOpds(sourceId, { url: targetUrl })
     if (seq !== requestSeq) return
-    const existingIds = new Set(entries.value.map((e) => e.id))
-    const appended = (moreFeed.entries ?? []).filter((e) => !existingIds.has(e.id))
-    entries.value = [...entries.value, ...appended]
+    const existingIds = new Set(taggedEntries.value.map((e) => `${e.sourceId}:${e.entry.id}`))
+    const sName = sourceNameFor(sourceId)
+    const appended: TaggedOpdsEntry[] = (moreFeed.entries ?? [])
+      .filter((e) => !existingIds.has(`${sourceId}:${e.id}`))
+      .map((entry) => ({ sourceId, sourceName: sName, entry }))
+    taggedEntries.value = [...taggedEntries.value, ...appended]
     nextUrl.value = moreFeed.next_url ?? null
   } catch (err) {
     if (seq !== requestSeq) return
@@ -412,7 +538,11 @@ async function handleLoadMore(): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  if (!props.selectedSourceId) return
+  if (isAggregateMode.value && activeKeyword.value) {
+    await runAggregateSearch(activeKeyword.value)
+    return
+  }
+  if (!effectiveBrowseSourceId.value) return
   if (activeKeyword.value) {
     await fetchFeed({ q: activeKeyword.value })
     return
@@ -428,14 +558,6 @@ async function refresh(): Promise<void> {
   await loadRootAndInitialCategory()
 }
 
-function selectSource(nextId: string): void {
-  emit('update:selectedSourceId', nextId)
-  resetState(false)
-  if (nextId) {
-    void loadRootAndInitialCategory(nextId)
-  }
-}
-
 function resetState(refetch = false, sourceId?: string): void {
   rootFeed.value = null
   rootNavLinks.value = []
@@ -443,22 +565,25 @@ function resetState(refetch = false, sourceId?: string): void {
   activeRootHref.value = null
   currentFeed.value = null
   currentUrl.value = undefined
-  entries.value = []
+  taggedEntries.value = []
   nextUrl.value = null
   subTrail.value = []
   errorMsg.value = ''
-  opdsDetailEntry.value = null
-  if (refetch && (sourceId ?? props.selectedSourceId)) {
-    void loadRootAndInitialCategory(sourceId ?? props.selectedSourceId)
+  opdsDetailItem.value = null
+  if (refetch && (sourceId ?? effectiveBrowseSourceId.value)) {
+    void loadRootAndInitialCategory(sourceId ?? effectiveBrowseSourceId.value)
   }
 }
 
 function closeDetail(): void {
-  opdsDetailEntry.value = null
+  opdsDetailItem.value = null
 }
 
-async function handleImportOpds(entry: OpdsEntryDto, dl: OpdsDownloadLinkDto): Promise<void> {
-  const sourceId = props.selectedSourceId
+async function handleImportOpds(
+  sourceId: string,
+  entry: OpdsEntryDto,
+  dl: OpdsDownloadLinkDto,
+): Promise<void> {
   if (!sourceId) return
   const key = opdsImportKey(sourceId, dl.href)
   if (opdsImportingKeys.value[key]) return
@@ -501,9 +626,7 @@ watch(
   (nextId, prevId) => {
     if (nextId !== prevId && props.active) {
       resetState(false)
-      if (nextId) {
-        void loadRootAndInitialCategory(nextId)
-      }
+      void loadRootAndInitialCategory()
     }
   },
 )
@@ -511,7 +634,7 @@ watch(
 watch(
   () => props.active,
   (isActive) => {
-    if (isActive && props.selectedSourceId && !rootFeed.value && !loading.value) {
+    if (isActive && effectiveBrowseSourceId.value && !rootFeed.value && !loading.value) {
       void loadRootAndInitialCategory()
     }
   },
@@ -520,12 +643,16 @@ watch(
 watch(
   activeKeyword,
   (nextKw, prevKw) => {
-    if (nextKw === prevKw || !props.active || !props.selectedSourceId) return
+    if (nextKw === prevKw || !props.active) return
     subTrail.value = []
-    entries.value = []
+    taggedEntries.value = []
     nextUrl.value = null
     if (nextKw) {
-      void fetchFeed({ q: nextKw })
+      if (isAggregateMode.value) {
+        void runAggregateSearch(nextKw)
+      } else {
+        void fetchFeed({ q: nextKw })
+      }
     } else if (activeRootHref.value && activeRootHref.value !== '__root__') {
       void fetchFeed({ url: activeRootHref.value })
     } else {
@@ -535,13 +662,13 @@ watch(
 )
 
 onMounted(() => {
-  if (props.active && props.selectedSourceId && !rootFeed.value && !loading.value) {
+  if (props.active && effectiveBrowseSourceId.value && !rootFeed.value && !loading.value) {
     void loadRootAndInitialCategory()
   }
 })
 
 defineExpose({
-  selectSource,
+  selectSource: selectBrowseSource,
   resetState,
   closeDetail,
   refresh,
@@ -566,15 +693,21 @@ defineExpose({
       </template>
     </MdEmptyState>
 
-    <div v-else class="space-y-4">
-      <!-- Optional Source Selector (hidden when embedded in DomainExploreView subpage) -->
-      <div v-if="!hideSourceSelector" class="w-52">
-        <MdSelect
-          :model-value="selectedSourceId"
-          :options="opdsSourceOptions"
-          :placeholder="t('remote.opdsSelectSource')"
-          size="sm"
-          @update:model-value="selectSource"
+    <div v-else class="space-y-3.5">
+      <!-- Source Selector Chips (shown in All Remote Sources mode when multiple servers exist) -->
+      <div
+        v-if="showSourceChips"
+        class="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
+      >
+        <MdChip
+          v-for="src in appClientStore.opdsSources"
+          :key="src.id"
+          variant="filter"
+          hide-check
+          :icon="LuCloud"
+          :label="src.name || t('remote.unnamed')"
+          :selected="effectiveBrowseSourceId === src.id"
+          @click="selectBrowseSource(src.id)"
         />
       </div>
 
@@ -623,16 +756,16 @@ defineExpose({
           {{ formatOpdsNavTitle(currentFeed.title) }}
         </span>
         <span
-          v-if="entries.length > 0"
+          v-if="taggedEntries.length > 0"
           class="text-label-small shrink-0 pr-1 tabular-nums text-on-surface-variant"
         >
-          {{ entries.length }}
+          {{ taggedEntries.length }}
         </span>
       </div>
 
       <!-- Error State -->
       <MediaErrorState
-        v-if="errorMsg && entries.length === 0 && currentSubNavLinks.length === 0"
+        v-if="errorMsg && taggedEntries.length === 0 && currentSubNavLinks.length === 0"
         :message="errorMsg"
         :retrying="loading"
         @retry="refresh"
@@ -657,9 +790,8 @@ defineExpose({
       <template v-else-if="currentFeed">
         <!-- Nested Sub-Directories (e.g. Libraries / Authors / Tags / Shelves) -->
         <section v-if="currentSubNavLinks.length > 0" class="space-y-2.5">
-          <!-- Compact chips when books are also shown below; tidy multi-column cards when directory-only -->
           <div
-            v-if="entries.length > 0"
+            v-if="taggedEntries.length > 0"
             class="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5"
           >
             <MdChip
@@ -709,14 +841,14 @@ defineExpose({
           <div :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')">
             <MediaItemCard
               v-for="card in cardItems"
-              :key="card.entry.id"
+              :key="`${card.tagged.sourceId}:${card.tagged.entry.id}`"
               :item="card.vm"
               aspect="poster"
               :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
               cover-style="book"
               as-button
               :show-source-badge="true"
-              @select="opdsDetailEntry = card.entry"
+              @select="opdsDetailItem = card.tagged"
             >
               <template #menu="{ close }">
                 <MdMenuItem
@@ -725,7 +857,7 @@ defineExpose({
                   @select="
                     () => {
                       close()
-                      opdsDetailEntry = card.entry
+                      opdsDetailItem = card.tagged
                     }
                   "
                 />
@@ -744,7 +876,11 @@ defineExpose({
                     () => {
                       close()
                       if (card.primaryDownload) {
-                        void handleImportOpds(card.entry, card.primaryDownload)
+                        void handleImportOpds(
+                          card.tagged.sourceId,
+                          card.tagged.entry,
+                          card.primaryDownload,
+                        )
                       }
                     }
                   "
@@ -774,26 +910,35 @@ defineExpose({
       </template>
     </div>
 
-    <!-- OPDS Entry Detail Sheet (Full-Screen Subpage on Mobile) -->
+    <!-- OPDS Entry Detail Sheet (Fixed 2:3 Cover, Clean Layout, Full-Screen Subpage on Mobile) -->
     <MdSheet
-      :open="opdsDetailEntry !== null"
-      :title="opdsDetailEntry?.title || t('remote.opdsDetailTitle')"
-      :subtitle="opdsDetailEntry?.authors.join(', ') || t('remote.opdsUnknownAuthor')"
+      :open="opdsDetailItem !== null"
+      :title="opdsDetailItem?.entry.title || t('remote.opdsDetailTitle')"
+      :subtitle="opdsDetailItem?.entry.authors.join(', ') || t('remote.opdsUnknownAuthor')"
       size="md"
-      @close="opdsDetailEntry = null"
+      @close="opdsDetailItem = null"
     >
-      <template v-if="opdsDetailEntry">
+      <template v-if="opdsDetailItem">
         <div class="space-y-5">
-          <div class="flex gap-4">
+          <!-- Top Hero: Fixed 2:3 Cover (self-start prevents flex stretching) + Meta & Primary Action -->
+          <div class="flex items-start gap-4">
             <div
-              class="book-shadow relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-corner-md bg-surface-container"
+              class="book-shadow relative aspect-[2/3] w-24 shrink-0 self-start overflow-hidden rounded-corner-md bg-surface-container sm:w-28"
             >
               <img
-                v-if="opdsDetailEntry.cover_url && !opdsCoverFailed[opdsDetailEntry.id]"
-                :src="opdsDetailEntry.cover_url"
-                :alt="opdsDetailEntry.title"
+                v-if="
+                  opdsDetailItem.entry.cover_url &&
+                  !opdsCoverFailed[`${opdsDetailItem.sourceId}:${opdsDetailItem.entry.id}`]
+                "
+                :src="opdsDetailItem.entry.cover_url"
+                :alt="opdsDetailItem.entry.title"
                 class="absolute inset-0 block h-full w-full object-cover"
-                @error="opdsCoverFailed = { ...opdsCoverFailed, [opdsDetailEntry.id]: true }"
+                @error="
+                  opdsCoverFailed = {
+                    ...opdsCoverFailed,
+                    [`${opdsDetailItem.sourceId}:${opdsDetailItem.entry.id}`]: true,
+                  }
+                "
               />
               <div
                 v-else
@@ -803,35 +948,101 @@ defineExpose({
               </div>
             </div>
 
-            <div class="min-w-0 flex-1 space-y-2">
-              <p
-                v-if="opdsDetailEntry.updated"
-                class="font-mono text-[11px] text-on-surface-variant"
-              >
-                {{ opdsDetailEntry.updated }}
-              </p>
-              <p
-                v-if="opdsDetailEntry.summary"
-                class="whitespace-pre-line text-xs leading-relaxed text-on-surface-variant"
-              >
-                {{ opdsDetailEntry.summary }}
-              </p>
+            <div class="flex min-w-0 flex-1 flex-col gap-2.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-surface-container-high px-2.5 py-0.5 text-on-surface-variant"
+                >
+                  <LuCloud class="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span class="truncate">{{ opdsDetailItem.sourceName }}</span>
+                </span>
+                <span
+                  v-if="opdsDetailItem.entry.updated"
+                  class="text-label-small rounded-corner-full bg-surface-container px-2.5 py-0.5 text-on-surface-variant"
+                >
+                  {{ formatUpdatedDate(opdsDetailItem.entry.updated) }}
+                </span>
+              </div>
+
+              <!-- Quick Primary Import Button when at least one format exists -->
+              <div v-if="opdsDetailItem.entry.downloads[0]" class="flex flex-wrap items-center gap-2 pt-1">
+                <MdButton
+                  variant="filled"
+                  size="sm"
+                  :icon="
+                    opdsImportedKeys[
+                      opdsImportKey(
+                        opdsDetailItem.sourceId,
+                        opdsDetailItem.entry.downloads[0].href,
+                      )
+                    ]
+                      ? LuCheck
+                      : LuDownload
+                  "
+                  :disabled="
+                    Boolean(
+                      opdsImportingKeys[
+                        opdsImportKey(
+                          opdsDetailItem.sourceId,
+                          opdsDetailItem.entry.downloads[0].href,
+                        )
+                      ],
+                    )
+                  "
+                  @click="
+                    handleImportOpds(
+                      opdsDetailItem.sourceId,
+                      opdsDetailItem.entry,
+                      opdsDetailItem.entry.downloads[0],
+                    )
+                  "
+                >
+                  {{
+                    opdsImportingKeys[
+                      opdsImportKey(
+                        opdsDetailItem.sourceId,
+                        opdsDetailItem.entry.downloads[0].href,
+                      )
+                    ]
+                      ? t('remote.importingBtn')
+                      : opdsImportedKeys[
+                            opdsImportKey(
+                              opdsDetailItem.sourceId,
+                              opdsDetailItem.entry.downloads[0].href,
+                            )
+                          ]
+                        ? t('remote.importedBtn')
+                        : `${t('remote.importBtn')} (${(opdsDetailItem.entry.downloads[0].format || 'FILE').toUpperCase()})`
+                  }}
+                </MdButton>
+              </div>
             </div>
           </div>
 
+          <!-- Summary Block (full width below cover for comfortable reading) -->
+          <div
+            v-if="opdsDetailItem.entry.summary"
+            class="rounded-corner-lg bg-surface-container-low px-4 py-3"
+          >
+            <p class="text-body-small whitespace-pre-line leading-relaxed text-on-surface-variant">
+              {{ opdsDetailItem.entry.summary }}
+            </p>
+          </div>
+
+          <!-- Available Formats List -->
           <div class="space-y-2">
             <h4 class="text-label-medium text-on-surface-variant">
               {{ t('remote.opdsFormats') }}
             </h4>
             <div
-              v-if="opdsDetailEntry.downloads.length === 0"
+              v-if="opdsDetailItem.entry.downloads.length === 0"
               class="text-body-small rounded-corner-lg bg-surface-container p-4 text-center text-on-surface-variant"
             >
               {{ t('remote.opdsNoDownload') }}
             </div>
             <div v-else class="space-y-2">
               <div
-                v-for="dl in opdsDetailEntry.downloads"
+                v-for="dl in opdsDetailItem.entry.downloads"
                 :key="dl.href"
                 class="flex items-center justify-between gap-3 rounded-corner-lg bg-surface-container px-3.5 py-2.5"
               >
@@ -852,16 +1063,22 @@ defineExpose({
                 </div>
 
                 <MdButton
-                  variant="filled"
+                  variant="tonal"
                   size="sm"
-                  :icon="opdsImportedKeys[opdsImportKey(selectedSourceId, dl.href)] ? LuCheck : LuDownload"
-                  :disabled="Boolean(opdsImportingKeys[opdsImportKey(selectedSourceId, dl.href)])"
-                  @click="handleImportOpds(opdsDetailEntry, dl)"
+                  :icon="
+                    opdsImportedKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
+                      ? LuCheck
+                      : LuDownload
+                  "
+                  :disabled="
+                    Boolean(opdsImportingKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)])
+                  "
+                  @click="handleImportOpds(opdsDetailItem.sourceId, opdsDetailItem.entry, dl)"
                 >
                   {{
-                    opdsImportingKeys[opdsImportKey(selectedSourceId, dl.href)]
+                    opdsImportingKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
                       ? t('remote.importingBtn')
-                      : opdsImportedKeys[opdsImportKey(selectedSourceId, dl.href)]
+                      : opdsImportedKeys[opdsImportKey(opdsDetailItem.sourceId, dl.href)]
                         ? t('remote.importedBtn')
                         : t('remote.importBtn')
                   }}

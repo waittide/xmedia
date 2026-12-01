@@ -12,7 +12,7 @@ export interface UseSortableListOptions<T> {
   /** Container element holding [data-sortable-id] rows. */
   containerRef: Ref<HTMLElement | null>
   /** Reactive list of items in display order. */
-  items: Ref<T[]>
+  items: Readonly<Ref<T[]>>
   /** Extract unique string id from an item. */
   getId: (item: T) => string
   /** Whether drag reordering is currently enabled. */

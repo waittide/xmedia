@@ -319,6 +319,9 @@ export default {
     exploreReorderBtn: '排序',
     exploreReorderHint: '拖动左侧手柄或点击上下箭头调整顺序',
     exploreDragHandleLabel: '拖动调整插件顺序',
+    exploreAllRemoteSources: '全部远程源 ({count})',
+    exploreAggregateRemoteHint: '跨所有远程源浏览与搜索',
+    exploreDragRemoteHandleLabel: '拖动调整远程源顺序',
   },
   pool: {
     title: '远程',

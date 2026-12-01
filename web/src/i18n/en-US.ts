@@ -319,6 +319,9 @@ export default {
     exploreReorderBtn: 'Reorder',
     exploreReorderHint: 'Drag handles or use arrows to adjust order',
     exploreDragHandleLabel: 'Drag to reorder plugin',
+    exploreAllRemoteSources: 'All Remote Sources ({count})',
+    exploreAggregateRemoteHint: 'Browse and search across all remote sources',
+    exploreDragRemoteHandleLabel: 'Drag to reorder remote source',
   },
   pool: {
     title: 'Remote',

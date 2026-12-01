@@ -15,6 +15,54 @@ import {
 import type { AuthSessionDto, MediaKind } from '@/types/api'
 
 const SAVED_HOSTS_STORAGE_KEY = 'xmedia.host_groups.v1'
+const REMOTE_ORDER_STORAGE_KEY = 'xmedia.remote_source_order.v1'
+
+type RemoteOrderMap = Record<string, string[]>
+
+function loadRemoteOrderMap(): RemoteOrderMap {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(REMOTE_ORDER_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: RemoteOrderMap = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        out[k] = v.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function persistRemoteOrderMap(map: RemoteOrderMap): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(REMOTE_ORDER_STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applySourceOrder(
+  sources: RemoteSourceSummaryDto[],
+  orderIds: string[] | undefined,
+): RemoteSourceSummaryDto[] {
+  if (!orderIds || orderIds.length === 0) return sources
+  const rank = new Map<string, number>()
+  orderIds.forEach((id, idx) => rank.set(id, idx))
+  return [...sources].sort((a, b) => {
+    const ra = rank.get(a.id)
+    const rb = rank.get(b.id)
+    if (ra !== undefined && rb !== undefined) return ra - rb
+    if (ra !== undefined) return -1
+    if (rb !== undefined) return 1
+    return 0
+  })
+}
 
 export interface SavedHostGroup {
   hostId: string
@@ -74,16 +122,38 @@ export const useAppClientStore = defineStore('appClient', () => {
   const remoteSources = ref<RemoteSourceSummaryDto[]>([])
   const loadingSources = ref(false)
   const savedHosts = ref<SavedHostGroup[]>(loadSavedHosts())
+  const remoteOrderByProtocol = ref<RemoteOrderMap>(loadRemoteOrderMap())
 
   const opdsSources = computed(() =>
-    remoteSources.value.filter((source) => source.protocol === 'opds'),
+    applySourceOrder(
+      remoteSources.value.filter((source) => source.protocol === 'opds'),
+      remoteOrderByProtocol.value.opds,
+    ),
   )
   const subsonicSources = computed(() =>
-    remoteSources.value.filter((source) => source.protocol === 'subsonic'),
+    applySourceOrder(
+      remoteSources.value.filter((source) => source.protocol === 'subsonic'),
+      remoteOrderByProtocol.value.subsonic,
+    ),
   )
   const jellyfinSources = computed(() =>
-    remoteSources.value.filter((source) => source.protocol === 'jellyfin'),
+    applySourceOrder(
+      remoteSources.value.filter((source) => source.protocol === 'jellyfin'),
+      remoteOrderByProtocol.value.jellyfin,
+    ),
   )
+
+  function reorderProtocolSources(
+    protocol: 'opds' | 'subsonic' | 'jellyfin',
+    orderedIds: string[],
+  ): void {
+    const next: RemoteOrderMap = {
+      ...remoteOrderByProtocol.value,
+      [protocol]: [...orderedIds],
+    }
+    remoteOrderByProtocol.value = next
+    persistRemoteOrderMap(next)
+  }
 
   let bootstrapPromise: Promise<void> | null = null
   let autoSessionPromise: Promise<AuthSessionDto> | null = null
@@ -251,6 +321,7 @@ export const useAppClientStore = defineStore('appClient', () => {
     bootstrap,
     fetchAutoSession,
     refreshSources,
+    reorderProtocolSources,
     createSource,
     updateSource,
     deleteSource,
