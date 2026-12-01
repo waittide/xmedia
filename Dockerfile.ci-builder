@@ -1,0 +1,116 @@
+# syntax=docker/dockerfile:1.7
+#
+# Prebuilt CI builder images for XMedia:
+#   - target "linux"   (linux/amd64, linux/arm64): Rust stable, clippy, rustfmt,
+#       cargo-tauri, WebKitGTK 4.1 / GTK3 / AppImage deps, clang/libclang, and
+#       aarch64-linux-gnu cross-compiler (on amd64).
+#   - target "android" (linux/amd64): extends "linux" with OpenJDK 17, Android
+#       cmdline-tools, platform-tools, platforms 35/36, build-tools 35/36, and NDK.
+
+FROM ubuntu:22.04 AS linux
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+ARG TARGETARCH
+ARG TAURI_CLI_VERSION=2.12.6
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    APPIMAGE_EXTRACT_AND_RUN=1 \
+    CARGO_TERM_COLOR=always
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    pkg-config \
+    build-essential \
+    python3 \
+    unzip \
+    xz-utils \
+    file \
+    wget \
+    libssl-dev \
+    clang \
+    libclang-dev \
+    llvm-dev \
+    libwebkit2gtk-4.1-dev \
+    libgtk-3-dev \
+    libayatana-appindicator3-dev \
+    librsvg2-dev \
+    patchelf \
+    squashfs-tools \
+    desktop-file-utils \
+    libfuse2 \
+    xdg-utils \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+         apt-get install -y --no-install-recommends \
+           gcc-aarch64-linux-gnu \
+           g++-aarch64-linux-gnu \
+           binutils-aarch64-linux-gnu; \
+       fi \
+    && rm -rf /var/lib/apt/lists/* \
+    && git config --system --add safe.directory '*'
+
+RUN curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors https://sh.rustup.rs \
+      | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+         rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-linux-android; \
+       else \
+         rustup target add aarch64-unknown-linux-gnu; \
+       fi \
+    && rustc --version && cargo --version
+
+RUN \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+      asset="cargo-tauri-x86_64-unknown-linux-gnu.tgz"; \
+    elif [ "$TARGETARCH" = "arm64" ]; then \
+      asset="cargo-tauri-aarch64-unknown-linux-gnu.tgz"; \
+    else \
+      echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1; \
+    fi; \
+    mkdir -p /tmp/tauri-cli; \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+      "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/${asset}" \
+      -o "/tmp/tauri-cli/${asset}"; \
+    tar -xzf "/tmp/tauri-cli/${asset}" -C /tmp/tauri-cli; \
+    bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"; \
+    test -n "$bin_path"; \
+    install -m 0755 "$bin_path" /usr/local/bin/cargo-tauri; \
+    rm -rf /tmp/tauri-cli; \
+    cargo tauri --version
+
+FROM linux AS android
+
+ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708
+ARG ANDROID_NDK_VERSION=27.2.12479018
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    NDK_HOME=/opt/android-sdk/ndk/27.2.12479018 \
+    ANDROID_NDK_HOME=/opt/android-sdk/ndk/27.2.12479018 \
+    PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/lib/jvm/java-17-openjdk-amd64/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+      "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" \
+      -o /tmp/cmdline-tools.zip \
+    && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm -f /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses >/dev/null 2>&1 || true \
+    && sdkmanager --install \
+      "platform-tools" \
+      "platforms;android-35" \
+      "platforms;android-36" \
+      "build-tools;35.0.0" \
+      "build-tools;36.0.0" \
+      "ndk;${ANDROID_NDK_VERSION}" \
+    && java -version \
+    && test -d "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"

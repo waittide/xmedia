@@ -1,0 +1,117 @@
+name: Build CI Base Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile.ci-builder
+      - .github/workflows/ci-image.yml
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI_VERSION: "2.12.6"
+
+jobs:
+  build-linux-arch:
+    name: Build CI Linux Image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-22.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push linux-${{ matrix.arch }} by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.ci-builder
+          target: linux
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            TAURI_CLI_VERSION=${{ env.TAURI_CLI_VERSION }}
+          outputs: type=image,name=ghcr.io/waittide/xmedia-ci-linux,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=ci-linux-${{ matrix.arch }}
+          cache-to: type=gha,scope=ci-linux-${{ matrix.arch }},mode=max
+      - name: Export image digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-linux-digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-linux-manifest:
+    name: Publish Multi-Arch CI Linux Image
+    needs: build-linux-arch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-linux-digest-*
+          merge-multiple: true
+          path: /tmp/digests
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create and push multi-arch manifest
+        working-directory: /tmp/digests
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            -t ghcr.io/waittide/xmedia-ci-linux:latest \
+            $(printf 'ghcr.io/waittide/xmedia-ci-linux@sha256:%s ' *)
+          docker buildx imagetools inspect ghcr.io/waittide/xmedia-ci-linux:latest
+
+  build-android-image:
+    name: Publish CI Android Image (amd64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ghcr.io/waittide/xmedia-ci-android:latest
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.ci-builder
+          target: android
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/waittide/xmedia-ci-android:latest
+          build-args: |
+            TAURI_CLI_VERSION=${{ env.TAURI_CLI_VERSION }}
+          cache-from: type=gha,scope=ci-android-amd64
+          cache-to: type=gha,scope=ci-android-amd64,mode=max
