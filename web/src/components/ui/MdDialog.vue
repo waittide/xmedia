@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuX } from 'vue-icons-plus/lu'
+import { LuArrowLeft, LuX } from 'vue-icons-plus/lu'
+import { useCompactViewport } from '@/composables/useCompactViewport'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { stripAriaModalOnLeave } from '@/utils/dom'
@@ -17,6 +18,8 @@ const props = withDefaults(
     size?: MdDialogSize
     maxWidth?: string
     fullscreen?: boolean
+    /** Render as a dedicated full-screen page on compact (<600px) mobile viewports. */
+    fullscreenOnMobile?: boolean
     hideHeader?: boolean
     noBodyPadding?: boolean
     closeOnBackdrop?: boolean
@@ -30,6 +33,7 @@ const props = withDefaults(
     size: undefined,
     maxWidth: '',
     fullscreen: false,
+    fullscreenOnMobile: true,
     hideHeader: false,
     noBodyPadding: false,
     closeOnBackdrop: true,
@@ -44,7 +48,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const isCompactViewport = useCompactViewport()
 const escapeStack = useEscapeStack()
+const effectiveFullscreen = computed(
+  () => props.fullscreen || (props.fullscreenOnMobile && isCompactViewport.value),
+)
 const dialogRef = ref<HTMLElement | null>(null)
 const titleId = useId()
 const subtitleId = useId()
@@ -75,7 +83,7 @@ function onBackdropClick(ev: MouseEvent): void {
 }
 
 const resolvedWidthClass = computed(() => {
-  if (props.fullscreen) return ''
+  if (effectiveFullscreen.value) return ''
   if (props.maxWidth) return props.maxWidth
   switch (props.size) {
     case 'sm':
@@ -95,7 +103,7 @@ const resolvedWidthClass = computed(() => {
       <div
         v-if="open"
         class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-scrim/32"
-        :class="fullscreen ? 'p-0' : 'p-4'"
+        :class="effectiveFullscreen ? 'p-0' : 'p-4'"
         @pointerdown="onBackdropPointerDown"
         @click="onBackdropClick"
       >
@@ -109,7 +117,7 @@ const resolvedWidthClass = computed(() => {
             :aria-describedby="subtitle ? subtitleId : undefined"
             class="flex w-full flex-col overflow-hidden text-on-surface outline-none"
             :class="
-              fullscreen
+              effectiveFullscreen
                 ? 'h-dvh max-h-none max-w-none rounded-corner-none bg-surface shadow-none'
                 : [
                     'max-h-[90vh] rounded-corner-xl bg-surface-container-high shadow-elevation-3 supports-[height:100dvh]:max-h-[min(90dvh,calc(100dvh-var(--safe-area-top)-var(--safe-area-bottom)-1.5rem))]',
@@ -117,17 +125,17 @@ const resolvedWidthClass = computed(() => {
                   ]
             "
           >
-            <!-- MD3 Full-Screen Dialog Top App Bar (tonal surface container without decorative border) -->
+            <!-- MD3 Full-Screen Page Top App Bar (dedicated back navigation on mobile) -->
             <div
-              v-if="fullscreen && !hideHeader"
+              v-if="effectiveFullscreen && !hideHeader"
               class="flex min-h-[calc(3.5rem+var(--safe-area-top))] shrink-0 items-center justify-between gap-3 bg-surface-container pt-[calc(var(--safe-area-top)+0.5rem)] pb-2 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)]"
             >
               <div class="flex min-w-0 items-center gap-2">
                 <MdIconButton
                   v-if="!hideClose"
                   size="sm"
-                  :icon="LuX"
-                  :aria-label="t('common.close')"
+                  :icon="isCompactViewport && !fullscreen ? LuArrowLeft : LuX"
+                  :aria-label="isCompactViewport && !fullscreen ? t('common.back') : t('common.close')"
                   @click="emit('close')"
                 />
                 <slot name="header">
@@ -224,8 +232,8 @@ const resolvedWidthClass = computed(() => {
               :class="
                 noBodyPadding
                   ? 'flex flex-col overflow-hidden'
-                  : fullscreen
-                    ? 'overflow-y-auto pt-5 pb-[calc(var(--safe-area-bottom)+1.25rem)] pl-[calc(var(--safe-area-left)+1.5rem)] pr-[calc(var(--safe-area-right)+1.5rem)]'
+                  : effectiveFullscreen
+                    ? 'overflow-y-auto pt-5 pb-[calc(var(--safe-area-bottom)+1.25rem)] pl-[calc(var(--safe-area-left)+1.25rem)] pr-[calc(var(--safe-area-right)+1.25rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]'
                     : 'overflow-y-auto px-6 py-2'
               "
             >
@@ -237,8 +245,8 @@ const resolvedWidthClass = computed(() => {
               v-if="$slots.footer"
               class="flex flex-wrap items-center gap-2"
               :class="[
-                fullscreen
-                  ? 'bg-surface-container pt-4 pb-[calc(var(--safe-area-bottom)+1rem)] pl-[calc(var(--safe-area-left)+1.5rem)] pr-[calc(var(--safe-area-right)+1.5rem)]'
+                effectiveFullscreen
+                  ? 'bg-surface-container pt-4 pb-[calc(var(--safe-area-bottom)+1rem)] pl-[calc(var(--safe-area-left)+1.25rem)] pr-[calc(var(--safe-area-right)+1.25rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]'
                   : 'px-6 pt-3 pb-5',
                 footerAlign === 'end' ? 'justify-end' : 'justify-between',
               ]"

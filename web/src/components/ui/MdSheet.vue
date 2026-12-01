@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuX } from 'vue-icons-plus/lu'
+import { LuArrowLeft, LuX } from 'vue-icons-plus/lu'
+import { useCompactViewport } from '@/composables/useCompactViewport'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { stripAriaModalOnLeave } from '@/utils/dom'
@@ -18,6 +19,8 @@ const props = withDefaults(
     closeOnBackdrop?: boolean
     hideClose?: boolean
     darkScheme?: boolean
+    /** Render as a dedicated full-screen page on compact (<600px) mobile viewports. */
+    fullscreenOnMobile?: boolean
     teleportTo?: string | HTMLElement | null
   }>(),
   {
@@ -27,6 +30,7 @@ const props = withDefaults(
     closeOnBackdrop: true,
     hideClose: false,
     darkScheme: false,
+    fullscreenOnMobile: true,
     teleportTo: 'body',
   },
 )
@@ -36,7 +40,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const isCompactViewport = useCompactViewport()
 const escapeStack = useEscapeStack()
+const effectiveMobileFullPage = computed(
+  () => props.fullscreenOnMobile && isCompactViewport.value,
+)
 const sheetRef = ref<HTMLElement | null>(null)
 const titleId = useId()
 const subtitleId = useId()
@@ -173,11 +181,49 @@ defineExpose({
             :aria-labelledby="title ? titleId : undefined"
             :aria-describedby="subtitle ? subtitleId : undefined"
             :style="sheetInlineStyle"
-            class="safe-pb flex max-h-[min(85dvh,calc(100dvh-var(--safe-area-top)-0.75rem))] w-full flex-col overflow-hidden rounded-t-corner-xl bg-surface-container-low text-on-surface shadow-elevation-1 outline-none sm:h-full sm:max-h-none sm:max-w-[calc(100vw-3rem)] sm:rounded-t-corner-none sm:rounded-l-corner-lg sm:pr-[var(--safe-area-right)] sm:pb-[var(--safe-area-bottom)]"
-            :class="[sizeClass, darkScheme ? 'md-scheme-dark' : '']"
+            class="safe-pb flex w-full flex-col overflow-hidden text-on-surface outline-none sm:h-full sm:max-h-none sm:max-w-[calc(100vw-3rem)] sm:rounded-t-corner-none sm:rounded-l-corner-lg sm:bg-surface-container-low sm:pr-[var(--safe-area-right)] sm:pb-[var(--safe-area-bottom)] sm:shadow-elevation-1"
+            :class="[
+              effectiveMobileFullPage
+                ? 'h-dvh max-h-none rounded-corner-none bg-surface shadow-none'
+                : 'max-h-[min(85dvh,calc(100dvh-var(--safe-area-top)-0.75rem))] rounded-t-corner-xl bg-surface-container-low shadow-elevation-1',
+              sizeClass,
+              darkScheme ? 'md-scheme-dark' : '',
+            ]"
           >
-            <!-- Compact (<600px) bottom sheet drag handle + swipe-to-dismiss header zone -->
+            <!-- Mobile Full-Page Dedicated Top App Bar -->
             <div
+              v-if="effectiveMobileFullPage"
+              class="flex min-h-[calc(3.5rem+var(--safe-area-top))] shrink-0 items-center justify-between gap-2 bg-surface-container pt-[calc(var(--safe-area-top)+0.5rem)] pb-2 pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+1rem)] select-none"
+            >
+              <div class="flex min-w-0 flex-1 items-center gap-1.5">
+                <MdIconButton
+                  v-if="!hideClose"
+                  size="sm"
+                  :icon="LuArrowLeft"
+                  :aria-label="t('common.back')"
+                  @click="emit('close')"
+                />
+                <div class="min-w-0 flex-1">
+                  <h3 :id="titleId" class="text-title-large truncate text-on-surface">
+                    {{ title }}
+                  </h3>
+                  <p
+                    v-if="subtitle"
+                    :id="subtitleId"
+                    class="text-body-small truncate text-on-surface-variant"
+                  >
+                    {{ subtitle }}
+                  </p>
+                </div>
+              </div>
+              <div v-if="$slots.headerActions" class="flex shrink-0 items-center gap-1">
+                <slot name="headerActions" />
+              </div>
+            </div>
+
+            <!-- Bottom Sheet / Desktop Side Sheet Header -->
+            <div
+              v-else
               class="touch-none select-none sm:touch-auto"
               @touchstart.passive="onHeaderTouchStart"
               @touchmove="onHeaderTouchMove"
@@ -188,7 +234,6 @@ defineExpose({
                 <span class="h-1 w-8 rounded-corner-full bg-on-surface-variant/40" />
               </div>
 
-              <!-- Sheet Header -->
               <div
                 class="flex items-start justify-between gap-3 px-6 pt-3 pb-4 sm:pt-[calc(var(--safe-area-top)+1.5rem)]"
               >
@@ -221,7 +266,10 @@ defineExpose({
               <slot name="subheader" />
             </div>
 
-            <div class="flex-1 overflow-y-auto px-6 pb-6">
+            <div
+              class="flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
+              :class="effectiveMobileFullPage ? 'pt-4' : ''"
+            >
               <slot />
             </div>
 

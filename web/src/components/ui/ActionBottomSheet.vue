@@ -42,6 +42,7 @@ function handleItemClick(item: ActionSheetItem): void {
     :title="title"
     :subtitle="subtitle"
     size="sm"
+    :fullscreen-on-mobile="false"
     @close="emit('close')"
   >
     <div class="flex flex-col gap-1 py-1">
