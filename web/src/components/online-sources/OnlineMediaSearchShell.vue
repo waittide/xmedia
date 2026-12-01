@@ -967,19 +967,24 @@ function handleKeywordClear(): void {
           </MdButton>
         </div>
 
-        <!-- Style 1: Banner Hero Cards -->
+        <!-- Style 1: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for video) -->
         <div
           v-if="sec.style === 'banner'"
-          class="no-scrollbar grid snap-x snap-mandatory auto-cols-[88%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[48%] lg:auto-cols-[32%]"
+          :class="
+            resolvedAspect === 'video'
+              ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1'
+              : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'
+          "
         >
           <div
             v-for="(item, idx) in sec.items"
             :key="`banner-${sec.id}-${itemKey(item, idx)}`"
-            class="snap-start"
+            :class="resolvedAspect === 'video' ? 'w-64 shrink-0 sm:w-72' : 'snap-start'"
           >
             <MediaItemCard
               :item="item"
               :aspect="resolvedAspect"
+              :layout="resolvedAspect === 'video' ? 'vertical' : 'horizontal'"
               :cover-style="resolvedCoverStyle"
               :show-source-badge="true"
               @select="emit('select-item', $event)"
