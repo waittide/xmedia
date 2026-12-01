@@ -5,7 +5,9 @@ use toasty::Db;
 use toasty::schema::{Model, ModelSet};
 use tracing::info;
 use xmedia_core::domain::error::DomainResult;
-use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
+use xmedia_core::infra::persistence::{
+    SqlColumnSpec, ensure_sql_columns, ensure_sql_index, push_model_set, sql_table_exists,
+};
 
 use models::{
     VideoFavoriteModel, VideoItemModel, VideoProgressModel, VideoShelfModel, VideoShowModel,
@@ -33,8 +35,20 @@ pub fn register_video_models(set: &mut ModelSet) {
     <VideoShelfModel as Model>::register(set);
 }
 
+const VIDEO_SHOWS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
+    SqlColumnSpec::new(
+        "source_kind",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "VARCHAR(64) NOT NULL DEFAULT 'local'",
+    ),
+    SqlColumnSpec::uuid_nullable("online_source_id"),
+    SqlColumnSpec::text_nullable("online_item_id"),
+    SqlColumnSpec::text_nullable("online_detail_url"),
+];
+
 pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if VideoItemModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "video_items").await {
         info!("initializing video database schema via toasty");
         let mut set = ModelSet::new();
         register_video_models(&mut set);
@@ -47,9 +61,11 @@ pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResul
 
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();
-    if VideoShowModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "video_shows").await {
         <VideoShowModel as Model>::register(&mut missing);
         labels.push("video_shows");
+    } else {
+        ensure_sql_columns(db, "video_shows", VIDEO_SHOWS_LEGACY_COLUMNS).await?;
     }
     if VideoProgressModel::all().limit(1).exec(db).await.is_err() {
         <VideoProgressModel as Model>::register(&mut missing);

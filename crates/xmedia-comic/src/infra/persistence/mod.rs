@@ -6,7 +6,9 @@ use toasty::Db;
 use toasty::schema::{Model, ModelSet};
 use tracing::info;
 use xmedia_core::domain::error::DomainResult;
-use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set};
+use xmedia_core::infra::persistence::{
+    SqlColumnSpec, ensure_sql_columns, ensure_sql_index, push_model_set, sql_table_exists,
+};
 
 use models::{
     ComicBookmarkModel, ComicChapterModel, ComicChapterProgressModel, ComicFavoriteSeriesModel,
@@ -44,8 +46,33 @@ pub fn register_comic_models(set: &mut ModelSet) {
     <ComicBookmarkModel as Model>::register(set);
 }
 
+const COMIC_SERIES_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
+    SqlColumnSpec::new(
+        "cover_is_custom",
+        "BOOLEAN NOT NULL DEFAULT 0",
+        "BOOLEAN NOT NULL DEFAULT FALSE",
+        "TINYINT(1) NOT NULL DEFAULT 0",
+    ),
+    SqlColumnSpec::new(
+        "source_kind",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "TEXT NOT NULL DEFAULT 'local'",
+        "VARCHAR(64) NOT NULL DEFAULT 'local'",
+    ),
+    SqlColumnSpec::uuid_nullable("online_source_id"),
+    SqlColumnSpec::text_nullable("online_comic_url"),
+    SqlColumnSpec::text_nullable("online_meta"),
+];
+
+const COMIC_CHAPTERS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
+    SqlColumnSpec::uuid_nullable("online_source_id"),
+    SqlColumnSpec::text_nullable("online_chapter_url"),
+    SqlColumnSpec::text_nullable("cached_archive_path"),
+    SqlColumnSpec::text_nullable("online_meta"),
+];
+
 pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if ComicSeriesModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "comic_series").await {
         info!("initializing comic database schema via toasty");
         let mut set = ModelSet::new();
         register_comic_models(&mut set);
@@ -56,11 +83,15 @@ pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResul
         return Ok(());
     }
 
+    ensure_sql_columns(db, "comic_series", COMIC_SERIES_LEGACY_COLUMNS).await?;
+
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();
-    if ComicChapterModel::all().limit(1).exec(db).await.is_err() {
+    if !sql_table_exists(db, "comic_chapters").await {
         <ComicChapterModel as Model>::register(&mut missing);
         labels.push("comic_chapters");
+    } else {
+        ensure_sql_columns(db, "comic_chapters", COMIC_CHAPTERS_LEGACY_COLUMNS).await?;
     }
     if ComicChapterProgressModel::all()
         .limit(1)

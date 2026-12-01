@@ -37,6 +37,97 @@ fn is_mysql_duplicate_index(msg: &str) -> bool {
     msg.contains("1061") || msg.to_ascii_lowercase().contains("duplicate key name")
 }
 
+fn is_duplicate_column_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("duplicate column") || lower.contains("already exists") || msg.contains("1060")
+}
+
+/// Dialect-aware column specification for idempotent legacy schema migrations.
+#[derive(Debug, Clone, Copy)]
+pub struct SqlColumnSpec {
+    pub name: &'static str,
+    pub sqlite_def: &'static str,
+    pub postgres_def: &'static str,
+    pub mysql_def: &'static str,
+}
+
+impl SqlColumnSpec {
+    pub const fn new(
+        name: &'static str,
+        sqlite_def: &'static str,
+        postgres_def: &'static str,
+        mysql_def: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            sqlite_def,
+            postgres_def,
+            mysql_def,
+        }
+    }
+
+    pub const fn text_nullable(name: &'static str) -> Self {
+        Self::new(name, "TEXT", "TEXT", "TEXT")
+    }
+
+    pub const fn real_nullable(name: &'static str) -> Self {
+        Self::new(name, "REAL", "DOUBLE PRECISION", "DOUBLE")
+    }
+
+    pub const fn uuid_nullable(name: &'static str) -> Self {
+        Self::new(name, "BLOB", "UUID", "BINARY(16)")
+    }
+
+    fn definition_for(&self, dialect: Option<&toasty::Dialect>) -> &'static str {
+        match dialect {
+            Some(toasty::Dialect::Postgresql) => self.postgres_def,
+            Some(toasty::Dialect::Mysql) => self.mysql_def,
+            _ => self.sqlite_def,
+        }
+    }
+}
+
+/// Checks whether a SQL table exists without failing on missing newer columns.
+pub async fn sql_table_exists(db: &mut Db, table: &str) -> bool {
+    toasty::sql::query(format!("SELECT 1 FROM {table} LIMIT 1"))
+        .exec(db)
+        .await
+        .is_ok()
+}
+
+/// Ensures every column in columns exists on an existing table, issuing
+/// dialect-aware ALTER TABLE ADD COLUMN statements for any missing ones.
+pub async fn ensure_sql_columns(
+    db: &mut Db,
+    table: &str,
+    columns: &[SqlColumnSpec],
+) -> DomainResult<usize> {
+    let mut added = 0usize;
+    for col in columns {
+        let probe = format!("SELECT {} FROM {table} LIMIT 1", col.name);
+        if toasty::sql::query(probe).exec(db).await.is_ok() {
+            continue;
+        }
+        let col_def = col.definition_for(db.capability().sql.as_ref());
+        let ddl = format!("ALTER TABLE {table} ADD COLUMN {} {col_def}", col.name);
+        match toasty::sql::statement(ddl).exec(db).await {
+            Ok(_) => {
+                info!("migrated legacy table {table}: added column {}", col.name);
+                added += 1;
+            }
+            Err(err) => {
+                if !is_duplicate_column_error(&err.to_string()) {
+                    return Err(DomainError::Persistence(format!(
+                        "failed to add column {table}.{}: {err}",
+                        col.name
+                    )));
+                }
+            }
+        }
+    }
+    Ok(added)
+}
+
 /// Ensures a secondary SQL index exists across SQLite, PostgreSQL, MariaDB, and MySQL.
 pub async fn ensure_sql_index(
     db: &mut Db,
