@@ -11,9 +11,11 @@ import {
   LuHistory,
   LuLibrary,
   LuPalette,
+  LuRadio,
 } from 'vue-icons-plus/lu'
 import DomainAppearancePanel from '@/components/settings/DomainAppearancePanel.vue'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
+import SettingsDomainProtocolsTab from '@/components/settings/SettingsDomainProtocolsTab.vue'
 import SettingsPluginReposTab from '@/components/settings/SettingsPluginReposTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
 import { readSingleQuery } from '@/components/settings/sections'
@@ -34,6 +36,7 @@ export type DomainSettingsSection =
   | 'history'
   | 'sources'
   | 'remote'
+  | 'protocols'
   | 'libraries'
 
 interface SettingsListItem {
@@ -49,6 +52,7 @@ const VALID_SECTIONS = new Set<DomainSettingsSection>([
   'history',
   'sources',
   'remote',
+  'protocols',
   'libraries',
 ])
 
@@ -118,6 +122,14 @@ const domainItems = computed<SettingsListItem[]>(() => {
       icon: LuCloud,
     })
   }
+  if (!appClientStore.isStandaloneApp) {
+    items.push({
+      id: 'protocols',
+      label: t('settings.navDomainProtocols'),
+      summary: t('settings.protocolsGuideDesc'),
+      icon: LuRadio,
+    })
+  }
   if (authStore.isAdmin) {
     items.push({
       id: 'libraries',
@@ -140,6 +152,7 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
     }
     if (paramRaw === 'libraries' && !authStore.isAdmin) return null
     if (paramRaw === 'remote' && !hasRemoteProtocol.value) return 'sources'
+    if (paramRaw === 'protocols' && appClientStore.isStandaloneApp) return null
     return paramRaw
   }
 
@@ -160,6 +173,7 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   }
   if (rawTab === 'sources') return 'sources'
   if (rawTab === 'history') return 'history'
+  if (rawTab === 'protocols' && !appClientStore.isStandaloneApp) return 'protocols'
 
   return null
 }
@@ -310,6 +324,12 @@ watch(
             mode="remote"
             hide-domain-selector
             @error="errorMsg = $event"
+          />
+
+          <!-- 3b. Open Protocols (Server mode; scoped to current domain) -->
+          <SettingsDomainProtocolsTab
+            v-else-if="activeSection === 'protocols' && !appClientStore.isStandaloneApp"
+            :domain="domain"
           />
 
           <!-- 4. Local Media Libraries (Admin) -->

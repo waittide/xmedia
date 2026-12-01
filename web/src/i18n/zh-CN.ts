@@ -496,7 +496,7 @@ export default {
     navDomainGeneral: '偏好设置',
     navLibraries: '媒体库',
     navSources: '插件',
-    navDomainProtocols: '开放协议',
+    navDomainProtocols: '协议',
     navDomainAppearance: '外观',
     navDomainCache: '缓存',
     navDomainHistory: '历史',

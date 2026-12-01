@@ -335,6 +335,8 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navDomainPlugins')
     case 'remote':
       return t('settings.navDomainRemote')
+    case 'protocols':
+      return t('settings.navDomainProtocols')
     case 'libraries':
       return t('settings.navDomainLocalLibs')
     case 'appearance':
