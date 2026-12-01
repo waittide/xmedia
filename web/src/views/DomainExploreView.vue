@@ -67,6 +67,7 @@ import {
   PullRefreshIndicator,
   type ActionSheetItem,
 } from '@/components/ui'
+import { clearOnlineBrowseSnapshot } from '@/composables/useBrowseSessionCache'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useLongPress } from '@/composables/useLongPress'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
@@ -709,6 +710,7 @@ function exitReorderMode(): void {
 async function persistPluginOrder(
   nextList: OnlineSourceSummaryDto[],
   prevList: OnlineSourceSummaryDto[],
+  animate = false,
 ): Promise<void> {
   if (
     nextList.length === prevList.length &&
@@ -717,7 +719,13 @@ async function persistPluginOrder(
     return
   }
   const seq = ++reorderSeq
-  onlineSources.value = nextList
+  if (animate) {
+    await sortable.animateMutation(() => {
+      onlineSources.value = nextList
+    })
+  } else {
+    onlineSources.value = nextList
+  }
   try {
     const saved = await activeOnlineAdapter.value.reorderSources(nextList.map((s) => s.id))
     if (seq === reorderSeq && Array.isArray(saved) && saved.length > 0) {
@@ -743,7 +751,7 @@ async function handleMoveSource(
   const [moved] = next.splice(idx, 1)
   if (!moved) return
   next.splice(targetIdx, 0, moved)
-  await persistPluginOrder(next, prev)
+  await persistPluginOrder(next, prev, true)
 }
 
 async function handlePinSource(
@@ -753,7 +761,7 @@ async function handlePinSource(
   const prev = [...onlineSources.value]
   const rest = prev.filter((s) => s.id !== src.id)
   const next = position === 'top' ? [src, ...rest] : [...rest, src]
-  await persistPluginOrder(next, prev)
+  await persistPluginOrder(next, prev, true)
 }
 
 const sortable = useSortableList<OnlineSourceSummaryDto>({
@@ -791,6 +799,10 @@ function handleSourceUpdated(updated: OnlineSourceSummaryDto): void {
   onlineSources.value = onlineSources.value.map((s) => (s.id === updated.id ? updated : s))
   if (loginModalSource.value?.id === updated.id) {
     loginModalSource.value = updated
+  }
+  clearOnlineBrowseSnapshot(domain.value)
+  if (isDrilledIn.value && activeScope.value === 'online') {
+    void handleRefresh()
   }
 }
 
@@ -1254,25 +1266,23 @@ onBeforeUnmount(() => {
                   <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
                 </button>
 
-                <!-- Individual Installed Plugins (GPU-composited dnd-kit style drag + FLIP transitions) -->
+                <!-- Individual Installed Plugins (Direct-DOM GPU sortable + manual FLIP for buttons) -->
                 <div ref="pluginListRef" class="divide-y divide-outline-variant/25">
-                  <TransitionGroup :name="sortable.isActive.value ? '' : 'plugin-sortable'">
-                    <div
-                      v-for="(src, idx) in orderedOnlineSources"
-                      :key="`plugin-${src.id}`"
-                      :data-sortable-id="src.id"
-                      :style="sortable.getItemStyle(src.id, idx)"
-                      class="group relative flex min-h-13 items-center gap-2 bg-surface-container-low px-4 py-2"
-                      :class="[
-                        !src.enabled ? 'opacity-60' : '',
-                        idx === 0 && (reorderMode || enabledOnlineSources.length === 0)
-                          ? 'rounded-t-corner-xl'
-                          : '',
-                        idx === orderedOnlineSources.length - 1 ? 'rounded-b-corner-xl' : '',
-                        sortable.isDragging(src.id)
-                          ? 'rounded-corner-lg bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
-                          : 'transition-colors hover:bg-surface-container',
-                      ]"
+                  <div
+                    v-for="(src, idx) in orderedOnlineSources"
+                    :key="`plugin-${src.id}`"
+                    :data-sortable-id="src.id"
+                    class="group relative flex min-h-13 items-center gap-2 bg-surface-container-low px-4 py-2"
+                    :class="[
+                      !src.enabled ? 'opacity-60' : '',
+                      idx === 0 && (reorderMode || enabledOnlineSources.length === 0)
+                        ? 'rounded-t-corner-xl'
+                        : '',
+                      idx === orderedOnlineSources.length - 1 ? 'rounded-b-corner-xl' : '',
+                      sortable.isDragging(src.id)
+                        ? 'rounded-corner-lg bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
+                        : 'transition-colors hover:bg-surface-container',
+                    ]"
                       @touchstart.passive="pluginLongPress.onTouchStart(src, $event)"
                       @touchmove.passive="pluginLongPress.onTouchMove($event)"
                       @touchend="pluginLongPress.onTouchEnd()"
@@ -1384,7 +1394,6 @@ onBeforeUnmount(() => {
                     />
                   </div>
                 </div>
-                  </TransitionGroup>
                 </div>
               </div>
 
@@ -1658,8 +1667,4 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped>
-.plugin-sortable-move {
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
-}
-</style>
+
