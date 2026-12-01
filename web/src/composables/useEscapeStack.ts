@@ -25,9 +25,7 @@ function popTopEscapeLayer(): boolean {
   return false
 }
 
-setNavigationOverlayPopHandler(() => {
-  popTopEscapeLayer()
-})
+setNavigationOverlayPopHandler(() => popTopEscapeLayer())
 
 function handleWindowKeydown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape' || ev.defaultPrevented || stack.length === 0) return

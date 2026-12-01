@@ -74,7 +74,7 @@ function onBackdropClick(ev: MouseEvent): void {
   if (
     backdropPressedOnSelf &&
     ev.target === ev.currentTarget &&
-    !props.fullscreen &&
+    !effectiveFullscreen.value &&
     props.closeOnBackdrop
   ) {
     emit('close')

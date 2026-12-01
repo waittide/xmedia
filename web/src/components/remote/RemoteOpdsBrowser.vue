@@ -456,12 +456,8 @@ function selectBrowseSource(nextId: string): void {
     internalBrowseSourceId.value = nextId
     resetState(false)
     void loadRootAndInitialCategory(nextId)
-  } else {
+  } else if (nextId !== props.selectedSourceId) {
     emit('update:selectedSourceId', nextId)
-    resetState(false)
-    if (nextId) {
-      void loadRootAndInitialCategory(nextId)
-    }
   }
 }
 

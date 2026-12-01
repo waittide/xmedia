@@ -1,37 +1,93 @@
 const OVERLAY_STATE_KEY = '__xmediaOverlayId'
+const OVERLAY_SEQ_KEY = '__xmediaOverlaySeq'
+const MAX_CLOSED_HISTORY_IDS = 64
 
 let nextOverlaySeq = 1
 let popstateAttached = false
-let pendingProgrammaticPops = 0
+let drainScheduled = false
+let programmaticPopInFlight = false
 let handlingPopstate = false
 
-const activeIds: string[] = []
-let popTopHandler: (() => void) | null = null
+const activeIds = new Map<string, number>()
+const knownClosedIds = new Set<string>()
+let popTopHandler: (() => boolean | void) | null = null
 
-function getCurrentOverlayId(): string | null {
-  if (typeof window === 'undefined') return null
+function getOverlayStateInfo(): { id: string | null; seq: number | null } {
+  if (typeof window === 'undefined') return { id: null, seq: null }
   const st = window.history.state as Record<string, unknown> | null
-  const raw = st?.[OVERLAY_STATE_KEY]
-  return typeof raw === 'string' && raw.length > 0 ? raw : null
+  const rawId = st?.[OVERLAY_STATE_KEY]
+  const rawSeq = st?.[OVERLAY_SEQ_KEY]
+  return {
+    id: typeof rawId === 'string' && rawId.length > 0 ? rawId : null,
+    seq: typeof rawSeq === 'number' && Number.isFinite(rawSeq) ? rawSeq : null,
+  }
+}
+
+function recordClosedId(id: string): void {
+  knownClosedIds.add(id)
+  if (knownClosedIds.size > MAX_CLOSED_HISTORY_IDS) {
+    const oldest = knownClosedIds.values().next().value
+    if (oldest !== undefined) {
+      knownClosedIds.delete(oldest)
+    }
+  }
+}
+
+function getTopActiveEntry(): [string, number] | null {
+  let top: [string, number] | null = null
+  for (const entry of activeIds.entries()) {
+    top = entry
+  }
+  return top
+}
+
+function drainClosedOverlays(): void {
+  if (programmaticPopInFlight || typeof window === 'undefined') return
+  const { id } = getOverlayStateInfo()
+  if (id !== null && !activeIds.has(id) && knownClosedIds.has(id)) {
+    programmaticPopInFlight = true
+    window.history.back()
+  }
+}
+
+function scheduleDrainClosedOverlays(): void {
+  if (drainScheduled) return
+  drainScheduled = true
+  // Defer via microtask so synchronous router.push() inside click handlers updates
+  // history.state first; only pop if a closed synthetic overlay entry is still on top.
+  queueMicrotask(() => {
+    drainScheduled = false
+    drainClosedOverlays()
+  })
 }
 
 function handlePopState(): void {
-  if (pendingProgrammaticPops > 0) {
-    pendingProgrammaticPops -= 1
+  if (programmaticPopInFlight) {
+    programmaticPopInFlight = false
+    drainClosedOverlays()
     return
   }
 
-  if (activeIds.length === 0) return
+  const top = getTopActiveEntry()
+  if (!top) return
 
-  const currentId = getCurrentOverlayId()
-  const topId = activeIds[activeIds.length - 1]
+  const [topId, topSeq] = top
+  const { id: currentId, seq: currentSeq } = getOverlayStateInfo()
   if (currentId === topId) return
 
-  // Pop topmost overlay layer while keeping current route intact
+  // Ignore browser Forward navigation onto a newer closed overlay entry.
+  if (currentSeq !== null && currentSeq > topSeq) {
+    return
+  }
+
+  // Pop topmost overlay layer while keeping current route intact.
   handlingPopstate = true
   try {
-    activeIds.pop()
-    popTopHandler?.()
+    const handled = popTopHandler?.()
+    if (handled !== false) {
+      activeIds.delete(topId)
+      recordClosedId(topId)
+    }
   } finally {
     handlingPopstate = false
   }
@@ -46,7 +102,7 @@ function ensurePopstateListener(): void {
 /**
  * Registers the callback invoked when browser/Android back pops an overlay entry.
  */
-export function setNavigationOverlayPopHandler(handler: () => void): void {
+export function setNavigationOverlayPopHandler(handler: () => boolean | void): void {
   popTopHandler = handler
 }
 
@@ -61,8 +117,9 @@ export function pushNavigationOverlayLayer(): () => void {
   }
 
   ensurePopstateListener()
-  const id = `ov-${nextOverlaySeq++}`
-  activeIds.push(id)
+  const seq = nextOverlaySeq++
+  const id = `ov-${seq}`
+  activeIds.set(id, seq)
 
   try {
     const prev =
@@ -72,14 +129,11 @@ export function pushNavigationOverlayLayer(): () => void {
     const nextState: Record<string, unknown> = {
       ...prev,
       [OVERLAY_STATE_KEY]: id,
-    }
-    if (typeof prev.position === 'number') {
-      nextState.position = prev.position + 1
+      [OVERLAY_SEQ_KEY]: seq,
     }
     window.history.pushState(nextState, '', window.location.href)
   } catch {
-    const idx = activeIds.indexOf(id)
-    if (idx !== -1) activeIds.splice(idx, 1)
+    activeIds.delete(id)
     return () => {}
   }
 
@@ -88,20 +142,11 @@ export function pushNavigationOverlayLayer(): () => void {
     if (released) return
     released = true
 
-    const idx = activeIds.indexOf(id)
-    if (idx !== -1) {
-      activeIds.splice(idx, 1)
-    }
+    activeIds.delete(id)
+    recordClosedId(id)
 
     if (handlingPopstate) return
 
-    // Defer via microtask so synchronous router.push() inside click handlers updates
-    // history.state first; only pop if our synthetic overlay entry is still on top.
-    queueMicrotask(() => {
-      if (getCurrentOverlayId() === id) {
-        pendingProgrammaticPops += 1
-        window.history.back()
-      }
-    })
+    scheduleDrainClosedOverlays()
   }
 }

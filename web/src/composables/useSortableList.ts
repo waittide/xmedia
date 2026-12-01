@@ -247,6 +247,7 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
     if (!activeId.value || settling) return
     clearListeners()
 
+    const draggedId = activeId.value
     const startIdx = fromIndex
     const endIdx = toIndex
     const startItem = cachedItems[startIdx]
@@ -270,14 +271,23 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
     settleTimer = setTimeout(() => {
       settleTimer = null
       const prev = [...options.items.value]
-      const changed = startIdx >= 0 && endIdx >= 0 && startIdx !== endIdx
+      const liveStartIdx = prev.findIndex((item) => options.getId(item) === draggedId)
+      const liveEndIdx =
+        prev.length > 0 ? Math.max(0, Math.min(prev.length - 1, endIdx)) : -1
+      const changed =
+        startIdx >= 0 &&
+        endIdx >= 0 &&
+        startIdx !== endIdx &&
+        liveStartIdx >= 0 &&
+        liveEndIdx >= 0 &&
+        liveStartIdx !== liveEndIdx
       let next = prev
 
       if (changed) {
         next = [...prev]
-        const [moved] = next.splice(startIdx, 1)
+        const [moved] = next.splice(liveStartIdx, 1)
         if (moved !== undefined) {
-          next.splice(endIdx, 0, moved)
+          next.splice(liveEndIdx, 0, moved)
         }
       }
 

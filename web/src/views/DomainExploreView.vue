@@ -707,7 +707,16 @@ async function handleImportSubmit(): Promise<void> {
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
       }
-      const trimmed = (await res.text()).trim()
+      const MAX_SCRIPT_BYTES = 2 * 1024 * 1024
+      const declaredLen = Number(res.headers.get('content-length') || '0')
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_SCRIPT_BYTES) {
+        throw new Error(`Script exceeds maximum size limit (${Math.round(MAX_SCRIPT_BYTES / 1024 / 1024)} MB)`)
+      }
+      const text = await res.text()
+      if (new Blob([text]).size > MAX_SCRIPT_BYTES) {
+        throw new Error(`Script exceeds maximum size limit (${Math.round(MAX_SCRIPT_BYTES / 1024 / 1024)} MB)`)
+      }
+      const trimmed = text.trim()
       if (!trimmed) {
         throw new Error(t('onlineSources.edit.jsonEmptyError'))
       }
@@ -722,7 +731,11 @@ async function handleImportSubmit(): Promise<void> {
       showImportBox.value = false
       await loadSourcesForDomain(domain.value)
     } catch (err) {
-      importError.value = extractApiError(err)
+      if (err instanceof TypeError) {
+        importError.value = `${extractApiError(err)} (CORS or network blocked)`
+      } else {
+        importError.value = extractApiError(err)
+      }
     } finally {
       clearTimeout(timeoutId)
       importing.value = false
