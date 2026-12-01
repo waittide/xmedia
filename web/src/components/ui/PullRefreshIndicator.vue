@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LuRefreshCw } from 'vue-icons-plus/lu'
+import { LuArrowDown } from 'vue-icons-plus/lu'
 
 defineProps<{
   pullDistance: number
@@ -14,23 +14,22 @@ defineProps<{
     aria-hidden="true"
     class="pointer-events-none flex justify-center overflow-hidden transition-[height,opacity] duration-150 ease-standard"
     :style="{
-      height: refreshing ? '44px' : pullDistance > 0 ? `${Math.min(56, Math.round(pullDistance))}px` : '0px',
-      opacity: refreshing ? 1 : Math.min(1, progress * 1.3),
+      height: pullDistance > 0 ? `${Math.min(44, Math.round(pullDistance))}px` : '0px',
+      opacity: pullDistance > 0 ? Math.min(1, progress * 1.25) : 0,
     }"
   >
-    <div class="flex items-center justify-center py-1.5">
+    <div class="flex items-center justify-center py-1">
       <div
-        class="flex h-9 w-9 items-center justify-center rounded-corner-full bg-surface-container-high text-primary shadow-elevation-1 transition-transform duration-150"
-        :style="
-          !refreshing
-            ? { transform: `scale(${0.75 + progress * 0.25}) rotate(${Math.round(progress * 270)}deg)` }
-            : undefined
+        class="flex h-7 w-7 items-center justify-center rounded-corner-full transition-colors duration-150"
+        :class="
+          ready
+            ? 'bg-primary-container text-on-primary-container'
+            : 'bg-surface-container-high text-on-surface-variant'
         "
-        :class="ready && !refreshing ? 'bg-primary-container text-on-primary-container' : ''"
       >
-        <LuRefreshCw
-          class="h-4 w-4"
-          :class="refreshing ? 'animate-spin' : ''"
+        <LuArrowDown
+          class="h-3.5 w-3.5 transition-transform duration-150"
+          :class="ready ? 'rotate-180' : ''"
         />
       </div>
     </div>

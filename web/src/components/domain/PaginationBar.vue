@@ -302,10 +302,16 @@ onBeforeUnmount(() => {
     ref="sentinelRef"
     class="flex justify-center pt-2"
   >
+    <span
+      v-if="loading"
+      class="text-body-small py-2 text-on-surface-variant"
+    >
+      {{ t('common.loading') }}
+    </span>
     <MdButton
+      v-else
       variant="tonal"
       :icon="LuChevronDown"
-      :loading="loading"
       :disabled="disabled || !hasMore"
       @click="
         autoFillCount = 0;
