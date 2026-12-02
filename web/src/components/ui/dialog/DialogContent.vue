@@ -28,6 +28,7 @@ const props = withDefaults(
     />
     <DialogContent
       data-slot="dialog-content"
+      aria-modal="true"
       :aria-describedby="undefined"
       :class="
         cn(

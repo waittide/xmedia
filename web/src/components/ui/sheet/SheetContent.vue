@@ -42,6 +42,7 @@ const sideClasses: Record<string, string> = {
     />
     <DialogContent
       data-slot="sheet-content"
+      aria-modal="true"
       :aria-describedby="undefined"
       :class="
         cn(

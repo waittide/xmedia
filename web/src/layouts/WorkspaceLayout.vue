@@ -20,12 +20,22 @@ import {
   LuMenu,
   LuMonitor,
   LuMoon,
+  LuSearch,
   LuSettings,
   LuSun,
   LuUpload,
 } from 'vue-icons-plus/lu'
 import BackgroundTasksDrawer from '@/components/BackgroundTasksDrawer.vue'
-import { MdBadge, MdIconButton, MdMenu, MdMenuItem } from '@/components/ui'
+import GlobalSearchDialog from '@/components/GlobalSearchDialog.vue'
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui'
 import {
   clearAllBrowseSessions,
   consumeShouldRestoreScroll,
@@ -74,6 +84,14 @@ const uploadStore = useUploadStore()
 const showMusicBar = useShowMusicBar()
 const mobileDrawerOpen = ref(false)
 const tasksDrawerOpen = ref(false)
+const globalSearchOpen = ref(false)
+
+function handleGlobalKeydown(ev: KeyboardEvent): void {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault()
+    globalSearchOpen.value = !globalSearchOpen.value
+  }
+}
 const dragDepth = ref(0)
 const mainScrollRef = ref<HTMLElement | null>(null)
 const isContentScrolled = ref(false)
@@ -495,6 +513,7 @@ async function handleSignOut(): Promise<void> {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown)
   compactViewportMedia?.addEventListener('change', onCompactViewportChange)
   subpageViewportMedia?.addEventListener('change', onSubpageViewportChange)
   const prevWorkspaceFullPath = getLastWorkspaceRoute()
@@ -502,6 +521,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
   stopPendingScrollRestore()
   compactViewportMedia?.removeEventListener('change', onCompactViewportChange)
   subpageViewportMedia?.removeEventListener('change', onSubpageViewportChange)
@@ -512,7 +532,7 @@ onBeforeUnmount(() => {
   <div
     data-workspace-shell
     :data-has-player="showMusicBar ? '1' : '0'"
-    class="relative grid h-screen w-screen grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-hidden bg-surface text-on-surface supports-[height:100dvh]:h-dvh sm:grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[auto_minmax(0,1fr)_auto]"
+    class="relative grid h-screen w-screen grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-hidden bg-background text-foreground supports-[height:100dvh]:h-dvh sm:grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[auto_minmax(0,1fr)_auto]"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave.prevent="onDragLeave"
@@ -521,221 +541,192 @@ onBeforeUnmount(() => {
     <!-- Full-Window Drag & Drop Upload Overlay -->
     <div
       v-if="dragDepth > 0"
-      class="pointer-events-none fixed inset-3 z-[var(--z-modal)] flex flex-col items-center justify-center rounded-corner-xl border-2 border-dashed border-primary bg-surface-container-high/95"
+      class="pointer-events-none fixed inset-3 z-[var(--z-modal)] flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/95 backdrop-blur-xs"
     >
-      <div
-        class="mb-3 flex h-14 w-14 items-center justify-center rounded-corner-lg bg-primary-container text-on-primary-container"
-      >
-        <LuUpload class="h-7 w-7" aria-hidden="true" />
+      <div class="mb-3 flex size-12 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+        <LuUpload class="size-6" aria-hidden="true" />
       </div>
-      <p class="text-title-medium text-on-surface">
+      <p class="text-base font-semibold text-foreground">
         {{ t('transfers.dropOverlayTitle') }}
       </p>
-      <p class="text-body-small mt-1 px-4 text-center text-on-surface-variant">
+      <p class="mt-1 px-4 text-center text-xs text-muted-foreground">
         {{ t('transfers.dropOverlayHint') }}
       </p>
     </div>
 
-    <!-- Medium / Expanded (>=600px): MD3 Navigation Rail (Col 1, spans all rows) -->
+    <!-- Desktop (>=600px): Classic shadcn Collapsible Sidebar -->
     <NavigationRail
       class="sm:col-start-1 sm:row-span-3"
       :domain-tabs="domainTabs"
       :active-domain="domainStore.activeDomain"
+      :domain-sub-tabs="domainSubTabs"
       :is-settings-route="isSettingsRoute"
+      :bind-data-nav="!isCompactViewport"
       @switch-domain="switchDomain"
+      @navigate-sub-tab="navigateTab"
       @open-settings="router.push('/settings')"
     />
 
-    <!-- Top Region: Single Unified MD3 Top App Bar (Inline sub-nav on >=600px + Page Action Host) -->
+    <!-- Top Site Header (Clean shadcn 1px bottom border) -->
     <div
-      class="safe-pt safe-px col-start-1 row-start-1 z-20 shrink-0 transition-colors duration-150 ease-standard select-none sm:col-start-2 sm:pl-0"
-      :class="isContentScrolled ? 'bg-surface-container' : 'bg-surface'"
+      class="safe-pt safe-px col-start-1 row-start-1 z-20 shrink-0 border-b border-border bg-background/95 backdrop-blur-xs select-none sm:col-start-2 sm:pl-0"
+      :class="isContentScrolled ? 'shadow-2xs' : ''"
     >
-      <header class="flex h-14 items-center justify-between gap-2 px-4 sm:h-15 md:px-6 lg:px-8">
-        <div class="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
-          <MdIconButton
+      <header class="flex h-14 items-center justify-between gap-2 px-4 md:px-6">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <Button
             v-if="activeSettingsSubpage"
-            class="-ml-2 md:hidden"
-            :icon="LuArrowLeft"
+            variant="ghost"
+            size="icon-sm"
+            class="-ml-1.5 md:hidden"
             :aria-label="t('common.back')"
             @click="router.push(activeSettingsSubpage.backTo)"
-          />
-          <MdIconButton
+          >
+            <LuArrowLeft class="size-4" aria-hidden="true" />
+          </Button>
+          <Button
             v-else-if="domainTabs.length > 0"
             data-mobile-drawer-trigger
-            class="-ml-2 sm:hidden"
-            :icon="LuMenu"
+            variant="ghost"
+            size="icon-sm"
+            class="-ml-1.5 sm:hidden"
             :aria-label="t('nav.expandSidebar')"
             @click="mobileDrawerOpen = true"
-          />
-          <h1 class="text-title-large shrink-0 truncate text-on-surface">
+          >
+            <LuMenu class="size-4" aria-hidden="true" />
+          </Button>
+          <h1 class="truncate text-base font-semibold tracking-tight text-foreground">
             {{ topBarTitle }}
           </h1>
-
-          <!-- Desktop (>=600px) Inline Domain Sub-Navigation Pills -->
-          <nav
-            v-if="!isSettingsRoute && domainSubTabs.length > 0 && !(isSubpageViewport && activeSettingsSubpage)"
-            :aria-label="t('nav.navigation')"
-            class="no-scrollbar ml-1 hidden items-center gap-0.5 overflow-x-auto rounded-corner-full bg-surface-container-low p-1 sm:inline-flex"
-          >
-            <button
-              v-for="tab in domainSubTabs"
-              :key="tab.key"
-              type="button"
-              :data-nav="!isCompactViewport ? tab.key : undefined"
-              :aria-label="tab.label"
-              :title="!themeStore.showNavLabels ? tab.label : undefined"
-              :aria-current="tab.active ? 'page' : undefined"
-              class="md-state text-label-large inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-corner-full whitespace-nowrap transition-colors duration-150 ease-standard"
-              :class="[
-                themeStore.showNavLabels ? 'px-3.5' : 'px-2.5',
-                tab.active
-                  ? 'bg-secondary-container font-medium text-on-secondary-container'
-                  : 'text-on-surface-variant hover:text-on-surface',
-              ]"
-              @click="navigateTab(tab)"
-            >
-              <component :is="tab.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span v-if="themeStore.showNavLabels">{{ tab.label }}</span>
-            </button>
-          </nav>
         </div>
 
-        <!-- Right Actions: Page-Contributed Actions + Account Panel -->
-        <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
+        <!-- Right Header Controls: ⌘K Search + Page Actions + Tasks + Account -->
+        <div class="flex min-w-0 shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            class="hidden h-8 w-44 cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:inline-flex lg:w-52"
+            :aria-label="t('common.search')"
+            @click="globalSearchOpen = true"
+          >
+            <span class="flex items-center gap-1.5 truncate">
+              <LuSearch class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ t('common.search') }}…</span>
+            </span>
+            <kbd class="rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+              ⌘K
+            </kbd>
+          </button>
+
           <div
             :id="WORKSPACE_TOP_BAR_ACTIONS_ID"
-            class="flex min-w-0 items-center gap-0.5 sm:gap-1.5"
+            class="flex min-w-0 items-center gap-1"
           />
 
-          <!-- Global Background Tasks Indicator (visible across Web Desktop, Standalone App, and Mobile) -->
-          <span
+          <Button
             v-if="globalTotalTaskCount > 0"
-            class="relative inline-flex"
+            variant="ghost"
+            size="icon-sm"
+            class="relative"
+            :aria-label="t('transfers.openTasks')"
+            :title="t('transfers.openTasks')"
+            @click="openTasksDrawer"
           >
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuListChecks"
-              :aria-label="t('transfers.openTasks')"
-              :tooltip="t('transfers.openTasks')"
-              @click="openTasksDrawer"
-            />
-            <MdBadge
+            <LuListChecks class="size-4" aria-hidden="true" />
+            <span
               v-if="globalActiveTaskCount > 0"
-              :value="globalActiveTaskCount"
-              :max="99"
-              tone="primary"
-              class="pointer-events-none absolute -top-0.5 -right-0.5"
-            />
-            <MdBadge
-              v-else-if="globalFailedTaskCount > 0"
-              dot
-              tone="error"
-              class="pointer-events-none absolute top-0.5 right-0.5"
-            />
-          </span>
-
-          <!-- Web Desktop (>=600px) User Account Menu (omitted in Standalone App & Mobile) -->
-          <div
-            v-if="!appClientStore.isStandaloneApp"
-            class="hidden sm:inline-flex"
-          >
-            <MdMenu
-              placement="bottom-end"
-              :min-width="284"
-              :max-width="320"
-              :aria-label="accountButtonLabel"
+              class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
             >
-              <template #trigger="{ toggle, triggerAttrs }">
-                <button
-                  type="button"
-                  v-bind="triggerAttrs"
-                  data-account-menu
-                  :aria-label="accountButtonLabel"
-                  class="md-state md-touch-target text-label-large relative ml-0.5 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container"
-                  @click="toggle"
+              {{ globalActiveTaskCount > 99 ? '99+' : globalActiveTaskCount }}
+            </span>
+            <span
+              v-else-if="globalFailedTaskCount > 0"
+              class="absolute top-1 right-1 size-2 rounded-full bg-destructive"
+            />
+          </Button>
+
+          <!-- User Account Menu -->
+          <DropdownMenu v-if="!appClientStore.isStandaloneApp" :modal="false">
+            <DropdownMenuTrigger as-child>
+              <button
+                type="button"
+                data-account-menu
+                :aria-label="accountButtonLabel"
+                class="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
+              >
+                {{ userInitials }}
+                <span
+                  v-if="globalActiveTaskCount > 0"
+                  class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+                />
+                <span
+                  v-else-if="globalFailedTaskCount > 0"
+                  class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive ring-2 ring-background"
+                />
+              </button>
+            </DropdownMenuTrigger>
+
+            <DropdownMenuContent align="end" class="w-64">
+              <div class="px-2 py-1.5">
+                <p class="truncate text-sm font-medium text-foreground">
+                  {{ authStore.user?.display_name || authStore.user?.username }}
+                </p>
+                <p class="truncate text-xs text-muted-foreground">
+                  @{{ authStore.user?.username }} ·
+                  {{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}
+                </p>
+              </div>
+
+              <!-- 3-state Theme Mode Switcher -->
+              <div class="px-1.5 pb-1.5">
+                <div
+                  role="radiogroup"
+                  :aria-label="t('theme.modeTitle')"
+                  class="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
                 >
-                  {{ userInitials }}
-                  <MdBadge
-                    v-if="globalActiveTaskCount > 0"
-                    :value="globalActiveTaskCount"
-                    :max="99"
-                    tone="primary"
-                    class="pointer-events-none absolute -top-0.5 -right-0.5"
-                  />
-                  <MdBadge
-                    v-else-if="globalFailedTaskCount > 0"
-                    dot
-                    tone="error"
-                    class="pointer-events-none absolute top-0.5 right-0.5"
-                  />
-                </button>
-              </template>
-
-              <template #default>
-                <div class="px-2.5 pt-1.5 pb-2">
-                  <p class="text-title-small truncate text-on-surface">
-                    {{ authStore.user?.display_name || authStore.user?.username }}
-                  </p>
-                  <p class="text-body-small truncate text-on-surface-variant">
-                    @{{ authStore.user?.username }} ·
-                    {{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}
-                  </p>
-                </div>
-
-                <!-- Compact 3-state Theme Mode Switcher -->
-                <div class="px-2 pb-2">
-                  <div
-                    role="radiogroup"
-                    :aria-label="t('theme.modeTitle')"
-                    class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1 rounded-corner-full bg-surface-container-high p-1"
+                  <button
+                    v-for="opt in themeModeOptions"
+                    :key="opt.value"
+                    type="button"
+                    role="radio"
+                    :aria-checked="themeStore.themeMode === opt.value"
+                    :title="opt.label"
+                    class="flex cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
+                    :class="
+                      themeStore.themeMode === opt.value
+                        ? 'bg-background text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    "
+                    @click="themeStore.setThemeMode(opt.value)"
                   >
-                    <button
-                      v-for="opt in themeModeOptions"
-                      :key="opt.value"
-                      type="button"
-                      role="radio"
-                      :aria-checked="themeStore.themeMode === opt.value"
-                      :title="opt.label"
-                      class="md-state text-label-small flex cursor-pointer items-center justify-center gap-1 rounded-corner-full px-1.5 py-1.5 whitespace-nowrap"
-                      :class="
-                        themeStore.themeMode === opt.value
-                          ? 'bg-secondary-container text-on-secondary-container'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      "
-                      @click="themeStore.setThemeMode(opt.value)"
-                    >
-                      <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{{ opt.label }}</span>
-                    </button>
-                  </div>
+                    <component :is="opt.icon" class="size-3 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{{ opt.label }}</span>
+                  </button>
                 </div>
+              </div>
 
-                <hr class="mx-1.5 my-1.5 border-outline-variant/50" />
+              <DropdownMenuSeparator />
 
-                <MdMenuItem
-                  :icon="LuListChecks"
-                  :label="t('transfers.openTasks')"
-                  :trailing-text="globalActiveTaskCount > 0 ? String(globalActiveTaskCount) : ''"
-                  @select="openTasksDrawer"
-                />
+              <DropdownMenuItem @select="openTasksDrawer">
+                <LuListChecks class="size-4 text-muted-foreground" />
+                <span class="flex-1">{{ t('transfers.openTasks') }}</span>
+                <Badge v-if="globalActiveTaskCount > 0" variant="secondary" class="px-1.5 py-0 text-[10px]">
+                  {{ globalActiveTaskCount }}
+                </Badge>
+              </DropdownMenuItem>
 
-                <MdMenuItem
-                  :icon="LuSettings"
-                  :label="t('nav.settings')"
-                  to="/settings"
-                />
+              <DropdownMenuItem @select="router.push('/settings')">
+                <LuSettings class="size-4 text-muted-foreground" />
+                <span>{{ t('nav.settings') }}</span>
+              </DropdownMenuItem>
 
-                <MdMenuItem
-                  :icon="LuLogOut"
-                  :label="t('auth.signOut')"
-                  destructive
-                  @select="handleSignOut"
-                />
-              </template>
-            </MdMenu>
-          </div>
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem variant="destructive" @select="handleSignOut">
+                <LuLogOut class="size-4" />
+                <span>{{ t('auth.signOut') }}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
     </div>
@@ -743,7 +734,7 @@ onBeforeUnmount(() => {
     <!-- Main Scrollable Route Viewport -->
     <main
       ref="mainScrollRef"
-      class="col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-none bg-surface sm:col-start-2"
+      class="col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-none bg-background sm:col-start-2"
       @scroll.passive="onMainScroll"
     >
       <RouterView v-slot="{ Component }">
@@ -751,7 +742,7 @@ onBeforeUnmount(() => {
       </RouterView>
     </main>
 
-    <!-- Grid-Flow Global Player Bar (never fixed, never overlaps Nav Bar or main) -->
+    <!-- Grid-Flow Global Player Bar -->
     <div
       v-if="showMusicBar"
       class="col-start-1 row-start-3 min-w-0 sm:col-start-2 sm:pb-[var(--safe-area-bottom)]"
@@ -759,7 +750,7 @@ onBeforeUnmount(() => {
       <PlayerBar />
     </div>
 
-    <!-- Compact (<600px): MD3 Bottom Navigation Bar (Domain Sub-Tabs, omitted on Global Settings) -->
+    <!-- Mobile (<600px) Bottom Navigation Bar -->
     <NavigationBar
       v-if="!isSettingsRoute"
       class="col-start-1 row-start-4"
@@ -774,7 +765,7 @@ onBeforeUnmount(() => {
       <LyricsOverlay />
     </template>
 
-    <!-- Compact (<600px): MD3 Modal Navigation Drawer (Domain Switcher + Global Settings) -->
+    <!-- Mobile (<600px) Left Sheet Drawer -->
     <NavigationDrawer
       :open="mobileDrawerOpen"
       :domain-tabs="domainTabs"
@@ -787,6 +778,9 @@ onBeforeUnmount(() => {
       @open-settings="router.push('/settings')"
       @open-tasks="openTasksDrawer"
     />
+
+    <!-- Global Command / Search Dialog (⌘K / Ctrl+K) -->
+    <GlobalSearchDialog v-model:open="globalSearchOpen" />
 
     <!-- Global Background Tasks Sheet -->
     <BackgroundTasksDrawer
