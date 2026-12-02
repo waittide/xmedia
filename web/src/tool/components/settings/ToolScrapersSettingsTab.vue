@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  Button,
+  FormField,
+  SimpleSelect,
+  Switch,
+} from '@/components/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -10,12 +16,6 @@ import {
   LuSettings,
   LuTrash2,
 } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdSwitch from '@/components/ui/MdSwitch.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import type { FfmpegStatusDto, MediaKind } from '@/types/api'
 import { formatBytes } from '@/utils/format'
@@ -295,169 +295,75 @@ async function handleSaveGlobalSettings(): Promise<void> {
 }
 </script>
 
-<template>
-  <!-- Domain Priority Waterfall Section -->
-  <section class="md-card-filled space-y-4 p-6">
+<template><!-- Domain Priority Waterfall Section --><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div>
-      <h2 class="text-title-small text-on-surface">
+      <h2 class="text-sm font-medium text-foreground">
         {{ t('tool.settings.scrapers.priorityTitle', { domain: t(`tool.domains.${domainSubTab}`) }) }}
-      </h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      </h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('tool.settings.scrapers.priorityDesc') }}
       </p>
-    </div>
-
-    <div class="space-y-2">
+    </div><div class="space-y-2">
       <div
         v-for="(prov, idx) in orderedProvidersForDomain"
         :key="prov.id"
-        class="flex items-center justify-between gap-3 rounded-corner-lg bg-surface-container-low px-4 py-3 transition"
+        class="flex items-center justify-between gap-3 rounded-lg bg-card px-4 py-3 transition"
         :class="!prov.enabled ? 'opacity-65' : ''"
       >
         <div class="flex min-w-0 flex-1 items-center gap-3">
           <span
-            class="text-label-medium flex h-7 w-7 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container font-mono text-on-secondary-container"
+            class="text-xs font-medium flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-secondary-foreground"
           >
             {{ idx + 1 }}
-          </span>
-          <div class="min-w-0">
+          </span><div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-title-small text-on-surface">
+              <span class="text-sm font-medium text-foreground">
                 {{ prov.name }}
-              </span>
-              <span
-                class="text-label-small rounded-corner-full px-2 py-0.5"
+              </span><span
+                class="text-[11px] font-medium rounded-full px-2 py-0.5"
                 :class="providerStatusBadge(prov).cls"
               >
                 {{ providerStatusBadge(prov).label }}
               </span>
-            </div>
-            <p
-              class="text-body-small mt-0.5 truncate text-on-surface-variant"
+            </div><p
+              class="text-xs mt-0.5 truncate text-muted-foreground"
               :title="prov.description"
             >
               {{ prov.description }}
             </p>
           </div>
-        </div>
-
-        <!-- Per-provider Controls -->
-        <div class="flex shrink-0 items-center gap-1">
-          <MdSwitch
-            :model-value="prov.enabled"
-            :disabled="busyProviderId === prov.id"
-            :aria-label="
+        </div><!-- Per-provider Controls --><div class="flex shrink-0 items-center gap-1">
+          <Switch :model-value="prov.enabled" :disabled="busyProviderId === prov.id" :aria-label="
               prov.enabled
                 ? t('tool.settings.scrapers.disableHint')
                 : t('tool.settings.scrapers.enableHint')
-            "
-            @update:model-value="(val) => toggleProviderEnabled(prov, val)"
-          />
-
-          <MdIconButton
-            size="sm"
-            :selected="providerHasCustomConfig(prov.id) ? true : undefined"
-            :icon="LuSettings"
-            :tooltip="t('tool.settings.scrapers.configureHint')"
-            :aria-label="t('tool.settings.scrapers.configureHint')"
-            @click="editingProvider = prov"
-          />
-
-          <div class="mx-0.5 h-4 w-px bg-outline-variant/70" />
-
-          <MdIconButton
-            size="sm"
-            :disabled="idx === 0"
-            :icon="LuArrowUp"
-            :tooltip="t('tool.settings.scrapers.moveUp')"
-            :aria-label="t('tool.settings.scrapers.moveUp')"
-            @click="moveProviderPriority(domainSubTab, idx, -1)"
-          />
-          <MdIconButton
-            size="sm"
-            :disabled="idx === orderedProvidersForDomain.length - 1"
-            :icon="LuArrowDown"
-            :tooltip="t('tool.settings.scrapers.moveDown')"
-            :aria-label="t('tool.settings.scrapers.moveDown')"
-            @click="moveProviderPriority(domainSubTab, idx, 1)"
-          />
+            " @update:model-value="(val) => toggleProviderEnabled(prov, val)" /><Button variant="ghost" size="icon-sm" :title="t('tool.settings.scrapers.configureHint')" :aria-label="t('tool.settings.scrapers.configureHint')" @click="editingProvider = prov" :class="(providerHasCustomConfig(prov.id) ? true : undefined) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSettings" class="size-4" aria-hidden="true" /></Button><div class="mx-0.5 h-4 w-px bg-border/70" /><Button variant="ghost" size="icon-sm" :title="t('tool.settings.scrapers.moveUp')" :disabled="idx === 0" :aria-label="t('tool.settings.scrapers.moveUp')" @click="moveProviderPriority(domainSubTab, idx, -1)"><component :is="LuArrowUp" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.settings.scrapers.moveDown')" :disabled="idx === orderedProvidersForDomain.length - 1" :aria-label="t('tool.settings.scrapers.moveDown')" @click="moveProviderPriority(domainSubTab, idx, 1)"><component :is="LuArrowDown" class="size-4" aria-hidden="true" /></Button>
         </div>
       </div>
     </div>
-  </section>
-
-  <!-- Metadata Cache Duration -->
-  <section class="md-card-filled space-y-4 p-6">
+  </section><!-- Metadata Cache Duration --><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 class="text-title-small text-on-surface">{{ t('tool.settings.scrapers.cacheTitle') }}</h2>
-        <p class="text-body-small mt-1 text-on-surface-variant">
+        <h2 class="text-sm font-medium text-foreground">{{ t('tool.settings.scrapers.cacheTitle') }}</h2><p class="text-xs mt-1 text-muted-foreground">
           {{ t('tool.settings.scrapers.cacheDesc') }}
         </p>
+      </div><div class="flex items-center gap-2">
+        <RefreshButton :action="loadCacheStats" /><Button variant="outline" :loading="clearingCache" :disabled="!cacheStats || cacheStats.total_entries === 0" @click="handleClearCache"><component :is="LuTrash2" v-if="!(clearingCache)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.scrapers.clearCache') }}</Button>
       </div>
-
-      <div class="flex items-center gap-2">
-        <RefreshButton :action="loadCacheStats" />
-        <MdButton
-          variant="outlined"
-          :icon="LuTrash2"
-          :loading="clearingCache"
-          :disabled="!cacheStats || cacheStats.total_entries === 0"
-          @click="handleClearCache"
-        >
-          {{ t('tool.settings.scrapers.clearCache') }}
-        </MdButton>
-      </div>
-    </div>
-
-    <div
+    </div><div
       v-if="cacheClearedBanner"
-      class="text-body-small rounded-corner-lg bg-success-container px-3.5 py-2 font-medium text-on-success-container"
+      class="text-xs rounded-lg bg-success/15 px-3.5 py-2 font-medium text-success"
     >
       {{ cacheClearedBanner }}
-    </div>
-
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <MdTextField
-        :model-value="cacheDays"
-        type="number"
-        min="0"
-        max="3650"
-        :label="t('tool.settings.scrapers.cacheDays')"
-        @update:model-value="cacheDays = Math.max(0, Number($event) || 0)"
-      >
-        <template #trailing>
-          <span class="text-label-small">{{ t('tool.settings.scrapers.daysUnit') }}</span>
-        </template>
-      </MdTextField>
-
-      <MdTextField
-        :model-value="cacheHours"
-        type="number"
-        min="0"
-        max="23"
-        :label="t('tool.settings.scrapers.cacheHours')"
-        @update:model-value="cacheHours = Math.max(0, Math.min(23, Number($event) || 0))"
-      >
-        <template #trailing>
-          <span class="text-label-small">{{ t('tool.settings.scrapers.hoursUnit') }}</span>
-        </template>
-      </MdTextField>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+    </div><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FormField :model-value="cacheDays" type="number" min="0" max="3650" :label="t('tool.settings.scrapers.cacheDays')" @update:model-value="cacheDays = Math.max(0, Number($event) || 0)"><template #trailing>
+          <span class="text-[11px] font-medium">{{ t('tool.settings.scrapers.daysUnit') }}</span>
+        </template></FormField><FormField :model-value="cacheHours" type="number" min="0" max="23" :label="t('tool.settings.scrapers.cacheHours')" @update:model-value="cacheHours = Math.max(0, Math.min(23, Number($event) || 0))"><template #trailing>
+          <span class="text-[11px] font-medium">{{ t('tool.settings.scrapers.hoursUnit') }}</span>
+        </template></FormField>
+    </div><div class="flex flex-wrap items-center justify-between gap-2 pt-1">
       <div class="flex flex-wrap items-center gap-1.5">
-        <MdChip
-          v-for="preset in cachePresets"
-          :key="preset.key"
-          variant="filter"
-          :label="preset.label"
-          :selected="cacheDays === preset.days && cacheHours === preset.hours"
-          @click="cacheDays = preset.days; cacheHours = preset.hours"
-        />
-      </div>
-
-      <div class="text-label-small font-mono text-on-surface-variant">
+        <Button size="xs" :variant="(cacheDays === preset.days && cacheHours === preset.hours) ? 'default' : 'outline'" v-for="preset in cachePresets" :key="preset.key" @click="cacheDays = preset.days; cacheHours = preset.hours" class="h-7 rounded-md text-xs"><span>{{ preset.label }}</span></Button>
+      </div><div class="text-[11px] font-medium font-mono text-muted-foreground">
         {{ computedCacheTtlMs.toLocaleString() }} ms
         <template v-if="cacheStats">
           ·
@@ -471,73 +377,45 @@ async function handleSaveGlobalSettings(): Promise<void> {
         </template>
       </div>
     </div>
-  </section>
-
-  <!-- Global Defaults: Locale, Proxy & FFprobe Status -->
-  <section class="md-card-filled space-y-4 p-6">
+  </section><!-- Global Defaults: Locale, Proxy & FFprobe Status --><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div>
-      <h2 class="text-title-small text-on-surface">{{ t('tool.settings.scrapers.globalTitle') }}</h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      <h2 class="text-sm font-medium text-foreground">{{ t('tool.settings.scrapers.globalTitle') }}</h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('tool.settings.scrapers.globalDesc') }}
       </p>
-    </div>
-
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    </div><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div class="flex flex-col gap-1">
-        <span class="text-label-medium text-on-surface-variant">
+        <span class="text-xs font-medium text-muted-foreground">
           {{ t('tool.settings.scrapers.defaultLocale') }}
-        </span>
-        <MdSelect v-model="scrapeLocale" :options="scrapeLocaleOptions" />
-      </div>
-
-      <MdTextField
-        v-model="proxyInput"
-        :label="t('tool.settings.scrapers.globalProxy')"
-        :placeholder="t('tool.settings.scrapers.globalProxyPlaceholder')"
-      />
-    </div>
-
-    <div
+        </span><SimpleSelect v-model="scrapeLocale" :options="scrapeLocaleOptions" />
+      </div><FormField v-model="proxyInput" :label="t('tool.settings.scrapers.globalProxy')" :placeholder="t('tool.settings.scrapers.globalProxyPlaceholder')" />
+    </div><div
       v-if="ffmpegStatus"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-surface-container-low px-4 py-3"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card px-4 py-3"
     >
       <div>
-        <div class="text-title-small text-on-surface">
+        <div class="text-sm font-medium text-foreground">
           {{ t('tool.settings.scrapers.ffmpegTitle') }}
-        </div>
-        <div class="text-body-small mt-0.5 text-on-surface-variant">
+        </div><div class="text-xs mt-0.5 text-muted-foreground">
           {{ ffmpegStatus.ffmpeg_version || t('tool.settings.scrapers.ffmpegFallbackDesc') }}
         </div>
-      </div>
-      <span
+      </div><span
         v-if="ffmpegStatus.ffprobe_available"
-        class="text-label-medium inline-flex items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-1 text-on-success-container"
+        class="text-xs font-medium inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-1 text-success"
       >
-        <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{{ t('tool.settings.scrapers.statusReady') }}</span>
-      </span>
-      <span
+        <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('tool.settings.scrapers.statusReady') }}</span>
+      </span><span
         v-else
-        class="text-label-medium inline-flex items-center gap-1 rounded-corner-full bg-warning-container px-2.5 py-1 text-on-warning-container"
+        class="text-xs font-medium inline-flex items-center gap-1 rounded-full bg-warning/15 px-2.5 py-1 text-warning"
       >
-        <LuAlertCircle class="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{{ t('tool.settings.scrapers.noFfprobe') }}</span>
+        <LuAlertCircle class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('tool.settings.scrapers.noFfprobe') }}</span>
       </span>
+    </div><div class="flex justify-end pt-1">
+      <Button :loading="saving" @click="handleSaveGlobalSettings"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ saving ? t('tool.common.saving') : t('tool.settings.scrapers.saveGlobal') }}</Button>
     </div>
-
-    <div class="flex justify-end pt-1">
-      <MdButton variant="filled" :icon="LuSave" :loading="saving" @click="handleSaveGlobalSettings">
-        {{ saving ? t('tool.common.saving') : t('tool.settings.scrapers.saveGlobal') }}
-      </MdButton>
-    </div>
-  </section>
-
-  <!-- Per-Provider Independent Settings Dialog -->
-  <ScraperProviderConfigDialog
+  </section><!-- Per-Provider Independent Settings Dialog --><ScraperProviderConfigDialog
     :open="Boolean(editingProvider)"
     :provider="editingProvider"
     :settings="settings"
     @close="editingProvider = null"
     @updated="handleProviderDialogUpdated"
-  />
-</template>
+  /></template>

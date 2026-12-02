@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  SimpleSelect,
+  Switch,
+} from '@/components/ui'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -8,12 +20,7 @@ import {
   LuCheckCircle2,
   LuPackageCheck,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import AppSlider from '@/components/ui/AppSlider.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdSwitch from '@/components/ui/MdSwitch.vue'
 import { formatBytes } from '@/utils/format'
 import { toolApi } from '../api'
 import type {
@@ -204,43 +211,19 @@ const dialogSubtitle = computed(() => {
 })
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('tool.modals.normalizeEpub.title')"
-    :subtitle="dialogSubtitle"
-    max-width="max-w-2xl"
-    footer-align="between"
-    :close-on-backdrop="!running"
-    :hide-close="running"
-    @close="!running && emit('close')"
-  >
-    <template #icon>
-      <LuPackageCheck class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="space-y-4 py-1">
+<template><Dialog :open="open" :disable-close="!(!running)" @update:open="(v: boolean) => { if (!v) { !running && emit('close') } }"><DialogContent :show-close-button="!(running)" :disable-close="!(!running)" class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPackageCheck class="h-5 w-5" aria-hidden="true" /><span>{{ t('tool.modals.normalizeEpub.title') }}</span></DialogTitle><DialogDescription>{{ dialogSubtitle }}</DialogDescription></div></DialogHeader><div class="space-y-4 py-1">
       <div
         v-if="isSingleAlreadyNormalized"
-        class="text-body-small flex items-start gap-2 rounded-corner-lg bg-primary-container/55 px-3.5 py-2.5 text-on-primary-container"
+        class="text-xs flex items-start gap-2 rounded-lg bg-primary/55 px-3.5 py-2.5 text-primary-foreground"
       >
-        <LuCheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ t('tool.modals.normalizeEpub.alreadyNormalizedNotice') }}</span>
-      </div>
-
-      <!-- Source Retention Option -->
-      <div class="rounded-corner-lg bg-surface p-4">
+        <LuCheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ t('tool.modals.normalizeEpub.alreadyNormalizedNotice') }}</span>
+      </div><!-- Source Retention Option --><div class="rounded-lg bg-background p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
-            <div class="text-title-small flex flex-wrap items-center gap-2 text-on-surface">
-              <span>{{ t('tool.modals.normalizeEpub.keepSource') }}</span>
-              <span
-                class="text-label-small rounded-corner-full px-2 py-0.5"
-                :class="
-                  form.keep_source
-                    ? 'bg-success-container text-on-success-container'
-                    : 'bg-warning-container text-on-warning-container'
-                "
+            <div class="text-sm font-medium flex flex-wrap items-center gap-2 text-foreground">
+              <span>{{ t('tool.modals.normalizeEpub.keepSource') }}</span><span
+                class="text-[11px] font-medium rounded-full px-2 py-0.5"
+                :class="form.keep_source ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'"
               >
                 {{
                   form.keep_source
@@ -248,79 +231,43 @@ const dialogSubtitle = computed(() => {
                     : t('tool.modals.normalizeEpub.keepSourceOff')
                 }}
               </span>
-            </div>
-            <p class="text-body-small mt-1 leading-relaxed text-on-surface-variant">
+            </div><p class="text-xs mt-1 leading-relaxed text-muted-foreground">
               {{
                 form.keep_source
                   ? t('tool.modals.normalizeEpub.keepSourceDescOn')
                   : t('tool.modals.normalizeEpub.keepSourceDescOff')
               }}
             </p>
-          </div>
-          <MdSwitch
-            v-model="form.keep_source"
-            :disabled="running"
-            :aria-label="t('tool.modals.normalizeEpub.keepSource')"
-          />
+          </div><Switch v-model="form.keep_source" :disabled="running" :aria-label="t('tool.modals.normalizeEpub.keepSource')" />
         </div>
-      </div>
-
-      <!-- Image Compression Settings -->
-      <div class="space-y-3 rounded-corner-lg bg-surface p-4">
+      </div><!-- Image Compression Settings --><div class="space-y-3 rounded-lg bg-background p-4">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <div class="text-title-small text-on-surface">
+            <div class="text-sm font-medium text-foreground">
               {{ t('tool.modals.normalizeEpub.compressImages') }}
-            </div>
-            <div class="text-body-small mt-0.5 text-on-surface-variant">
+            </div><div class="text-xs mt-0.5 text-muted-foreground">
               {{ t('tool.modals.normalizeEpub.compressImagesDesc') }}
             </div>
-          </div>
-          <MdSwitch
-            v-model="form.compress_images"
-            :disabled="running"
-            :aria-label="t('tool.modals.normalizeEpub.compressImages')"
-          />
-        </div>
-
-        <div v-if="form.compress_images" class="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+          </div><Switch v-model="form.compress_images" :disabled="running" :aria-label="t('tool.modals.normalizeEpub.compressImages')" />
+        </div><div v-if="form.compress_images" class="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
           <div class="space-y-1">
-            <span class="text-label-medium block text-on-surface-variant">
+            <span class="text-xs font-medium block text-muted-foreground">
               {{ t('tool.modals.normalizeEpub.imageFormat') }}
-            </span>
-            <MdSelect
-              :model-value="form.image_format"
-              :options="imageFormatOptions"
-              size="sm"
-              :disabled="running"
-              @update:model-value="form.image_format = $event as BookImageCompressFormat"
-            />
-          </div>
-
-          <div class="space-y-1">
-            <span class="text-label-medium block text-on-surface-variant">
+            </span><SimpleSelect size="sm" :model-value="form.image_format" :options="imageFormatOptions" :disabled="running" @update:model-value="form.image_format = $event as BookImageCompressFormat" />
+          </div><div class="space-y-1">
+            <span class="text-xs font-medium block text-muted-foreground">
               {{ t('tool.modals.normalizeEpub.maxDim') }}
-            </span>
-            <MdSelect
-              v-model="maxDimModel"
-              :options="maxDimOptions"
-              size="sm"
-              :disabled="running"
-            />
-          </div>
-
-          <div class="space-y-1">
-            <div class="text-label-medium flex items-center justify-between text-on-surface-variant">
+            </span><SimpleSelect size="sm" v-model="maxDimModel" :options="maxDimOptions" :disabled="running" />
+          </div><div class="space-y-1">
+            <div class="text-xs font-medium flex items-center justify-between text-muted-foreground">
               <span>
                 {{
                   t('tool.modals.normalizeEpub.qualityLabel', {
                     fmt: form.image_format.toUpperCase(),
                   })
                 }}
-              </span>
-              <span class="font-mono text-primary">{{ form.image_quality }}</span>
-            </div>
-            <div class="pt-1.5">
+              </span><span class="font-mono text-primary">{{ form.image_quality }}</span>
+            </div><div class="pt-1.5">
               <AppSlider
                 v-model="form.image_quality"
                 :min="55"
@@ -336,44 +283,15 @@ const dialogSubtitle = computed(() => {
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Normalization Options -->
-      <div class="space-y-2.5 rounded-corner-lg bg-surface p-4">
-        <div class="text-title-small text-on-surface">
+      </div><!-- Normalization Options --><div class="space-y-2.5 rounded-lg bg-background p-4">
+        <div class="text-sm font-medium text-foreground">
           {{ t('tool.modals.normalizeEpub.optionsHeading') }}
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <AppCheckbox
-            v-model="form.generate_jacket"
-            :disabled="running"
-            :label="t('tool.modals.normalizeEpub.optJacket')"
-          />
-          <AppCheckbox
-            v-model="form.remove_orphans"
-            :disabled="running"
-            :label="t('tool.modals.normalizeEpub.optOrphans')"
-          />
-          <AppCheckbox
-            v-model="form.pdf_scanned_fallback"
-            :disabled="running"
-            :label="t('tool.modals.normalizeEpub.optPdfFallback')"
-          />
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <AppCheckbox
-              v-model="form.skip_normalized"
-              :disabled="running"
-              :label="t('tool.modals.normalizeEpub.optSkipNormalized')"
-            />
-            <span
+        </div><div class="flex flex-col gap-2">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="form.generate_jacket" :disabled="running" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.normalizeEpub.optJacket') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="form.remove_orphans" :disabled="running" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.normalizeEpub.optOrphans') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="form.pdf_scanned_fallback" :disabled="running" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.normalizeEpub.optPdfFallback') }}</span></span></label><div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="form.skip_normalized" :disabled="running" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.normalizeEpub.optSkipNormalized') }}</span></span></label><span
               v-if="alreadyNormalizedCount + origBackupCount > 0"
-              class="text-label-small shrink-0 rounded-corner-full px-2 py-0.5"
-              :class="
-                form.skip_normalized
-                  ? 'bg-surface-container-high text-on-surface-variant'
-                  : 'bg-warning-container text-on-warning-container'
-              "
+              class="text-[11px] font-medium shrink-0 rounded-full px-2 py-0.5"
+              :class="form.skip_normalized ? 'bg-muted text-muted-foreground' : 'bg-warning/15 text-warning'"
             >
               {{
                 form.skip_normalized
@@ -385,135 +303,94 @@ const dialogSubtitle = computed(() => {
             </span>
           </div>
         </div>
-      </div>
-
-      <div
+      </div><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small flex items-start gap-2 rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs flex items-start gap-2 rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
-        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ errorMsg }}</span>
-      </div>
-
-      <!-- Execution Report -->
-      <div v-if="report" class="space-y-2.5 rounded-corner-lg bg-surface p-4">
+        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ errorMsg }}</span>
+      </div><!-- Execution Report --><div v-if="report" class="space-y-2.5 rounded-lg bg-background p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-title-small flex items-center gap-2 text-on-surface">
-            <LuCheckCircle2 class="h-4 w-4 text-success" aria-hidden="true" />
-            <span>
+          <div class="text-sm font-medium flex items-center gap-2 text-foreground">
+            <LuCheckCircle2 class="h-4 w-4 text-success" aria-hidden="true" /><span>
               {{ t('tool.modals.normalizeEpub.doneSummary', { succeeded: report.succeeded }) }}
             </span>
-          </div>
-          <span
+          </div><span
             v-if="savingsText"
-            class="text-label-medium rounded-corner-full bg-primary-container px-2.5 py-0.5 font-mono text-on-primary-container"
+            class="text-xs font-medium rounded-full bg-primary px-2.5 py-0.5 font-mono text-primary-foreground"
           >
             {{ formatBytes(report.total_before_bytes) }} → {{ formatBytes(report.total_after_bytes) }} · {{ savingsText }}
           </span>
-        </div>
-
-        <div class="max-h-56 divide-y divide-outline-variant/35 overflow-y-auto rounded-corner-md bg-surface-container-low">
+        </div><div class="max-h-56 divide-y divide-border/35 overflow-y-auto rounded-md bg-card">
           <div
             v-for="item in report.items"
             :key="item.source_rel_path"
-            class="text-body-small flex items-start justify-between gap-3 px-3 py-2"
+            class="text-xs flex items-start justify-between gap-3 px-3 py-2"
           >
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
-                <LuBookOpen class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                <span class="truncate font-medium text-on-surface">
+                <LuBookOpen class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /><span class="truncate font-medium text-foreground">
                   {{ item.output_rel_path || item.source_rel_path }}
-                </span>
-                <span class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-high px-1.5 py-0.5 font-mono uppercase text-on-surface-variant">
+                </span><span class="text-[11px] font-medium shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono uppercase text-muted-foreground">
                   {{ item.source_format }}
                 </span>
-              </div>
-
-              <div v-if="item.error" class="mt-1 text-error">
+              </div><div v-if="item.error" class="mt-1 text-destructive">
                 {{ item.error }}
-              </div>
-              <div
+              </div><div
                 v-else-if="item.skipped"
-                class="mt-0.5 flex items-center gap-1.5 text-on-surface-variant"
+                class="mt-0.5 flex items-center gap-1.5 text-muted-foreground"
               >
-                <span class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5">
+                <span class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5">
                   {{ t('tool.modals.normalizeEpub.skippedBadge') }}
-                </span>
-                <span>
+                </span><span>
                   {{ item.skip_reason || t('tool.modals.normalizeEpub.alreadyNormalizedReason') }}
                 </span>
-              </div>
-              <div
+              </div><div
                 v-else
-                class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-on-surface-variant"
+                class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-muted-foreground"
               >
                 <span>
                   {{ t('tool.modals.normalizeEpub.chaptersOrPages', { count: item.chapter_count }) }}
-                </span>
-                <span v-if="item.compressed_images > 0">
+                </span><span v-if="item.compressed_images > 0">
                   {{
                     t('tool.modals.normalizeEpub.compressedImgs', {
                       count: item.compressed_images,
                     })
                   }}
-                </span>
-                <span v-if="item.removed_orphans > 0">
+                </span><span v-if="item.removed_orphans > 0">
                   {{
                     t('tool.modals.normalizeEpub.removedOrphans', {
                       count: item.removed_orphans,
                     })
                   }}
-                </span>
-                <span v-if="item.backup_rel_path" class="inline-flex items-center gap-1 text-primary">
+                </span><span v-if="item.backup_rel_path" class="inline-flex items-center gap-1 text-primary">
                   <LuArchive class="h-3 w-3" aria-hidden="true" />
                   {{
                     t('tool.modals.normalizeEpub.backupLabel', {
                       name: item.backup_rel_path.split('/').pop(),
                     })
                   }}
-                </span>
-                <span v-else-if="item.deleted_source" class="text-warning">
+                </span><span v-else-if="item.deleted_source" class="text-warning">
                   {{ t('tool.modals.normalizeEpub.deletedSource') }}
                 </span>
               </div>
-            </div>
-
-            <div
+            </div><div
               v-if="!item.error && !item.skipped"
-              class="text-label-small shrink-0 text-right font-mono text-on-surface-variant"
+              class="text-[11px] font-medium shrink-0 text-right font-mono text-muted-foreground"
             >
               <div>{{ formatBytes(item.before_bytes) }} → {{ formatBytes(item.after_bytes) }}</div>
             </div>
           </div>
         </div>
       </div>
-    </div>
-
-    <template #footer>
-      <span class="text-body-small text-on-surface-variant">
+    </div><DialogFooter><span class="text-xs text-muted-foreground">
         {{ t('tool.modals.normalizeEpub.footerHint') }}
-      </span>
-      <div class="flex items-center gap-2">
-        <MdButton variant="text" :disabled="running" @click="emit('close')">
-          {{ report ? t('tool.common.done') : t('tool.common.cancel') }}
-        </MdButton>
-        <MdButton
-          variant="filled"
-          :icon="LuPackageCheck"
-          :loading="running"
-          :disabled="runnableCount === 0"
-          @click="handleRun"
-        >
-          {{
+      </span><div class="flex items-center gap-2">
+        <Button variant="ghost" :disabled="running" @click="emit('close')">{{ report ? t('tool.common.done') : t('tool.common.cancel') }}</Button><Button :loading="running" :disabled="runnableCount === 0" @click="handleRun"><component :is="LuPackageCheck" v-if="!(running)" class="size-4 shrink-0" aria-hidden="true" />{{
             running
               ? t('tool.modals.normalizeEpub.converting')
               : runnableCount === 0
                 ? t('tool.modals.normalizeEpub.allSkippedBtn')
                 : t('tool.modals.normalizeEpub.startConvert', { count: runnableCount })
-          }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+          }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

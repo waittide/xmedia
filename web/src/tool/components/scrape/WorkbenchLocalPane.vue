@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -11,9 +16,6 @@ import {
   LuSave,
   LuUpload,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
 import { formatBytes, formatDuration } from '@/utils/format'
 import { entryCompositeKey } from '../../completeness'
 import type { MediaFileDetail } from '../../types'
@@ -182,69 +184,37 @@ const localReadOnlyFields = computed<ReadOnlyFieldItem[]>(() => {
 })
 </script>
 
-<template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+<template><div class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <div
-      class="flex shrink-0 items-center justify-between gap-2 bg-surface-container px-4 py-2"
+      class="flex shrink-0 items-center justify-between gap-2 bg-muted px-4 py-2"
     >
       <div class="flex min-w-0 items-center gap-1.5">
         <span
-          class="text-label-small rounded-corner-full px-2 py-0.5"
-          :class="
-            localEditMode
-              ? 'bg-primary-container text-on-primary-container'
-              : 'bg-surface-container-high text-on-surface'
-          "
+          class="text-[11px] font-medium rounded-full px-2 py-0.5"
+          :class="localEditMode ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'"
         >
           {{
             localEditMode
               ? t('tool.workbench.local.editingBadge')
               : t('tool.workbench.local.infoBadge')
           }}
-        </span>
-        <span class="text-body-small truncate text-on-surface-variant">
+        </span><span class="text-xs truncate text-muted-foreground">
           {{ formatBytes(detail.entry.file_size) }}
-        </span>
-        <span
+        </span><span
           v-if="savedKeys.has(entryCompositeKey(detail.entry))"
-          class="text-label-small shrink-0 rounded-corner-full bg-success-container px-2 py-0.5 text-on-success-container"
+          class="text-[11px] font-medium shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-success"
         >
           {{ t('tool.workbench.local.updatedBadge') }}
         </span>
+      </div><div class="flex shrink-0 items-center gap-1.5">
+        <Button variant="secondary" v-if="canSaveMetadata && !localEditMode" :title="t('tool.workbench.local.directEditHint')" @click="emit('enter-edit')"><component :is="LuPencil" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.workbench.local.directEdit') }}</Button><Button variant="outline" v-else-if="localEditMode" @click="emit('exit-edit')"><component :is="LuEye" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.workbench.local.exitEdit') }}</Button>
       </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <MdButton
-          v-if="canSaveMetadata && !localEditMode"
-          variant="tonal"
-          :icon="LuPencil"
-          :title="t('tool.workbench.local.directEditHint')"
-          @click="emit('enter-edit')"
-        >
-          {{ t('tool.workbench.local.directEdit') }}
-        </MdButton>
-        <MdButton
-          v-else-if="localEditMode"
-          variant="outlined"
-          :icon="LuEye"
-          @click="emit('exit-edit')"
-        >
-          {{ t('tool.workbench.local.exitEdit') }}
-        </MdButton>
-      </div>
-    </div>
-
-    <div class="flex-1 space-y-3.5 overflow-y-auto px-4 pt-3 pb-5">
-      <!-- Local Persisted Cover & Summary Card -->
-      <div class="flex gap-3.5 rounded-corner-lg bg-surface p-3.5">
+    </div><div class="flex-1 space-y-3.5 overflow-y-auto px-4 pt-3 pb-5">
+      <!-- Local Persisted Cover & Summary Card --><div class="flex gap-3.5 rounded-lg bg-background p-3.5">
         <div class="flex shrink-0 flex-col items-center gap-1.5">
           <div
-            class="relative overflow-hidden rounded-corner-md bg-surface-container-high"
-            :class="
-              detail.entry.media_kind === 'music'
-                ? 'h-24 w-24 album-shadow'
-                : 'h-32 w-24 book-shadow'
-            "
+            class="relative overflow-hidden rounded-md bg-muted"
+            :class="detail.entry.media_kind === 'music' ? 'h-24 w-24 album-shadow' : 'h-32 w-24 book-shadow'"
           >
             <img
               v-if="artworkSrc"
@@ -252,80 +222,53 @@ const localReadOnlyFields = computed<ReadOnlyFieldItem[]>(() => {
               alt="artwork"
               referrerpolicy="no-referrer"
               class="h-full w-full object-cover"
-            />
-            <div
+            /><div
               v-else
-              class="flex h-full w-full flex-col items-center justify-center gap-1 text-on-surface-variant"
+              class="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground"
             >
-              <LuBookOpen v-if="detail.entry.media_kind === 'book'" class="h-6 w-6 opacity-55" aria-hidden="true" />
-              <LuLayers v-else-if="detail.entry.media_kind === 'comic'" class="h-6 w-6 opacity-55" aria-hidden="true" />
-              <LuDisc3 v-else-if="detail.entry.media_kind === 'music'" class="h-6 w-6 opacity-55" aria-hidden="true" />
-              <LuClapperboard v-else class="h-6 w-6 opacity-55" aria-hidden="true" />
-              <span class="text-label-small">{{ t('tool.inspector.noCover') }}</span>
+              <LuBookOpen v-if="detail.entry.media_kind === 'book'" class="h-6 w-6 opacity-55" aria-hidden="true" /><LuLayers v-else-if="detail.entry.media_kind === 'comic'" class="h-6 w-6 opacity-55" aria-hidden="true" /><LuDisc3 v-else-if="detail.entry.media_kind === 'music'" class="h-6 w-6 opacity-55" aria-hidden="true" /><LuClapperboard v-else class="h-6 w-6 opacity-55" aria-hidden="true" /><span class="text-[11px] font-medium">{{ t('tool.inspector.noCover') }}</span>
             </div>
-          </div>
-
-          <MdSegmentedButton
-            v-if="detail.metadata.kind === 'video' && videoSlotOptions.length > 0"
-            :model-value="videoArtworkSlot"
-            :options="videoSlotOptions"
-            size="sm"
-            @update:model-value="emit('update:videoArtworkSlot', $event)"
-          />
-        </div>
-
-        <div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
+          </div><SegmentedControl size="sm" v-if="detail.metadata.kind === 'video' && videoSlotOptions.length > 0" :model-value="videoArtworkSlot" :options="videoSlotOptions" @update:model-value="emit('update:videoArtworkSlot', $event)" />
+        </div><div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
           <div class="space-y-1">
-            <div class="text-title-small line-clamp-2 text-on-surface">
+            <div class="text-sm font-medium line-clamp-2 text-foreground">
               {{ detail.entry.display_title || detail.entry.file_name }}
-            </div>
-            <div
-              class="text-label-small truncate font-mono text-on-surface-variant"
+            </div><div
+              class="text-[11px] font-medium truncate font-mono text-muted-foreground"
               :title="detail.entry.rel_path"
             >
               {{ detail.entry.rel_path }}
             </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5">
+          </div><div class="flex flex-wrap items-center gap-1.5">
             <span
-              class="text-label-small rounded-corner-full bg-primary-container px-2 py-0.5 font-mono uppercase text-on-primary-container"
+              class="text-[11px] font-medium rounded-full bg-primary px-2 py-0.5 font-mono uppercase text-primary-foreground"
             >
               {{ detail.entry.extension }}
-            </span>
-
-            <template v-if="detail.metadata.kind === 'music'">
+            </span><template v-if="detail.metadata.kind === 'music'">
               <span
                 v-if="detail.metadata.data.duration_secs"
-                class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
+                class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
               >
                 {{ formatDuration(detail.metadata.data.duration_secs, '—') }}
-              </span>
-              <span
+              </span><span
                 v-if="detail.metadata.data.bit_rate_kbps"
-                class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
+                class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
               >
                 {{ detail.metadata.data.bit_rate_kbps }} kbps
               </span>
-            </template>
-
-            <template v-else-if="detail.metadata.kind === 'comic'">
-              <span class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant">
+            </template><template v-else-if="detail.metadata.kind === 'comic'">
+              <span class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
                 {{ t('tool.inspector.pagesCount', { count: detail.metadata.data.page_count }) }}
               </span>
-            </template>
-
-            <template v-else-if="detail.metadata.kind === 'video'">
+            </template><template v-else-if="detail.metadata.kind === 'video'">
               <span
                 v-if="detail.metadata.data.width && detail.metadata.data.height"
-                class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
+                class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
               >
                 {{ detail.metadata.data.width }}×{{ detail.metadata.data.height }}
               </span>
-            </template>
-
-            <template v-else-if="detail.metadata.kind === 'book'">
-              <span class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant">
+            </template><template v-else-if="detail.metadata.kind === 'book'">
+              <span class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
                 {{
                   detail.metadata.data.format === 'epub'
                     ? t('tool.inspector.epubEmbedded')
@@ -335,75 +278,52 @@ const localReadOnlyFields = computed<ReadOnlyFieldItem[]>(() => {
                 }}
               </span>
             </template>
-          </div>
-
-          <div v-if="hasMissingBadges || localEditMode" class="flex flex-wrap items-center gap-1">
+          </div><div v-if="hasMissingBadges || localEditMode" class="flex flex-wrap items-center gap-1">
             <span
               v-if="!detail.entry.completeness.has_cover"
-              class="text-label-small rounded-corner-full bg-warning-container px-2 py-0.5 text-on-warning-container"
+              class="text-[11px] font-medium rounded-full bg-warning/15 px-2 py-0.5 text-warning"
             >
               {{ t('tool.row.missingCover') }}
-            </span>
-            <span
+            </span><span
               v-if="!detail.entry.completeness.has_summary_or_lyrics"
-              class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{
                 detail.entry.media_kind === 'music'
                   ? t('tool.row.missingLyrics')
                   : t('tool.row.missingSummary')
               }}
-            </span>
-            <span
+            </span><span
               v-if="!detail.entry.completeness.has_nfo_or_tag_block"
-              class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{ t('tool.row.missingTags') }}
-            </span>
-
-            <MdButton
-              v-if="localEditMode"
-              variant="outlined"
-              class="ml-auto"
-              :icon="LuUpload"
-              :loading="uploadingArtwork"
-              @click="emit('upload-artwork')"
-            >
-              {{
+            </span><Button variant="outline" v-if="localEditMode" :loading="uploadingArtwork" @click="emit('upload-artwork')" class="ml-auto"><component :is="LuUpload" v-if="!(uploadingArtwork)" class="size-4 shrink-0" aria-hidden="true" />{{
                 uploadingArtwork
                   ? t('tool.workbench.local.uploading')
                   : t('tool.workbench.local.uploadImage')
-              }}
-            </MdButton>
+              }}</Button>
           </div>
         </div>
-      </div>
-
-      <div
+      </div><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-
-      <!-- Inline Domain Metadata Form -->
-      <template v-if="localEditMode">
+      </div><!-- Inline Domain Metadata Form --><template v-if="localEditMode">
         <InspectorMusicForm
           v-if="detail.metadata.kind === 'music'"
           :form="localForm.musicForm"
           :sidecar-lrc-filename="detail.metadata.data.sidecar_lrc_filename"
           :file-key="entryCompositeKey(detail.entry)"
-        />
-        <InspectorVideoForm
+        /><InspectorVideoForm
           v-else-if="detail.metadata.kind === 'video'"
           :form="localForm.videoForm"
-        />
-        <InspectorComicForm
+        /><InspectorComicForm
           v-else-if="detail.metadata.kind === 'comic'"
           :form="localForm.comicForm"
-        />
-        <InspectorBookForm
+        /><InspectorBookForm
           v-else-if="detail.metadata.kind === 'book'"
           :form="localForm.bookForm"
           :book-format="detail.metadata.data.format"
@@ -413,63 +333,38 @@ const localReadOnlyFields = computed<ReadOnlyFieldItem[]>(() => {
           :polishing-book="polishingBook"
           @polish="emit('polish-book')"
         />
-      </template>
-
-      <!-- Read-Only Structured Local Metadata Grid (Borderless Tonal Surface Blocks — NOT Input Lookalikes) -->
-      <dl v-else class="grid grid-cols-2 gap-2.5">
+      </template><!-- Read-Only Structured Local Metadata Grid (Borderless Tonal Surface Blocks — NOT Input Lookalikes) --><dl v-else class="grid grid-cols-2 gap-2.5">
         <div
           v-for="field in localReadOnlyFields"
           :key="field.id"
           :class="field.half ? 'col-span-1' : 'col-span-2'"
-          class="rounded-corner-md bg-surface px-3 py-2"
+          class="rounded-md bg-background px-3 py-2"
           :title="canSaveMetadata ? t('tool.workbench.local.doubleClickHint') : undefined"
           @dblclick="canSaveMetadata && emit('enter-edit')"
         >
-          <dt class="text-label-small text-on-surface-variant">
+          <dt class="text-[11px] font-medium text-muted-foreground">
             {{ field.label }}
-          </dt>
-          <dd
+          </dt><dd
             v-if="field.multiline"
-            class="text-body-small mt-1 max-h-56 overflow-y-auto leading-relaxed whitespace-pre-wrap select-text"
-            :class="field.value ? 'text-on-surface' : 'text-on-surface-variant/55'"
+            class="text-xs mt-1 max-h-56 overflow-y-auto leading-relaxed whitespace-pre-wrap select-text"
+            :class="field.value ? 'text-foreground' : 'text-muted-foreground/55'"
           >
             {{ field.value || '—' }}
-          </dd>
-          <dd
+          </dd><dd
             v-else
-            class="text-body-medium mt-0.5 break-words select-text"
-            :class="field.value ? 'text-on-surface' : 'text-on-surface-variant/55'"
+            class="text-sm mt-0.5 break-words select-text"
+            :class="field.value ? 'text-foreground' : 'text-muted-foreground/55'"
           >
             {{ field.value || '—' }}
           </dd>
         </div>
       </dl>
-    </div>
-
-    <!-- Local Pane Inline Edit Footer -->
-    <div
+    </div><!-- Local Pane Inline Edit Footer --><div
       v-if="localEditMode"
-      class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-container px-4 py-2.5"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-muted px-4 py-2.5"
     >
-      <AppCheckbox
-        v-model="organizeLocalAfterSave"
-        :disabled="savingLocal"
-        :label="t('tool.inspector.saveAndArchive')"
-      />
-
-      <div class="flex items-center gap-1.5">
-        <MdButton variant="text" :disabled="savingLocal" @click="emit('exit-edit')">
-          {{ t('tool.common.cancel') }}
-        </MdButton>
-        <MdButton
-          variant="filled"
-          :icon="LuSave"
-          :loading="savingLocal"
-          @click="emit('save-local', organizeLocalAfterSave)"
-        >
-          {{ savingLocal ? t('tool.common.saving') : t('tool.workbench.local.saveChanges') }}
-        </MdButton>
+      <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="organizeLocalAfterSave" :disabled="savingLocal" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.inspector.saveAndArchive') }}</span></span></label><div class="flex items-center gap-1.5">
+        <Button variant="ghost" :disabled="savingLocal" @click="emit('exit-edit')">{{ t('tool.common.cancel') }}</Button><Button :loading="savingLocal" @click="emit('save-local', organizeLocalAfterSave)"><component :is="LuSave" v-if="!(savingLocal)" class="size-4 shrink-0" aria-hidden="true" />{{ savingLocal ? t('tool.common.saving') : t('tool.workbench.local.saveChanges') }}</Button>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

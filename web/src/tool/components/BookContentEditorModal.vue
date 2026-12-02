@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuLoader2, LuX } from 'vue-icons-plus/lu'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
@@ -325,18 +329,9 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <MdDialog
-    :open="open && Boolean(entry)"
-    fullscreen
-    hide-header
-    no-body-padding
-    :close-on-backdrop="false"
-    @close="requestClose"
-  >
-    <div
+<template><Dialog :open="open && Boolean(entry)" :disable-close="!(false)" @update:open="(v: boolean) => { if (!v) { requestClose() } }"><DialogContent :disable-close="!(false)" class="flex flex-col max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden"><DialogTitle class="sr-only">Dialog</DialogTitle><div class="min-h-0 flex-1 overflow-y-auto"><div
       v-if="entry"
-      class="flex h-full min-h-0 flex-col overflow-hidden bg-surface text-on-surface"
+      class="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground"
     >
       <BookEditorHeader
         :title="docTitle || entry.display_title"
@@ -354,35 +349,23 @@ onBeforeUnmount(() => {
         @convert-to-epub="handleConvertToEpub"
         @polish="handlePolishInEditor"
         @close="requestClose"
-      />
-
-      <input
+      /><input
         ref="epubImageInputRef"
         type="file"
         accept="image/*"
         class="hidden"
         @change="onEpubImagePicked"
-      />
-
-      <div
+      /><div
         v-if="errorMsg"
-        class="text-body-small flex shrink-0 items-center justify-between gap-2 bg-error-container px-4 py-1.5 text-on-error-container"
+        class="text-xs flex shrink-0 items-center justify-between gap-2 bg-destructive/15 px-4 py-1.5 text-destructive"
       >
-        <span>{{ errorMsg }}</span>
-        <MdIconButton size="sm" :aria-label="t('tool.actions.close')" @click="errorMsg = null">
-          <LuX class="h-4 w-4" />
-        </MdIconButton>
-      </div>
-
-      <div
+        <span>{{ errorMsg }}</span><Button variant="ghost" size="icon-sm" :aria-label="t('tool.actions.close')" @click="errorMsg = null"><LuX class="h-4 w-4" /></Button>
+      </div><div
         v-if="loading"
-        class="text-body-small flex flex-1 flex-col items-center justify-center gap-3 text-on-surface-variant"
+        class="text-xs flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"
       >
-        <LuLoader2 class="h-6 w-6 animate-spin text-primary" />
-        <span>{{ t('tool.bookEditor.modal.loadingBook') }}</span>
-      </div>
-
-      <div v-else class="relative flex min-h-0 flex-1 overflow-hidden">
+        <LuLoader2 class="h-6 w-6 animate-spin text-primary" /><span>{{ t('tool.bookEditor.modal.loadingBook') }}</span>
+      </div><div v-else class="relative flex min-h-0 flex-1 overflow-hidden">
         <BookEditorTocSidebar
           :chapters="chapters"
           :active-index="activeIndex"
@@ -402,9 +385,7 @@ onBeforeUnmount(() => {
           @flatten-levels="flattenAllTocLevels"
           @sync-titles-from-body="syncTocTitlesFromBodyHeadings"
           @resegment-txt="handleResegmentTxt"
-        />
-
-        <div class="flex min-w-0 flex-1 flex-col bg-surface">
+        /><div class="flex min-w-0 flex-1 flex-col bg-background">
           <BookEditorToolbar
             :surface-mode="surfaceMode"
             :doc-format="docFormat"
@@ -433,18 +414,14 @@ onBeforeUnmount(() => {
             @toggle-indent="indentParagraphs = !indentParagraphs"
             @switch-surface-mode="switchSurfaceMode"
             @toggle-live-preview="toggleLivePreview"
-          />
-
-          <BookEditorProofreadPanel
+          /><BookEditorProofreadPanel
             v-if="proofreadPanelOpen"
             :transform-scope="transformScope"
             :transforming="transforming"
             @update:transform-scope="transformScope = $event"
             @run-transform="(opts, label) => runBackendTextTransform(opts, label)"
             @close="proofreadPanelOpen = false"
-          />
-
-          <BookEditorCssPanel
+          /><BookEditorCssPanel
             v-if="cssPanelOpen"
             :model-value="primaryCssDraft"
             @update:model-value="
@@ -453,9 +430,7 @@ onBeforeUnmount(() => {
             "
             @apply-preset="(css, label) => applyCssPreset(css, label)"
             @close="cssPanelOpen = false"
-          />
-
-          <BookEditorFindReplaceBar
+          /><BookEditorFindReplaceBar
             v-if="findBarOpen"
             ref="findBarRef"
             :find-query="findQuery"
@@ -472,9 +447,7 @@ onBeforeUnmount(() => {
             @replace-single="handleReplaceSingle"
             @replace-all="handleReplaceAll"
             @close="findBarOpen = false"
-          />
-
-          <BookEditorSurfacePane
+          /><BookEditorSurfacePane
             ref="surfacePaneRef"
             :active-index="activeIndex"
             :active-title="activeTitle"
@@ -491,30 +464,24 @@ onBeforeUnmount(() => {
             @source-input="onSourceTextareaInput"
             @source-keydown="onSourceKeydown"
           />
-        </div>
-
-        <aside
+        </div><aside
           v-if="showLivePreview"
-          class="hidden w-[38%] max-w-xl shrink-0 flex-col bg-surface-container-low lg:flex"
+          class="hidden w-[38%] max-w-xl shrink-0 flex-col bg-card lg:flex"
         >
           <div
             class="flex h-10 shrink-0 items-center justify-between px-4"
           >
-            <span class="text-label-large font-semibold text-on-surface">
+            <span class="text-xs font-medium font-semibold text-foreground">
               {{ t('tool.bookEditor.modal.livePreviewTitle') }}
-            </span>
-            <span class="text-label-small text-on-surface-variant">
+            </span><span class="text-[11px] font-medium text-muted-foreground">
               {{ t('tool.bookEditor.modal.livePreviewSub') }}
             </span>
-          </div>
-          <iframe
+          </div><iframe
             :srcdoc="previewSrcdoc"
             :title="t('tool.bookEditor.modal.livePreviewTitle')"
             sandbox="allow-same-origin"
-            class="min-h-0 w-full flex-1 border-0 bg-surface"
+            class="min-h-0 w-full flex-1 border-0 bg-background"
           />
         </aside>
       </div>
-    </div>
-  </MdDialog>
-</template>
+    </div></div></DialogContent></Dialog></template>

@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import {
+  Button,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  Skeleton,
+} from '@/components/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuArrowDown, LuArrowUp, LuColumns3, LuX } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdSheet from '@/components/ui/MdSheet.vue'
-import MdSkeleton from '@/components/ui/MdSkeleton.vue'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { formatBytes } from '@/utils/format'
@@ -66,7 +72,6 @@ const polishingBook = ref(false)
 const uploadingArtwork = ref(false)
 const errorMsg = ref<string | null>(null)
 const drawerRootRef = ref<HTMLElement | null>(null)
-const mdSheetRef = ref<InstanceType<typeof MdSheet> | null>(null)
 const coverInputRef = ref<HTMLInputElement | null>(null)
 const pendingSlot = ref<InspectorUploadSlot>('cover')
 const skipNextHydrateKey = ref<string | null>(null)
@@ -261,7 +266,7 @@ async function saveMetadata(shouldOrganize = false, advanceNext = false): Promis
 function hasBlockingExternalOverlay(): boolean {
   if (typeof document === 'undefined') return false
   if (document.querySelector('[role="menu"], [role="listbox"]')) return true
-  const rootEl = props.modal ? (mdSheetRef.value?.sheetRef ?? null) : drawerRootRef.value
+  const rootEl = drawerRootRef.value
   for (const modalEl of document.querySelectorAll('[aria-modal="true"]')) {
     if (!rootEl || (!modalEl.contains(rootEl) && !rootEl.contains(modalEl))) return true
   }
@@ -306,69 +311,21 @@ defineExpose({
 })
 </script>
 
-<template>
-  <input
+<template><input
     ref="coverInputRef"
     type="file"
     accept="image/jpeg,image/png,image/webp"
     class="hidden"
     @change="handleArtworkPicked"
-  />
-
-  <!-- Compact / Medium (<1200px): Authentic MD3 Adaptive Sheet -->
-  <MdSheet
-    v-if="modal"
-    ref="mdSheetRef"
-    :open="open"
-    :title="detail?.entry.file_name || t('tool.inspector.title')"
-    :subtitle="headerSubtitle"
-    size="md"
-    @close="requestClose"
-  >
-    <template #headerActions>
-      <template v-if="detail && (hasPrev || hasNext)">
-        <MdIconButton
-          size="sm"
-          :disabled="!hasPrev"
-          :icon="LuArrowUp"
-          :tooltip="t('tool.inspector.prevItem')"
-          :aria-label="t('tool.inspector.prevItem')"
-          @click="requestStep(-1)"
-        />
-        <MdIconButton
-          size="sm"
-          :disabled="!hasNext"
-          :icon="LuArrowDown"
-          :tooltip="t('tool.inspector.nextItem')"
-          :aria-label="t('tool.inspector.nextItem')"
-          @click="requestStep(1)"
-        />
-      </template>
-      <MdButton
-        v-if="detail"
-        variant="tonal"
-        :icon="LuColumns3"
-        :title="t('tool.browser.workbenchTooltip')"
-        @click="emit('openWorkbench', detail)"
-      >
-        {{ t('tool.browser.workbenchBtn') }}
-      </MdButton>
-    </template>
-
-    <div v-if="loading && !detail" class="space-y-4 py-2" :aria-label="t('tool.workspace.parsingFile')">
-      <div class="flex gap-3.5 rounded-corner-lg bg-surface p-3.5">
-        <MdSkeleton width="6rem" height="8rem" />
-        <div class="flex-1 space-y-2.5 py-1">
-          <MdSkeleton variant="text" :lines="3" />
-          <MdSkeleton width="7rem" height="2.5rem" />
+  /><!-- Compact / Medium (<1200px): Authentic MD3 Adaptive Sheet --><Sheet v-if="modal" :open="open" @update:open="(v: boolean) => { if (!v) { requestClose() } }"><SheetContent side="responsive" class="p-0 sm:max-w-md"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ detail?.entry.file_name || t('tool.inspector.title') }}</SheetTitle><SheetDescription class="truncate">{{ headerSubtitle }}</SheetDescription></div><div class="flex shrink-0 items-center gap-1"><template v-if="detail && (hasPrev || hasNext)">
+        <Button variant="ghost" size="icon-sm" :title="t('tool.inspector.prevItem')" :disabled="!hasPrev" :aria-label="t('tool.inspector.prevItem')" @click="requestStep(-1)"><component :is="LuArrowUp" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.inspector.nextItem')" :disabled="!hasNext" :aria-label="t('tool.inspector.nextItem')" @click="requestStep(1)"><component :is="LuArrowDown" class="size-4" aria-hidden="true" /></Button>
+      </template><Button variant="secondary" v-if="detail" :title="t('tool.browser.workbenchTooltip')" @click="emit('openWorkbench', detail)"><component :is="LuColumns3" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.browser.workbenchBtn') }}</Button></div></SheetHeader><div class="flex-1 overflow-y-auto p-5"><div v-if="loading && !detail" class="space-y-4 py-2" :aria-label="t('tool.workspace.parsingFile')">
+      <div class="flex gap-3.5 rounded-lg bg-background p-3.5">
+        <Skeleton :style="{ width: '6rem', height: '8rem' }" /><div class="flex-1 space-y-2.5 py-1">
+          <Skeleton :style="{ height: '3.75rem' }" /><Skeleton :style="{ width: '7rem', height: '2.5rem' }" />
         </div>
-      </div>
-      <MdSkeleton height="3.25rem" />
-      <MdSkeleton height="3.25rem" />
-      <MdSkeleton height="6.5rem" />
-    </div>
-
-    <InspectorDetailBody
+      </div><Skeleton :style="{ height: '3.25rem' }" /><Skeleton :style="{ height: '3.25rem' }" /><Skeleton :style="{ height: '6.5rem' }" />
+    </div><InspectorDetailBody
       v-else-if="detail"
       :detail="detail"
       :artwork-src="artworkSrc"
@@ -398,25 +355,17 @@ defineExpose({
       @open-video-tools="emit('openVideoTools', $event)"
       @open-rename="emit('openRename', $event)"
       @request-delete="emit('requestDelete', $event)"
-    />
-
-    <template v-if="detail" #footer>
-      <InspectorFooterBar
+    /></div><SheetFooter v-if="detail"><InspectorFooterBar
         v-model:organize-after-save="organizeAfterSave"
         :can-save-metadata="canSaveMetadata"
         :saving="saving"
         :has-next="hasNext"
         @save="saveMetadata(organizeAfterSave, false)"
         @save-and-next="saveMetadata(organizeAfterSave, true)"
-      />
-    </template>
-  </MdSheet>
-
-  <!-- Large Desktop (>=1200px): Docked Tonal Supporting Pane -->
-  <aside
+      /></SheetFooter></SheetContent></Sheet><!-- Large Desktop (>=1200px): Docked Tonal Supporting Pane --><aside
     v-else-if="open"
     ref="drawerRootRef"
-    class="flex h-full w-[440px] shrink-0 flex-col overflow-hidden rounded-l-corner-xl bg-surface-container-low xl:w-[460px]"
+    class="flex h-full w-[440px] shrink-0 flex-col overflow-hidden rounded-l-corner-xl bg-card xl:w-[460px]"
   >
     <div
       v-if="loading && !detail"
@@ -424,84 +373,38 @@ defineExpose({
       :aria-label="t('tool.workspace.parsingFile')"
     >
       <div class="flex items-center justify-between gap-2 pb-1">
-        <MdSkeleton width="12rem" height="1.5rem" />
-        <MdSkeleton width="5.5rem" height="2.5rem" />
-      </div>
-      <div class="flex gap-3.5 rounded-corner-lg bg-surface p-3.5">
-        <MdSkeleton width="6rem" height="8rem" />
-        <div class="flex-1 space-y-2.5 py-1">
-          <MdSkeleton variant="text" :lines="3" />
-          <MdSkeleton width="7rem" height="2.5rem" />
+        <Skeleton :style="{ width: '12rem', height: '1.5rem' }" /><Skeleton :style="{ width: '5.5rem', height: '2.5rem' }" />
+      </div><div class="flex gap-3.5 rounded-lg bg-background p-3.5">
+        <Skeleton :style="{ width: '6rem', height: '8rem' }" /><div class="flex-1 space-y-2.5 py-1">
+          <Skeleton :style="{ height: '3.75rem' }" /><Skeleton :style="{ width: '7rem', height: '2.5rem' }" />
         </div>
-      </div>
-      <MdSkeleton height="3.25rem" />
-      <MdSkeleton height="3.25rem" />
-      <MdSkeleton height="6.5rem" />
-    </div>
-
-    <template v-else-if="detail">
+      </div><Skeleton :style="{ height: '3.25rem' }" /><Skeleton :style="{ height: '3.25rem' }" /><Skeleton :style="{ height: '6.5rem' }" />
+    </div><template v-else-if="detail">
       <div class="flex shrink-0 items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
         <div class="flex min-w-0 items-center gap-1.5">
           <div
             v-if="hasPrev || hasNext"
-            class="flex shrink-0 items-center rounded-corner-full bg-surface-container-high p-0.5"
+            class="flex shrink-0 items-center rounded-full bg-muted p-0.5"
           >
-            <MdIconButton
-              size="sm"
-              :disabled="!hasPrev"
-              :icon="LuArrowUp"
-              :tooltip="t('tool.inspector.prevItem')"
-              :aria-label="t('tool.inspector.prevItem')"
-              @click="requestStep(-1)"
-            />
-            <MdIconButton
-              size="sm"
-              :disabled="!hasNext"
-              :icon="LuArrowDown"
-              :tooltip="t('tool.inspector.nextItem')"
-              :aria-label="t('tool.inspector.nextItem')"
-              @click="requestStep(1)"
-            />
-          </div>
-
-          <div class="min-w-0">
+            <Button variant="ghost" size="icon-sm" :title="t('tool.inspector.prevItem')" :disabled="!hasPrev" :aria-label="t('tool.inspector.prevItem')" @click="requestStep(-1)"><component :is="LuArrowUp" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.inspector.nextItem')" :disabled="!hasNext" :aria-label="t('tool.inspector.nextItem')" @click="requestStep(1)"><component :is="LuArrowDown" class="size-4" aria-hidden="true" /></Button>
+          </div><div class="min-w-0">
             <div class="flex items-center gap-1.5">
-              <span class="text-title-small truncate text-on-surface">
+              <span class="text-sm font-medium truncate text-foreground">
                 {{ detail.entry.file_name }}
-              </span>
-              <span
+              </span><span
                 v-if="isCurrentDirty"
-                class="text-label-small shrink-0 rounded-corner-full bg-warning-container px-2 py-0.5 text-on-warning-container"
+                class="text-[11px] font-medium shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-warning"
               >
                 {{ t('tool.inspector.unsaved') }}
               </span>
-            </div>
-            <div class="text-body-small mt-0.5 truncate text-on-surface-variant">
+            </div><div class="text-xs mt-0.5 truncate text-muted-foreground">
               {{ headerSubtitle }}
             </div>
           </div>
+        </div><div class="flex shrink-0 items-center gap-1.5">
+          <Button variant="secondary" :title="t('tool.browser.workbenchTooltip')" @click="emit('openWorkbench', detail)"><component :is="LuColumns3" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.browser.workbenchBtn') }}</Button><Button variant="ghost" size="icon" :title="t('tool.inspector.closePanel')" :aria-label="t('tool.inspector.closePanel')" @click="requestClose"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
         </div>
-
-        <div class="flex shrink-0 items-center gap-1.5">
-          <MdButton
-            variant="tonal"
-            :icon="LuColumns3"
-            :title="t('tool.browser.workbenchTooltip')"
-            @click="emit('openWorkbench', detail)"
-          >
-            {{ t('tool.browser.workbenchBtn') }}
-          </MdButton>
-
-          <MdIconButton
-            :icon="LuX"
-            :tooltip="t('tool.inspector.closePanel')"
-            :aria-label="t('tool.inspector.closePanel')"
-            @click="requestClose"
-          />
-        </div>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-4 pt-1 pb-4">
+      </div><div class="flex-1 overflow-y-auto px-4 pt-1 pb-4">
         <InspectorDetailBody
           :detail="detail"
           :artwork-src="artworkSrc"
@@ -531,9 +434,7 @@ defineExpose({
           @open-rename="emit('openRename', $event)"
           @request-delete="emit('requestDelete', $event)"
         />
-      </div>
-
-      <div class="shrink-0 bg-surface-container/75 px-4 py-3">
+      </div><div class="shrink-0 bg-muted/75 px-4 py-3">
         <InspectorFooterBar
           v-model:organize-after-save="organizeAfterSave"
           :can-save-metadata="canSaveMetadata"
@@ -544,5 +445,4 @@ defineExpose({
         />
       </div>
     </template>
-  </aside>
-</template>
+  </aside></template>

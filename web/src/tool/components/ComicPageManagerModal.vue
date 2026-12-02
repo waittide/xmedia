@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  SimpleSelect,
+} from '@/components/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -19,10 +28,6 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import AppSlider from '@/components/ui/AppSlider.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
 import { useDialogStore } from '@/stores/dialog'
 import { formatBytes } from '@/utils/format'
 import { toolApi } from '../api'
@@ -327,69 +332,26 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="Boolean(open && entry)"
-    :title="
+<template><Dialog :open="Boolean(open && entry)" :disable-close="!(!saving && lightboxIdx === null)" @update:open="(v: boolean) => { if (!v) { handleDialogClose() } }"><DialogContent :disable-close="!(!saving && lightboxIdx === null)" class="flex flex-col max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuImage class="h-5 w-5" aria-hidden="true" /><span>{{ 
       entry
         ? t('tool.modals.comicPages.titleWithFile', { name: entry.file_name })
         : t('tool.modals.comicPages.title')
-    "
-    :subtitle="dialogSubtitle"
-    fullscreen
-    :close-on-backdrop="!saving && lightboxIdx === null"
-    @close="handleDialogClose"
-  >
-    <template #icon>
-      <LuImage class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <template #headerActions>
-      <MdButton
-        v-if="deletedCount > 0"
-        variant="outlined"
-        :icon="LuRotateCcw"
-        @click="restoreAll"
-      >
-        {{ t('tool.modals.comicPages.restoreAll') }}
-      </MdButton>
-      <MdButton
-        variant="filled"
-        :icon="LuSave"
-        :loading="saving"
-        :disabled="loading || !isCbzEditable"
-        @click="handleSave"
-      >
-        {{ t('tool.modals.comicPages.saveCbz') }}
-      </MdButton>
-    </template>
-
-    <div v-if="entry" class="space-y-4 py-1">
-      <!-- Optimize / Re-encode Bar -->
-      <div
-        class="text-body-small flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-surface-container-low px-4 py-2.5"
+     }}</span></DialogTitle><DialogDescription>{{ dialogSubtitle }}</DialogDescription></div><div class="flex shrink-0 items-center gap-1.5"><Button variant="outline" v-if="deletedCount > 0" @click="restoreAll"><component :is="LuRotateCcw" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.comicPages.restoreAll') }}</Button><Button :loading="saving" :disabled="loading || !isCbzEditable" @click="handleSave"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.comicPages.saveCbz') }}</Button></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div v-if="entry" class="space-y-4 py-1">
+      <!-- Optimize / Re-encode Bar --><div
+        class="text-xs flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card px-4 py-2.5"
       >
         <div class="flex flex-wrap items-center gap-3">
-          <span class="inline-flex items-center gap-1 font-medium text-on-surface-variant">
+          <span class="inline-flex items-center gap-1 font-medium text-muted-foreground">
             <LuSparkles class="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             {{ t('tool.modals.comicPages.optimizeLabel') }}
-          </span>
-          <div class="flex items-center gap-1.5">
-            <span class="text-on-surface-variant">{{ t('tool.modals.comicPages.imageEncoding') }}</span>
-            <div class="w-56">
-              <MdSelect
-                :model-value="reencode"
-                :options="reencodeOptions"
-                variant="compact"
-                @update:model-value="(v) => (reencode = v as ComicImageReencodeFormat)"
-              />
+          </span><div class="flex items-center gap-1.5">
+            <span class="text-muted-foreground">{{ t('tool.modals.comicPages.imageEncoding') }}</span><div class="w-56">
+              <SimpleSelect size="sm" :model-value="reencode" :options="reencodeOptions" @update:model-value="(v) => (reencode = v as ComicImageReencodeFormat)" />
             </div>
-          </div>
-          <div v-if="reencode === 'jpeg'" class="flex items-center gap-2">
-            <span class="text-on-surface-variant">
+          </div><div v-if="reencode === 'jpeg'" class="flex items-center gap-2">
+            <span class="text-muted-foreground">
               {{ t('tool.modals.comicPages.quality', { q: jpegQuality }) }}
-            </span>
-            <div class="w-28">
+            </span><div class="w-28">
               <AppSlider
                 v-model="jpegQuality"
                 :min="60"
@@ -398,40 +360,27 @@ async function handleSave(): Promise<void> {
                 :aria-label="t('tool.modals.comicPages.quality', { q: jpegQuality })"
               />
             </div>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <span class="text-on-surface-variant">{{ t('tool.modals.comicPages.maxWidth') }}</span>
-            <div class="w-40">
-              <MdSelect v-model="maxWidthStr" :options="maxWidthOptions" variant="compact" />
+          </div><div class="flex items-center gap-1.5">
+            <span class="text-muted-foreground">{{ t('tool.modals.comicPages.maxWidth') }}</span><div class="w-40">
+              <SimpleSelect size="sm" v-model="maxWidthStr" :options="maxWidthOptions" />
             </div>
           </div>
-        </div>
-
-        <div class="flex items-center gap-2 text-on-surface-variant">
+        </div><div class="flex items-center gap-2 text-muted-foreground">
           <span v-if="!isCbzEditable" class="text-warning">
             {{ t('tool.modals.comicPages.readOnlyFormat', { fmt: format.toUpperCase() }) }}
-          </span>
-          <span
+          </span><span
             v-else-if="statusMsg"
             class="inline-flex items-center gap-1 font-medium text-success"
           >
             <LuCheck class="h-3.5 w-3.5" aria-hidden="true" /> {{ statusMsg }}
-          </span>
-          <span v-else-if="errorMsg" class="font-medium text-error">{{ errorMsg }}</span>
-          <span v-else>{{ t('tool.modals.comicPages.cbzAutoCleanHint') }}</span>
+          </span><span v-else-if="errorMsg" class="font-medium text-destructive">{{ errorMsg }}</span><span v-else>{{ t('tool.modals.comicPages.cbzAutoCleanHint') }}</span>
         </div>
-      </div>
-
-      <!-- Page Grid -->
-      <div
+      </div><!-- Page Grid --><div
         v-if="loading"
-        class="text-body-medium flex h-64 items-center justify-center gap-2 text-on-surface-variant"
+        class="text-sm flex h-64 items-center justify-center gap-2 text-muted-foreground"
       >
-        <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
-        <span>{{ t('tool.modals.comicPages.loadingPages') }}</span>
-      </div>
-
-      <template v-else>
+        <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" /><span>{{ t('tool.modals.comicPages.loadingPages') }}</span>
+      </div><template v-else>
         <div
           class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
         >
@@ -439,23 +388,14 @@ async function handleSave(): Promise<void> {
             v-for="(page, idx) in visiblePages"
             :key="page.entry_name"
             :draggable="isCbzEditable"
-            class="group relative flex flex-col overflow-hidden rounded-corner-lg transition"
-            :class="[
-              dragOverIdx === idx && dragFromIdx !== idx
-                ? 'scale-[1.01] ring-2 ring-primary'
-                : page.deleted
-                  ? 'bg-error-container/30 opacity-45'
-                  : page.page_type === 'FrontCover'
-                    ? 'bg-surface-container-low shadow-elevation-1 ring-1 ring-primary'
-                    : 'bg-surface-container-low hover:bg-surface-container',
-            ]"
+            class="group relative flex flex-col overflow-hidden rounded-lg transition"
+            :class="[ dragOverIdx === idx && dragFromIdx !== idx ? 'scale-[1.01] ring-2 ring-primary' : page.deleted ? 'bg-destructive/15/30 opacity-45' : page.page_type === 'FrontCover' ? 'bg-card shadow-xs ring-1 ring-primary' : 'bg-card hover:bg-muted', ]"
             @dragstart="handleDragStart(idx, $event)"
             @dragover="handleDragOver(idx, $event)"
             @drop.prevent="handleDrop(idx)"
             @dragend="handleDragEnd"
           >
-            <!-- Thumbnail -->
-            <button
+            <!-- Thumbnail --><button
               type="button"
               :aria-label="
                 t('tool.modals.comicPages.previewPageAria', {
@@ -463,14 +403,13 @@ async function handleSave(): Promise<void> {
                   name: page.entry_name,
                 })
               "
-              class="relative block aspect-[3/4] w-full cursor-zoom-in overflow-hidden bg-surface-container text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary"
+              class="relative block aspect-[3/4] w-full cursor-zoom-in overflow-hidden bg-muted text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary"
               @click="lightboxIdx = idx"
             >
               <div
                 v-if="!loadedEntries.has(page.entry_name)"
-                class="absolute inset-0 animate-pulse bg-surface-container-high"
-              />
-              <img
+                class="absolute inset-0 animate-pulse bg-muted"
+              /><img
                 :src="toolApi.comicPageImageUrl(entry.root_id, entry.rel_path, page.entry_name, 320, imgVersion)"
                 :alt="page.entry_name"
                 loading="lazy"
@@ -478,127 +417,62 @@ async function handleSave(): Promise<void> {
                 :class="loadedEntries.has(page.entry_name) ? 'opacity-100' : 'opacity-0'"
                 @load="markLoaded(page.entry_name)"
                 @error="markLoaded(page.entry_name)"
-              />
-              <!-- Top badges -->
-              <div class="absolute top-1.5 left-1.5 flex flex-wrap gap-1">
-                <span class="text-label-small inline-flex items-center gap-0.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 text-white">
+              /><!-- Top badges --><div class="absolute top-1.5 left-1.5 flex flex-wrap gap-1">
+                <span class="text-[11px] font-medium inline-flex items-center gap-0.5 rounded-sm bg-black/75 px-1.5 py-0.5 text-white">
                   <LuGripVertical v-if="isCbzEditable" class="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
                   #{{ idx + 1 }}
-                </span>
-                <span
+                </span><span
                   v-if="page.page_type === 'FrontCover'"
-                  class="text-label-small rounded-corner-xs bg-primary px-1.5 py-0.5 text-on-primary"
+                  class="text-[11px] font-medium rounded-sm bg-primary px-1.5 py-0.5 text-primary-foreground"
                 >
                   {{ t('tool.modals.comicPages.coverBadge') }}
-                </span>
-                <span
+                </span><span
                   v-if="page.double_page"
-                  class="text-label-small rounded-corner-xs bg-tertiary-container px-1.5 py-0.5 text-on-tertiary-container"
+                  class="text-[11px] font-medium rounded-sm bg-muted px-1.5 py-0.5 text-foreground"
                 >
                   {{ t('tool.modals.comicPages.doublePageBadge') }}
                 </span>
-              </div>
-              <span
-                class="absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/70 p-1 text-white opacity-75 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100"
+              </div><span
+                class="absolute right-1.5 bottom-1.5 rounded-sm bg-black/70 p-1 text-white opacity-75 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100"
                 aria-hidden="true"
               >
                 <LuMaximize2 class="h-3 w-3" />
-              </span>
-              <span
+              </span><span
                 v-if="page.deleted"
-                class="text-label-large absolute inset-0 flex items-center justify-center bg-scrim/65 text-error-container"
+                class="text-xs font-medium absolute inset-0 flex items-center justify-center bg-black/65 text-error-container"
               >
                 {{ t('tool.modals.comicPages.pendingDeleteBadge') }}
               </span>
-            </button>
-
-            <!-- Meta + Actions -->
-            <div class="flex flex-col gap-1 p-2">
-              <div class="text-label-medium truncate" :title="page.entry_name">
+            </button><!-- Meta + Actions --><div class="flex flex-col gap-1 p-2">
+              <div class="text-xs font-medium truncate" :title="page.entry_name">
                 {{ page.entry_name.split('/').pop() }}
-              </div>
-              <div class="text-label-small flex items-center justify-between text-on-surface-variant">
-                <span>{{ page.width && page.height ? `${page.width}×${page.height}` : '—' }}</span>
-                <span>{{ formatBytes(page.file_size) }}</span>
-              </div>
-              <div v-if="isCbzEditable" class="mt-0.5 flex items-center justify-between gap-0.5">
+              </div><div class="text-[11px] font-medium flex items-center justify-between text-muted-foreground">
+                <span>{{ page.width && page.height ? `${page.width}×${page.height}` : '—' }}</span><span>{{ formatBytes(page.file_size) }}</span>
+              </div><div v-if="isCbzEditable" class="mt-0.5 flex items-center justify-between gap-0.5">
                 <div class="flex items-center">
-                  <MdIconButton
-                    size="sm"
-                    :disabled="idx === 0"
-                    :icon="LuArrowLeft"
-                    :tooltip="t('tool.modals.comicPages.movePrev')"
-                    :aria-label="t('tool.modals.comicPages.movePrev')"
-                    @click="movePage(idx, -1)"
-                  />
-                  <MdIconButton
-                    size="sm"
-                    :disabled="idx === pages.length - 1"
-                    :icon="LuArrowRight"
-                    :tooltip="t('tool.modals.comicPages.moveNext')"
-                    :aria-label="t('tool.modals.comicPages.moveNext')"
-                    @click="movePage(idx, 1)"
-                  />
-                </div>
-                <div class="flex items-center">
-                  <MdIconButton
-                    size="sm"
-                    :selected="page.page_type === 'FrontCover'"
-                    :icon="LuBookOpen"
-                    :tooltip="t('tool.modals.comicPages.setAsCover')"
-                    :aria-label="t('tool.modals.comicPages.setAsCover')"
-                    @click="setAsCover(idx)"
-                  />
-                  <MdIconButton
-                    size="sm"
-                    :selected="page.double_page"
-                    :icon="LuColumns2"
-                    :tooltip="t('tool.modals.comicPages.toggleDouble')"
-                    :aria-label="t('tool.modals.comicPages.toggleDouble')"
-                    @click="toggleDoublePage(idx)"
-                  />
-                  <MdIconButton
-                    size="sm"
-                    :icon="page.deleted ? LuRotateCcw : LuTrash2"
-                    :tooltip="
+                  <Button variant="ghost" size="icon-sm" :title="t('tool.modals.comicPages.movePrev')" :disabled="idx === 0" :aria-label="t('tool.modals.comicPages.movePrev')" @click="movePage(idx, -1)"><component :is="LuArrowLeft" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.modals.comicPages.moveNext')" :disabled="idx === pages.length - 1" :aria-label="t('tool.modals.comicPages.moveNext')" @click="movePage(idx, 1)"><component :is="LuArrowRight" class="size-4" aria-hidden="true" /></Button>
+                </div><div class="flex items-center">
+                  <Button variant="ghost" size="icon-sm" :title="t('tool.modals.comicPages.setAsCover')" :aria-label="t('tool.modals.comicPages.setAsCover')" @click="setAsCover(idx)" :class="(page.page_type === 'FrontCover') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuBookOpen" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.modals.comicPages.toggleDouble')" :aria-label="t('tool.modals.comicPages.toggleDouble')" @click="toggleDoublePage(idx)" :class="(page.double_page) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuColumns2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="
                       page.deleted
                         ? t('tool.modals.comicPages.restorePage')
                         : t('tool.modals.comicPages.deletePage')
-                    "
-                    :aria-label="
+                    " :aria-label="
                       page.deleted
                         ? t('tool.modals.comicPages.restorePage')
                         : t('tool.modals.comicPages.deletePage')
-                    "
-                    @click="toggleDelete(idx)"
-                  />
+                    " @click="toggleDelete(idx)"><component :is="page.deleted ? LuRotateCcw : LuTrash2" class="size-4" aria-hidden="true" /></Button>
                 </div>
               </div>
             </div>
           </div>
+        </div><div v-if="hasMorePages" class="mt-6 flex justify-center gap-2">
+          <Button variant="secondary" @click="visibleLimit += PAGE_BATCH_SIZE">{{ t('tool.modals.comicPages.loadMorePages', { count: pages.length - visibleLimit }) }}</Button><Button variant="ghost" @click="visibleLimit = pages.length">{{ t('tool.modals.comicPages.expandAllPages', { count: pages.length }) }}</Button>
         </div>
-
-        <div v-if="hasMorePages" class="mt-6 flex justify-center gap-2">
-          <MdButton variant="tonal" @click="visibleLimit += PAGE_BATCH_SIZE">
-            {{ t('tool.modals.comicPages.loadMorePages', { count: pages.length - visibleLimit }) }}
-          </MdButton>
-          <MdButton variant="text" @click="visibleLimit = pages.length">
-            {{ t('tool.modals.comicPages.expandAllPages', { count: pages.length }) }}
-          </MdButton>
-        </div>
-      </template>
-
-      <!-- High-res Lightbox Preview via Fullscreen MdDialog -->
-      <MdDialog
-        :open="lightboxIdx !== null && Boolean(lightboxPage)"
-        fullscreen
-        no-body-padding
-        :title="
+      </template><!-- High-res Lightbox Preview via Fullscreen MdDialog --><Dialog :open="lightboxIdx !== null && Boolean(lightboxPage)" @update:open="(v: boolean) => { if (!v) { lightboxIdx = null } }"><DialogContent class="flex flex-col max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ 
           lightboxPage && lightboxIdx !== null
             ? `#${lightboxIdx + 1} / ${pages.length} · ${lightboxPage.entry_name}`
             : ''
-        "
-        :subtitle="
+         }}</span></DialogTitle><DialogDescription>{{ 
           lightboxPage
             ? `${
                 lightboxPage.width && lightboxPage.height
@@ -606,64 +480,23 @@ async function handleSave(): Promise<void> {
                   : ''
               }${formatBytes(lightboxPage.file_size)}`
             : ''
-        "
-        @close="lightboxIdx = null"
-      >
-        <template v-if="lightboxPage && lightboxIdx !== null && isCbzEditable" #headerActions>
-          <MdButton variant="tonal" @click="setAsCover(lightboxIdx)">
-            {{ t('tool.modals.comicPages.setAsCoverBtn') }}
-          </MdButton>
-          <MdButton
-            :variant="lightboxPage.double_page ? 'filled' : 'outlined'"
-            @click="toggleDoublePage(lightboxIdx)"
-          >
-            {{
+         }}</DialogDescription></div><div v-if="lightboxPage && lightboxIdx !== null && isCbzEditable" class="flex shrink-0 items-center gap-1.5"><Button variant="secondary" @click="setAsCover(lightboxIdx)">{{ t('tool.modals.comicPages.setAsCoverBtn') }}</Button><Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(lightboxPage.double_page ? 'filled' : 'outlined')" @click="toggleDoublePage(lightboxIdx)">{{
               lightboxPage.double_page
                 ? t('tool.modals.comicPages.markedDouble')
                 : t('tool.modals.comicPages.markDouble')
-            }}
-          </MdButton>
-          <MdButton
-            :variant="lightboxPage.deleted ? 'tonal' : 'outlined'"
-            :tone="lightboxPage.deleted ? 'primary' : 'error'"
-            @click="toggleDelete(lightboxIdx)"
-          >
-            {{
+            }}</Button><Button :variant="(lightboxPage.deleted ? 'primary' : 'error') === 'error' ? 'destructive' : 'default'" @click="toggleDelete(lightboxIdx)">{{
               lightboxPage.deleted
                 ? t('tool.modals.comicPages.restorePageBtn')
                 : t('tool.modals.comicPages.deletePageBtn')
-            }}
-          </MdButton>
-        </template>
-
-        <div
+            }}</Button></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div
           v-if="lightboxPage && lightboxIdx !== null"
-          class="relative flex min-h-0 flex-1 items-center justify-center bg-surface-container-lowest p-4"
+          class="relative flex min-h-0 flex-1 items-center justify-center bg-card p-4"
           @click.self="lightboxIdx = null"
         >
-          <MdIconButton
-            v-if="lightboxIdx > 0"
-            variant="tonal"
-            class="absolute left-4"
-            :icon="LuChevronLeft"
-            :aria-label="t('tool.modals.comicPages.prevPage')"
-            @click="lightboxIdx -= 1"
-          />
-          <img
+          <Button variant="secondary" size="icon" v-if="lightboxIdx > 0" :aria-label="t('tool.modals.comicPages.prevPage')" @click="lightboxIdx -= 1" class="absolute left-4"><component :is="LuChevronLeft" class="size-4" aria-hidden="true" /></Button><img
             :src="toolApi.comicPageImageUrl(entry.root_id, entry.rel_path, lightboxPage.entry_name, 1400, imgVersion)"
             :alt="lightboxPage.entry_name"
-            class="max-h-full max-w-full rounded-corner-md object-contain shadow-elevation-3"
-          />
-          <MdIconButton
-            v-if="lightboxIdx < pages.length - 1"
-            variant="tonal"
-            class="absolute right-4"
-            :icon="LuChevronRight"
-            :aria-label="t('tool.modals.comicPages.nextPage')"
-            @click="lightboxIdx += 1"
-          />
-        </div>
-      </MdDialog>
-    </div>
-  </MdDialog>
-</template>
+            class="max-h-full max-w-full rounded-md object-contain shadow-lg"
+          /><Button variant="secondary" size="icon" v-if="lightboxIdx < pages.length - 1" :aria-label="t('tool.modals.comicPages.nextPage')" @click="lightboxIdx += 1" class="absolute right-4"><component :is="LuChevronRight" class="size-4" aria-hidden="true" /></Button>
+        </div></div></DialogContent></Dialog>
+    </div></div></DialogContent></Dialog></template>

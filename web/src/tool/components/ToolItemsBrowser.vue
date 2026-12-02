@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  SegmentedControl,
+  SimpleSelect,
+  Skeleton,
+} from '@/components/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -15,14 +22,6 @@ import {
   LuSparkles,
   LuUndo2,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdEmptyState from '@/components/ui/MdEmptyState.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdSkeleton from '@/components/ui/MdSkeleton.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import type { ToolCompletenessFilter } from '../completeness'
 import { useToolInspectorStore } from '../stores/inspector'
@@ -200,70 +199,45 @@ function relativeDirBadge(relPath: string): string | null {
 }
 </script>
 
-<template>
-  <div class="relative min-h-full p-4 pb-24 sm:p-6 sm:pb-24">
-    <!-- Domain Empty State -->
-    <MdEmptyState
+<template><div class="relative min-h-full p-4 pb-24 sm:p-6 sm:pb-24">
+    <!-- Domain Empty State --><MdEmptyState
       v-if="workspaceStore.domainRoots.length === 0"
       :icon="LuFolderPlus"
       :title="workspaceStore.domainLabels.emptyRootsTitle"
       :description="workspaceStore.domainLabels.emptyRootsDesc"
-      class="mx-auto mt-10 max-w-md rounded-corner-xl bg-surface-container-low"
+      class="mx-auto mt-10 max-w-md rounded-lg bg-card"
     >
       <template #action>
-        <MdButton variant="filled" :icon="LuFolderPlus" @click="workspaceStore.openSettingsTab('roots')">
-          {{ t('tool.roots.addBtn') }}
-        </MdButton>
+        <Button @click="workspaceStore.openSettingsTab('roots')"><component :is="LuFolderPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.roots.addBtn') }}</Button>
       </template>
-    </MdEmptyState>
-
-    <template v-else>
-      <!-- Clean Header: Breadcrumbs + View Segmented Button + Utility Icons -->
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex min-w-0 flex-wrap items-center gap-0.5 text-body-medium">
-          <MdIconButton
-            v-if="workspaceStore.snapshot && workspaceStore.snapshot.parent_rel_path !== null"
-            size="sm"
-            class="mr-1"
-            :icon="LuCornerLeftUp"
-            :tooltip="t('tool.browser.parentDirTitle')"
-            :aria-label="t('tool.browser.parentDirTitle')"
-            @click="
+    </MdEmptyState><template v-else>
+      <!-- Clean Header: Breadcrumbs + View Segmented Button + Utility Icons --><div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-0.5 text-sm">
+          <Button variant="ghost" size="icon-sm" :title="t('tool.browser.parentDirTitle')" v-if="workspaceStore.snapshot && workspaceStore.snapshot.parent_rel_path !== null" :aria-label="t('tool.browser.parentDirTitle')" @click="
               workspaceStore.enterFolder(
                 workspaceStore.snapshot.parent_rel_path,
                 workspaceStore.viewMode === 'folders',
               )
-            "
-          />
-
-          <template v-for="(bc, idx) in workspaceStore.breadcrumbs" :key="bc.relPath || '__root__'">
+            " class="mr-1"><component :is="LuCornerLeftUp" class="size-4" aria-hidden="true" /></Button><template v-for="(bc, idx) in workspaceStore.breadcrumbs" :key="bc.relPath || '__root__'">
             <LuChevronRight
               v-if="idx > 0"
-              class="h-4 w-4 shrink-0 text-on-surface-variant"
+              class="h-4 w-4 shrink-0 text-muted-foreground"
               aria-hidden="true"
-            />
-            <button
+            /><button
               type="button"
-              class="md-state cursor-pointer rounded-corner-full px-2.5 py-1 transition"
-              :class="
-                idx === workspaceStore.breadcrumbs.length - 1
-                  ? 'text-title-small text-on-surface'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              "
+              class="cursor-pointer rounded-full px-2.5 py-1 transition"
+              :class="idx === workspaceStore.breadcrumbs.length - 1 ? 'text-sm font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
               @click="workspaceStore.enterFolder(bc.relPath, workspaceStore.viewMode === 'folders')"
             >
               {{ bc.label }}
             </button>
-          </template>
-
-          <span
+          </template><span
             v-if="workspaceStore.isFolderManagerMode && workspaceStore.snapshot"
-            class="ml-2 hidden rounded-corner-full bg-surface-container-high px-2.5 py-0.5 font-mono text-label-small text-on-surface-variant sm:inline-flex"
+            class="ml-2 hidden rounded-full bg-muted px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground sm:inline-flex"
           >
             <template v-if="workspaceStore.isMultiRootSummary">
               {{ t('tool.browser.mountedRootsCount', { count: workspaceStore.domainRoots.length }) }}
-            </template>
-            <template v-else>
+            </template><template v-else>
               {{
                 t('tool.browser.folderFileCount', {
                   folders: sortedFolders.length,
@@ -272,132 +246,52 @@ function relativeDirBadge(relPath: string): string | null {
               }}
             </template>
           </span>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <MdSegmentedButton
-            :model-value="workspaceStore.viewMode"
-            :options="[
+        </div><div class="flex flex-wrap items-center gap-2">
+          <SegmentedControl size="sm" :model-value="workspaceStore.viewMode" :options="[
               { value: 'flat', label: t('tool.browser.viewFlat'), icon: LuList, title: t('tool.browser.viewFlatTitle') },
               { value: 'folders', label: t('tool.browser.viewFolders'), icon: LuFolder, title: t('tool.browser.viewFoldersTitle') },
-            ]"
-            size="sm"
-            @update:model-value="workspaceStore.setViewMode($event)"
-          />
-
-          <div v-if="workspaceStore.snapshot" class="flex items-center gap-1">
+            ]" @update:model-value="workspaceStore.setViewMode($event)" /><div v-if="workspaceStore.snapshot" class="flex items-center gap-1">
             <div class="w-28">
-              <MdSelect
-                :model-value="effectiveSortField"
-                :options="effectiveSortOptions"
-                size="sm"
-                @update:model-value="workspaceStore.setSortField($event as ToolSortField)"
-              />
-            </div>
-            <MdIconButton
-              size="sm"
-              :icon="workspaceStore.sortDir === 'asc' ? LuArrowUp : LuArrowDown"
-              :tooltip="workspaceStore.sortDir === 'asc' ? t('tool.sort.asc') : t('tool.sort.desc')"
-              :aria-label="workspaceStore.sortDir === 'asc' ? t('tool.sort.asc') : t('tool.sort.desc')"
-              @click="workspaceStore.toggleSortDir()"
-            />
-          </div>
-
-          <MdIconButton
-            v-if="workspaceStore.settings?.xmedia_webhook_enabled"
-            size="sm"
-            :loading="workspaceStore.notifyingRescan"
-            :icon="LuRadio"
-            :tooltip="t('tool.batch.triggerRescan')"
-            :aria-label="t('tool.batch.triggerRescan')"
-            @click="workspaceStore.triggerManualRescan()"
-          />
-
-          <MdIconButton
-            size="sm"
-            :icon="LuUndo2"
-            :tooltip="t('tool.browser.historyTooltip')"
-            :aria-label="t('tool.browser.historyTooltip')"
-            @click="workspaceStore.openHistoryModal('metadata')"
-          />
-
-          <RefreshButton
+              <SimpleSelect size="sm" :model-value="effectiveSortField" :options="effectiveSortOptions" @update:model-value="workspaceStore.setSortField($event as ToolSortField)" />
+            </div><Button variant="ghost" size="icon-sm" :title="workspaceStore.sortDir === 'asc' ? t('tool.sort.asc') : t('tool.sort.desc')" :aria-label="workspaceStore.sortDir === 'asc' ? t('tool.sort.asc') : t('tool.sort.desc')" @click="workspaceStore.toggleSortDir()"><component :is="workspaceStore.sortDir === 'asc' ? LuArrowUp : LuArrowDown" class="size-4" aria-hidden="true" /></Button>
+          </div><Button variant="ghost" size="icon-sm" :title="t('tool.batch.triggerRescan')" v-if="workspaceStore.settings?.xmedia_webhook_enabled" :loading="workspaceStore.notifyingRescan" :aria-label="t('tool.batch.triggerRescan')" @click="workspaceStore.triggerManualRescan()"><component :is="LuRadio" v-if="!(workspaceStore.notifyingRescan)" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.browser.historyTooltip')" :aria-label="t('tool.browser.historyTooltip')" @click="workspaceStore.openHistoryModal('metadata')"><component :is="LuUndo2" class="size-4" aria-hidden="true" /></Button><RefreshButton
             :action="() => workspaceStore.reloadCurrentScope()"
             :busy="workspaceStore.loadingDir"
             :title="t('tool.actions.refresh')"
           />
         </div>
-      </div>
-
-      <!-- Focused Unmatched Review Banner -->
-      <div
+      </div><!-- Focused Unmatched Review Banner --><div
         v-if="workspaceStore.workbenchFocusPaths && workspaceStore.workbenchFocusPaths.size > 0"
-        class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-warning-container px-4 py-2.5 text-body-small text-on-warning-container"
+        class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/15 px-4 py-2.5 text-xs text-warning"
       >
         <span class="font-medium">
           {{ t('tool.browser.focusBanner', { count: workspaceStore.filteredFiles.length }) }}
-        </span>
-        <MdButton variant="text" @click="workspaceStore.workbenchFocusPaths = null">
-          {{ t('tool.browser.exitFocus') }}
-        </MdButton>
-      </div>
-
-      <!-- MD3 Filter Chips Row + Lightweight Primary Action -->
-      <div
+        </span><Button variant="ghost" @click="workspaceStore.workbenchFocusPaths = null">{{ t('tool.browser.exitFocus') }}</Button>
+      </div><!-- MD3 Filter Chips Row + Lightweight Primary Action --><div
         v-if="!workspaceStore.isFolderManagerMode"
         class="mb-4 flex flex-wrap items-center justify-between gap-2"
       >
         <div class="flex flex-wrap items-center gap-1.5">
-          <MdChip
-            v-for="f in workspaceStore.filterItems"
-            :key="f.id"
-            variant="filter"
-            :selected="workspaceStore.completenessFilter === f.id"
-            @click="workspaceStore.selectCompletenessFilter(f.id)"
-          >
-            <span>{{ f.label }}</span>
-            <span class="ml-1 font-mono text-label-small opacity-75">{{ f.count }}</span>
-          </MdChip>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <AppCheckbox
-            v-if="workspaceStore.filteredFiles.length > 0"
-            :model-value="workspaceStore.allFilteredSelected"
-            :label="
+          <Button size="xs" :variant="(workspaceStore.completenessFilter === f.id) ? 'default' : 'outline'" v-for="f in workspaceStore.filterItems" :key="f.id" @click="workspaceStore.selectCompletenessFilter(f.id)" class="h-7 rounded-md text-xs"><span>{{ f.label }}</span><span class="ml-1 font-mono text-[11px] font-medium opacity-75">{{ f.count }}</span></Button>
+        </div><div class="flex items-center gap-2">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-if="workspaceStore.filteredFiles.length > 0" :model-value="workspaceStore.allFilteredSelected" @change="workspaceStore.toggleSelectAllFiltered()" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ 
               workspaceStore.selectedPaths.size > 0
                 ? t('tool.batch.selectedCount', { count: workspaceStore.selectedPaths.size })
                 : t('tool.actions.selectAll')
-            "
-            @change="workspaceStore.toggleSelectAllFiltered()"
-          />
-
-          <MdButton
+             }}</span></span></label><Button variant="outline" v-if="workspaceStore.filteredFiles.length > 0 && workspaceStore.selectedPaths.size === 0" :title="t('tool.browser.workbenchTooltip')" @click="scrapeStore.openScrapeWorkbench()"><component :is="LuColumns3" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.browser.workbenchBtn') }}</Button><div
             v-if="workspaceStore.filteredFiles.length > 0 && workspaceStore.selectedPaths.size === 0"
-            variant="outlined"
-            :icon="LuColumns3"
-            :title="t('tool.browser.workbenchTooltip')"
-            @click="scrapeStore.openScrapeWorkbench()"
-          >
-            {{ t('tool.browser.workbenchBtn') }}
-          </MdButton>
-
-          <div
-            v-if="workspaceStore.filteredFiles.length > 0 && workspaceStore.selectedPaths.size === 0"
-            class="inline-flex items-center overflow-hidden rounded-corner-full bg-secondary-container text-on-secondary-container"
+            class="inline-flex items-center overflow-hidden rounded-full bg-secondary text-secondary-foreground"
           >
             <button
               type="button"
-              class="md-state inline-flex h-10 cursor-pointer items-center gap-1.5 pr-3 pl-4 text-label-large"
+              class="inline-flex h-10 cursor-pointer items-center gap-1.5 pr-3 pl-4 text-xs font-medium"
               :title="t('tool.browser.quickScrapeAllTitle', { summary: scrapeStore.lastScrapeSummary })"
               @click="scrapeStore.quickScrapeSelection()"
             >
-              <LuSparkles class="h-4 w-4" aria-hidden="true" />
-              <span>{{ t('tool.browser.quickScrapeAll', { count: workspaceStore.filteredFiles.length }) }}</span>
-            </button>
-            <button
+              <LuSparkles class="h-4 w-4" aria-hidden="true" /><span>{{ t('tool.browser.quickScrapeAll', { count: workspaceStore.filteredFiles.length }) }}</span>
+            </button><button
               type="button"
-              class="md-state inline-flex h-10 cursor-pointer items-center bg-on-secondary-container/8 px-3 text-label-large"
+              class="inline-flex h-10 cursor-pointer items-center bg-on-secondary-container/8 px-3 text-xs font-medium"
               :title="t('tool.browser.configureScrapeTitle', { summary: scrapeStore.lastScrapeSummary })"
               :aria-label="t('tool.browser.configureScrapeTitle', { summary: scrapeStore.lastScrapeSummary })"
               @click="scrapeStore.configureScrapeSelection()"
@@ -406,28 +300,15 @@ function relativeDirBadge(relPath: string): string | null {
             </button>
           </div>
         </div>
-      </div>
-
-      <div
+      </div><div
         v-if="workspaceStore.dirError"
         role="alert"
-        class="mb-4 rounded-corner-lg bg-error-container px-4 py-3 text-body-small text-on-error-container"
+        class="mb-4 rounded-lg bg-destructive/15 px-4 py-3 text-xs text-destructive"
       >
         {{ workspaceStore.dirError }}
-      </div>
-
-      <!-- Loading Skeleton -->
-      <div v-if="workspaceStore.loadingDir && !workspaceStore.snapshot" class="space-y-2">
-        <MdSkeleton
-          v-for="n in 6"
-          :key="n"
-          height="4rem"
-          class="rounded-corner-lg"
-        />
-      </div>
-
-      <!-- Unified File Manager View -->
-      <ToolFolderManagerView
+      </div><!-- Loading Skeleton --><div v-if="workspaceStore.loadingDir && !workspaceStore.snapshot" class="space-y-2">
+        <Skeleton :style="{ height: '4rem' }" v-for="n in 6" :key="n" class="rounded-lg" />
+      </div><!-- Unified File Manager View --><ToolFolderManagerView
         v-else-if="workspaceStore.isFolderManagerMode"
         :is-multi-root-summary="workspaceStore.isMultiRootSummary"
         :domain-roots="workspaceStore.domainRoots"
@@ -447,10 +328,7 @@ function relativeDirBadge(relPath: string): string | null {
         @inspect-file="workspaceStore.inspectEntry($event)"
         @open-rename="workspaceStore.openRenameModal($event)"
         @request-delete-files="(paths, del) => workspaceStore.requestDeleteFiles(paths, del)"
-      />
-
-      <!-- Empty File List (Flat / Filtered Mode) -->
-      <MdEmptyState
+      /><!-- Empty File List (Flat / Filtered Mode) --><MdEmptyState
         v-else-if="workspaceStore.filteredFiles.length === 0"
         :icon="LuFolder"
         :title="
@@ -463,13 +341,10 @@ function relativeDirBadge(relPath: string): string | null {
             ? t('tool.browser.emptyFilteredDesc')
             : t('tool.browser.emptyDirDesc')
         "
-        class="rounded-corner-xl bg-surface-container-low"
-      />
-
-      <!-- MD3 Tonal Media List -->
-      <div v-else class="space-y-3">
+        class="rounded-lg bg-card"
+      /><!-- MD3 Tonal Media List --><div v-else class="space-y-3">
         <div
-          class="divide-y divide-outline-variant/35 overflow-hidden rounded-corner-lg-increased bg-surface-container-low"
+          class="divide-y divide-border/35 overflow-hidden rounded-xl bg-card"
         >
           <ToolMediaItemRow
             v-for="file in workspaceStore.visibleFiles"
@@ -494,12 +369,9 @@ function relativeDirBadge(relPath: string): string | null {
             @enqueue-scrape-files="scrapeStore.enqueueScrapeFiles($event)"
             @request-delete-files="(paths, del) => workspaceStore.requestDeleteFiles(paths, del)"
           />
-        </div>
-
-        <!-- Load More Bar -->
-        <div
+        </div><!-- Load More Bar --><div
           v-if="workspaceStore.filteredFiles.length > workspaceStore.visibleFiles.length"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-surface-container-low px-4 py-2.5 text-body-small text-on-surface-variant"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card px-4 py-2.5 text-xs text-muted-foreground"
         >
           <span>
             {{
@@ -508,31 +380,16 @@ function relativeDirBadge(relPath: string): string | null {
                 total: workspaceStore.filteredFiles.length,
               })
             }}
-          </span>
-          <div class="flex items-center gap-2">
-            <MdButton
-              variant="tonal"
-              @click="workspaceStore.visibleLimit += PAGE_CHUNK_SIZE"
-            >
-              {{
+          </span><div class="flex items-center gap-2">
+            <Button variant="secondary" @click="workspaceStore.visibleLimit += PAGE_CHUNK_SIZE">{{
                 t('tool.batch.loadMore', {
                   remaining: workspaceStore.filteredFiles.length - workspaceStore.visibleFiles.length,
                 })
-              }}
-            </MdButton>
-            <MdButton
-              variant="text"
-              @click="workspaceStore.visibleLimit = workspaceStore.filteredFiles.length"
-            >
-              {{ t('tool.batch.showAll') }}
-            </MdButton>
+              }}</Button><Button variant="ghost" @click="workspaceStore.visibleLimit = workspaceStore.filteredFiles.length">{{ t('tool.batch.showAll') }}</Button>
           </div>
         </div>
       </div>
-    </template>
-
-    <!-- MD3 Contextual Floating Action Bar -->
-    <ToolSelectionActionBar
+    </template><!-- MD3 Contextual Floating Action Bar --><ToolSelectionActionBar
       :selected-count="workspaceStore.selectedPaths.size"
       :is-folder-manager-mode="workspaceStore.isFolderManagerMode"
       :folder-selection-summary="folderSelectionSummary"
@@ -559,5 +416,4 @@ function relativeDirBadge(relPath: string): string | null {
       @open-video-toolbox="workspaceStore.openVideoToolbox($event)"
       @request-delete-files="(paths, del) => workspaceStore.requestDeleteFiles(paths, del)"
     />
-  </div>
-</template>
+  </div></template>

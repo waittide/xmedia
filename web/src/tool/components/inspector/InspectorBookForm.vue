@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { useI18n } from 'vue-i18n'
 import { LuFileText, LuLock, LuUnlock } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import type { BookInspectorForm } from './types'
 
 const props = withDefaults(
@@ -57,258 +58,60 @@ function lockFilledBookFields(): void {
 }
 </script>
 
-<template>
-  <div class="space-y-3">
+<template><div class="space-y-3">
     <div
       v-if="bookFormat !== 'epub'"
-      class="text-body-small flex items-center gap-2 rounded-corner-md bg-primary-container/75 px-3 py-2 text-on-primary-container"
+      class="text-xs flex items-center gap-2 rounded-md bg-primary/75 px-3 py-2 text-primary-foreground"
     >
-      <LuFileText class="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{{ t('tool.forms.book.sidecarNotice', { format: bookFormat.toUpperCase() }) }}</span>
-    </div>
-
-    <div
+      <LuFileText class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ t('tool.forms.book.sidecarNotice', { format: bookFormat.toUpperCase() }) }}</span>
+    </div><div
       v-if="writable && !hideLocks"
-      class="text-label-medium flex flex-wrap items-center justify-between gap-2 rounded-corner-md bg-surface px-3 py-1.5"
+      class="text-xs font-medium flex flex-wrap items-center justify-between gap-2 rounded-md bg-background px-3 py-1.5"
     >
-      <span class="flex items-center gap-1.5 text-on-surface-variant">
-        <LuLock class="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-        <span>{{ t('tool.forms.common.fieldLocks', { count: form.lockedFields.length }) }}</span>
-      </span>
-      <div class="flex items-center gap-1">
-        <MdButton variant="text" @click="lockFilledBookFields">
-          {{ t('tool.forms.common.lockFilled') }}
-        </MdButton>
-        <MdButton
-          v-if="form.lockedFields.length > 0"
-          variant="text"
-          @click="form.lockedFields = []"
-        >
-          {{ t('tool.forms.common.unlockAll') }}
-        </MdButton>
+      <span class="flex items-center gap-1.5 text-muted-foreground">
+        <LuLock class="h-3.5 w-3.5 text-warning" aria-hidden="true" /><span>{{ t('tool.forms.common.fieldLocks', { count: form.lockedFields.length }) }}</span>
+      </span><div class="flex items-center gap-1">
+        <Button variant="ghost" @click="lockFilledBookFields">{{ t('tool.forms.common.lockFilled') }}</Button><Button variant="ghost" v-if="form.lockedFields.length > 0" @click="form.lockedFields = []">{{ t('tool.forms.common.unlockAll') }}</Button>
       </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div class="sm:col-span-2">
-        <MdTextField
-          v-model="form.title"
-          size="sm"
-          :disabled="!writable"
-          :label="t('tool.forms.book.title')"
-        >
-          <template v-if="writable && !hideLocks" #trailing>
-            <MdIconButton
-              size="sm"
-              class="-mr-2"
-              :selected="isBookFieldLocked('title')"
-              :icon="isBookFieldLocked('title') ? LuLock : LuUnlock"
-              :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.title') })"
-              @click="toggleBookFieldLock('title')"
-            />
-          </template>
-        </MdTextField>
-      </div>
-
-      <div class="sm:col-span-2">
-        <MdTextField
-          v-model="form.authors"
-          size="sm"
-          :disabled="!writable"
-          :label="t('tool.forms.book.authors')"
-        >
-          <template v-if="writable && !hideLocks" #trailing>
-            <MdIconButton
-              size="sm"
-              class="-mr-2"
-              :selected="isBookFieldLocked('authors')"
-              :icon="isBookFieldLocked('authors') ? LuLock : LuUnlock"
-              :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.authors') })"
-              @click="toggleBookFieldLock('authors')"
-            />
-          </template>
-        </MdTextField>
-      </div>
-
-      <div class="grid grid-cols-1 gap-2.5 sm:col-span-2 sm:grid-cols-12">
+        <FormField size="sm" v-model="form.title" :disabled="!writable" :label="t('tool.forms.book.title')"><template v-if="writable && !hideLocks" #trailing>
+            <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.title') })" @click="toggleBookFieldLock('title')" class="-mr-2" :class="(isBookFieldLocked('title')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('title') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+          </template></FormField>
+      </div><div class="sm:col-span-2">
+        <FormField size="sm" v-model="form.authors" :disabled="!writable" :label="t('tool.forms.book.authors')"><template v-if="writable && !hideLocks" #trailing>
+            <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.authors') })" @click="toggleBookFieldLock('authors')" class="-mr-2" :class="(isBookFieldLocked('authors')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('authors') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+          </template></FormField>
+      </div><div class="grid grid-cols-1 gap-2.5 sm:col-span-2 sm:grid-cols-12">
         <div class="sm:col-span-5">
-          <MdTextField
-            v-model="form.series"
-            size="sm"
-            :disabled="!writable"
-            :label="t('tool.forms.book.series')"
-            :placeholder="t('tool.forms.book.seriesPlaceholder')"
-          >
-            <template v-if="writable && !hideLocks" #trailing>
-              <MdIconButton
-                size="sm"
-                class="-mr-2"
-                :selected="isBookFieldLocked('series')"
-                :icon="isBookFieldLocked('series') ? LuLock : LuUnlock"
-                :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.series') })"
-                @click="toggleBookFieldLock('series')"
-              />
-            </template>
-          </MdTextField>
+          <FormField size="sm" v-model="form.series" :disabled="!writable" :label="t('tool.forms.book.series')" :placeholder="t('tool.forms.book.seriesPlaceholder')"><template v-if="writable && !hideLocks" #trailing>
+              <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.series') })" @click="toggleBookFieldLock('series')" class="-mr-2" :class="(isBookFieldLocked('series')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('series') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+            </template></FormField>
+        </div><div class="sm:col-span-4">
+          <FormField size="sm" v-model="form.subseries" :disabled="!writable" :label="t('tool.forms.book.subseries')" :placeholder="t('tool.forms.book.subseriesPlaceholder')"><template v-if="writable && !hideLocks" #trailing>
+              <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.subseries') })" @click="toggleBookFieldLock('subseries')" class="-mr-2" :class="(isBookFieldLocked('subseries')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('subseries') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+            </template></FormField>
+        </div><div class="sm:col-span-3">
+          <FormField size="sm" v-model="form.seriesIndex" :disabled="!writable" :label="t('tool.forms.book.seriesIndex')" :placeholder="t('tool.forms.book.seriesIndexPlaceholder')"><template v-if="writable && !hideLocks" #trailing>
+              <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.seriesIndex') })" @click="toggleBookFieldLock('series_index')" class="-mr-2" :class="(isBookFieldLocked('series_index')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('series_index') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+            </template></FormField>
         </div>
-
-        <div class="sm:col-span-4">
-          <MdTextField
-            v-model="form.subseries"
-            size="sm"
-            :disabled="!writable"
-            :label="t('tool.forms.book.subseries')"
-            :placeholder="t('tool.forms.book.subseriesPlaceholder')"
-          >
-            <template v-if="writable && !hideLocks" #trailing>
-              <MdIconButton
-                size="sm"
-                class="-mr-2"
-                :selected="isBookFieldLocked('subseries')"
-                :icon="isBookFieldLocked('subseries') ? LuLock : LuUnlock"
-                :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.subseries') })"
-                @click="toggleBookFieldLock('subseries')"
-              />
-            </template>
-          </MdTextField>
-        </div>
-
-        <div class="sm:col-span-3">
-          <MdTextField
-            v-model="form.seriesIndex"
-            size="sm"
-            :disabled="!writable"
-            :label="t('tool.forms.book.seriesIndex')"
-            :placeholder="t('tool.forms.book.seriesIndexPlaceholder')"
-          >
-            <template v-if="writable && !hideLocks" #trailing>
-              <MdIconButton
-                size="sm"
-                class="-mr-2"
-                :selected="isBookFieldLocked('series_index')"
-                :icon="isBookFieldLocked('series_index') ? LuLock : LuUnlock"
-                :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.seriesIndex') })"
-                @click="toggleBookFieldLock('series_index')"
-              />
-            </template>
-          </MdTextField>
-        </div>
-      </div>
-
-      <MdTextField
-        v-model="form.isbn"
-        size="sm"
-        :disabled="!writable"
-        :label="t('tool.forms.book.isbn')"
-      >
-        <template v-if="writable && !hideLocks" #trailing>
-          <MdIconButton
-            size="sm"
-            class="-mr-2"
-            :selected="isBookFieldLocked('isbn')"
-            :icon="isBookFieldLocked('isbn') ? LuLock : LuUnlock"
-            :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.isbn') })"
-            @click="toggleBookFieldLock('isbn')"
-          />
-        </template>
-      </MdTextField>
-
-      <MdTextField
-        v-model="form.publisher"
-        size="sm"
-        :disabled="!writable"
-        :label="t('tool.forms.book.publisher')"
-      >
-        <template v-if="writable && !hideLocks" #trailing>
-          <MdIconButton
-            size="sm"
-            class="-mr-2"
-            :selected="isBookFieldLocked('publisher')"
-            :icon="isBookFieldLocked('publisher') ? LuLock : LuUnlock"
-            :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.publisher') })"
-            @click="toggleBookFieldLock('publisher')"
-          />
-        </template>
-      </MdTextField>
-
-      <MdTextField
-        v-model="form.publishedAt"
-        size="sm"
-        :disabled="!writable"
-        :label="t('tool.forms.book.publishedAt')"
-        placeholder="YYYY-MM-DD"
-      >
-        <template v-if="writable && !hideLocks" #trailing>
-          <MdIconButton
-            size="sm"
-            class="-mr-2"
-            :selected="isBookFieldLocked('published_at')"
-            :icon="isBookFieldLocked('published_at') ? LuLock : LuUnlock"
-            :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.publishedAt') })"
-            @click="toggleBookFieldLock('published_at')"
-          />
-        </template>
-      </MdTextField>
-
-      <MdTextField
-        v-model="form.language"
-        size="sm"
-        :disabled="!writable"
-        :label="t('tool.forms.book.language')"
-        placeholder="zh / en / ja"
-      >
-        <template v-if="writable && !hideLocks" #trailing>
-          <MdIconButton
-            size="sm"
-            class="-mr-2"
-            :selected="isBookFieldLocked('language')"
-            :icon="isBookFieldLocked('language') ? LuLock : LuUnlock"
-            :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.language') })"
-            @click="toggleBookFieldLock('language')"
-          />
-        </template>
-      </MdTextField>
-
-      <div class="sm:col-span-2">
-        <MdTextField
-          v-model="form.tags"
-          size="sm"
-          :disabled="!writable"
-          :label="t('tool.forms.book.tags')"
-        >
-          <template v-if="writable && !hideLocks" #trailing>
-            <MdIconButton
-              size="sm"
-              class="-mr-2"
-              :selected="isBookFieldLocked('tags')"
-              :icon="isBookFieldLocked('tags') ? LuLock : LuUnlock"
-              :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.tags') })"
-              @click="toggleBookFieldLock('tags')"
-            />
-          </template>
-        </MdTextField>
-      </div>
-
-      <div class="sm:col-span-2">
-        <MdTextField
-          v-model="form.description"
-          multiline
-          :rows="5"
-          :disabled="!writable"
-          :label="t('tool.forms.book.description')"
-        >
-          <template v-if="writable && !hideLocks" #trailing>
-            <MdIconButton
-              size="sm"
-              class="-mr-2"
-              :selected="isBookFieldLocked('description')"
-              :icon="isBookFieldLocked('description') ? LuLock : LuUnlock"
-              :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.description') })"
-              @click="toggleBookFieldLock('description')"
-            />
-          </template>
-        </MdTextField>
+      </div><FormField size="sm" v-model="form.isbn" :disabled="!writable" :label="t('tool.forms.book.isbn')"><template v-if="writable && !hideLocks" #trailing>
+          <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.isbn') })" @click="toggleBookFieldLock('isbn')" class="-mr-2" :class="(isBookFieldLocked('isbn')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('isbn') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+        </template></FormField><FormField size="sm" v-model="form.publisher" :disabled="!writable" :label="t('tool.forms.book.publisher')"><template v-if="writable && !hideLocks" #trailing>
+          <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.publisher') })" @click="toggleBookFieldLock('publisher')" class="-mr-2" :class="(isBookFieldLocked('publisher')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('publisher') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+        </template></FormField><FormField size="sm" v-model="form.publishedAt" :disabled="!writable" :label="t('tool.forms.book.publishedAt')" placeholder="YYYY-MM-DD"><template v-if="writable && !hideLocks" #trailing>
+          <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.publishedAt') })" @click="toggleBookFieldLock('published_at')" class="-mr-2" :class="(isBookFieldLocked('published_at')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('published_at') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+        </template></FormField><FormField size="sm" v-model="form.language" :disabled="!writable" :label="t('tool.forms.book.language')" placeholder="zh / en / ja"><template v-if="writable && !hideLocks" #trailing>
+          <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.language') })" @click="toggleBookFieldLock('language')" class="-mr-2" :class="(isBookFieldLocked('language')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('language') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+        </template></FormField><div class="sm:col-span-2">
+        <FormField size="sm" v-model="form.tags" :disabled="!writable" :label="t('tool.forms.book.tags')"><template v-if="writable && !hideLocks" #trailing>
+            <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.tags') })" @click="toggleBookFieldLock('tags')" class="-mr-2" :class="(isBookFieldLocked('tags')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('tags') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+          </template></FormField>
+      </div><div class="sm:col-span-2">
+        <FormField v-model="form.description" multiline :rows="5" :disabled="!writable" :label="t('tool.forms.book.description')"><template v-if="writable && !hideLocks" #trailing>
+            <Button variant="ghost" size="icon-sm" :aria-label="t('tool.forms.common.toggleLock', { field: t('tool.forms.book.description') })" @click="toggleBookFieldLock('description')" class="-mr-2" :class="(isBookFieldLocked('description')) ? 'bg-accent text-accent-foreground' : ''"><component :is="isBookFieldLocked('description') ? LuLock : LuUnlock" class="size-4" aria-hidden="true" /></Button>
+          </template></FormField>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

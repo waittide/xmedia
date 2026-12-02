@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -16,10 +23,6 @@ import {
   LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdMenu from '@/components/ui/MdMenu.vue'
-import MdMenuItem from '@/components/ui/MdMenuItem.vue'
 import type { MediaFileEntry } from '../../types'
 
 const props = defineProps<{
@@ -83,164 +86,31 @@ function triggerDelete(): void {
 }
 </script>
 
-<template>
-  <Teleport to="body">
+<template><Teleport to="body">
     <Transition name="md-bar-up">
       <div
         v-if="selectedCount > 0"
-        class="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 flex-nowrap items-center gap-1.5 rounded-corner-full bg-surface-container-high py-1.5 pr-2.5 pl-2 shadow-elevation-3 sm:bottom-5"
+        class="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 flex-nowrap items-center gap-1.5 rounded-full bg-muted py-1.5 pr-2.5 pl-2 shadow-lg sm:bottom-5"
       >
-        <MdIconButton
-          size="sm"
-          :icon="LuX"
-          :tooltip="t('tool.selectionBar.clearSelect')"
-          :aria-label="t('tool.selectionBar.clearSelect')"
-          @click="emit('clearSelection')"
-        />
-
-        <span class="text-label-large truncate pr-1 whitespace-nowrap text-on-surface">
+        <Button variant="ghost" size="icon-sm" :title="t('tool.selectionBar.clearSelect')" :aria-label="t('tool.selectionBar.clearSelect')" @click="emit('clearSelection')"><component :is="LuX" class="size-4" aria-hidden="true" /></Button><span class="text-xs font-medium truncate pr-1 whitespace-nowrap text-foreground">
           {{
             isFolderManagerMode
               ? folderSelectionSummary
               : t('tool.batch.selectedCount', { count: selectedCount })
           }}
-        </span>
-
-        <div class="mx-0.5 h-5 w-px shrink-0 bg-outline-variant" />
-
-        <!-- Primary Actions (2-3 buttons max + Overflow MdMenu so bar NEVER wraps) -->
-        <template v-if="checkedFiles.length > 0">
-          <MdButton
-            variant="filled"
-            class="shrink-0 whitespace-nowrap"
-            :icon="LuSparkles"
-            :title="t('tool.selectionBar.quickScrapeTitle', { summary: lastScrapeSummary })"
-            @click="emit('quickScrapeSelection')"
-          >
-            {{
+        </span><div class="mx-0.5 h-5 w-px shrink-0 bg-border" /><!-- Primary Actions (2-3 buttons max + Overflow MdMenu so bar NEVER wraps) --><template v-if="checkedFiles.length > 0">
+          <Button :title="t('tool.selectionBar.quickScrapeTitle', { summary: lastScrapeSummary })" @click="emit('quickScrapeSelection')" class="shrink-0 whitespace-nowrap"><component :is="LuSparkles" class="size-4 shrink-0" aria-hidden="true" />{{
               isFolderManagerMode
                 ? t('tool.selectionBar.quickScrapeCount', { count: checkedFiles.length })
                 : t('tool.selectionBar.quickScrape')
-            }}
-          </MdButton>
-
-          <MdButton
-            variant="tonal"
-            class="hidden shrink-0 whitespace-nowrap sm:inline-flex"
-            :icon="LuColumns3"
-            :title="t('tool.selectionBar.workbenchTitle')"
-            @click="emit('openScrapeWorkbench', checkedFiles)"
-          >
-            {{ t('tool.selectionBar.workbenchBtn') }}
-          </MdButton>
-
-          <MdButton
-            v-if="unorganizedCheckedFiles.length > 0"
-            variant="outlined"
-            class="hidden shrink-0 whitespace-nowrap md:inline-flex"
-            :icon="LuFileSignature"
-            :title="
+            }}</Button><Button variant="secondary" :title="t('tool.selectionBar.workbenchTitle')" @click="emit('openScrapeWorkbench', checkedFiles)" class="hidden shrink-0 whitespace-nowrap sm:inline-flex"><component :is="LuColumns3" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.selectionBar.workbenchBtn') }}</Button><Button variant="outline" v-if="unorganizedCheckedFiles.length > 0" :title="
               unorganizedCheckedFiles.length < checkedFiles.length
                 ? t('tool.selectionBar.organizePartialTitle', {
                     skipped: checkedFiles.length - unorganizedCheckedFiles.length,
                   })
                 : t('tool.selectionBar.organizeTitle')
-            "
-            @click="emit('openRename', checkedFiles)"
-          >
-            {{ organizeLabel }}
-          </MdButton>
-
-          <MdMenu
-            placement="top-end"
-            :min-width="230"
-            :aria-label="t('tool.selectionBar.moreActions')"
-          >
-            <template #trigger="{ toggle, triggerAttrs }">
-              <MdButton
-                variant="tonal"
-                class="shrink-0 whitespace-nowrap"
-                :icon="LuMoreHorizontal"
-                v-bind="triggerAttrs"
-                @click="toggle"
-              >
-                {{ t('tool.common.more') }}
-              </MdButton>
-            </template>
-
-            <MdMenuItem
-              class="sm:hidden"
-              :icon="LuColumns3"
-              :label="t('tool.selectionBar.workbench')"
-              @select="emit('openScrapeWorkbench', checkedFiles)"
-            />
-            <MdMenuItem
-              :icon="LuSlidersHorizontal"
-              :label="t('tool.selectionBar.configureStrategy')"
-              @select="emit('configureScrapeSelection')"
-            />
-            <MdMenuItem
-              :icon="LuPencil"
-              :label="t('tool.selectionBar.batchEdit')"
-              @select="emit('openBatchMetadata')"
-            />
-            <MdMenuItem
-              :icon="LuFileSignature"
-              :disabled="unorganizedCheckedFiles.length === 0"
-              :label="organizeLabel"
-              @select="emit('openRename', checkedFiles)"
-            />
-            <MdMenuItem
-              v-if="!isFolderManagerMode"
-              :icon="LuSearchCheck"
-              :label="t('tool.selectionBar.dryRun')"
-              @select="emit('openDryRun')"
-            />
-            <MdMenuItem
-              v-if="selectedBookEntries.length > 0"
-              :icon="LuPackageCheck"
-              :label="t('tool.selectionBar.normalizeEpub')"
-              @select="emit('openBookNormalizeEpub', selectedBookEntries)"
-            />
-            <MdMenuItem
-              v-if="selectedComicEntries.length > 0"
-              :icon="LuLayers"
-              :label="t('tool.selectionBar.comicTools')"
-              @select="emit('openComicSeriesTools')"
-            />
-            <MdMenuItem
-              v-if="selectedMusicEntries.length > 0"
-              :icon="LuMusic"
-              :label="t('tool.selectionBar.musicTools')"
-              @select="emit('openMusicToolbox', selectedMusicEntries)"
-            />
-            <MdMenuItem
-              v-if="selectedVideoEntries.length > 0"
-              :icon="LuFilm"
-              :label="t('tool.selectionBar.videoTools')"
-              @select="emit('openVideoToolbox', selectedVideoEntries)"
-            />
-            <MdMenuItem
-              destructive
-              :icon="LuTrash2"
-              :label="deleteLabel"
-              @select="triggerDelete"
-            />
-          </MdMenu>
-        </template>
-
-        <!-- Non-media raw files / empty folders selected -->
-        <MdButton
-          v-else
-          variant="tonal"
-          tone="error"
-          class="shrink-0 whitespace-nowrap"
-          :icon="LuTrash2"
-          @click="triggerDelete"
-        >
-          {{ deleteLabel }}
-        </MdButton>
+            " @click="emit('openRename', checkedFiles)" class="hidden shrink-0 whitespace-nowrap md:inline-flex"><component :is="LuFileSignature" class="size-4 shrink-0" aria-hidden="true" />{{ organizeLabel }}</Button><DropdownMenu><DropdownMenuTrigger as-child><Button variant="secondary" class="shrink-0 whitespace-nowrap"><component :is="LuMoreHorizontal" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.common.more') }}</Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="top"><DropdownMenuItem @select="emit('openScrapeWorkbench', checkedFiles)" class="sm:hidden"><component :is="LuColumns3" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.workbench') }}</span></DropdownMenuItem><DropdownMenuItem @select="emit('configureScrapeSelection')"><component :is="LuSlidersHorizontal" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.configureStrategy') }}</span></DropdownMenuItem><DropdownMenuItem @select="emit('openBatchMetadata')"><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.batchEdit') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="unorganizedCheckedFiles.length === 0" @select="emit('openRename', checkedFiles)"><component :is="LuFileSignature" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ organizeLabel }}</span></DropdownMenuItem><DropdownMenuItem v-if="!isFolderManagerMode" @select="emit('openDryRun')"><component :is="LuSearchCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.dryRun') }}</span></DropdownMenuItem><DropdownMenuItem v-if="selectedBookEntries.length > 0" @select="emit('openBookNormalizeEpub', selectedBookEntries)"><component :is="LuPackageCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.normalizeEpub') }}</span></DropdownMenuItem><DropdownMenuItem v-if="selectedComicEntries.length > 0" @select="emit('openComicSeriesTools')"><component :is="LuLayers" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.comicTools') }}</span></DropdownMenuItem><DropdownMenuItem v-if="selectedMusicEntries.length > 0" @select="emit('openMusicToolbox', selectedMusicEntries)"><component :is="LuMusic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.musicTools') }}</span></DropdownMenuItem><DropdownMenuItem v-if="selectedVideoEntries.length > 0" @select="emit('openVideoToolbox', selectedVideoEntries)"><component :is="LuFilm" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('tool.selectionBar.videoTools') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" @select="triggerDelete"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ deleteLabel }}</span></DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+        </template><!-- Non-media raw files / empty folders selected --><Button variant="destructive" v-else @click="triggerDelete" class="shrink-0 whitespace-nowrap"><component :is="LuTrash2" class="size-4 shrink-0" aria-hidden="true" />{{ deleteLabel }}</Button>
       </div>
     </Transition>
-  </Teleport>
-</template>
+  </Teleport></template>

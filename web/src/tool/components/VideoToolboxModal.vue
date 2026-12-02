@@ -1,4 +1,17 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+  TabBar,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -9,13 +22,6 @@ import {
   LuLoader2,
   LuSubtitles,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdRadio from '@/components/ui/MdRadio.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdTabs from '@/components/ui/MdTabs.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { toolApi } from '../api'
 import type {
   MediaFileDetail,
@@ -264,42 +270,20 @@ async function handleBatchRemap(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="dialogTitle"
-    :subtitle="t('tool.modals.videoTools.subtitle')"
-    max-width="max-w-2xl"
-    :close-on-backdrop="!busy"
-    @close="!busy && emit('close')"
-  >
-    <template #icon>
-      <LuFilm class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="space-y-4 py-1">
-      <MdTabs v-model="activeTab" :tabs="tabOptions" variant="primary" :aria-label="dialogTitle" />
-
-      <!-- TAB 1: Subtitles -->
-      <div v-if="activeTab === 'subtitles' && isSingleMode" class="space-y-4">
+<template><Dialog :open="open" :disable-close="!(!busy)" @update:open="(v: boolean) => { if (!v) { !busy && emit('close') } }"><DialogContent :disable-close="!(!busy)" class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuFilm class="h-5 w-5" aria-hidden="true" /><span>{{ dialogTitle }}</span></DialogTitle><DialogDescription>{{ t('tool.modals.videoTools.subtitle') }}</DialogDescription></div></DialogHeader><div class="space-y-4 py-1">
+      <TabBar v-model="activeTab" :tabs="tabOptions" :aria-label="dialogTitle" /><!-- TAB 1: Subtitles --><div v-if="activeTab === 'subtitles' && isSingleMode" class="space-y-4">
         <div
           v-if="loading"
-          class="text-body-small flex items-center justify-center gap-2 py-8 text-on-surface-variant"
+          class="text-xs flex items-center justify-center gap-2 py-8 text-muted-foreground"
         >
-          <LuLoader2 class="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-          <span>{{ t('tool.modals.videoTools.scanningSubs') }}</span>
-        </div>
-
-        <template v-else>
-          <!-- Sidecar subtitles -->
-          <div class="space-y-3 rounded-corner-lg bg-surface p-4">
-            <div class="text-title-small text-on-surface">
+          <LuLoader2 class="h-4 w-4 animate-spin text-primary" aria-hidden="true" /><span>{{ t('tool.modals.videoTools.scanningSubs') }}</span>
+        </div><template v-else>
+          <!-- Sidecar subtitles --><div class="space-y-3 rounded-lg bg-background p-4">
+            <div class="text-sm font-medium text-foreground">
               {{ t('tool.modals.videoTools.sidecarHeading', { count: subtitles.length }) }}
-            </div>
-            <div v-if="subtitles.length === 0" class="text-body-small text-on-surface-variant">
+            </div><div v-if="subtitles.length === 0" class="text-xs text-muted-foreground">
               {{ t('tool.modals.videoTools.noSidecarSubs') }}
-            </div>
-            <div v-else class="space-y-3">
+            </div><div v-else class="space-y-3">
               <div
                 role="radiogroup"
                 :aria-label="t('tool.modals.videoTools.sidecarHeading', { count: subtitles.length })"
@@ -308,235 +292,108 @@ async function handleBatchRemap(): Promise<void> {
                 <div
                   v-for="sub in subtitles"
                   :key="sub.filename"
-                  class="flex w-full items-center justify-between gap-2 rounded-corner-md px-3 py-2 transition"
-                  :class="
-                    selectedSubName === sub.filename
-                      ? 'bg-secondary-container/65'
-                      : 'bg-surface-container-low'
-                  "
+                  class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 transition"
+                  :class="selectedSubName === sub.filename ? 'bg-secondary/65' : 'bg-card'"
                 >
-                  <MdRadio
-                    :checked="selectedSubName === sub.filename"
-                    :label="sub.filename"
-                    class="min-w-0 flex-1"
-                    @select="selectedSubName = sub.filename"
-                  />
-                  <div class="flex shrink-0 items-center gap-1.5">
+                  <button type="button" role="radio" :aria-checked="selectedSubName === sub.filename" @click="selectedSubName = sub.filename" class="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground min-w-0 flex-1"><span class="flex size-4 shrink-0 items-center justify-center rounded-full border border-input" :class="(selectedSubName === sub.filename) ? 'border-primary' : ''"><span v-if="selectedSubName === sub.filename" class="size-2 rounded-full bg-primary" /></span><span>{{ sub.filename }}</span></button><div class="flex shrink-0 items-center gap-1.5">
                     <span
-                      class="text-label-small rounded-corner-full px-2 py-0.5"
-                      :class="
-                        sub.is_utf8
-                          ? 'bg-success-container text-on-success-container'
-                          : 'bg-warning-container text-on-warning-container'
-                      "
+                      class="text-[11px] font-medium rounded-full px-2 py-0.5"
+                      :class="sub.is_utf8 ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'"
                     >
                       {{ sub.detected_encoding }}
-                    </span>
-                    <span
+                    </span><span
                       v-if="sub.language_tag"
-                      class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+                      class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
                     >
                       {{ sub.language_tag }}
                     </span>
                   </div>
                 </div>
-              </div>
-
-              <div class="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                <AppCheckbox v-model="convertUtf8" :label="t('tool.modals.videoTools.convertUtf8')" />
-                <div class="inline-flex items-center gap-2">
-                  <span class="text-label-medium text-on-surface-variant">
+              </div><div class="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="convertUtf8" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.videoTools.convertUtf8') }}</span></span></label><div class="inline-flex items-center gap-2">
+                  <span class="text-xs font-medium text-muted-foreground">
                     {{ t('tool.modals.musicTools.zhConvert') }}
-                  </span>
-                  <div class="w-48">
-                    <MdSelect
-                      :model-value="subZhDir"
-                      :options="zhSubOptions"
-                      variant="compact"
-                      @update:model-value="(v) => (subZhDir = v as '' | 't2s' | 's2t')"
-                    />
+                  </span><div class="w-48">
+                    <SimpleSelect size="sm" :model-value="subZhDir" :options="zhSubOptions" @update:model-value="(v) => (subZhDir = v as '' | 't2s' | 's2t')" />
                   </div>
-                </div>
-                <div class="flex flex-wrap items-end gap-2 sm:col-span-2">
+                </div><div class="flex flex-wrap items-end gap-2 sm:col-span-2">
                   <div class="w-36">
-                    <MdTextField
-                      v-model="subOffsetMsStr"
-                      size="sm"
-                      type="number"
-                      step="100"
-                      :label="t('tool.modals.videoTools.offsetLabel')"
-                    />
-                  </div>
-                  <MdButton variant="outlined" @click="shiftSubOffset(-500)">-0.5s</MdButton>
-                  <MdButton variant="outlined" @click="shiftSubOffset(500)">+0.5s</MdButton>
-                </div>
-                <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
-                  <span class="text-label-medium text-on-surface-variant">
+                    <FormField size="sm" v-model="subOffsetMsStr" type="number" step="100" :label="t('tool.modals.videoTools.offsetLabel')" />
+                  </div><Button variant="outline" @click="shiftSubOffset(-500)">-0.5s</Button><Button variant="outline" @click="shiftSubOffset(500)">+0.5s</Button>
+                </div><div class="flex flex-wrap items-center gap-2 sm:col-span-2">
+                  <span class="text-xs font-medium text-muted-foreground">
                     {{ t('tool.modals.videoTools.renameSuffix') }}
-                  </span>
-                  <div class="w-44">
-                    <MdSelect v-model="renameLang" :options="renameLangOptions" variant="compact" />
-                  </div>
-                  <AppCheckbox
-                    v-if="renameLang"
-                    v-model="subForced"
-                    :label="t('tool.modals.videoTools.forcedSub')"
-                  />
+                  </span><div class="w-44">
+                    <SimpleSelect size="sm" v-model="renameLang" :options="renameLangOptions" />
+                  </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-if="renameLang" v-model="subForced" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.videoTools.forcedSub') }}</span></span></label>
                 </div>
-              </div>
-
-              <div class="flex justify-end">
-                <MdButton
-                  variant="filled"
-                  :loading="busy"
-                  :disabled="!selectedSubName"
-                  @click="handleProcessSubtitle"
-                >
-                  {{ t('tool.modals.videoTools.applySubBtn') }}
-                </MdButton>
+              </div><div class="flex justify-end">
+                <Button :loading="busy" :disabled="!selectedSubName" @click="handleProcessSubtitle">{{ t('tool.modals.videoTools.applySubBtn') }}</Button>
               </div>
             </div>
-          </div>
-
-          <!-- Embedded subtitle streams -->
-          <div class="space-y-2.5 rounded-corner-lg bg-surface p-4">
+          </div><!-- Embedded subtitle streams --><div class="space-y-2.5 rounded-lg bg-background p-4">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-title-small text-on-surface">
+              <span class="text-sm font-medium text-foreground">
                 {{ t('tool.modals.videoTools.embeddedHeading', { count: embeddedStreams.length }) }}
-              </span>
-              <div class="w-36">
-                <MdSelect
-                  :model-value="extractExt"
-                  :options="extractExtOptions"
-                  variant="compact"
-                  @update:model-value="(v) => (extractExt = v as 'srt' | 'ass')"
-                />
+              </span><div class="w-36">
+                <SimpleSelect size="sm" :model-value="extractExt" :options="extractExtOptions" @update:model-value="(v) => (extractExt = v as 'srt' | 'ass')" />
               </div>
-            </div>
-            <div v-if="embeddedStreams.length === 0" class="text-body-small text-on-surface-variant">
+            </div><div v-if="embeddedStreams.length === 0" class="text-xs text-muted-foreground">
               {{ t('tool.modals.videoTools.noEmbeddedSubs') }}
-            </div>
-            <div v-else class="space-y-1.5">
+            </div><div v-else class="space-y-1.5">
               <div
                 v-for="st in embeddedStreams"
                 :key="st.stream_index"
-                class="flex items-center justify-between rounded-corner-md bg-surface-container-low px-3 py-2"
+                class="flex items-center justify-between rounded-md bg-card px-3 py-2"
               >
                 <div class="min-w-0">
-                  <span class="text-body-small font-medium text-on-surface">
+                  <span class="text-xs font-medium text-foreground">
                     {{
                       t('tool.modals.videoTools.streamLabel', {
                         index: st.stream_index,
                         codec: st.codec,
                       })
                     }}
-                  </span>
-                  <span class="text-body-small ml-2 text-on-surface-variant">
+                  </span><span class="text-xs ml-2 text-muted-foreground">
                     {{ st.language || 'und' }}{{ st.title ? ` (${st.title})` : '' }}
                   </span>
-                </div>
-                <MdButton
-                  variant="tonal"
-                  :icon="LuDownload"
-                  :disabled="busy"
-                  @click="handleExtractStream(st)"
-                >
-                  {{ t('tool.modals.videoTools.extractBtn') }}
-                </MdButton>
+                </div><Button variant="secondary" :disabled="busy" @click="handleExtractStream(st)"><component :is="LuDownload" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.videoTools.extractBtn') }}</Button>
               </div>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- TAB 2: Batch Episode Remap -->
-      <div v-else class="space-y-3">
+      </div><!-- TAB 2: Batch Episode Remap --><div v-else class="space-y-3">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MdTextField
-            v-model="showTitle"
-            size="sm"
-            :label="t('tool.forms.video.showTitle')"
-          />
-          <MdTextField
-            v-model="seasonNumberStr"
-            size="sm"
-            type="number"
-            min="0"
-            :label="t('tool.modals.videoTools.seasonLabel')"
-          />
-        </div>
-
-        <div class="space-y-3 rounded-corner-lg bg-surface p-4">
-          <div class="text-title-small text-on-surface">
+          <FormField size="sm" v-model="showTitle" :label="t('tool.forms.video.showTitle')" /><FormField size="sm" v-model="seasonNumberStr" type="number" min="0" :label="t('tool.modals.videoTools.seasonLabel')" />
+        </div><div class="space-y-3 rounded-lg bg-background p-4">
+          <div class="text-sm font-medium text-foreground">
             {{ t('tool.modals.videoTools.remapStrategy') }}
-          </div>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div class="flex flex-col gap-1 sm:col-span-8">
-              <span class="text-label-medium text-on-surface-variant">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('tool.modals.videoTools.tabEpisodes') }}
-              </span>
-              <MdSelect
-                :model-value="remapMode"
-                :options="remapModeOptions"
-                size="sm"
-                @update:model-value="(v) => (remapMode = v as 'sequential' | 'absolute_offset')"
-              />
+              </span><SimpleSelect size="sm" :model-value="remapMode" :options="remapModeOptions" @update:model-value="(v) => (remapMode = v as 'sequential' | 'absolute_offset')" />
+            </div><div v-if="remapMode === 'sequential'" class="sm:col-span-4">
+              <FormField size="sm" v-model="startEpisodeStr" type="number" min="1" :label="t('tool.modals.videoTools.startEpisode')" />
+            </div><div v-else class="sm:col-span-4">
+              <FormField size="sm" v-model="episodeOffsetStr" type="number" :label="t('tool.modals.videoTools.episodeOffset')" />
             </div>
-            <div v-if="remapMode === 'sequential'" class="sm:col-span-4">
-              <MdTextField
-                v-model="startEpisodeStr"
-                size="sm"
-                type="number"
-                min="1"
-                :label="t('tool.modals.videoTools.startEpisode')"
-              />
-            </div>
-            <div v-else class="sm:col-span-4">
-              <MdTextField
-                v-model="episodeOffsetStr"
-                size="sm"
-                type="number"
-                :label="t('tool.modals.videoTools.episodeOffset')"
-              />
-            </div>
-          </div>
-          <AppCheckbox v-model="writeSeasonNfo" :label="t('tool.modals.videoTools.writeSeasonNfo')" />
+          </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="writeSeasonNfo" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.videoTools.writeSeasonNfo') }}</span></span></label>
+        </div><div class="flex justify-end">
+          <Button :loading="busy" :disabled="sortedEntries.length === 0" @click="handleBatchRemap">{{ t('tool.modals.videoTools.applyRemapBtn', { count: sortedEntries.length }) }}</Button>
         </div>
-
-        <div class="flex justify-end">
-          <MdButton
-            variant="filled"
-            :loading="busy"
-            :disabled="sortedEntries.length === 0"
-            @click="handleBatchRemap"
-          >
-            {{ t('tool.modals.videoTools.applyRemapBtn', { count: sortedEntries.length }) }}
-          </MdButton>
-        </div>
-      </div>
-
-      <div
+      </div><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-      <div
+      </div><div
         v-if="successMsg"
-        class="text-body-small flex items-center gap-1.5 rounded-corner-lg bg-success-container px-3.5 py-2.5 text-on-success-container"
+        class="text-xs flex items-center gap-1.5 rounded-lg bg-success/15 px-3.5 py-2.5 text-success"
       >
-        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ successMsg }}</span>
+        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ successMsg }}</span>
       </div>
-    </div>
-
-    <template #footer>
-      <div class="ml-auto">
-        <MdButton variant="text" @click="emit('close')">
-          {{ t('tool.common.close') }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+    </div><DialogFooter><div class="ml-auto">
+        <Button variant="ghost" @click="emit('close')">{{ t('tool.common.close') }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

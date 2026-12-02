@@ -19,8 +19,7 @@ const workspaceStore = useToolWorkspaceStore()
 const scrapeStore = useToolScrapeStore()
 </script>
 
-<template>
-  <BatchMetadataModal
+<template><BatchMetadataModal
     v-if="workspaceStore.batchMetadataModalOpen && workspaceStore.effectiveModalRootId"
     :open="workspaceStore.batchMetadataModalOpen"
     :root-id="workspaceStore.effectiveModalRootId"
@@ -32,18 +31,14 @@ const scrapeStore = useToolScrapeStore()
       workspaceStore.batchMetadataModalOpen = false;
       workspaceStore.openHistoryModal('metadata')
     "
-  />
-
-  <MetadataHistoryModal
+  /><MetadataHistoryModal
     v-if="workspaceStore.historyModalOpen"
     :open="workspaceStore.historyModalOpen"
     :root-id="workspaceStore.effectiveHistoryRootId"
     :initial-tab="workspaceStore.historyInitialTab"
     @close="workspaceStore.historyModalOpen = false"
     @restored="workspaceStore.handleHistoryRestored"
-  />
-
-  <BatchRenameModal
+  /><BatchRenameModal
     v-if="
       workspaceStore.renameModalOpen &&
       workspaceStore.settings &&
@@ -60,35 +55,27 @@ const scrapeStore = useToolScrapeStore()
       workspaceStore.closeRenameModal();
       workspaceStore.openHistoryModal('rename')
     "
-  />
-
-  <BookContentEditorModal
+  /><BookContentEditorModal
     v-if="workspaceStore.bookEditorOpen"
     :open="workspaceStore.bookEditorOpen"
     :entry="workspaceStore.bookEditorEntry"
     @close="workspaceStore.bookEditorOpen = false"
     @saved="scrapeStore.handleBookContentSaved"
     @converted="(detail, deleted) => workspaceStore.handleTxtConvertedToEpub(detail, deleted)"
-  />
-
-  <BookNormalizeEpubModal
+  /><BookNormalizeEpubModal
     v-if="workspaceStore.bookNormalizeOpen && workspaceStore.effectiveBookNormalizeRootId"
     :open="workspaceStore.bookNormalizeOpen"
     :root-id="workspaceStore.effectiveBookNormalizeRootId"
     :entries="workspaceStore.bookNormalizeEntries"
     @close="workspaceStore.bookNormalizeOpen = false"
     @completed="workspaceStore.handleBookNormalizeCompleted"
-  />
-
-  <ComicPageManagerModal
+  /><ComicPageManagerModal
     v-if="workspaceStore.comicPageManagerOpen"
     :open="workspaceStore.comicPageManagerOpen"
     :entry="workspaceStore.comicPageManagerEntry"
     @close="workspaceStore.comicPageManagerOpen = false"
     @saved="(detail) => scrapeStore.handleDetailUpdated(detail, true)"
-  />
-
-  <ComicSeriesToolsModal
+  /><ComicSeriesToolsModal
     v-if="workspaceStore.comicSeriesToolsOpen"
     :open="workspaceStore.comicSeriesToolsOpen"
     :root-id="workspaceStore.effectiveComicRootId"
@@ -101,9 +88,7 @@ const scrapeStore = useToolScrapeStore()
     @close="workspaceStore.closeComicSeriesToolsModal()"
     @updated="(detail) => scrapeStore.handleDetailUpdated(detail, true)"
     @completed="workspaceStore.reloadCurrentScope()"
-  />
-
-  <MusicToolboxModal
+  /><MusicToolboxModal
     v-if="workspaceStore.musicToolsOpen"
     :open="workspaceStore.musicToolsOpen"
     :root-id="workspaceStore.effectiveMusicRootId"
@@ -111,9 +96,7 @@ const scrapeStore = useToolScrapeStore()
     @close="workspaceStore.musicToolsOpen = false"
     @updated="(detail) => scrapeStore.handleDetailUpdated(detail, true)"
     @completed="workspaceStore.reloadCurrentScope()"
-  />
-
-  <VideoToolboxModal
+  /><VideoToolboxModal
     v-if="workspaceStore.videoToolsOpen"
     :open="workspaceStore.videoToolsOpen"
     :root-id="workspaceStore.effectiveVideoRootId"
@@ -121,9 +104,7 @@ const scrapeStore = useToolScrapeStore()
     @close="workspaceStore.videoToolsOpen = false"
     @updated="(detail) => scrapeStore.handleDetailUpdated(detail, true)"
     @completed="workspaceStore.reloadCurrentScope()"
-  />
-
-  <AutoScrapeOptionsModal
+  /><AutoScrapeOptionsModal
     v-if="workspaceStore.autoScrapeModalOpen"
     :open="workspaceStore.autoScrapeModalOpen"
     :domain="workspaceStore.activeDomain"
@@ -135,9 +116,7 @@ const scrapeStore = useToolScrapeStore()
       workspaceStore.autoScrapeModalOpen = false;
       workspaceStore.openSettingsTab('scrapers')
     "
-  />
-
-  <DryRunScrapeModal
+  /><DryRunScrapeModal
     v-if="workspaceStore.dryRunModalOpen"
     :open="workspaceStore.dryRunModalOpen"
     :root-id="workspaceStore.effectiveDryRunRootId"
@@ -146,5 +125,4 @@ const scrapeStore = useToolScrapeStore()
     @close="workspaceStore.closeDryRunModal()"
     @confirm="(entries, options) => scrapeStore.enqueueScrapeFiles(entries, undefined, options)"
     @manual-scrape="scrapeStore.handleDryRunManualScrape"
-  />
-</template>
+  /></template>

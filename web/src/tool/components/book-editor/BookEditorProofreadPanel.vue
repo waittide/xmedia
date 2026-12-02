@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  FormField,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuSparkles, LuX } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import type { BookTextTransformOptions } from '../../types'
 
 const CUSTOM_RULES_STORAGE_KEY = 'xmedia.book.customStripPatterns.v1'
@@ -64,91 +65,28 @@ function handleRunClean(): void {
 }
 </script>
 
-<template>
-  <div
-    class="space-y-2.5 bg-surface-container px-4 py-3"
+<template><div
+    class="space-y-2.5 bg-muted px-4 py-3"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-1.5">
-        <MdSegmentedButton
-          :model-value="transformScope"
-          :options="scopeOptions"
-          size="sm"
-          @update:model-value="emit('update:transformScope', $event)"
-        />
-
-        <MdButton
-          variant="outlined"
-          :disabled="transforming"
-          @click="emit('runTransform', { zh_direction: 't2s' }, t('tool.bookEditor.proofread.t2sBtn'))"
-        >
-          {{ t('tool.bookEditor.proofread.t2sBtn') }}
-        </MdButton>
-        <MdButton
-          variant="outlined"
-          :disabled="transforming"
-          @click="emit('runTransform', { zh_direction: 's2t' }, t('tool.bookEditor.proofread.s2tBtn'))"
-        >
-          {{ t('tool.bookEditor.proofread.s2tBtn') }}
-        </MdButton>
-        <MdButton
-          variant="outlined"
-          :disabled="transforming"
-          @click="emit('runTransform', { vertical_to_horizontal: true, convert_quotes_to_horizontal: true }, t('tool.bookEditor.proofread.v2hBtn'))"
-        >
-          {{ t('tool.bookEditor.proofread.v2hBtn') }}
-        </MdButton>
-      </div>
-
-      <MdIconButton
-        size="sm"
-        :aria-label="t('tool.actions.close')"
-        @click="emit('close')"
-      >
-        <LuX class="h-4 w-4" />
-      </MdIconButton>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-corner-md bg-surface-container-low px-3 py-2">
+        <SegmentedControl size="sm" :model-value="transformScope" :options="scopeOptions" @update:model-value="emit('update:transformScope', $event)" /><Button variant="outline" :disabled="transforming" @click="emit('runTransform', { zh_direction: 't2s' }, t('tool.bookEditor.proofread.t2sBtn'))">{{ t('tool.bookEditor.proofread.t2sBtn') }}</Button><Button variant="outline" :disabled="transforming" @click="emit('runTransform', { zh_direction: 's2t' }, t('tool.bookEditor.proofread.s2tBtn'))">{{ t('tool.bookEditor.proofread.s2tBtn') }}</Button><Button variant="outline" :disabled="transforming" @click="emit('runTransform', { vertical_to_horizontal: true, convert_quotes_to_horizontal: true }, t('tool.bookEditor.proofread.v2hBtn'))">{{ t('tool.bookEditor.proofread.v2hBtn') }}</Button>
+      </div><Button variant="ghost" size="icon-sm" :aria-label="t('tool.actions.close')" @click="emit('close')"><LuX class="h-4 w-4" /></Button>
+    </div><div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
       <div class="flex flex-wrap items-center gap-3">
-        <AppCheckbox v-model="cleanWebnovelAds" :label="t('tool.bookEditor.proofread.cleanAds')" />
-        <AppCheckbox v-model="normalizePunctuation" :label="t('tool.bookEditor.proofread.normalizePunct')" />
-        <AppCheckbox v-model="convertCornerQuotes" :label="t('tool.bookEditor.proofread.cornerQuotes')" />
-        <MdButton
-          variant="text"
-          @click="customStripRulesOpen = !customStripRulesOpen"
-        >
-          {{
+        <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="cleanWebnovelAds" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.bookEditor.proofread.cleanAds') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="normalizePunctuation" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.bookEditor.proofread.normalizePunct') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="convertCornerQuotes" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.bookEditor.proofread.cornerQuotes') }}</span></span></label><Button variant="ghost" @click="customStripRulesOpen = !customStripRulesOpen">{{
             customStripRulesOpen
               ? t('tool.bookEditor.proofread.hideCustomRegex')
               : t('tool.bookEditor.proofread.showCustomRegex')
-          }}
-        </MdButton>
-      </div>
-
-      <MdButton
-        variant="filled"
-        :disabled="transforming"
-        @click="handleRunClean"
-      >
-        <LuSparkles class="h-3.5 w-3.5" />
-        <span>
+          }}</Button>
+      </div><Button :disabled="transforming" @click="handleRunClean"><LuSparkles class="h-3.5 w-3.5" /><span>
           {{
             transforming
               ? t('tool.bookEditor.proofread.processing')
               : t('tool.bookEditor.proofread.runClean')
           }}
-        </span>
-      </MdButton>
+        </span></Button>
+    </div><div v-if="customStripRulesOpen" class="pt-1">
+      <FormField v-model="customStripRulesText" multiline :rows="3" :label="t('tool.bookEditor.proofread.customRegexLabel')" />
     </div>
-
-    <div v-if="customStripRulesOpen" class="pt-1">
-      <MdTextField
-        v-model="customStripRulesText"
-        multiline
-        :rows="3"
-        :label="t('tool.bookEditor.proofread.customRegexLabel')"
-      />
-    </div>
-  </div>
-</template>
+  </div></template>

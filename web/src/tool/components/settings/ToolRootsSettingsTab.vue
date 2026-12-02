@@ -1,15 +1,14 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  FormField,
+  SimpleSelect,
+  Switch,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheckCircle2, LuFolderPlus, LuRotateCw, LuSave, LuTrash2 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdEmptyState from '@/components/ui/MdEmptyState.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdListItem from '@/components/ui/MdListItem.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdSwitch from '@/components/ui/MdSwitch.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { useDialogStore } from '@/stores/dialog'
 import type { MediaKind } from '@/types/api'
 import { toolApi } from '../../api'
@@ -234,217 +233,100 @@ async function handleTestWebhook(): Promise<void> {
 }
 </script>
 
-<template>
-  <section class="md-card-filled p-6">
-    <h2 class="text-title-small text-on-surface">
+<template><section class="rounded-lg border border-border bg-card p-6">
+    <h2 class="text-sm font-medium text-foreground">
       {{ t('tool.settings.roots.addTitle', { domain: domainLabel }) }}
-    </h2>
-
-    <form class="mt-4 space-y-4" @submit.prevent="handleAddRoot">
+    </h2><form class="mt-4 space-y-4" @submit.prevent="handleAddRoot">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-12">
         <div class="sm:col-span-4">
-          <MdTextField
-            v-model="newRootName"
-            :label="t('tool.settings.roots.aliasLabel')"
-            :placeholder="t('tool.settings.roots.aliasPlaceholder')"
-          />
+          <FormField v-model="newRootName" :label="t('tool.settings.roots.aliasLabel')" :placeholder="t('tool.settings.roots.aliasPlaceholder')" />
+        </div><div class="sm:col-span-8">
+          <FormField v-model="newRootPath" required :label="t('tool.settings.roots.absPathLabel')" :placeholder="t('tool.settings.roots.absPathPlaceholder', { domain: domainSubTab })" />
         </div>
-
-        <div class="sm:col-span-8">
-          <MdTextField
-            v-model="newRootPath"
-            required
-            :label="t('tool.settings.roots.absPathLabel')"
-            :placeholder="t('tool.settings.roots.absPathPlaceholder', { domain: domainSubTab })"
-          />
-        </div>
-      </div>
-
-      <div class="flex justify-end">
-        <MdButton
-          type="submit"
-          variant="filled"
-          :icon="LuFolderPlus"
-          :loading="addingRoot"
-          :disabled="!newRootPath.trim()"
-        >
-          {{ t('tool.settings.roots.addToDomain', { domain: domainLabel }) }}
-        </MdButton>
+      </div><div class="flex justify-end">
+        <Button type="submit" :loading="addingRoot" :disabled="!newRootPath.trim()"><component :is="LuFolderPlus" v-if="!(addingRoot)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.roots.addToDomain', { domain: domainLabel }) }}</Button>
       </div>
     </form>
-  </section>
-
-  <section class="md-card-filled space-y-3 p-6">
-    <h2 class="text-title-small text-on-surface">
+  </section><section class="rounded-lg border border-border bg-card space-y-3 p-6">
+    <h2 class="text-sm font-medium text-foreground">
       {{
         t('tool.settings.roots.registeredTitle', {
           domain: domainLabel,
           count: filteredRoots.length,
         })
       }}
-    </h2>
-
-    <MdEmptyState
+    </h2><MdEmptyState
       v-if="filteredRoots.length === 0"
       compact
       :icon="LuFolderPlus"
       :title="t('tool.settings.roots.emptyDomainRoots', { domain: domainLabel })"
-      class="rounded-corner-lg bg-surface"
-    />
-
-    <div
+      class="rounded-lg bg-background"
+    /><div
       v-else
-      class="divide-y divide-outline-variant/35 overflow-hidden rounded-corner-lg bg-surface"
+      class="divide-y divide-border/35 overflow-hidden rounded-lg bg-background"
     >
-      <MdListItem
-        v-for="r in filteredRoots"
-        :key="r.id"
-        :overline="r.read_only ? `${domainLabel} · ${t('tool.settings.roots.readOnlyBadge')}` : domainLabel"
-        :headline="r.name"
-        :supporting-text="r.path"
-      >
-        <template #trailing>
-          <MdButton
-            :variant="r.read_only ? 'tonal' : 'outlined'"
-            :title="t('tool.settings.roots.readOnlyHint')"
-            @click="handleToggleRootReadOnly(r.id, Boolean(r.read_only))"
-          >
-            {{
+      <div v-for="r in filteredRoots" :key="r.id" class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors"><div class="min-w-0 flex-1"><p class="truncate font-medium text-foreground">{{ r.name }}</p><p class="truncate text-xs text-muted-foreground">{{ r.path }}</p></div><div class="shrink-0"><Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(r.read_only ? 'tonal' : 'outlined')" :title="t('tool.settings.roots.readOnlyHint')" @click="handleToggleRootReadOnly(r.id, Boolean(r.read_only))">{{
               r.read_only
                 ? t('tool.settings.roots.unsetReadOnly')
                 : t('tool.settings.roots.setReadOnly')
-            }}
-          </MdButton>
-          <MdIconButton
-            :icon="LuTrash2"
-            :tooltip="t('tool.settings.roots.removeRootHint')"
-            :aria-label="t('tool.settings.roots.removeRootHint')"
-            @click="handleRemoveRoot(r.id)"
-          />
-        </template>
-      </MdListItem>
+            }}</Button><Button variant="ghost" size="icon" :title="t('tool.settings.roots.removeRootHint')" :aria-label="t('tool.settings.roots.removeRootHint')" @click="handleRemoveRoot(r.id)"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button></div></div>
     </div>
-  </section>
-
-  <!-- Inbox / Watch Folder Card -->
-  <section class="md-card-filled space-y-4 p-6">
+  </section><!-- Inbox / Watch Folder Card --><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div>
-      <h2 class="text-title-small text-on-surface">
+      <h2 class="text-sm font-medium text-foreground">
         {{ t('tool.settings.roots.inboxTitle') }}
-      </h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      </h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('tool.settings.roots.inboxDesc') }}
       </p>
-    </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <MdTextField
-        v-model="inboxPath"
-        :label="t('tool.settings.roots.inboxPathLabel')"
-        placeholder="/data/inbox"
-      />
-      <div class="flex flex-col gap-1">
-        <span class="text-label-medium text-on-surface-variant">
+    </div><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FormField v-model="inboxPath" :label="t('tool.settings.roots.inboxPathLabel')" placeholder="/data/inbox" /><div class="flex flex-col gap-1">
+        <span class="text-xs font-medium text-muted-foreground">
           {{ t('tool.settings.roots.inboxTargetLabel') }}
-        </span>
-        <MdSelect v-model="inboxTargetRootId" :options="inboxRootOptions" />
+        </span><SimpleSelect v-model="inboxTargetRootId" :options="inboxRootOptions" />
       </div>
-    </div>
-    <div class="flex flex-wrap items-center gap-5">
-      <AppCheckbox v-model="inboxUseHardlink" :label="t('tool.settings.roots.optHardlink')" />
-      <AppCheckbox v-model="inboxDeleteSource" :label="t('tool.settings.roots.optDeleteSource')" />
-      <AppCheckbox v-model="inboxAutoScrape" :label="t('tool.settings.roots.optAutoScrape')" />
-      <AppCheckbox v-model="inboxOrganize" :label="t('tool.settings.roots.optOrganize')" />
-    </div>
-    <div
+    </div><div class="flex flex-wrap items-center gap-5">
+      <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="inboxUseHardlink" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.optHardlink') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="inboxDeleteSource" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.optDeleteSource') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="inboxAutoScrape" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.optAutoScrape') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="inboxOrganize" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.optOrganize') }}</span></span></label>
+    </div><div
       v-if="inboxNotice"
-      class="text-body-small rounded-corner-lg bg-success-container px-3.5 py-2 text-on-success-container"
+      class="text-xs rounded-lg bg-success/15 px-3.5 py-2 text-success"
     >
       {{ inboxNotice }}
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <MdButton variant="filled" :icon="LuSave" :loading="saving" @click="handleSaveInbox">
-        {{ t('tool.settings.roots.saveInbox') }}
-      </MdButton>
-      <MdButton
-        variant="outlined"
-        :icon="LuRotateCw"
-        :loading="scanningInbox"
-        :disabled="!inboxPath.trim() || !inboxTargetRootId"
-        @click="handleScanInbox"
-      >
-        {{
+    </div><div class="flex flex-wrap items-center gap-2">
+      <Button :loading="saving" @click="handleSaveInbox"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.roots.saveInbox') }}</Button><Button variant="outline" :loading="scanningInbox" :disabled="!inboxPath.trim() || !inboxTargetRootId" @click="handleScanInbox"><component :is="LuRotateCw" v-if="!(scanningInbox)" class="size-4 shrink-0" aria-hidden="true" />{{
           scanningInbox
             ? t('tool.settings.roots.scanningInbox')
             : t('tool.settings.roots.scanInboxNow')
-        }}
-      </MdButton>
+        }}</Button>
     </div>
-  </section>
-
-  <!-- xmedia Main Server Webhook Card -->
-  <section class="md-card-filled space-y-4 p-6">
+  </section><!-- xmedia Main Server Webhook Card --><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div class="flex items-center justify-between gap-3">
       <div>
-        <h2 class="text-title-small text-on-surface">
+        <h2 class="text-sm font-medium text-foreground">
           {{ t('tool.settings.roots.webhookTitle') }}
-        </h2>
-        <p class="text-body-small mt-1 text-on-surface-variant">
+        </h2><p class="text-xs mt-1 text-muted-foreground">
           {{ t('tool.settings.roots.webhookDesc') }}
         </p>
-      </div>
-      <MdSwitch v-model="webhookEnabled" :label="t('tool.settings.roots.enableWebhook')" />
-    </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <MdTextField
-        v-model="webhookBaseUrl"
-        :label="t('tool.settings.roots.webhookUrlLabel')"
-        placeholder="http://127.0.0.1:8080"
-      />
-      <MdTextField
-        v-model="webhookApiKey"
-        type="password"
-        :label="
+      </div><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="webhookEnabled" /><span>{{ t('tool.settings.roots.enableWebhook') }}</span></label>
+    </div><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FormField v-model="webhookBaseUrl" :label="t('tool.settings.roots.webhookUrlLabel')" placeholder="http://127.0.0.1:8080" /><FormField v-model="webhookApiKey" type="password" :label="
           props.settings?.xmedia_webhook_api_key_masked
             ? t('tool.settings.roots.webhookKeySavedLabel', {
                 masked: props.settings.xmedia_webhook_api_key_masked,
               })
             : t('tool.settings.roots.webhookKeyLabel')
-        "
-        :placeholder="t('tool.settings.roots.webhookKeyPlaceholder')"
-      />
-    </div>
-    <div class="flex flex-wrap items-center gap-5">
-      <AppCheckbox v-model="webhookNotifyRename" :label="t('tool.settings.roots.notifyRename')" />
-      <AppCheckbox v-model="webhookNotifyScrape" :label="t('tool.settings.roots.notifyScrape')" />
-      <AppCheckbox v-model="webhookNotifyInbox" :label="t('tool.settings.roots.notifyInbox')" />
-    </div>
-    <div
+        " :placeholder="t('tool.settings.roots.webhookKeyPlaceholder')" />
+    </div><div class="flex flex-wrap items-center gap-5">
+      <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="webhookNotifyRename" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.notifyRename') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="webhookNotifyScrape" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.notifyScrape') }}</span></span></label><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="webhookNotifyInbox" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.settings.roots.notifyInbox') }}</span></span></label>
+    </div><div
       v-if="webhookNotice"
-      class="text-body-small rounded-corner-lg bg-success-container px-3.5 py-2 text-on-success-container"
+      class="text-xs rounded-lg bg-success/15 px-3.5 py-2 text-success"
     >
       {{ webhookNotice }}
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <MdButton
-        variant="filled"
-        :icon="LuSave"
-        :loading="saving"
-        @click="handleSaveWebhook"
-      >
-        {{ t('tool.settings.roots.saveWebhook') }}
-      </MdButton>
-      <MdButton
-        variant="outlined"
-        :icon="LuCheckCircle2"
-        :loading="testingWebhook"
-        @click="handleTestWebhook"
-      >
-        {{
+    </div><div class="flex flex-wrap items-center gap-2">
+      <Button :loading="saving" @click="handleSaveWebhook"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.roots.saveWebhook') }}</Button><Button variant="outline" :loading="testingWebhook" @click="handleTestWebhook"><component :is="LuCheckCircle2" v-if="!(testingWebhook)" class="size-4 shrink-0" aria-hidden="true" />{{
           testingWebhook
             ? t('tool.settings.roots.testingWebhook')
             : t('tool.settings.roots.testWebhook')
-        }}
-      </MdButton>
+        }}</Button>
     </div>
-  </section>
-</template>
+  </section></template>

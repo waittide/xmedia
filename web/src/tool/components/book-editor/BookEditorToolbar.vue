@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  Button,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -24,8 +28,6 @@ import {
   LuUnderline,
   LuUndo2,
 } from 'vue-icons-plus/lu'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
 import type { SurfaceMode } from './useBookEditorChapters'
 
 defineProps<{
@@ -66,12 +68,10 @@ const surfaceModeOptions = computed(
 )
 </script>
 
-<template>
-  <div
-    class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-container px-3 py-2 select-none"
+<template><div
+    class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-muted px-3 py-2 select-none"
   >
-    <!-- Left Formatting Buttons (`@mousedown.prevent` keeps caret & selection intact) -->
-    <div class="flex flex-wrap items-center gap-0.5">
+    <!-- Left Formatting Buttons (`@mousedown.prevent` keeps caret & selection intact) --><div class="flex flex-wrap items-center gap-0.5">
       <template v-if="surfaceMode === 'wysiwyg'">
         <button
           type="button"
@@ -81,8 +81,7 @@ const surfaceModeOptions = computed(
           @mousedown.prevent="emit('execCmd', 'undo')"
         >
           <LuUndo2 class="h-4 w-4" />
-        </button>
-        <button
+        </button><button
           type="button"
           class="tb-btn"
           :title="t('tool.bookEditor.toolbar.redo')"
@@ -90,12 +89,8 @@ const surfaceModeOptions = computed(
           @mousedown.prevent="emit('execCmd', 'redo')"
         >
           <LuRedo2 class="h-4 w-4" />
-        </button>
-
-        <span class="mx-1 h-4 w-px bg-outline-variant/60" />
-      </template>
-
-      <button
+        </button><span class="mx-1 h-4 w-px bg-border/60" />
+      </template><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.paragraph')"
@@ -103,8 +98,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('formatBlock', 'P')"
       >
         <LuPilcrow class="h-4 w-4" />
-      </button>
-      <button
+      </button><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.h1')"
@@ -112,8 +106,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('formatBlock', 'H1')"
       >
         <LuHeading1 class="h-4 w-4" />
-      </button>
-      <button
+      </button><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.h2')"
@@ -121,8 +114,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('formatBlock', 'H2')"
       >
         <LuHeading2 class="h-4 w-4" />
-      </button>
-      <button
+      </button><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.h3')"
@@ -130,8 +122,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('formatBlock', 'H3')"
       >
         <LuHeading3 class="h-4 w-4" />
-      </button>
-      <button
+      </button><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.blockquote')"
@@ -139,11 +130,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('formatBlock', 'BLOCKQUOTE')"
       >
         <LuQuote class="h-4 w-4" />
-      </button>
-
-      <span class="mx-1 h-4 w-px bg-outline-variant/60" />
-
-      <template v-if="surfaceMode === 'wysiwyg'">
+      </button><span class="mx-1 h-4 w-px bg-border/60" /><template v-if="surfaceMode === 'wysiwyg'">
         <button
           type="button"
           class="tb-btn"
@@ -152,8 +139,7 @@ const surfaceModeOptions = computed(
           @mousedown.prevent="emit('execCmd', 'bold')"
         >
           <LuBold class="h-4 w-4" />
-        </button>
-        <button
+        </button><button
           type="button"
           class="tb-btn"
           :title="t('tool.bookEditor.toolbar.italic')"
@@ -161,8 +147,7 @@ const surfaceModeOptions = computed(
           @mousedown.prevent="emit('execCmd', 'italic')"
         >
           <LuItalic class="h-4 w-4" />
-        </button>
-        <button
+        </button><button
           type="button"
           class="tb-btn"
           :title="t('tool.bookEditor.toolbar.underline')"
@@ -170,8 +155,7 @@ const surfaceModeOptions = computed(
           @mousedown.prevent="emit('execCmd', 'underline')"
         >
           <LuUnderline class="h-4 w-4" />
-        </button>
-        <button
+        </button><button
           type="button"
           class="tb-btn"
           :title="t('tool.bookEditor.toolbar.clearFormat')"
@@ -180,9 +164,7 @@ const surfaceModeOptions = computed(
         >
           <LuEraser class="h-4 w-4" />
         </button>
-      </template>
-
-      <button
+      </template><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.inlineCode')"
@@ -190,8 +172,7 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('wrapInlineCode')"
       >
         <LuCode class="h-4 w-4" />
-      </button>
-      <button
+      </button><button
         type="button"
         class="tb-btn"
         :title="t('tool.bookEditor.toolbar.hr')"
@@ -199,107 +180,42 @@ const surfaceModeOptions = computed(
         @mousedown.prevent="emit('insertHr')"
       >
         <LuMinus class="h-4 w-4" />
-      </button>
-
-      <span class="mx-1 h-4 w-px bg-outline-variant/60" />
-
-      <button
+      </button><span class="mx-1 h-4 w-px bg-border/60" /><button
         type="button"
-        class="md-state inline-flex h-8 items-center gap-1.5 rounded-corner-sm px-2.5 text-label-medium font-medium text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface"
+        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
         :title="t('tool.bookEditor.toolbar.splitChapter')"
         @mousedown.prevent="emit('splitChapter')"
       >
-        <LuScissors class="h-3.5 w-3.5 text-primary" />
-        <span>{{ t('tool.bookEditor.toolbar.splitChapterBtn') }}</span>
-      </button>
-
-      <button
+        <LuScissors class="h-3.5 w-3.5 text-primary" /><span>{{ t('tool.bookEditor.toolbar.splitChapterBtn') }}</span>
+      </button><button
         type="button"
-        class="md-state inline-flex h-8 items-center gap-1.5 rounded-corner-sm px-2.5 text-label-medium font-medium text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface"
+        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
         :title="t('tool.bookEditor.toolbar.cleanTypography')"
         @click="emit('cleanTypography')"
       >
-        <LuSparkles class="h-3.5 w-3.5 text-primary" />
-        <span>{{ t('tool.bookEditor.toolbar.cleanTypographyBtn') }}</span>
-      </button>
-
-      <button
+        <LuSparkles class="h-3.5 w-3.5 text-primary" /><span>{{ t('tool.bookEditor.toolbar.cleanTypographyBtn') }}</span>
+      </button><button
         v-if="docFormat === 'epub'"
         type="button"
         :disabled="uploadingImage"
-        class="md-state inline-flex h-8 items-center gap-1.5 rounded-corner-sm px-2.5 text-label-medium font-medium text-on-surface-variant transition hover:bg-surface-container-high hover:text-on-surface disabled:opacity-50"
+        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
         :title="t('tool.bookEditor.toolbar.insertImage')"
         @mousedown.prevent="emit('uploadImage')"
       >
-        <LuImage class="h-3.5 w-3.5 text-primary" />
-        <span>{{ uploadingImage ? t('tool.workbench.local.uploading') : t('tool.bookEditor.toolbar.insertImageBtn') }}</span>
-      </button>
-
-      <MdChip
-        variant="filter"
-        :selected="proofreadPanelOpen"
-        :label="t('tool.bookEditor.toolbar.proofread')"
-        @click="emit('toggleProofread')"
-      >
-        <template #icon>
+        <LuImage class="h-3.5 w-3.5 text-primary" /><span>{{ uploadingImage ? t('tool.workbench.local.uploading') : t('tool.bookEditor.toolbar.insertImageBtn') }}</span>
+      </button><Button size="xs" :variant="(proofreadPanelOpen) ? 'default' : 'outline'" @click="emit('toggleProofread')" class="h-7 rounded-md text-xs"><template #icon>
           <LuLanguages class="h-3.5 w-3.5" />
-        </template>
-      </MdChip>
-
-      <MdChip
-        variant="filter"
-        :selected="cssPanelOpen"
-        :label="t('tool.bookEditor.toolbar.cssStyle')"
-        @click="emit('toggleCss')"
-      >
-        <template #icon>
+        </template></Button><Button size="xs" :variant="(cssPanelOpen) ? 'default' : 'outline'" @click="emit('toggleCss')" class="h-7 rounded-md text-xs"><template #icon>
           <LuPalette class="h-3.5 w-3.5" />
-        </template>
-      </MdChip>
-
-      <MdChip
-        variant="filter"
-        :selected="findBarOpen"
-        :label="t('tool.bookEditor.toolbar.findReplace')"
-        @click="emit('toggleFind')"
-      >
-        <template #icon>
+        </template></Button><Button size="xs" :variant="(findBarOpen) ? 'default' : 'outline'" @click="emit('toggleFind')" class="h-7 rounded-md text-xs"><template #icon>
           <LuSearch class="h-3.5 w-3.5" />
-        </template>
-      </MdChip>
+        </template></Button>
+    </div><!-- Right Mode Switcher + Live Preview Split Toggle --><div class="flex items-center gap-1.5">
+      <Button size="xs" :variant="(indentParagraphs) ? 'default' : 'outline'" v-if="surfaceMode === 'wysiwyg'" @click="emit('toggleIndent')" class="h-7 rounded-md text-xs"><span>{{ t('tool.bookEditor.toolbar.firstLineIndent') }}</span></Button><SegmentedControl size="sm" :model-value="surfaceMode" :options="surfaceModeOptions" @update:model-value="emit('switchSurfaceMode', $event)" /><Button size="xs" :variant="(showLivePreview) ? 'default' : 'outline'" @click="emit('toggleLivePreview')" class="h-7 rounded-md text-xs"><template #icon>
+          <LuEye v-if="showLivePreview" class="h-3.5 w-3.5" /><LuEyeOff v-else class="h-3.5 w-3.5" />
+        </template></Button>
     </div>
-
-    <!-- Right Mode Switcher + Live Preview Split Toggle -->
-    <div class="flex items-center gap-1.5">
-      <MdChip
-        v-if="surfaceMode === 'wysiwyg'"
-        variant="filter"
-        :selected="indentParagraphs"
-        :label="t('tool.bookEditor.toolbar.firstLineIndent')"
-        @click="emit('toggleIndent')"
-      />
-
-      <MdSegmentedButton
-        :model-value="surfaceMode"
-        :options="surfaceModeOptions"
-        size="sm"
-        @update:model-value="emit('switchSurfaceMode', $event)"
-      />
-
-      <MdChip
-        variant="filter"
-        :selected="showLivePreview"
-        :label="t('tool.bookEditor.toolbar.livePreview')"
-        @click="emit('toggleLivePreview')"
-      >
-        <template #icon>
-          <LuEye v-if="showLivePreview" class="h-3.5 w-3.5" />
-          <LuEyeOff v-else class="h-3.5 w-3.5" />
-        </template>
-      </MdChip>
-    </div>
-  </div>
-</template>
+  </div></template>
 
 <style scoped>
 .tb-btn {

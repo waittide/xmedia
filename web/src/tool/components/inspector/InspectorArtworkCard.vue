@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  Button,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -12,8 +16,6 @@ import {
   LuMusic,
   LuUpload,
 } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
 import { formatDuration } from '@/utils/format'
 import type { MediaFileDetail, MediaFileEntry } from '../../types'
 import InspectorQuickActionsMenu, {
@@ -58,14 +60,11 @@ const videoSlotOptions = computed(() => [
 ])
 </script>
 
-<template>
-  <div class="flex gap-3.5 rounded-corner-lg bg-surface p-3.5">
+<template><div class="flex gap-3.5 rounded-lg bg-background p-3.5">
     <div class="flex shrink-0 flex-col items-center gap-1.5">
       <div
-        class="relative overflow-hidden rounded-corner-md bg-surface-container-high"
-        :class="
-          detail.entry.media_kind === 'music' ? 'h-24 w-24 album-shadow' : 'h-32 w-24 book-shadow'
-        "
+        class="relative overflow-hidden rounded-md bg-muted"
+        :class="detail.entry.media_kind === 'music' ? 'h-24 w-24 album-shadow' : 'h-32 w-24 book-shadow'"
       >
         <img
           v-if="artworkSrc"
@@ -73,83 +72,60 @@ const videoSlotOptions = computed(() => [
           alt="artwork"
           referrerpolicy="no-referrer"
           class="h-full w-full object-cover"
-        />
-        <div
+        /><div
           v-else
-          class="flex h-full w-full flex-col items-center justify-center gap-1 text-on-surface-variant"
+          class="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground"
         >
           <LuBookOpen
             v-if="detail.entry.media_kind === 'book'"
             class="h-6 w-6 opacity-55"
             aria-hidden="true"
-          />
-          <LuLayers
+          /><LuLayers
             v-else-if="detail.entry.media_kind === 'comic'"
             class="h-6 w-6 opacity-55"
             aria-hidden="true"
-          />
-          <LuDisc3
+          /><LuDisc3
             v-else-if="detail.entry.media_kind === 'music'"
             class="h-6 w-6 opacity-55"
             aria-hidden="true"
-          />
-          <LuClapperboard v-else class="h-6 w-6 opacity-55" aria-hidden="true" />
-          <span class="text-label-small">{{ t('tool.inspector.noCover') }}</span>
-        </div>
-        <span
+          /><LuClapperboard v-else class="h-6 w-6 opacity-55" aria-hidden="true" /><span class="text-[11px] font-medium">{{ t('tool.inspector.noCover') }}</span>
+        </div><span
           v-if="hasPendingCover"
-          class="text-label-small absolute inset-x-0 bottom-0 bg-primary/90 py-0.5 text-center text-on-primary"
+          class="text-[11px] font-medium absolute inset-x-0 bottom-0 bg-primary/90 py-0.5 text-center text-primary-foreground"
         >
           {{ t('tool.inspector.pendingCover') }}
         </span>
-      </div>
-
-      <MdSegmentedButton
-        v-if="detail.metadata.kind === 'video'"
-        :model-value="videoArtworkSlot"
-        :options="videoSlotOptions"
-        size="sm"
-        @update:model-value="emit('update:videoArtworkSlot', $event)"
-      />
-    </div>
-
-    <div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
+      </div><SegmentedControl size="sm" v-if="detail.metadata.kind === 'video'" :model-value="videoArtworkSlot" :options="videoSlotOptions" @update:model-value="emit('update:videoArtworkSlot', $event)" />
+    </div><div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
       <div>
         <div class="flex flex-wrap items-center gap-1.5">
           <span
-            class="text-label-small rounded-corner-full bg-primary-container px-2.5 py-0.5 font-mono uppercase text-on-primary-container"
+            class="text-[11px] font-medium rounded-full bg-primary px-2.5 py-0.5 font-mono uppercase text-primary-foreground"
           >
             {{ detail.entry.extension }}
-          </span>
-          <span
+          </span><span
             v-if="showDirtyBadge && isDirty"
-            class="text-label-small rounded-corner-full bg-warning-container px-2 py-0.5 text-on-warning-container"
+            class="text-[11px] font-medium rounded-full bg-warning/15 px-2 py-0.5 text-warning"
           >
             {{ t('tool.inspector.unsaved') }}
-          </span>
-
-          <template v-if="detail.metadata.kind === 'music'">
+          </span><template v-if="detail.metadata.kind === 'music'">
             <span
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{ formatDuration(detail.metadata.data.duration_secs, '—') }}
-            </span>
-            <span
+            </span><span
               v-if="detail.metadata.data.bit_rate_kbps"
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
             >
               {{ detail.metadata.data.bit_rate_kbps }} kbps
             </span>
-          </template>
-
-          <template v-else-if="detail.metadata.kind === 'comic'">
+          </template><template v-else-if="detail.metadata.kind === 'comic'">
             <span
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{ t('tool.inspector.pagesCount', { count: detail.metadata.data.page_count }) }}
-            </span>
-            <span
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
+            </span><span
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{
                 detail.metadata.data.has_comic_info_xml
@@ -157,26 +133,21 @@ const videoSlotOptions = computed(() => [
                   : t('tool.inspector.noComicInfo')
               }}
             </span>
-          </template>
-
-          <template v-else-if="detail.metadata.kind === 'video'">
+          </template><template v-else-if="detail.metadata.kind === 'video'">
             <span
               v-if="detail.metadata.data.width && detail.metadata.data.height"
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
             >
               {{ detail.metadata.data.width }}×{{ detail.metadata.data.height }}
-            </span>
-            <span
+            </span><span
               v-if="detail.metadata.data.video_codec"
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 font-mono uppercase text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono uppercase text-muted-foreground"
             >
               {{ detail.metadata.data.video_codec }}
             </span>
-          </template>
-
-          <template v-else-if="detail.metadata.kind === 'book'">
+          </template><template v-else-if="detail.metadata.kind === 'book'">
             <span
-              class="text-label-small rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
+              class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
             >
               {{
                 detail.metadata.data.format === 'epub'
@@ -187,11 +158,9 @@ const videoSlotOptions = computed(() => [
               }}
             </span>
           </template>
-        </div>
-
-        <div
+        </div><div
           v-if="detail.metadata.kind === 'video'"
-          class="text-body-small mt-2 space-y-0.5 text-on-surface-variant"
+          class="text-xs mt-2 space-y-0.5 text-muted-foreground"
         >
           <div v-if="detail.metadata.data.audio_streams.length > 0" class="truncate">
             {{
@@ -201,8 +170,7 @@ const videoSlotOptions = computed(() => [
                   .join(' · '),
               })
             }}
-          </div>
-          <div
+          </div><div
             v-if="
               detail.metadata.data.subtitle_streams.length > 0 ||
               detail.metadata.data.sidecar_subtitles.length > 0
@@ -217,59 +185,15 @@ const videoSlotOptions = computed(() => [
             }}
           </div>
         </div>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <MdButton
-          v-if="
+      </div><div class="flex items-center gap-2">
+        <Button variant="secondary" v-if="
             detail.entry.media_kind === 'book' &&
             (detail.entry.extension === 'txt' || detail.entry.extension === 'epub')
-          "
-          variant="tonal"
-          :icon="LuFileText"
-          @click="emit('openContentEditor', detail.entry)"
-        >
-          {{
+          " @click="emit('openContentEditor', detail.entry)"><component :is="LuFileText" class="size-4 shrink-0" aria-hidden="true" />{{
             detail.entry.extension === 'txt'
               ? t('tool.inspector.txtConvertEpub')
               : t('tool.inspector.editContent')
-          }}
-        </MdButton>
-        <MdButton
-          v-else-if="detail.entry.media_kind === 'comic'"
-          variant="tonal"
-          :icon="LuImage"
-          @click="emit('openComicPages', detail.entry)"
-        >
-          {{ t('tool.inspector.comicPages') }}
-        </MdButton>
-        <MdButton
-          v-else-if="detail.entry.media_kind === 'music'"
-          variant="tonal"
-          :icon="LuMusic"
-          @click="emit('openMusicTools', detail.entry)"
-        >
-          {{ t('tool.inspector.musicToolbox') }}
-        </MdButton>
-        <MdButton
-          v-else-if="detail.entry.media_kind === 'video'"
-          variant="tonal"
-          :icon="LuFilm"
-          @click="emit('openVideoTools', detail.entry)"
-        >
-          {{ t('tool.inspector.videoToolbox') }}
-        </MdButton>
-        <MdButton
-          v-else
-          variant="tonal"
-          :icon="LuUpload"
-          :loading="uploadingArtwork"
-          @click="emit('uploadArtwork', 'cover')"
-        >
-          {{ t('tool.actions.uploadCoverBtn') }}
-        </MdButton>
-
-        <InspectorQuickActionsMenu
+          }}</Button><Button variant="secondary" v-else-if="detail.entry.media_kind === 'comic'" @click="emit('openComicPages', detail.entry)"><component :is="LuImage" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.inspector.comicPages') }}</Button><Button variant="secondary" v-else-if="detail.entry.media_kind === 'music'" @click="emit('openMusicTools', detail.entry)"><component :is="LuMusic" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.inspector.musicToolbox') }}</Button><Button variant="secondary" v-else-if="detail.entry.media_kind === 'video'" @click="emit('openVideoTools', detail.entry)"><component :is="LuFilm" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.inspector.videoToolbox') }}</Button><Button variant="secondary" v-else :loading="uploadingArtwork" @click="emit('uploadArtwork', 'cover')"><component :is="LuUpload" v-if="!(uploadingArtwork)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.actions.uploadCoverBtn') }}</Button><InspectorQuickActionsMenu
           :detail="detail"
           :uploading-artwork="uploadingArtwork"
           :polishing-book="polishingBook"
@@ -286,5 +210,4 @@ const videoSlotOptions = computed(() => [
         />
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

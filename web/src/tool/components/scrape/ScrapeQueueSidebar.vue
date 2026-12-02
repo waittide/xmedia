@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -13,10 +17,6 @@ import {
   LuList,
   LuLoader2,
 } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { buildArtworkUrl } from '../../api'
@@ -113,160 +113,85 @@ const filteredEntries = computed(() => {
 })
 </script>
 
-<template>
-  <Transition name="md-fade">
+<template><Transition name="md-fade">
     <div
       v-if="mobileMenuOpen"
-      class="fixed inset-0 z-30 bg-scrim/32 sm:hidden"
+      class="fixed inset-0 z-30 bg-black/32 sm:hidden"
       @click="emit('closeMobile')"
     />
-  </Transition>
-
-  <aside
+  </Transition><aside
     ref="asideRef"
     :role="mobileMenuOpen ? 'dialog' : undefined"
     :aria-modal="mobileMenuOpen ? 'true' : undefined"
     :aria-label="t('tool.workbench.queue.ariaLabel')"
-    class="fixed top-[calc(4rem+var(--safe-area-top))] bottom-0 left-0 z-40 flex shrink-0 flex-col bg-surface-container pb-[var(--safe-area-bottom)] transition-[width,transform] duration-200 ease-standard select-none sm:static sm:pb-0"
-    :class="[
-      mobileMenuOpen
-        ? 'w-72 translate-x-0 rounded-r-corner-lg bg-surface-container-low shadow-elevation-1 sm:rounded-none sm:bg-surface-container sm:shadow-none'
-        : '-translate-x-full sm:translate-x-0',
-      collapsed ? 'sm:w-20' : 'sm:w-64',
-    ]"
+    class="fixed top-[calc(4rem+var(--safe-area-top))] bottom-0 left-0 z-40 flex shrink-0 flex-col bg-muted pb-[var(--safe-area-bottom)] transition-[width,transform] duration-200 select-none sm:static sm:pb-0"
+    :class="[ mobileMenuOpen ? 'w-72 translate-x-0 rounded-r-corner-lg bg-card shadow-xs sm:rounded-none sm:bg-muted sm:shadow-none' : '-translate-x-full sm:translate-x-0', collapsed ? 'sm:w-20' : 'sm:w-64', ]"
   >
-    <!-- COMPACT RAIL MODE (80px) -->
-    <nav
+    <!-- COMPACT RAIL MODE (80px) --><nav
       v-if="isCompact"
       class="hidden flex-1 flex-col items-center gap-2.5 overflow-y-auto px-2 pt-3 pb-4 sm:flex"
     >
       <button
         type="button"
-        class="md-state group flex w-full cursor-pointer flex-col items-center gap-1 rounded-corner-lg py-1 text-label-medium"
+        class="group flex w-full cursor-pointer flex-col items-center gap-1 rounded-lg py-1 text-xs font-medium"
         :title="t('tool.workbench.view.backToMedia')"
         :aria-label="t('tool.workbench.view.backToMedia')"
         @click="emit('exit')"
       >
         <span
-          class="md-state flex h-8 w-14 items-center justify-center rounded-corner-full bg-surface-container-high text-on-surface"
+          class="flex h-8 w-14 items-center justify-center rounded-full bg-muted text-foreground"
         >
           <LuArrowLeft class="h-[18px] w-[18px]" aria-hidden="true" />
-        </span>
-        <span class="truncate text-on-surface-variant">{{ t('tool.workbench.queue.backShort') }}</span>
-      </button>
-
-      <button
+        </span><span class="truncate text-muted-foreground">{{ t('tool.workbench.queue.backShort') }}</span>
+      </button><button
         type="button"
-        class="md-state group flex w-full cursor-pointer flex-col items-center gap-1 rounded-corner-lg py-1 text-label-medium"
+        class="group flex w-full cursor-pointer flex-col items-center gap-1 rounded-lg py-1 text-xs font-medium"
         :title="t('tool.workbench.queue.expandQueue')"
         :aria-label="t('tool.workbench.queue.expandQueue')"
         @click="emit('toggleCollapse')"
       >
         <span
-          class="md-state flex h-8 w-14 items-center justify-center rounded-corner-full bg-secondary-container text-on-secondary-container"
+          class="flex h-8 w-14 items-center justify-center rounded-full bg-secondary text-secondary-foreground"
         >
           <LuList class="h-[18px] w-[18px]" aria-hidden="true" />
-        </span>
-        <span class="truncate text-on-surface">{{ t('tool.workbench.queue.queueShort') }}</span>
-      </button>
-
-      <div class="my-1 h-px w-8 bg-outline-variant/60" />
-
-      <MdIconButton
-        :disabled="!hasPrev"
-        :icon="LuArrowUp"
-        :tooltip="t('tool.workbench.queue.prevItem')"
-        :aria-label="t('tool.workbench.queue.prevItem')"
-        @click="emit('step', -1)"
-      />
-
-      <div class="text-label-small text-center font-mono text-on-surface-variant">
-        <div>{{ activeIndex >= 0 ? activeIndex + 1 : '—' }}</div>
-        <div class="opacity-65">/ {{ entries.length }}</div>
-      </div>
-
-      <MdIconButton
-        :disabled="!hasNext"
-        :icon="LuArrowDown"
-        :tooltip="t('tool.workbench.queue.nextItem')"
-        :aria-label="t('tool.workbench.queue.nextItem')"
-        @click="emit('step', 1)"
-      />
-
-      <div
+        </span><span class="truncate text-foreground">{{ t('tool.workbench.queue.queueShort') }}</span>
+      </button><div class="my-1 h-px w-8 bg-border/60" /><Button variant="ghost" size="icon" :title="t('tool.workbench.queue.prevItem')" :disabled="!hasPrev" :aria-label="t('tool.workbench.queue.prevItem')" @click="emit('step', -1)"><component :is="LuArrowUp" class="size-4" aria-hidden="true" /></Button><div class="text-[11px] font-medium text-center font-mono text-muted-foreground">
+        <div>{{ activeIndex >= 0 ? activeIndex + 1 : '—' }}</div><div class="opacity-65">/ {{ entries.length }}</div>
+      </div><Button variant="ghost" size="icon" :title="t('tool.workbench.queue.nextItem')" :disabled="!hasNext" :aria-label="t('tool.workbench.queue.nextItem')" @click="emit('step', 1)"><component :is="LuArrowDown" class="size-4" aria-hidden="true" /></Button><div
         v-if="counts.saved > 0"
-        class="text-label-small mt-auto rounded-corner-full bg-success-container px-2 py-0.5 font-mono text-on-success-container"
+        class="text-[11px] font-medium mt-auto rounded-full bg-success/15 px-2 py-0.5 font-mono text-success"
         :title="t('tool.workbench.queue.savedProgress', { saved: counts.saved, total: counts.all })"
       >
         ✓ {{ counts.saved }}
       </div>
-    </nav>
-
-    <!-- EXPANDED QUEUE LIST MODE -->
-    <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-2.5 pb-3">
-      <!-- Top Return & Progress Header -->
-      <div class="mb-2.5 flex items-center justify-between gap-2">
-        <MdButton variant="tonal" :icon="LuArrowLeft" @click="emit('exit')">
-          {{ t('tool.workbench.queue.backToList') }}
-        </MdButton>
-
-        <span
-          class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5 font-mono text-on-surface-variant"
+    </nav><!-- EXPANDED QUEUE LIST MODE --><div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-2.5 pb-3">
+      <!-- Top Return & Progress Header --><div class="mb-2.5 flex items-center justify-between gap-2">
+        <Button variant="secondary" @click="emit('exit')"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.workbench.queue.backToList') }}</Button><span
+          class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground"
           :title="t('tool.workbench.queue.savedProgress', { saved: counts.saved, total: counts.all })"
         >
           ✓ {{ counts.saved }} / {{ counts.all }}
         </span>
-      </div>
-
-      <!-- Queue Search Input -->
-      <div class="mb-2">
-        <MdTextField
-          v-model="query"
-          size="sm"
-          type="search"
-          clearable
-          :placeholder="t('tool.workbench.queue.filterPlaceholder')"
-          :aria-label="t('tool.workbench.queue.filterPlaceholder')"
-        />
-      </div>
-
-      <!-- Queue Filter Chips -->
-      <div class="mb-2 flex flex-wrap gap-1">
-        <MdChip
-          v-for="tab in filterTabs"
-          :key="tab.id"
-          variant="filter"
-          hide-check
-          :label="tab.label"
-          :selected="filter === tab.id"
-          @click="filter = tab.id"
-        />
-      </div>
-
-      <!-- Scrollable Queue Entries -->
-      <div class="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
+      </div><!-- Queue Search Input --><div class="mb-2">
+        <FormField size="sm" v-model="query" type="search" clearable :placeholder="t('tool.workbench.queue.filterPlaceholder')" :aria-label="t('tool.workbench.queue.filterPlaceholder')" />
+      </div><!-- Queue Filter Chips --><div class="mb-2 flex flex-wrap gap-1">
+        <Button size="xs" :variant="(filter === tab.id) ? 'default' : 'outline'" v-for="tab in filterTabs" :key="tab.id" @click="filter = tab.id" class="h-7 rounded-md text-xs"><span>{{ tab.label }}</span></Button>
+      </div><!-- Scrollable Queue Entries --><div class="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
         <div
           v-if="filteredEntries.length === 0"
-          class="text-body-small py-10 text-center text-on-surface-variant"
+          class="text-xs py-10 text-center text-muted-foreground"
         >
           {{ t('tool.workbench.queue.emptyFiltered') }}
-        </div>
-
-        <button
+        </div><button
           v-for="entry in filteredEntries"
           :key="entryCompositeKey(entry)"
           type="button"
-          class="md-state flex w-full cursor-pointer items-center gap-2.5 rounded-corner-lg px-2.5 py-2 text-left transition"
-          :class="
-            activeKey === entryCompositeKey(entry)
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'text-on-surface hover:bg-surface-container-high/70'
-          "
+          class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition"
+          :class="activeKey === entryCompositeKey(entry) ? 'bg-secondary text-secondary-foreground' : 'text-foreground hover:bg-muted/70'"
           @click="emit('selectEntry', entry)"
         >
-          <!-- Mini Thumbnail -->
-          <div
-            class="relative shrink-0 overflow-hidden rounded-corner-xs bg-surface-container-high"
+          <!-- Mini Thumbnail --><div
+            class="relative shrink-0 overflow-hidden rounded-sm bg-muted"
             :class="entry.media_kind === 'music' ? 'h-9 w-9' : 'h-11 w-8'"
           >
             <img
@@ -284,49 +209,34 @@ const filteredEntries = computed(() => {
               loading="lazy"
               referrerpolicy="no-referrer"
               class="h-full w-full object-cover"
-            />
-            <div
+            /><div
               v-else
-              class="flex h-full w-full items-center justify-center text-on-surface-variant/55"
+              class="flex h-full w-full items-center justify-center text-muted-foreground/55"
             >
-              <LuBookOpen v-if="entry.media_kind === 'book'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <LuLayers v-else-if="entry.media_kind === 'comic'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <LuDisc3 v-else-if="entry.media_kind === 'music'" class="h-3.5 w-3.5" aria-hidden="true" />
-              <LuClapperboard v-else class="h-3.5 w-3.5" aria-hidden="true" />
+              <LuBookOpen v-if="entry.media_kind === 'book'" class="h-3.5 w-3.5" aria-hidden="true" /><LuLayers v-else-if="entry.media_kind === 'comic'" class="h-3.5 w-3.5" aria-hidden="true" /><LuDisc3 v-else-if="entry.media_kind === 'music'" class="h-3.5 w-3.5" aria-hidden="true" /><LuClapperboard v-else class="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-          </div>
-
-          <!-- Title & Status -->
-          <div class="min-w-0 flex-1">
-            <div class="text-label-large truncate">
+          </div><!-- Title & Status --><div class="min-w-0 flex-1">
+            <div class="text-xs font-medium truncate">
               {{ entry.display_title || entry.file_name }}
-            </div>
-            <div class="text-label-small mt-0.5 flex items-center gap-1.5 opacity-75">
-              <span class="truncate font-mono">{{ entry.file_name }}</span>
-              <span
+            </div><div class="text-[11px] font-medium mt-0.5 flex items-center gap-1.5 opacity-75">
+              <span class="truncate font-mono">{{ entry.file_name }}</span><span
                 v-if="!savedKeys.has(entryCompositeKey(entry)) && entryTaskStatus(entry) === 'running'"
-                class="inline-flex shrink-0 items-center gap-0.5 rounded-corner-full bg-primary-container px-1.5 py-0.5 text-on-primary-container opacity-100"
+                class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-primary-foreground opacity-100"
               >
-                <LuLoader2 class="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-                <span>{{ t('tool.row.statusScraping') }}</span>
-              </span>
-              <span
+                <LuLoader2 class="h-2.5 w-2.5 animate-spin" aria-hidden="true" /><span>{{ t('tool.row.statusScraping') }}</span>
+              </span><span
                 v-else-if="!savedKeys.has(entryCompositeKey(entry)) && entryTaskStatus(entry) === 'unmatched'"
-                class="shrink-0 rounded-corner-full bg-warning-container px-1.5 py-0.5 text-on-warning-container opacity-100"
+                class="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-warning opacity-100"
               >
                 {{ t('tool.row.statusUnmatched') }}
-              </span>
-              <span
+              </span><span
                 v-else-if="!savedKeys.has(entryCompositeKey(entry)) && entryTaskStatus(entry) === 'failed'"
-                class="shrink-0 rounded-corner-full bg-error-container px-1.5 py-0.5 text-on-error-container opacity-100"
+                class="shrink-0 rounded-full bg-destructive/15 px-1.5 py-0.5 text-destructive opacity-100"
               >
                 {{ t('tool.row.statusFailed') }}
               </span>
             </div>
-          </div>
-
-          <!-- Session Saved / Missing Cover Indicator -->
-          <div class="shrink-0">
+          </div><!-- Session Saved / Missing Cover Indicator --><div class="shrink-0">
             <span
               v-if="savedKeys.has(entryCompositeKey(entry))"
               class="inline-flex items-center gap-0.5 text-success"
@@ -334,16 +244,14 @@ const filteredEntries = computed(() => {
               :aria-label="t('tool.workbench.queue.sessionSaved')"
             >
               <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
-            <span
+            </span><span
               v-else-if="!entry.completeness.has_cover"
-              class="text-label-small rounded-corner-full bg-warning-container px-1.5 py-0.5 text-on-warning-container"
+              class="text-[11px] font-medium rounded-full bg-warning/15 px-1.5 py-0.5 text-warning"
             >
               {{ t('tool.workbench.queue.badgeMissingCover') }}
-            </span>
-            <span
+            </span><span
               v-else-if="!isEntryComplete(entry)"
-              class="text-label-small rounded-corner-full bg-primary-container px-1.5 py-0.5 text-on-primary-container"
+              class="text-[11px] font-medium rounded-full bg-primary px-1.5 py-0.5 text-primary-foreground"
             >
               {{ t('tool.workbench.queue.badgeIncomplete') }}
             </span>
@@ -351,5 +259,4 @@ const filteredEntries = computed(() => {
         </button>
       </div>
     </div>
-  </aside>
-</template>
+  </aside></template>

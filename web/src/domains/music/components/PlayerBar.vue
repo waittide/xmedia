@@ -26,7 +26,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
-  MdBadge,
 } from '@/components/ui'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import { useDialogStore } from '@/stores/dialog'
@@ -377,13 +376,7 @@ onBeforeUnmount(() => {
         <div class="hidden sm:inline-flex">
           <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.lyricsOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.openLyrics')" :aria-label="t('player.openLyrics')" @click="playerStore.lyricsOpen = !playerStore.lyricsOpen" :class="(playerStore.lyricsOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuMic2" class="size-4" aria-hidden="true" /></Button>
         </div><div class="relative inline-flex">
-          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.queueOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.queueTitle')" :aria-label="t('player.queueTitle')" @click="playerStore.queueOpen = !playerStore.queueOpen" :class="(playerStore.queueOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><MdBadge
-            v-if="playerStore.queue.length > 0"
-            :value="playerStore.queue.length"
-            :max="999"
-            tone="primary"
-            class="pointer-events-none absolute -top-0.5 -right-0.5"
-          />
+          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.queueOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.queueTitle')" :aria-label="t('player.queueTitle')" @click="playerStore.queueOpen = !playerStore.queueOpen" :class="(playerStore.queueOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><span v-if="playerStore.queue.length > 0" class="pointer-events-none absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground">{{ playerStore.queue.length > 99 ? '99+' : playerStore.queue.length }}</span>
         </div><div class="hidden w-28 items-center gap-1 lg:flex">
           <Button variant="ghost" size="icon-sm" :title="playerStore.muted ? t('player.unmute') : t('player.mute')" :aria-label="playerStore.muted ? t('player.unmute') : t('player.mute')" @click="playerStore.toggleMute()"><component :is="playerStore.muted || playerStore.volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><div class="min-w-0 flex-1">
             <AppSlider

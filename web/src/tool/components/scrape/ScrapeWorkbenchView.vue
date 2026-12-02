@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import {
+  Button,
+  Skeleton,
+  TabBar,
+  type TabItem,
+} from '@/components/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuImage, LuPencil } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdEmptyState from '@/components/ui/MdEmptyState.vue'
-import MdSkeleton from '@/components/ui/MdSkeleton.vue'
-import MdTabs, { type MdTabItem } from '@/components/ui/MdTabs.vue'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { buildArtworkUrl, toolApi } from '../../api'
@@ -87,7 +89,7 @@ type WorkbenchDetailPane = 'local' | 'preview'
 const mobilePane = ref<WorkbenchMobilePane>('candidates')
 const detailPaneTab = ref<WorkbenchDetailPane>('local')
 
-const mobilePaneTabs = computed<MdTabItem<WorkbenchMobilePane>[]>(() => [
+const mobilePaneTabs = computed<TabItem<WorkbenchMobilePane>[]>(() => [
   {
     value: 'local',
     label: localEditMode.value
@@ -103,7 +105,7 @@ const mobilePaneTabs = computed<MdTabItem<WorkbenchMobilePane>[]>(() => [
   },
 ])
 
-const detailPaneTabs = computed<MdTabItem<WorkbenchDetailPane>[]>(() => [
+const detailPaneTabs = computed<TabItem<WorkbenchDetailPane>[]>(() => [
   {
     value: 'local',
     label: localEditMode.value
@@ -525,17 +527,14 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="relative flex h-full w-full flex-col overflow-hidden bg-surface">
+<template><div class="relative flex h-full w-full flex-col overflow-hidden bg-background">
     <input
       ref="coverInputRef"
       type="file"
       accept="image/jpeg,image/png,image/webp"
       class="hidden"
       @change="handleLocalArtworkPicked"
-    />
-
-    <WorkbenchTopBar
+    /><WorkbenchTopBar
       :detail="detail"
       :entries="entries"
       :saved-keys="savedKeys"
@@ -555,73 +554,41 @@ defineExpose({
       @select-entry="requestPickEntry"
       @update:queue-dropdown-open="queueDropdownOpen = $event"
       @update:auto-search-on-switch="autoSearchOnSwitch = $event"
-    />
-
-    <!-- Loading Skeleton when Switching Items -->
-    <div
+    /><!-- Loading Skeleton when Switching Items --><div
       v-if="loadingDetail && !detail"
       class="flex flex-1 flex-col gap-4 p-6"
       :aria-label="t('tool.workbench.view.loadingEntry')"
     >
       <div class="flex gap-4">
-        <MdSkeleton width="7rem" height="10rem" />
-        <div class="flex-1 space-y-3 py-1">
-          <MdSkeleton variant="text" :lines="3" />
-          <MdSkeleton width="9rem" height="2.5rem" />
+        <Skeleton :style="{ width: '7rem', height: '10rem' }" /><div class="flex-1 space-y-3 py-1">
+          <Skeleton :style="{ height: '3.75rem' }" /><Skeleton :style="{ width: '9rem', height: '2.5rem' }" />
         </div>
-      </div>
-      <MdSkeleton height="8rem" />
-      <MdSkeleton height="8rem" />
-    </div>
-
-    <!-- Empty Queue Fallback -->
-    <MdEmptyState
+      </div><Skeleton :style="{ height: '8rem' }" /><Skeleton :style="{ height: '8rem' }" />
+    </div><!-- Empty Queue Fallback --><MdEmptyState
       v-else-if="!detail"
       :icon="LuImage"
       :title="t('tool.workbench.view.emptyQueue')"
       class="flex-1"
     >
       <template #action>
-        <MdButton variant="tonal" @click="requestExit">
-          {{ t('tool.common.back') }}
-        </MdButton>
+        <Button variant="secondary" @click="requestExit">{{ t('tool.common.back') }}</Button>
       </template>
-    </MdEmptyState>
-
-    <!-- RESPONSIVE WORKBENCH:
+    </MdEmptyState><!-- RESPONSIVE WORKBENCH:
          - <840px (<md): 1-column MdTabs (Local / Candidates / Preview)
          - 840px–1599px (md..xl): 2-column spacious split (Candidates left + Tabbed Local/Preview right)
-         - >=1600px (xl+): 3-column full split (Local + Candidates + Preview) -->
-    <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div class="shrink-0 bg-surface-container-low md:hidden">
-        <MdTabs
-          v-model="mobilePane"
-          :tabs="mobilePaneTabs"
-          variant="primary"
-          :aria-label="t('tool.workbench.view.sectionsAria')"
-        />
-      </div>
-
-      <div
+         - >=1600px (xl+): 3-column full split (Local + Candidates + Preview) --><div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div class="shrink-0 bg-card md:hidden">
+        <TabBar v-model="mobilePane" :tabs="mobilePaneTabs" :aria-label="t('tool.workbench.view.sectionsAria')" />
+      </div><div
         class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_360px_minmax(0,1fr)]"
       >
-        <!-- PANE: Local Persisted Entry -->
-        <div
-          class="min-h-0 flex-col overflow-hidden bg-surface-container-low md:order-2 xl:order-1 xl:flex"
-          :class="[
-            mobilePane === 'local' ? 'flex' : 'hidden',
-            detailPaneTab === 'local' ? 'md:flex' : 'md:hidden',
-          ]"
+        <!-- PANE: Local Persisted Entry --><div
+          class="min-h-0 flex-col overflow-hidden bg-card md:order-2 xl:order-1 xl:flex"
+          :class="[ mobilePane === 'local' ? 'flex' : 'hidden', detailPaneTab === 'local' ? 'md:flex' : 'md:hidden', ]"
         >
-          <div class="hidden shrink-0 bg-surface-container-low md:block xl:hidden">
-            <MdTabs
-              v-model="detailPaneTab"
-              :tabs="detailPaneTabs"
-              variant="secondary"
-              :aria-label="t('tool.workbench.view.sectionsAria')"
-            />
-          </div>
-          <WorkbenchLocalPane
+          <div class="hidden shrink-0 bg-card md:block xl:hidden">
+            <TabBar v-model="detailPaneTab" :tabs="detailPaneTabs" :aria-label="t('tool.workbench.view.sectionsAria')" />
+          </div><WorkbenchLocalPane
             :detail="detail"
             :saved-keys="savedKeys"
             :local-edit-mode="localEditMode"
@@ -640,11 +607,8 @@ defineExpose({
             @polish-book="handlePolishLocalBook"
             @save-local="saveLocalEdit($event, false)"
           />
-        </div>
-
-        <!-- PANE: Scraper Sources & Candidate List -->
-        <div
-          class="min-h-0 flex-col bg-surface-container/60 md:order-1 md:flex xl:order-2"
+        </div><!-- PANE: Scraper Sources & Candidate List --><div
+          class="min-h-0 flex-col bg-muted/60 md:order-1 md:flex xl:order-2"
           :class="mobilePane === 'candidates' ? 'flex' : 'hidden'"
         >
           <div class="min-h-0 flex-1 overflow-hidden">
@@ -659,25 +623,13 @@ defineExpose({
               @settings-updated="workspaceStore.handleSettingsUpdated($event)"
             />
           </div>
-        </div>
-
-        <!-- PANE: Editable Pending Result & Save Area -->
-        <div
-          class="min-h-0 flex-col overflow-hidden bg-surface-container-low md:order-2 xl:order-3 xl:flex"
-          :class="[
-            mobilePane === 'preview' ? 'flex' : 'hidden',
-            detailPaneTab === 'preview' ? 'md:flex' : 'md:hidden',
-          ]"
+        </div><!-- PANE: Editable Pending Result & Save Area --><div
+          class="min-h-0 flex-col overflow-hidden bg-card md:order-2 xl:order-3 xl:flex"
+          :class="[ mobilePane === 'preview' ? 'flex' : 'hidden', detailPaneTab === 'preview' ? 'md:flex' : 'md:hidden', ]"
         >
-          <div class="hidden shrink-0 bg-surface-container-low md:block xl:hidden">
-            <MdTabs
-              v-model="detailPaneTab"
-              :tabs="detailPaneTabs"
-              variant="secondary"
-              :aria-label="t('tool.workbench.view.sectionsAria')"
-            />
-          </div>
-          <CandidateDetailPreviewPane
+          <div class="hidden shrink-0 bg-card md:block xl:hidden">
+            <TabBar v-model="detailPaneTab" :tabs="detailPaneTabs" :aria-label="t('tool.workbench.view.sectionsAria')" />
+          </div><CandidateDetailPreviewPane
             v-if="candidatePreview"
             ref="previewPaneRef"
             :media-kind="detail.entry.media_kind"
@@ -687,8 +639,7 @@ defineExpose({
             :saving="saving"
             @direct-apply="(m, mode, opts) => handleApplyAndSave(m, mode, false, opts)"
             @direct-apply-next="(m, mode, opts) => handleApplyAndSave(m, mode, true, opts)"
-          />
-          <MdEmptyState
+          /><MdEmptyState
             v-else
             :icon="LuImage"
             :title="t('tool.workbench.view.waitingCandidate')"
@@ -696,18 +647,10 @@ defineExpose({
             class="flex-1"
           >
             <template #action>
-              <MdButton
-                v-if="canSaveMetadata && !localEditMode"
-                variant="tonal"
-                :icon="LuPencil"
-                @click="enterLocalEditMode()"
-              >
-                {{ t('tool.workbench.view.editLocalDirectly') }}
-              </MdButton>
+              <Button variant="secondary" v-if="canSaveMetadata && !localEditMode" @click="enterLocalEditMode()"><component :is="LuPencil" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.workbench.view.editLocalDirectly') }}</Button>
             </template>
           </MdEmptyState>
         </div>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

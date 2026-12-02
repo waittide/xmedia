@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+  Switch,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -9,11 +21,6 @@ import {
   LuSettings,
   LuShieldAlert,
 } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdSwitch from '@/components/ui/MdSwitch.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { toolApi } from '../../api'
 import { ADULT_PROVIDER_IDS } from '../../providers'
 import type {
@@ -176,173 +183,78 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open && Boolean(provider)"
-    :title="
+<template><Dialog :open="open && Boolean(provider)" @update:open="(v: boolean) => { if (!v) { !saving && emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuSettings class="h-5 w-5 text-primary" aria-hidden="true" /><span>{{ 
       provider
         ? t('tool.settings.providerDialog.titleWithProvider', { name: provider.name })
         : t('tool.settings.providerDialog.titleFallback')
-    "
-    :subtitle="provider?.description"
-    max-width="max-w-lg"
-    @close="!saving && emit('close')"
-  >
-    <template #icon>
-      <LuSettings class="h-5 w-5 text-primary" aria-hidden="true" />
-    </template>
-
-    <div v-if="provider" class="space-y-4 py-1">
+     }}</span></DialogTitle><DialogDescription>{{ provider?.description }}</DialogDescription></div></DialogHeader><div v-if="provider" class="space-y-4 py-1">
       <div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-
-      <!-- Enable Switch + Website Link -->
-      <div
-        class="flex items-center justify-between gap-3 rounded-corner-lg bg-surface-container px-4 py-3"
+      </div><!-- Enable Switch + Website Link --><div
+        class="flex items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3"
       >
         <div class="min-w-0">
-          <div class="text-title-small text-on-surface">
+          <div class="text-sm font-medium text-foreground">
             {{ t('tool.settings.providerDialog.enableProvider') }}
-          </div>
-          <a
+          </div><a
             v-if="provider.website"
             :href="provider.website"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-body-small mt-0.5 inline-flex items-center gap-1 text-primary hover:underline"
+            class="text-xs mt-0.5 inline-flex items-center gap-1 text-primary hover:underline"
           >
-            <span class="truncate">{{ provider.website }}</span>
-            <LuExternalLink class="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span class="truncate">{{ provider.website }}</span><LuExternalLink class="h-3 w-3 shrink-0" aria-hidden="true" />
           </a>
-        </div>
-        <MdSwitch
-          v-model="enabled"
-          :aria-label="t('tool.settings.providerDialog.enableProvider')"
-        />
-      </div>
-
-      <!-- Adult / R18 Provider Advisory -->
-      <div
+        </div><Switch v-model="enabled" :aria-label="t('tool.settings.providerDialog.enableProvider')" />
+      </div><!-- Adult / R18 Provider Advisory --><div
         v-if="isAdultProvider"
-        class="text-body-small flex items-start gap-2.5 rounded-corner-lg bg-warning-container/75 px-3.5 py-3 text-on-warning-container"
+        class="text-xs flex items-start gap-2.5 rounded-lg bg-warning/15/75 px-3.5 py-3 text-warning"
       >
-        <LuShieldAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <p class="leading-relaxed">
+        <LuShieldAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><p class="leading-relaxed">
           {{ t('tool.settings.providerDialog.adultAdvisory') }}
         </p>
-      </div>
-
-      <!-- Provider-Specific Secret Credential -->
-      <div
+      </div><!-- Provider-Specific Secret Credential --><div
         v-if="secretSpec"
-        class="space-y-2.5 rounded-corner-lg bg-surface-container p-4"
+        class="space-y-2.5 rounded-lg bg-muted p-4"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-title-small flex items-center gap-1.5 text-on-surface">
-            <LuKey class="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{{ secretSpec.label }}</span>
-          </div>
-          <div v-if="secretSpec.hasSecret" class="flex items-center gap-2">
+          <div class="text-sm font-medium flex items-center gap-1.5 text-foreground">
+            <LuKey class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ secretSpec.label }}</span>
+          </div><div v-if="secretSpec.hasSecret" class="flex items-center gap-2">
             <span
-              class="text-label-small rounded-corner-full bg-success-container px-2.5 py-0.5 font-mono text-on-success-container"
+              class="text-[11px] font-medium rounded-full bg-success/15 px-2.5 py-0.5 font-mono text-success"
             >
               {{ t('tool.settings.providerDialog.configuredPrefix', { masked: secretSpec.masked ?? '' }) }}
-            </span>
-            <MdButton
-              variant="text"
-              tone="error"
-              :disabled="clearingSecret"
-              @click="handleClearSecret"
-            >
-              {{ t('tool.settings.providerDialog.clearSecret') }}
-            </MdButton>
+            </span><Button variant="ghost" :disabled="clearingSecret" @click="handleClearSecret" class="text-destructive hover:text-destructive hover:bg-destructive/10">{{ t('tool.settings.providerDialog.clearSecret') }}</Button>
           </div>
-        </div>
-        <MdTextField
-          v-model="secretInput"
-          type="password"
-          size="sm"
-          :aria-label="secretSpec.label"
-          :placeholder="secretSpec.placeholder"
-        />
-      </div>
-
-      <!-- Independent Network & Locale Overrides -->
-      <div class="space-y-3 rounded-corner-lg bg-surface-container p-4">
+        </div><FormField size="sm" v-model="secretInput" type="password" :aria-label="secretSpec.label" :placeholder="secretSpec.placeholder" />
+      </div><!-- Independent Network & Locale Overrides --><div class="space-y-3 rounded-lg bg-muted p-4">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <div class="text-title-small text-on-surface">
+            <div class="text-sm font-medium text-foreground">
               {{ t('tool.settings.providerDialog.overridesTitle') }}
-            </div>
-            <p class="text-body-small mt-0.5 text-on-surface-variant">
+            </div><p class="text-xs mt-0.5 text-muted-foreground">
               {{ t('tool.settings.providerDialog.overridesDesc') }}
             </p>
-          </div>
-          <MdButton
-            v-if="hasCustomOverrides"
-            variant="text"
-            :icon="LuRotateCcw"
-            @click="resetNetworkOverrides"
-          >
-            {{ t('tool.settings.providerDialog.resetInherit') }}
-          </MdButton>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          </div><Button variant="ghost" v-if="hasCustomOverrides" @click="resetNetworkOverrides"><component :is="LuRotateCcw" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.providerDialog.resetInherit') }}</Button>
+        </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="flex flex-col gap-1">
-            <span class="text-label-medium text-on-surface-variant">
+            <span class="text-xs font-medium text-muted-foreground">
               {{ t('tool.settings.providerDialog.overrideLocale') }}
-            </span>
-            <MdSelect v-model="locale" :options="localeOptions" size="sm" />
-          </div>
-
-          <MdTextField
-            v-model="timeoutSecs"
-            type="number"
-            size="sm"
-            min="5"
-            max="120"
-            :label="t('tool.settings.providerDialog.overrideTimeout')"
-            :placeholder="t('tool.settings.providerDialog.timeoutPlaceholder')"
-          />
-        </div>
-
-        <MdTextField
-          v-model="httpProxy"
-          size="sm"
-          :label="t('tool.settings.providerDialog.overrideProxy')"
-          :placeholder="
+            </span><SimpleSelect size="sm" v-model="locale" :options="localeOptions" />
+          </div><FormField size="sm" v-model="timeoutSecs" type="number" min="5" max="120" :label="t('tool.settings.providerDialog.overrideTimeout')" :placeholder="t('tool.settings.providerDialog.timeoutPlaceholder')" />
+        </div><FormField size="sm" v-model="httpProxy" :label="t('tool.settings.providerDialog.overrideProxy')" :placeholder="
             settings?.http_proxy
               ? t('tool.settings.providerDialog.inheritProxyPlaceholder', {
                   proxy: settings.http_proxy,
                 })
               : t('tool.settings.providerDialog.proxyPlaceholder')
-          "
-        />
-
-        <MdTextField
-          v-model="userAgent"
-          size="sm"
-          :label="t('tool.settings.providerDialog.overrideUa')"
-          :placeholder="t('tool.settings.providerDialog.uaPlaceholder')"
-        />
+          " /><FormField size="sm" v-model="userAgent" :label="t('tool.settings.providerDialog.overrideUa')" :placeholder="t('tool.settings.providerDialog.uaPlaceholder')" />
       </div>
-    </div>
-
-    <template #footer>
-      <div class="flex items-center justify-end gap-2">
-        <MdButton variant="text" :disabled="saving" @click="emit('close')">
-          {{ t('tool.common.cancel') }}
-        </MdButton>
-        <MdButton variant="filled" :icon="LuSave" :loading="saving" @click="handleSave">
-          {{ saving ? t('tool.common.saving') : t('tool.settings.providerDialog.saveProvider') }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+    </div><DialogFooter><div class="flex items-center justify-end gap-2">
+        <Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('tool.common.cancel') }}</Button><Button :loading="saving" @click="handleSave"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ saving ? t('tool.common.saving') : t('tool.settings.providerDialog.saveProvider') }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

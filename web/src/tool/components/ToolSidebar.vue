@@ -9,7 +9,7 @@ import {
   LuHome,
   LuLibrary,
 } from 'vue-icons-plus/lu'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
+import { Badge, Button, Separator } from '@/components/ui'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { useThemeStore } from '@/stores/theme'
@@ -52,7 +52,7 @@ useFocusTrap(asideRef, () => props.mobileMenuOpen)
   <Transition name="md-fade">
     <div
       v-if="mobileMenuOpen"
-      class="fixed inset-0 z-30 bg-scrim/32 sm:hidden"
+      class="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] sm:hidden"
       @click="emit('closeMobile')"
     />
   </Transition>
@@ -62,168 +62,145 @@ useFocusTrap(asideRef, () => props.mobileMenuOpen)
     :role="mobileMenuOpen ? 'dialog' : undefined"
     :aria-modal="mobileMenuOpen ? 'true' : undefined"
     :aria-label="t('tool.brand')"
-    class="fixed top-[calc(4rem+var(--safe-area-top))] bottom-0 left-0 z-40 flex shrink-0 flex-col bg-surface-container pb-[var(--safe-area-bottom)] transition-[width,transform] duration-200 ease-standard select-none sm:static sm:pb-0"
+    class="fixed top-[calc(3.5rem+var(--safe-area-top))] bottom-0 left-0 z-40 flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground pb-[var(--safe-area-bottom)] transition-[width,transform] duration-200 select-none sm:static sm:pb-0"
     :class="[
-      mobileMenuOpen
-        ? 'w-72 translate-x-0 rounded-r-corner-lg bg-surface-container-low shadow-elevation-1 sm:rounded-none sm:bg-surface-container sm:shadow-none'
-        : '-translate-x-full sm:translate-x-0',
-      collapsed
-        ? themeStore.showSidebarLabels
-          ? 'sm:w-20'
-          : 'sm:w-16'
-        : 'sm:w-64',
+      mobileMenuOpen ? 'w-72 translate-x-0 shadow-lg sm:shadow-none' : '-translate-x-full sm:translate-x-0',
+      collapsed ? (themeStore.showSidebarLabels ? 'sm:w-16' : 'sm:w-14') : 'sm:w-60',
     ]"
   >
-    <!-- Mobile 4-Domain Switcher Pills -->
-    <div class="grid grid-cols-2 gap-1.5 px-3 pt-3 pb-2 sm:hidden">
+    <!-- Mobile 4-Domain Switcher -->
+    <div class="grid grid-cols-2 gap-1.5 border-b border-sidebar-border p-3 sm:hidden">
       <button
         v-for="tab in domainTabs"
         :key="`mob-${tab.value}`"
         type="button"
-        class="md-state text-label-large flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-corner-full px-3 py-2"
+        class="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors"
         :class="
           activeDomain === tab.value
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'bg-surface-container-high text-on-surface-variant'
+            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
         "
         @click="emit('switchDomain', tab.value)"
       >
-        <component :is="tab.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <component :is="tab.icon" class="size-4 shrink-0" aria-hidden="true" />
         <span class="truncate">{{ tab.label }}</span>
       </button>
     </div>
 
-    <!-- COMPACT MODE: MD3 Navigation Rail -->
+    <!-- Compact Icon Sidebar -->
     <nav
       v-if="isCompact"
-      class="hidden flex-1 flex-col items-center gap-2 overflow-y-auto px-2 pt-2 pb-4 sm:flex"
+      class="hidden flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-3 sm:flex"
     >
       <button
         type="button"
         :aria-label="t('tool.nav.home')"
-        :title="!themeStore.showSidebarLabels ? t('tool.nav.home') : undefined"
-        class="group flex w-full cursor-pointer flex-col items-center gap-1 py-1 outline-none"
+        :title="t('tool.nav.home')"
+        class="flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        :class="
+          activeNav === 'home'
+            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
+        "
         @click="emit('navigatePrimary', 'home')"
       >
-        <span
-          class="md-state md-state-target flex items-center justify-center rounded-corner-full transition-colors duration-150 ease-standard group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
-          :class="[
-            themeStore.showSidebarLabels ? 'h-8 w-14' : 'h-10 w-10',
-            activeNav === 'home'
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'text-on-surface-variant group-hover:text-on-surface',
-          ]"
-        >
-          <LuHome class="h-5 w-5" aria-hidden="true" />
-        </span>
-        <span
-          v-if="themeStore.showSidebarLabels"
-          class="text-label-medium truncate"
-          :class="activeNav === 'home' ? 'text-on-surface' : 'text-on-surface-variant'"
-        >
-          {{ t('tool.nav.home') }}
-        </span>
+        <LuHome class="size-4" aria-hidden="true" />
       </button>
 
       <button
         type="button"
         :aria-label="t('tool.nav.items')"
-        :title="!themeStore.showSidebarLabels ? t('tool.nav.items') : undefined"
-        class="group flex w-full cursor-pointer flex-col items-center gap-1 py-1 outline-none"
+        :title="t('tool.nav.items')"
+        class="flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        :class="
+          activeNav === 'items' && !activeRootId
+            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
+        "
         @click="emit('navigatePrimary', 'items')"
       >
-        <span
-          class="md-state md-state-target flex items-center justify-center rounded-corner-full transition-colors duration-150 ease-standard group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
-          :class="[
-            themeStore.showSidebarLabels ? 'h-8 w-14' : 'h-10 w-10',
-            activeNav === 'items' && !activeRootId
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'text-on-surface-variant group-hover:text-on-surface',
-          ]"
-        >
-          <LuLibrary class="h-5 w-5" aria-hidden="true" />
-        </span>
-        <span
-          v-if="themeStore.showSidebarLabels"
-          class="text-label-medium truncate"
-          :class="
-            activeNav === 'items' && !activeRootId ? 'text-on-surface' : 'text-on-surface-variant'
-          "
-        >
-          {{ t('tool.nav.items') }}
-        </span>
+        <LuLibrary class="size-4" aria-hidden="true" />
       </button>
 
-      <div class="my-1 h-px w-8 bg-outline-variant/60" />
+      <Separator class="my-1 w-7 bg-sidebar-border" />
 
-      <MdIconButton
-        :icon="LuHardDrive"
-        :tooltip="t('tool.roots.title')"
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        :title="t('tool.roots.title')"
         :aria-label="t('tool.roots.title')"
         @click="emit('openSettingsRoots')"
-      />
+      >
+        <LuHardDrive class="size-4" aria-hidden="true" />
+      </Button>
     </nav>
 
-    <!-- EXPANDED MODE: MD3 Navigation Drawer -->
-    <nav v-else class="flex-1 space-y-1 overflow-y-auto px-3 pt-2 pb-5">
+    <!-- Expanded Classic shadcn Sidebar -->
+    <nav v-else class="flex-1 space-y-1 overflow-y-auto p-2.5">
       <button
         type="button"
-        class="md-state text-label-large flex h-14 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4"
+        class="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         :class="
           activeNav === 'home'
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'text-on-surface-variant hover:text-on-surface'
+            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
         "
         @click="emit('navigatePrimary', 'home')"
       >
-        <LuHome class="h-5 w-5 shrink-0" aria-hidden="true" />
+        <LuHome class="size-4 shrink-0" aria-hidden="true" />
         <span class="truncate">{{ t('tool.nav.home') }}</span>
       </button>
 
       <button
         type="button"
-        class="md-state text-label-large flex h-14 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4"
+        class="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         :class="
           activeNav === 'items' && !activeRootId
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'text-on-surface-variant hover:text-on-surface'
+            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
         "
         @click="emit('navigatePrimary', 'items')"
       >
-        <LuLibrary class="h-5 w-5 shrink-0" aria-hidden="true" />
+        <LuLibrary class="size-4 shrink-0" aria-hidden="true" />
         <span class="flex-1 truncate text-left">{{ t('tool.nav.items') }}</span>
-        <span class="text-label-medium font-mono tabular-nums opacity-80">{{ totalItems }}</span>
+        <Badge variant="secondary" class="px-1.5 py-0 font-mono text-[10px] tabular-nums">
+          {{ totalItems }}
+        </Badge>
       </button>
 
+      <Separator class="my-3 bg-sidebar-border" />
+
       <!-- Mounted Directories -->
-      <div class="pt-4">
-        <div class="mb-1 flex items-center justify-between px-3">
+      <div>
+        <div class="mb-1 flex items-center justify-between px-2">
           <button
             type="button"
-            class="text-label-medium flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-1.5 text-left tracking-wider text-on-surface-variant uppercase transition-colors hover:text-on-surface"
+            class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-1 text-left text-[11px] font-medium tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
             @click="rootsFolded = !rootsFolded"
           >
-            <LuChevronRight v-if="rootsFolded" class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <LuChevronDown v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <LuChevronRight v-if="rootsFolded" class="size-3.5 shrink-0" aria-hidden="true" />
+            <LuChevronDown v-else class="size-3.5 shrink-0" aria-hidden="true" />
             <span class="truncate">{{ t('tool.roots.title') }}</span>
           </button>
-          <MdIconButton
-            size="sm"
-            :icon="LuFolderPlus"
-            :tooltip="t('tool.roots.add')"
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            :title="t('tool.roots.add')"
             :aria-label="t('tool.roots.add')"
             @click="emit('openSettingsRoots')"
-          />
+          >
+            <LuFolderPlus class="size-3.5" aria-hidden="true" />
+          </Button>
         </div>
 
         <div v-if="!rootsFolded" class="space-y-0.5">
           <button
             v-if="domainRoots.length === 0"
             type="button"
-            class="md-state text-body-medium flex w-full cursor-pointer items-center gap-2 rounded-corner-lg bg-surface-container-low px-3.5 py-2.5 text-left text-on-surface-variant"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-background/50 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             @click="emit('openSettingsRoots')"
           >
-            <LuFolderPlus class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <LuFolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ t('tool.roots.addBtn') }}</span>
           </button>
 
@@ -231,16 +208,16 @@ useFocusTrap(asideRef, () => props.mobileMenuOpen)
             v-for="r in domainRoots"
             :key="r.id"
             type="button"
-            class="md-state text-label-large flex h-12 w-full cursor-pointer items-center gap-2.5 rounded-corner-full px-4"
+            class="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
             :class="
               activeNav === 'items' && activeRootId === r.id
-                ? 'bg-secondary-container text-on-secondary-container'
-                : 'text-on-surface-variant hover:text-on-surface'
+                ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+                : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground'
             "
             :title="r.path"
             @click="emit('selectRoot', r.id)"
           >
-            <LuHardDrive class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <LuHardDrive class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="flex-1 truncate text-left">{{ r.name }}</span>
           </button>
         </div>

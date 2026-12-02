@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  FormField,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -15,14 +23,6 @@ import {
   LuSun,
   LuWrench,
 } from 'vue-icons-plus/lu'
-import MdBadge from '@/components/ui/MdBadge.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdEmptyState from '@/components/ui/MdEmptyState.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdListItem from '@/components/ui/MdListItem.vue'
-import MdSearchView from '@/components/ui/MdSearchView.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { useThemeStore } from '@/stores/theme'
 import type { MediaKind } from '@/types/api'
 import { useToolWorkspaceStore } from '../stores/workspace'
@@ -94,7 +94,7 @@ const taskButtonTooltip = computed<string>(() => {
   return t('tool.tasks.title')
 })
 
-const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+const searchFieldRef = ref<InstanceType<typeof FormField> | null>(null)
 
 const themeModeTooltip = computed(() => {
   if (themeStore.themeMode === 'light') return `${t('theme.modeTitle')}: ${t('theme.light')}`
@@ -120,187 +120,78 @@ function focusSearch(): void {
 defineExpose({ focusSearch })
 </script>
 
-<template>
-  <header
-    class="flex h-[calc(4rem+var(--safe-area-top))] shrink-0 items-center justify-between gap-3 bg-surface pt-[var(--safe-area-top)] pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)] transition-colors duration-150 select-none sm:pl-[calc(var(--safe-area-left)+1rem)] sm:pr-[calc(var(--safe-area-right)+1rem)] md:bg-surface-container"
+<template><header
+    class="flex h-[calc(4rem+var(--safe-area-top))] shrink-0 items-center justify-between gap-3 bg-background pt-[var(--safe-area-top)] pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)] transition-colors duration-150 select-none sm:pl-[calc(var(--safe-area-left)+1rem)] sm:pr-[calc(var(--safe-area-right)+1rem)] md:bg-muted"
   >
-    <!-- Left: Rail/Drawer Toggle + Soft Tonal Brand + MD3 Domain Segmented Button -->
-    <div class="flex shrink-0 items-center gap-2">
-      <MdIconButton
-        :icon="isCompact ? LuPanelLeftOpen : LuPanelLeftClose"
-        :tooltip="isCompact ? t('tool.nav.expandSidebar') : t('tool.nav.collapseSidebar')"
-        :aria-label="isCompact ? t('tool.nav.expandSidebar') : t('tool.nav.collapseSidebar')"
-        @click="emit('toggleSidebar')"
-      />
-
-      <button
+    <!-- Left: Rail/Drawer Toggle + Soft Tonal Brand + MD3 Domain Segmented Button --><div class="flex shrink-0 items-center gap-2">
+      <Button variant="ghost" size="icon" :title="isCompact ? t('tool.nav.expandSidebar') : t('tool.nav.collapseSidebar')" :aria-label="isCompact ? t('tool.nav.expandSidebar') : t('tool.nav.collapseSidebar')" @click="emit('toggleSidebar')"><component :is="isCompact ? LuPanelLeftOpen : LuPanelLeftClose" class="size-4" aria-hidden="true" /></Button><button
         type="button"
-        class="md-state flex cursor-pointer items-center gap-2.5 rounded-corner-full py-1 pr-2.5 pl-1 text-left"
+        class="flex cursor-pointer items-center gap-2.5 rounded-full py-1 pr-2.5 pl-1 text-left"
         @click="emit('navigateHome')"
       >
         <div
-          class="flex h-9 w-9 items-center justify-center rounded-corner-md bg-primary-container text-on-primary-container"
+          class="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground"
         >
           <LuWrench class="h-[18px] w-[18px]" aria-hidden="true" />
-        </div>
-        <div class="hidden lg:block">
-          <div class="text-title-small leading-tight text-on-surface">
+        </div><div class="hidden lg:block">
+          <div class="text-sm font-medium leading-tight text-foreground">
             {{ t('tool.brand') }}
-          </div>
-          <div class="text-label-small text-on-surface-variant">
+          </div><div class="text-[11px] font-medium text-muted-foreground">
             {{ t('tool.brandSub') }}
           </div>
         </div>
-      </button>
-
-      <!-- MD3 Segmented Domain Switcher -->
-      <div class="ml-1 hidden md:block">
-        <MdSegmentedButton
-          :model-value="activeDomain"
-          :options="domainTabs"
-          size="sm"
-          @update:model-value="emit('switchDomain', $event)"
-        />
+      </button><!-- MD3 Segmented Domain Switcher --><div class="ml-1 hidden md:block">
+        <SegmentedControl size="sm" :model-value="activeDomain" :options="domainTabs" @update:model-value="emit('switchDomain', $event)" />
       </div>
-    </div>
-
-    <!-- Center: Desktop MD3 Search Field -->
-    <div class="mx-auto hidden w-full max-w-xl sm:block">
-      <MdTextField
-        ref="searchFieldRef"
-        :model-value="searchQuery"
-        type="search"
-        clearable
-        :placeholder="searchPlaceholder"
-        :aria-label="searchPlaceholder"
-        @update:model-value="emit('update:searchQuery', $event)"
-      >
-        <template v-if="!searchQuery" #trailing>
+    </div><!-- Center: Desktop MD3 Search Field --><div class="mx-auto hidden w-full max-w-xl sm:block">
+      <FormField ref="searchFieldRef" :model-value="searchQuery" type="search" clearable :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" @update:model-value="emit('update:searchQuery', $event)"><template v-if="!searchQuery" #trailing>
           <kbd
-            class="text-label-small hidden rounded-corner-full bg-surface-container px-2 py-0.5 font-mono text-on-surface-variant sm:inline"
+            class="text-[11px] font-medium hidden rounded-full bg-muted px-2 py-0.5 font-mono text-muted-foreground sm:inline"
           >
             ⌘K
           </kbd>
-        </template>
-      </MdTextField>
-    </div>
-
-    <!-- Right: Status Chip + Circular MD3 Icon Buttons -->
-    <div class="flex shrink-0 items-center gap-1">
-      <MdIconButton
-        class="sm:hidden"
-        :variant="searchQuery ? 'tonal' : 'standard'"
-        :selected="Boolean(searchQuery)"
-        :icon="LuSearch"
-        :tooltip="searchPlaceholder"
-        :aria-label="searchPlaceholder"
-        @click="mobileSearchOpen = true"
-      />
-      <span
+        </template></FormField>
+    </div><!-- Right: Status Chip + Circular MD3 Icon Buttons --><div class="flex shrink-0 items-center gap-1">
+      <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(searchQuery ? 'tonal' : 'standard')" size="icon" :title="searchPlaceholder" :aria-label="searchPlaceholder" @click="mobileSearchOpen = true" class="sm:hidden" :class="(Boolean(searchQuery)) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSearch" class="size-4" aria-hidden="true" /></Button><span
         v-if="status && !status.ffmpeg.ffprobe_available"
-        class="text-label-medium hidden items-center gap-1.5 rounded-corner-full bg-warning-container px-3 py-1 text-on-warning-container sm:inline-flex"
+        class="text-xs font-medium hidden items-center gap-1.5 rounded-full bg-warning/15 px-3 py-1 text-warning sm:inline-flex"
         :title="t('tool.header.noFfprobeTooltip')"
       >
-        <LuAlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{{ t('tool.header.noFfprobe') }}</span>
-      </span>
-
-      <MdIconButton
-        :icon="
+        <LuAlertTriangle class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('tool.header.noFfprobe') }}</span>
+      </span><Button variant="ghost" size="icon" :title="themeModeTooltip" :aria-label="themeModeTooltip" @click="cycleThemeMode"><component :is="
           themeStore.themeMode === 'system'
             ? LuMonitor
             : themeStore.themeMode === 'light'
               ? LuSun
               : LuMoon
-        "
-        :tooltip="themeModeTooltip"
-        :aria-label="themeModeTooltip"
-        @click="cycleThemeMode"
-      />
-
-      <MdButton
-        v-if="status?.requires_password"
-        variant="tonal"
-        :icon="LuLock"
-        :title="t('tool.actions.lock')"
-        @click="emit('lock')"
-      >
-        <span class="hidden sm:inline">{{ t('tool.actions.lock') }}</span>
-      </MdButton>
-
-      <!-- Persistent Task Progress Pill / Drawer Toggle -->
-      <button
+        " class="size-4" aria-hidden="true" /></Button><Button variant="secondary" v-if="status?.requires_password" :title="t('tool.actions.lock')" @click="emit('lock')"><component :is="LuLock" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('tool.actions.lock') }}</span></Button><!-- Persistent Task Progress Pill / Drawer Toggle --><button
         v-if="taskStore.activeTask"
         type="button"
-        class="md-state text-label-medium inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-corner-full bg-primary-container px-3 text-on-primary-container transition hover:opacity-95"
+        class="text-xs font-medium inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3 text-primary-foreground transition hover:opacity-95"
         :class="tasksOpen ? 'ring-2 ring-primary/50' : ''"
         :title="taskButtonTooltip"
         :aria-label="taskButtonTooltip"
         @click="emit('toggleTasks')"
       >
-        <LuLoader2 class="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
-        <span class="font-mono whitespace-nowrap">{{ activeTaskPillLabel }}</span>
-      </button>
-
-      <div v-else class="relative hidden sm:inline-flex">
-        <MdIconButton
-          :variant="tasksOpen ? 'tonal' : 'standard'"
-          :selected="tasksOpen"
-          :icon="LuClock"
-          :tooltip="taskButtonTooltip"
-          :aria-label="taskButtonTooltip"
-          @click="emit('toggleTasks')"
-        />
-        <MdBadge
+        <LuLoader2 class="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" /><span class="font-mono whitespace-nowrap">{{ activeTaskPillLabel }}</span>
+      </button><div v-else class="relative hidden sm:inline-flex">
+        <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(tasksOpen ? 'tonal' : 'standard')" size="icon" :title="taskButtonTooltip" :aria-label="taskButtonTooltip" @click="emit('toggleTasks')" :class="(tasksOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuClock" class="size-4" aria-hidden="true" /></Button><span
           v-if="taskStore.unresolvedCount > 0"
-          :value="taskStore.unresolvedCount"
-          :max="99"
-          tone="error"
-          class="pointer-events-none absolute -top-0.5 -right-0.5 ring-2 ring-surface-container"
-        />
-      </div>
-
-      <MdIconButton
-        class="hidden sm:inline-flex"
-        :variant="activeNav === 'settings' ? 'tonal' : 'standard'"
-        :selected="activeNav === 'settings'"
-        :icon="LuSettings"
-        :tooltip="t('nav.settings')"
-        :aria-label="t('nav.settings')"
-        @click="emit('toggleSettings')"
-      />
-    </div>
-
-    <MdSearchView
-      :open="mobileSearchOpen"
-      :model-value="searchQuery"
-      :placeholder="searchPlaceholder"
-      :aria-label="searchPlaceholder"
-      @update:model-value="emit('update:searchQuery', $event)"
-      @submit="mobileSearchOpen = false"
-      @close="mobileSearchOpen = false"
-    >
-      <div
+          class="pointer-events-none absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground ring-2 ring-background"
+        >
+          {{ taskStore.unresolvedCount > 99 ? '99+' : taskStore.unresolvedCount }}
+        </span>
+      </div><Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(activeNav === 'settings' ? 'tonal' : 'standard')" size="icon" :title="t('nav.settings')" :aria-label="t('nav.settings')" @click="emit('toggleSettings')" class="hidden sm:inline-flex" :class="(activeNav === 'settings') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSettings" class="size-4" aria-hidden="true" /></Button>
+    </div><Dialog :open="mobileSearchOpen" @update:open="(v: boolean) => { if (!v) { mobileSearchOpen = false } }"><DialogContent :show-close-button="false" class="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"><DialogTitle class="sr-only">Search</DialogTitle><form class="flex items-center border-b border-border px-3" @submit.prevent="mobileSearchOpen = false"><input type="search" :value="searchQuery" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value)" class="flex h-11 w-full bg-transparent py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none" /></form><div class="max-h-[60dvh] overflow-y-auto p-2"><div
         v-if="searchPreviewItems.length > 0"
-        class="divide-y divide-outline-variant/35 overflow-hidden rounded-corner-lg bg-surface-container-low"
+        class="divide-y divide-border/35 overflow-hidden rounded-lg bg-card"
       >
-        <MdListItem
-          v-for="item in searchPreviewItems"
-          :key="`${item.root_id}::${item.rel_path}`"
-          clickable
-          :headline="item.display_title"
-          :supporting-text="item.rel_path"
-          :trailing-supporting-text="item.extension.toUpperCase()"
-          @click="pickMobileSearchItem(item)"
-        />
-      </div>
-      <MdEmptyState
+        <div v-for="item in searchPreviewItems" :key="`${item.root_id}::${item.rel_path}`" @click="pickMobileSearchItem(item)" class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors"><div class="min-w-0 flex-1"><p class="truncate font-medium text-foreground">{{ item.display_title }}</p><p class="truncate text-xs text-muted-foreground">{{ item.rel_path }}</p></div><span class="shrink-0 text-xs text-muted-foreground">{{ item.extension.toUpperCase() }}</span></div>
+      </div><MdEmptyState
         v-else
         compact
         :icon="LuSearch"
         :title="t('tool.browser.emptyFilteredTitle')"
         :description="t('tool.browser.emptyFilteredDesc')"
-      />
-    </MdSearchView>
-  </header>
-</template>
+      /></div></DialogContent></Dialog>
+  </header></template>

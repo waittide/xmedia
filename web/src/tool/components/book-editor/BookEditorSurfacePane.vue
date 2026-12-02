@@ -33,25 +33,20 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="flex shrink-0 items-center gap-3 bg-surface-container-lowest px-6 py-2.5">
-    <span class="text-label-small shrink-0 font-mono text-on-surface-variant">
+<template><div class="flex shrink-0 items-center gap-3 bg-card px-6 py-2.5">
+    <span class="text-[11px] font-medium shrink-0 font-mono text-muted-foreground">
       #{{ activeIndex + 1 }}
-    </span>
-    <input
+    </span><input
       :value="activeTitle"
       type="text"
       :aria-label="t('tool.bookEditor.modal.chapterTitlePlaceholder')"
       :placeholder="t('tool.bookEditor.modal.chapterTitlePlaceholder')"
-      class="text-title-medium min-w-0 flex-1 bg-transparent font-semibold text-on-surface outline-none placeholder:text-on-surface-variant/50"
+      class="text-base font-semibold min-w-0 flex-1 bg-transparent font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
       @input="emit('update:activeTitle', ($event.target as HTMLInputElement).value)"
-    />
-    <span class="text-label-small shrink-0 font-mono text-on-surface-variant">
+    /><span class="text-[11px] font-medium shrink-0 font-mono text-muted-foreground">
       {{ t('tool.bookEditor.modal.chapterChars', { count: activeCharCount.toLocaleString() }) }}
     </span>
-  </div>
-
-  <div class="relative min-h-0 flex-1 overflow-y-auto">
+  </div><div class="relative min-h-0 flex-1 overflow-y-auto">
     <div v-show="surfaceMode === 'wysiwyg'" class="mx-auto max-w-3xl px-6 py-6 sm:px-10">
       <div
         ref="wysiwygEl"
@@ -64,24 +59,21 @@ defineExpose({
         @compositionstart="emit('wysiwygCompositionStart')"
         @compositionend="emit('wysiwygCompositionEnd')"
       />
-    </div>
-
-    <textarea
+    </div><textarea
       v-show="surfaceMode === 'xhtml'"
       ref="sourceTextareaEl"
       :value="sourceBuffer"
       spellcheck="false"
       :aria-label="t('tool.bookEditor.modal.xhtmlPlaceholder')"
       :placeholder="t('tool.bookEditor.modal.xhtmlPlaceholder')"
-      class="text-body-small h-full w-full resize-none bg-transparent p-5 font-mono leading-relaxed text-on-surface outline-none"
+      class="text-xs h-full w-full resize-none bg-transparent p-5 font-mono leading-relaxed text-foreground outline-none"
       @input="
         emit('update:sourceBuffer', ($event.target as HTMLTextAreaElement).value);
         emit('sourceInput')
       "
       @keydown="emit('sourceKeydown', $event)"
     />
-  </div>
-</template>
+  </div></template>
 
 <style scoped>
 @reference "tailwindcss";

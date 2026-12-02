@@ -1,4 +1,17 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+  TabBar,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -10,12 +23,6 @@ import {
   LuSlidersHorizontal,
   LuVolume2,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdTabs from '@/components/ui/MdTabs.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { toolApi } from '../api'
 import type { MediaFileDetail, MediaFileEntry } from '../types'
 
@@ -277,215 +284,79 @@ async function handleBatchSyncAlbum(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="dialogTitle"
-    :subtitle="t('tool.modals.musicTools.subtitle')"
-    max-width="max-w-2xl"
-    :close-on-backdrop="!busy"
-    @close="!busy && emit('close')"
-  >
-    <template #icon>
-      <LuMusic class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="space-y-4 py-1">
-      <MdTabs v-model="activeTab" :tabs="tabOptions" variant="primary" :aria-label="dialogTitle" />
-
-      <!-- TAB 1: Lyrics -->
-      <div v-if="activeTab === 'lyrics' && isSingleMode" class="space-y-3">
+<template><Dialog :open="open" :disable-close="!(!busy)" @update:open="(v: boolean) => { if (!v) { !busy && emit('close') } }"><DialogContent :disable-close="!(!busy)" class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuMusic class="h-5 w-5" aria-hidden="true" /><span>{{ dialogTitle }}</span></DialogTitle><DialogDescription>{{ t('tool.modals.musicTools.subtitle') }}</DialogDescription></div></DialogHeader><div class="space-y-4 py-1">
+      <TabBar v-model="activeTab" :tabs="tabOptions" :aria-label="dialogTitle" /><!-- TAB 1: Lyrics --><div v-if="activeTab === 'lyrics' && isSingleMode" class="space-y-3">
         <div class="flex flex-wrap items-end gap-2">
           <div class="w-36">
-            <MdTextField
-              v-model="offsetMsStr"
-              size="sm"
-              type="number"
-              step="100"
-              :label="t('tool.modals.musicTools.offsetLabel')"
-            />
-          </div>
-          <MdButton variant="outlined" @click="shiftOffset(-500)">-0.5s</MdButton>
-          <MdButton variant="outlined" @click="shiftOffset(-100)">-0.1s</MdButton>
-          <MdButton variant="outlined" @click="shiftOffset(100)">+0.1s</MdButton>
-          <MdButton variant="outlined" @click="shiftOffset(500)">+0.5s</MdButton>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-4">
-          <AppCheckbox v-model="stripCreditNoise" :label="t('tool.modals.musicTools.stripNoise')" />
-          <div class="inline-flex items-center gap-1.5">
-            <span class="text-label-medium text-on-surface-variant">
+            <FormField size="sm" v-model="offsetMsStr" type="number" step="100" :label="t('tool.modals.musicTools.offsetLabel')" />
+          </div><Button variant="outline" @click="shiftOffset(-500)">-0.5s</Button><Button variant="outline" @click="shiftOffset(-100)">-0.1s</Button><Button variant="outline" @click="shiftOffset(100)">+0.1s</Button><Button variant="outline" @click="shiftOffset(500)">+0.5s</Button>
+        </div><div class="flex flex-wrap items-center gap-4">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="stripCreditNoise" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.musicTools.stripNoise') }}</span></span></label><div class="inline-flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">
               {{ t('tool.modals.musicTools.zhConvert') }}
-            </span>
-            <div class="w-28">
-              <MdSelect
-                :model-value="zhDirection"
-                :options="zhOptions"
-                variant="compact"
-                @update:model-value="(v) => (zhDirection = v as '' | 't2s' | 's2t')"
-              />
+            </span><div class="w-28">
+              <SimpleSelect size="sm" :model-value="zhDirection" :options="zhOptions" @update:model-value="(v) => (zhDirection = v as '' | 't2s' | 's2t')" />
             </div>
-          </div>
-          <div class="inline-flex items-center gap-1.5">
-            <span class="text-label-medium text-on-surface-variant">
+          </div><div class="inline-flex items-center gap-1.5">
+            <span class="text-xs font-medium text-muted-foreground">
               {{ t('tool.modals.musicTools.syncTarget') }}
-            </span>
-            <div class="w-48">
-              <MdSelect
-                :model-value="syncMode"
-                :options="syncModeOptions"
-                variant="compact"
-                @update:model-value="(v) => (syncMode = v as 'both' | 'sidecar_to_embedded' | 'embedded_to_sidecar' | 'none')"
-              />
+            </span><div class="w-48">
+              <SimpleSelect size="sm" :model-value="syncMode" :options="syncModeOptions" @update:model-value="(v) => (syncMode = v as 'both' | 'sidecar_to_embedded' | 'embedded_to_sidecar' | 'none')" />
             </div>
           </div>
+        </div><FormField v-model="lyricsText" multiline :rows="11" :placeholder="t('tool.modals.musicTools.lyricsPlaceholder')" :aria-label="t('tool.modals.musicTools.tabLyrics')" /><div class="flex justify-end">
+          <Button :loading="busy" @click="handleProcessLyrics">{{ t('tool.modals.musicTools.applyLyrics') }}</Button>
         </div>
-
-        <MdTextField
-          v-model="lyricsText"
-          multiline
-          :rows="11"
-          :placeholder="t('tool.modals.musicTools.lyricsPlaceholder')"
-          :aria-label="t('tool.modals.musicTools.tabLyrics')"
-        />
-
-        <div class="flex justify-end">
-          <MdButton variant="filled" :loading="busy" @click="handleProcessLyrics">
-            {{ t('tool.modals.musicTools.applyLyrics') }}
-          </MdButton>
-        </div>
-      </div>
-
-      <!-- TAB 2: Audio / ReplayGain / Cover / CUE -->
-      <div v-else-if="activeTab === 'audio'" class="space-y-3.5">
-        <div class="rounded-corner-lg bg-surface p-4">
-          <div class="text-title-small mb-1 flex items-center gap-2 text-on-surface">
-            <LuVolume2 class="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{{ t('tool.modals.musicTools.replayGainHeading') }}</span>
-          </div>
-          <p class="text-body-small mb-3 text-on-surface-variant">
+      </div><!-- TAB 2: Audio / ReplayGain / Cover / CUE --><div v-else-if="activeTab === 'audio'" class="space-y-3.5">
+        <div class="rounded-lg bg-background p-4">
+          <div class="text-sm font-medium mb-1 flex items-center gap-2 text-foreground">
+            <LuVolume2 class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ t('tool.modals.musicTools.replayGainHeading') }}</span>
+          </div><p class="text-xs mb-3 text-muted-foreground">
             {{ t('tool.modals.musicTools.replayGainDesc') }}
-          </p>
-          <MdButton variant="filled" :loading="busy" @click="handleReplayGain">
-            {{ t('tool.modals.musicTools.runReplayGain', { count: sortedEntries.length }) }}
-          </MdButton>
-        </div>
-
-        <div v-if="isSingleMode" class="rounded-corner-lg bg-surface p-4">
-          <div class="text-title-small mb-1 flex items-center gap-2 text-on-surface">
-            <LuImage class="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{{ t('tool.modals.musicTools.coverOptHeading') }}</span>
-          </div>
-          <p class="text-body-small mb-3 text-on-surface-variant">
+          </p><Button :loading="busy" @click="handleReplayGain">{{ t('tool.modals.musicTools.runReplayGain', { count: sortedEntries.length }) }}</Button>
+        </div><div v-if="isSingleMode" class="rounded-lg bg-background p-4">
+          <div class="text-sm font-medium mb-1 flex items-center gap-2 text-foreground">
+            <LuImage class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ t('tool.modals.musicTools.coverOptHeading') }}</span>
+          </div><p class="text-xs mb-3 text-muted-foreground">
             {{ t('tool.modals.musicTools.coverOptDesc') }}
-          </p>
-          <div class="flex flex-wrap items-center gap-3">
+          </p><div class="flex flex-wrap items-center gap-3">
             <div class="inline-flex items-center gap-1.5">
-              <span class="text-label-medium text-on-surface-variant">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('tool.modals.musicTools.maxEdge') }}
-              </span>
-              <div class="w-36">
-                <MdSelect v-model="coverMaxDimStr" :options="coverDimOptions" variant="compact" />
+              </span><div class="w-36">
+                <SimpleSelect size="sm" v-model="coverMaxDimStr" :options="coverDimOptions" />
               </div>
-            </div>
-            <MdButton variant="tonal" :loading="busy" @click="handleOptimizeCover">
-              {{ t('tool.modals.musicTools.optCoverBtn') }}
-            </MdButton>
+            </div><Button variant="secondary" :loading="busy" @click="handleOptimizeCover">{{ t('tool.modals.musicTools.optCoverBtn') }}</Button>
           </div>
-        </div>
-
-        <div v-if="isSingleMode" class="rounded-corner-lg bg-surface p-4">
-          <div class="text-title-small mb-1 flex items-center gap-2 text-on-surface">
-            <LuScissors class="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{{ t('tool.modals.musicTools.cueHeading') }}</span>
-          </div>
-          <p class="text-body-small mb-3 text-on-surface-variant">
+        </div><div v-if="isSingleMode" class="rounded-lg bg-background p-4">
+          <div class="text-sm font-medium mb-1 flex items-center gap-2 text-foreground">
+            <LuScissors class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ t('tool.modals.musicTools.cueHeading') }}</span>
+          </div><p class="text-xs mb-3 text-muted-foreground">
             {{ t('tool.modals.musicTools.cueDesc') }}
-          </p>
-          <MdButton variant="tonal" :loading="busy" @click="handleSplitCue">
-            {{ t('tool.modals.musicTools.splitCueBtn') }}
-          </MdButton>
+          </p><Button variant="secondary" :loading="busy" @click="handleSplitCue">{{ t('tool.modals.musicTools.splitCueBtn') }}</Button>
         </div>
-      </div>
-
-      <!-- TAB 3: Album Cluster Batch Sync -->
-      <div v-else class="space-y-3">
+      </div><!-- TAB 3: Album Cluster Batch Sync --><div v-else class="space-y-3">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MdTextField
-            v-model="albumName"
-            size="sm"
-            :label="t('tool.modals.musicTools.albumKeepEmpty')"
-          />
-          <MdTextField
-            v-model="albumArtist"
-            size="sm"
-            :label="t('tool.forms.music.albumArtist')"
-          />
-          <MdTextField
-            v-model="trackArtist"
-            size="sm"
-            :label="t('tool.modals.musicTools.trackArtistKeepEmpty')"
-          />
-          <MdTextField
-            v-model="albumGenre"
-            size="sm"
-            :label="t('tool.forms.music.genre')"
-          />
-          <MdTextField
-            v-model="albumYearStr"
-            size="sm"
-            type="number"
-            :label="t('tool.forms.music.year')"
-          />
-          <MdTextField
-            v-model="discNumberStr"
-            size="sm"
-            type="number"
-            min="1"
-            :label="t('tool.forms.music.disc')"
-          />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-surface p-4">
-          <AppCheckbox v-model="autoNumberTracks" :label="t('tool.modals.musicTools.autoTrackNumbers')" />
-          <div v-if="autoNumberTracks" class="w-32">
-            <MdTextField
-              v-model="startTrackStr"
-              size="sm"
-              type="number"
-              min="1"
-              :label="t('tool.modals.musicTools.startTrack')"
-            />
+          <FormField size="sm" v-model="albumName" :label="t('tool.modals.musicTools.albumKeepEmpty')" /><FormField size="sm" v-model="albumArtist" :label="t('tool.forms.music.albumArtist')" /><FormField size="sm" v-model="trackArtist" :label="t('tool.modals.musicTools.trackArtistKeepEmpty')" /><FormField size="sm" v-model="albumGenre" :label="t('tool.forms.music.genre')" /><FormField size="sm" v-model="albumYearStr" type="number" :label="t('tool.forms.music.year')" /><FormField size="sm" v-model="discNumberStr" type="number" min="1" :label="t('tool.forms.music.disc')" />
+        </div><div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-background p-4">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="autoNumberTracks" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.musicTools.autoTrackNumbers') }}</span></span></label><div v-if="autoNumberTracks" class="w-32">
+            <FormField size="sm" v-model="startTrackStr" type="number" min="1" :label="t('tool.modals.musicTools.startTrack')" />
           </div>
+        </div><div class="flex justify-end">
+          <Button :loading="busy" @click="handleBatchSyncAlbum">{{ t('tool.modals.musicTools.syncAlbumBtn', { count: sortedEntries.length }) }}</Button>
         </div>
-        <div class="flex justify-end">
-          <MdButton variant="filled" :loading="busy" @click="handleBatchSyncAlbum">
-            {{ t('tool.modals.musicTools.syncAlbumBtn', { count: sortedEntries.length }) }}
-          </MdButton>
-        </div>
-      </div>
-
-      <div
+      </div><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-      <div
+      </div><div
         v-if="successMsg"
-        class="text-body-small flex items-center gap-1.5 rounded-corner-lg bg-success-container px-3.5 py-2.5 text-on-success-container"
+        class="text-xs flex items-center gap-1.5 rounded-lg bg-success/15 px-3.5 py-2.5 text-success"
       >
-        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ successMsg }}</span>
+        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ successMsg }}</span>
       </div>
-    </div>
-
-    <template #footer>
-      <div class="ml-auto">
-        <MdButton variant="text" @click="emit('close')">
-          {{ t('tool.common.close') }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+    </div><DialogFooter><div class="ml-auto">
+        <Button variant="ghost" @click="emit('close')">{{ t('tool.common.close') }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

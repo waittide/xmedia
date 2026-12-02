@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -14,10 +18,6 @@ import {
   LuSkipForward,
   LuX,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
 import type { MediaKind } from '@/types/api'
 import { resolveScraperCoverUrl } from '../../api'
 import type { FieldSourceBadge, ScrapedMetadata } from '../../types'
@@ -192,76 +192,39 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="flex h-full min-h-0 flex-col bg-surface-container-low">
-    <!-- Preview / Editable Draft Header -->
-    <div
-      class="flex shrink-0 items-center justify-between gap-2 bg-surface-container px-3.5 py-2.5"
+<template><div class="flex h-full min-h-0 flex-col bg-card">
+    <!-- Preview / Editable Draft Header --><div
+      class="flex shrink-0 items-center justify-between gap-2 bg-muted px-3.5 py-2.5"
     >
       <div class="flex min-w-0 items-center gap-1.5">
         <span
-          class="text-label-small truncate rounded-corner-full px-2 py-0.5"
-          :class="
-            preview.isMerged
-              ? 'bg-primary-container text-on-primary-container'
-              : 'bg-secondary-container text-on-secondary-container'
-          "
+          class="text-[11px] font-medium truncate rounded-full px-2 py-0.5"
+          :class="preview.isMerged ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'"
         >
           {{ preview.sourceLabel }}
-        </span>
-        <span class="text-label-medium truncate text-on-surface-variant">
+        </span><span class="text-xs font-medium truncate text-muted-foreground">
           {{ t('tool.workbench.preview.editableHint') }}
-        </span>
-        <span
+        </span><span
           v-if="isDraftEdited"
-          class="text-label-small shrink-0 rounded-corner-full bg-warning-container px-1.5 py-0.5 text-on-warning-container"
+          class="text-[11px] font-medium shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-warning"
         >
           {{ t('tool.workbench.preview.editedBadge') }}
         </span>
+      </div><div class="flex shrink-0 items-center gap-0.5">
+        <Button variant="ghost" size="icon-sm" :title="t('tool.workbench.preview.resetDraft')" v-if="isDraftEdited" :aria-label="t('tool.workbench.preview.resetDraft')" @click="resetDraft"><component :is="LuRotateCcw" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('tool.workbench.preview.closePreview')" v-if="closable" :aria-label="t('tool.workbench.preview.closePreview')" @click="emit('close')"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
       </div>
-
-      <div class="flex shrink-0 items-center gap-0.5">
-        <MdIconButton
-          v-if="isDraftEdited"
-          size="sm"
-          :icon="LuRotateCcw"
-          :tooltip="t('tool.workbench.preview.resetDraft')"
-          :aria-label="t('tool.workbench.preview.resetDraft')"
-          @click="resetDraft"
-        />
-
-        <MdIconButton
-          v-if="closable"
-          size="sm"
-          :icon="LuX"
-          :tooltip="t('tool.workbench.preview.closePreview')"
-          :aria-label="t('tool.workbench.preview.closePreview')"
-          @click="emit('close')"
-        />
-      </div>
-    </div>
-
-    <!-- Loading State -->
-    <div
+    </div><!-- Loading State --><div
       v-if="preview.loading && !preview.meta"
-      class="text-body-small flex flex-1 flex-col items-center justify-center gap-2 px-4 text-on-surface-variant"
+      class="text-xs flex flex-1 flex-col items-center justify-center gap-2 px-4 text-muted-foreground"
     >
-      <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
-      <span>{{ t('tool.workbench.preview.loadingDetail') }}</span>
-    </div>
-
-    <!-- Shared Inspector Domain Form Body -->
-    <template v-else-if="preview.meta">
+      <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" /><span>{{ t('tool.workbench.preview.loadingDetail') }}</span>
+    </div><!-- Shared Inspector Domain Form Body --><template v-else-if="preview.meta">
       <div class="flex-1 space-y-3.5 overflow-y-auto px-3.5 pt-3 pb-4">
-        <!-- Cover Card -->
-        <div class="flex gap-3 rounded-corner-lg bg-surface p-3">
+        <!-- Cover Card --><div class="flex gap-3 rounded-lg bg-background p-3">
           <div class="flex shrink-0 flex-col items-center gap-1.5">
             <div
-              class="relative overflow-hidden rounded-corner-md bg-surface-container-high"
-              :class="[
-                mediaKind === 'music' ? 'h-24 w-24 album-shadow' : 'h-32 w-24 book-shadow',
-                !useCover ? 'opacity-45' : '',
-              ]"
+              class="relative overflow-hidden rounded-md bg-muted"
+              :class="[ mediaKind === 'music' ? 'h-24 w-24 album-shadow' : 'h-32 w-24 book-shadow', !useCover ? 'opacity-45' : '', ]"
             >
               <img
                 v-if="useCover && isCoverUsable(preview.meta.cover_url)"
@@ -270,16 +233,11 @@ defineExpose({
                 referrerpolicy="no-referrer"
                 class="h-full w-full object-cover"
                 @error="markCoverBroken(preview.meta.cover_url)"
-              />
-              <div
+              /><div
                 v-else
-                class="flex h-full w-full flex-col items-center justify-center gap-1 text-on-surface-variant"
+                class="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground"
               >
-                <LuBookOpen v-if="mediaKind === 'book'" class="h-6 w-6 opacity-50" aria-hidden="true" />
-                <LuLayers v-else-if="mediaKind === 'comic'" class="h-6 w-6 opacity-50" aria-hidden="true" />
-                <LuDisc3 v-else-if="mediaKind === 'music'" class="h-6 w-6 opacity-50" aria-hidden="true" />
-                <LuClapperboard v-else class="h-6 w-6 opacity-50" aria-hidden="true" />
-                <span class="text-label-small">
+                <LuBookOpen v-if="mediaKind === 'book'" class="h-6 w-6 opacity-50" aria-hidden="true" /><LuLayers v-else-if="mediaKind === 'comic'" class="h-6 w-6 opacity-50" aria-hidden="true" /><LuDisc3 v-else-if="mediaKind === 'music'" class="h-6 w-6 opacity-50" aria-hidden="true" /><LuClapperboard v-else class="h-6 w-6 opacity-50" aria-hidden="true" /><span class="text-[11px] font-medium">
                   {{
                     !useCover
                       ? t('tool.workbench.preview.coverRemoved')
@@ -289,87 +247,61 @@ defineExpose({
                   }}
                 </span>
               </div>
-            </div>
-            <span
+            </div><span
               v-if="useCover && isCoverUsable(preview.meta.cover_url) && sourceBadgeFor('cover_url')"
-              class="text-label-small rounded-corner-full bg-primary-container px-2 py-0.5 text-on-primary-container"
+              class="text-[11px] font-medium rounded-full bg-primary px-2 py-0.5 text-primary-foreground"
             >
               {{ t('tool.workbench.preview.coverFrom', { provider: sourceBadgeFor('cover_url') }) }}
             </span>
-          </div>
-
-          <div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
+          </div><div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
             <div>
-              <div class="text-title-small line-clamp-2 text-on-surface">
+              <div class="text-sm font-medium line-clamp-2 text-foreground">
                 {{ displayDraftTitle || preview.meta.title || '—' }}
-              </div>
-              <div
+              </div><div
                 v-if="displayDraftCreators"
-                class="text-body-small mt-1 truncate text-on-surface-variant"
+                class="text-xs mt-1 truncate text-muted-foreground"
               >
                 {{ displayDraftCreators }}
-              </div>
-              <div
+              </div><div
                 v-if="preview.loading"
-                class="text-label-small mt-1.5 inline-flex items-center gap-1 text-primary"
+                class="text-[11px] font-medium mt-1.5 inline-flex items-center gap-1 text-primary"
               >
-                <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
-                <span>{{ t('tool.workbench.preview.fetchingMore') }}</span>
+                <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" /><span>{{ t('tool.workbench.preview.fetchingMore') }}</span>
               </div>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              <MdChip
-                v-if="isCoverUsable(preview.meta.cover_url)"
-                variant="filter"
-                hide-check
-                :selected="!useCover"
-                :icon="useCover ? LuImageOff : LuImage"
-                :label="
+            </div><div class="flex flex-wrap gap-1.5">
+              <Button size="xs" :variant="(!useCover) ? 'default' : 'outline'" v-if="isCoverUsable(preview.meta.cover_url)" @click="useCover = !useCover" class="h-7 rounded-md text-xs"><component :is="useCover ? LuImageOff : LuImage" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ 
                   useCover
                     ? t('tool.workbench.preview.skipCover')
                     : t('tool.workbench.preview.restoreCover')
-                "
-                @click="useCover = !useCover"
-              />
+                 }}</span></Button>
             </div>
           </div>
-        </div>
-
-        <!-- Waterfall Field Provenance Summary -->
-        <div
+        </div><!-- Waterfall Field Provenance Summary --><div
           v-if="sourceBadgesList.length > 0"
-          class="flex flex-wrap items-center gap-1 rounded-corner-md bg-surface px-2.5 py-2"
+          class="flex flex-wrap items-center gap-1 rounded-md bg-background px-2.5 py-2"
         >
-          <span class="text-label-small text-on-surface-variant">
+          <span class="text-[11px] font-medium text-muted-foreground">
             {{ t('tool.workbench.preview.fieldProvenance') }}
-          </span>
-          <span
+          </span><span
             v-for="item in sourceBadgesList"
             :key="item.key"
-            class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface"
+            class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-foreground"
           >
             {{ item.label }} · <strong class="text-primary">{{ item.provider }}</strong>
           </span>
-        </div>
-
-        <!-- Shared Domain Metadata Form -->
-        <InspectorMusicForm
+        </div><!-- Shared Domain Metadata Form --><InspectorMusicForm
           v-if="mediaKind === 'music'"
           :form="candidateForm.musicForm"
           sidecar-lrc-filename=".lrc"
           :file-key="preview.key"
-        />
-        <InspectorVideoForm
+        /><InspectorVideoForm
           v-else-if="mediaKind === 'video'"
           :form="candidateForm.videoForm"
           hide-locks
-        />
-        <InspectorComicForm
+        /><InspectorComicForm
           v-else-if="mediaKind === 'comic'"
           :form="candidateForm.comicForm"
-        />
-        <InspectorBookForm
+        /><InspectorBookForm
           v-else
           :form="candidateForm.bookForm"
           book-format="epub"
@@ -379,13 +311,10 @@ defineExpose({
           :polishing-book="false"
           hide-locks
         />
-      </div>
-
-      <!-- Bottom Action Bar -->
-      <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-container px-3.5 py-2.5"
+      </div><!-- Bottom Action Bar --><div
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-muted px-3.5 py-2.5"
       >
-        <div class="text-label-small flex flex-wrap items-center gap-3 text-on-surface-variant">
+        <div class="text-[11px] font-medium flex flex-wrap items-center gap-3 text-muted-foreground">
           <span>
             {{
               t('tool.workbench.preview.writeModeLabel', {
@@ -395,41 +324,17 @@ defineExpose({
                     : t('tool.workbench.search.modeFillMissing'),
               })
             }}
-          </span>
-          <span :title="t('tool.inspector.saveAndArchiveTitle')">
-            <AppCheckbox v-model="organizeAfterSave" :label="t('tool.inspector.saveAndArchive')" />
-          </span>
-          <span
+          </span><span :title="t('tool.inspector.saveAndArchiveTitle')">
+            <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="organizeAfterSave" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.inspector.saveAndArchive') }}</span></span></label>
+          </span><span
             v-if="mediaKind === 'music' && useCover && isCoverUsable(preview.meta.cover_url)"
             :title="t('tool.workbench.preview.syncAlbumCoverHint')"
           >
-            <AppCheckbox v-model="writeAlbumCover" :label="t('tool.workbench.preview.syncAlbumCover')" />
+            <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="writeAlbumCover" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.workbench.preview.syncAlbumCover') }}</span></span></label>
           </span>
-        </div>
-
-        <div class="ml-auto flex items-center gap-1.5">
-          <MdIconButton
-            v-if="hasNext"
-            variant="tonal"
-            size="sm"
-            :disabled="saving"
-            :icon="LuSkipForward"
-            :tooltip="t('tool.workbench.preview.applyAndNextHint')"
-            :aria-label="t('tool.workbench.preview.applyAndNext')"
-            @click="emitDirectApply(true)"
-          />
-
-          <MdButton
-            variant="filled"
-            :icon="LuSave"
-            :loading="saving"
-            :title="t('tool.workbench.preview.applyAndSaveHint')"
-            @click="emitDirectApply(false)"
-          >
-            {{ saving ? t('tool.actions.saving') : t('tool.workbench.preview.applyAndSave') }}
-          </MdButton>
+        </div><div class="ml-auto flex items-center gap-1.5">
+          <Button variant="secondary" size="icon-sm" :title="t('tool.workbench.preview.applyAndNextHint')" v-if="hasNext" :disabled="saving" :aria-label="t('tool.workbench.preview.applyAndNext')" @click="emitDirectApply(true)"><component :is="LuSkipForward" class="size-4" aria-hidden="true" /></Button><Button :loading="saving" :title="t('tool.workbench.preview.applyAndSaveHint')" @click="emitDirectApply(false)"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ saving ? t('tool.actions.saving') : t('tool.workbench.preview.applyAndSave') }}</Button>
         </div>
       </div>
     </template>
-  </div>
-</template>
+  </div></template>

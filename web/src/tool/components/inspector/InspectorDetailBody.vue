@@ -48,8 +48,7 @@ const emit = defineEmits<{
 }>()
 </script>
 
-<template>
-  <div class="space-y-4">
+<template><div class="space-y-4">
     <InspectorArtworkCard
       :detail="detail"
       :artwork-src="artworkSrc"
@@ -74,25 +73,18 @@ const emit = defineEmits<{
       @open-video-tools="emit('openVideoTools', $event)"
       @open-rename="emit('openRename', $event)"
       @request-delete="emit('requestDelete', $event)"
-    />
-
-    <div
+    /><div
       v-if="errorMsg"
       role="alert"
-      class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+      class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
     >
       {{ errorMsg }}
-    </div>
-
-    <InspectorMusicForm
+    </div><InspectorMusicForm
       v-if="detail.metadata.kind === 'music'"
       :form="musicForm"
       :sidecar-lrc-filename="detail.metadata.data.sidecar_lrc_filename"
       :file-key="`${detail.entry.root_id}:${detail.entry.rel_path}`"
-    />
-    <InspectorVideoForm v-else-if="detail.metadata.kind === 'video'" :form="videoForm" />
-    <InspectorComicForm v-else-if="detail.metadata.kind === 'comic'" :form="comicForm" />
-    <InspectorBookForm
+    /><InspectorVideoForm v-else-if="detail.metadata.kind === 'video'" :form="videoForm" /><InspectorComicForm v-else-if="detail.metadata.kind === 'comic'" :form="comicForm" /><InspectorBookForm
       v-else-if="detail.metadata.kind === 'book'"
       :form="bookForm"
       :book-format="detail.metadata.data.format"
@@ -102,5 +94,4 @@ const emit = defineEmits<{
       :polishing-book="polishingBook"
       @polish="emit('polishBook')"
     />
-  </div>
-</template>
+  </div></template>

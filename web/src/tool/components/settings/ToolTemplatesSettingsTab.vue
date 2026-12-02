@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuRotateCcw, LuSave } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import type { MediaKind } from '@/types/api'
 import { toolApi } from '../../api'
 import { DEFAULT_RENAME_TEMPLATES, DOMAIN_RENAME_TEMPLATE_SPECS } from '../../templates'
@@ -64,14 +66,12 @@ async function handleSaveSettings(): Promise<void> {
 }
 </script>
 
-<template>
-  <section class="md-card-filled space-y-4 p-6">
+<template><section class="rounded-lg border border-border bg-card space-y-4 p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 class="text-title-small text-on-surface">
+        <h2 class="text-sm font-medium text-foreground">
           {{ t('tool.settings.templates.title', { domain: domainLabel }) }}
-        </h2>
-        <p class="text-body-small mt-1 text-on-surface-variant">
+        </h2><p class="text-xs mt-1 text-muted-foreground">
           {{
             t('tool.settings.templates.descPrefix', {
               spec: domainTokenExamples[domainSubTab].spec,
@@ -82,77 +82,36 @@ async function handleSaveSettings(): Promise<void> {
           <code class="font-mono text-primary">&lt;...&gt;</code>
           {{ t('tool.settings.templates.conditionalHint') }}
         </p>
-      </div>
-
-      <MdButton
-        variant="outlined"
-        :icon="LuRotateCcw"
-        @click="resetDomainTemplates(domainSubTab)"
-      >
-        {{ t('tool.settings.templates.resetDefault') }}
-      </MdButton>
-    </div>
-
-    <template v-if="domainSubTab === 'book'">
-      <MdTextField
-        v-model="templates.book"
-        :label="t('tool.settings.templates.bookTemplateLabel')"
-      />
-    </template>
-
-    <template v-else-if="domainSubTab === 'comic'">
-      <MdTextField
-        v-model="templates.comic"
-        :label="t('tool.settings.templates.comicTemplateLabel')"
-      />
-    </template>
-
-    <template v-else-if="domainSubTab === 'music'">
-      <MdTextField
-        v-model="templates.music"
-        :label="t('tool.settings.templates.musicTemplateLabel')"
-      />
-    </template>
-
-    <template v-else>
+      </div><Button variant="outline" @click="resetDomainTemplates(domainSubTab)"><component :is="LuRotateCcw" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.settings.templates.resetDefault') }}</Button>
+    </div><template v-if="domainSubTab === 'book'">
+      <FormField v-model="templates.book" :label="t('tool.settings.templates.bookTemplateLabel')" />
+    </template><template v-else-if="domainSubTab === 'comic'">
+      <FormField v-model="templates.comic" :label="t('tool.settings.templates.comicTemplateLabel')" />
+    </template><template v-else-if="domainSubTab === 'music'">
+      <FormField v-model="templates.music" :label="t('tool.settings.templates.musicTemplateLabel')" />
+    </template><template v-else>
       <div class="space-y-4">
-        <MdTextField
-          v-model="templates.video_movie"
-          :label="t('tool.settings.templates.movieTemplateLabel')"
-        />
-        <MdTextField
-          v-model="templates.video_episode"
-          :label="t('tool.settings.templates.episodeTemplateLabel')"
-        />
+        <FormField v-model="templates.video_movie" :label="t('tool.settings.templates.movieTemplateLabel')" /><FormField v-model="templates.video_episode" :label="t('tool.settings.templates.episodeTemplateLabel')" />
       </div>
-    </template>
-
-    <div class="space-y-2 rounded-corner-lg bg-surface p-4">
+    </template><div class="space-y-2 rounded-lg bg-background p-4">
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-label-medium text-on-surface-variant">
+        <span class="text-xs font-medium text-muted-foreground">
           {{ t('tool.settings.templates.availableTokens') }}
-        </span>
-        <code
+        </span><code
           v-for="tok in domainTokenExamples[domainSubTab].tokens"
           :key="tok"
-          class="text-label-small rounded-corner-xs bg-surface-container-high px-2 py-0.5 font-mono text-primary"
+          class="text-[11px] font-medium rounded-sm bg-muted px-2 py-0.5 font-mono text-primary"
         >
           {{ tok }}
         </code>
-      </div>
-      <p class="text-body-small font-mono text-on-surface-variant">
+      </div><p class="text-xs font-mono text-muted-foreground">
         {{
           t('tool.settings.templates.sampleOutput', {
             sample: domainTokenExamples[domainSubTab].sample,
           })
         }}
       </p>
+    </div><div class="flex justify-end pt-1">
+      <Button :loading="saving" @click="handleSaveSettings"><component :is="LuSave" v-if="!(saving)" class="size-4 shrink-0" aria-hidden="true" />{{ saving ? t('tool.common.saving') : t('tool.settings.templates.saveTemplates') }}</Button>
     </div>
-
-    <div class="flex justify-end pt-1">
-      <MdButton variant="filled" :icon="LuSave" :loading="saving" @click="handleSaveSettings">
-        {{ saving ? t('tool.common.saving') : t('tool.settings.templates.saveTemplates') }}
-      </MdButton>
-    </div>
-  </section>
-</template>
+  </section></template>

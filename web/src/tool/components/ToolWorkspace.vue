@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import {
+  Button,
+} from '@/components/ui'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView } from 'vue-router'
 import { LuBookOpen, LuClapperboard, LuDisc3, LuLayers } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
 import type { MediaKind } from '@/types/api'
 import { entryCompositeKey } from '../completeness'
 import { useToolInspectorStore } from '../stores/inspector'
@@ -109,12 +111,10 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <div
-    class="relative flex h-screen w-screen flex-col overflow-hidden bg-surface-container text-on-surface supports-[height:100dvh]:h-dvh"
+<template><div
+    class="relative flex h-screen w-screen flex-col overflow-hidden bg-muted text-foreground supports-[height:100dvh]:h-dvh"
   >
-    <!-- Full-Width Top Bar -->
-    <ToolTopHeader
+    <!-- Full-Width Top Bar --><ToolTopHeader
       ref="topHeaderRef"
       :is-compact="workspaceStore.isCompact"
       :active-domain="workspaceStore.activeDomain"
@@ -136,10 +136,7 @@ onBeforeUnmount(() => {
           ? workspaceStore.exitSettings()
           : workspaceStore.openSettingsTab('appearance')
       "
-    />
-
-    <!-- Middle Body: Collapsible Sidebar (Normal Nav OR Scrape Queue) + Main Canvas -->
-    <div class="relative flex min-h-0 flex-1 overflow-hidden">
+    /><!-- Middle Body: Collapsible Sidebar (Normal Nav OR Scrape Queue) + Main Canvas --><div class="relative flex min-h-0 flex-1 overflow-hidden">
       <ScrapeQueueSidebar
         v-if="scrapeStore.scrapeWorkbenchActive && workspaceStore.activeNav === 'items'"
         :mobile-menu-open="workspaceStore.mobileMenuOpen"
@@ -159,9 +156,7 @@ onBeforeUnmount(() => {
         @toggle-collapse="workspaceStore.toggleSidebar(isDesktop)"
         @select-entry="scrapeStore.requestQueuePickEntry"
         @step="scrapeStore.requestQueueStep"
-      />
-
-      <ToolSidebar
+      /><ToolSidebar
         v-else
         :mobile-menu-open="workspaceStore.mobileMenuOpen"
         :collapsed="workspaceStore.collapsed"
@@ -177,38 +172,22 @@ onBeforeUnmount(() => {
         @navigate-primary="(nav) => workspaceStore.navigatePrimary(nav)"
         @open-settings-roots="workspaceStore.openSettingsTab('roots')"
         @select-root="(rid) => workspaceStore.selectRoot(rid)"
-      />
-
-      <!-- Main Rounded Canvas + Supporting Pane -->
-      <main
-        class="flex min-w-0 flex-1 overflow-hidden bg-surface md:mr-3 md:mb-3 md:rounded-corner-xl"
+      /><!-- Main Rounded Canvas + Supporting Pane --><main
+        class="flex min-w-0 flex-1 overflow-hidden bg-background md:mr-3 md:mb-3 md:rounded-lg"
       >
         <RouterView v-slot="{ Component, route: currentRoute }">
-          <component :is="Component" v-if="currentRoute.name === 'tool-scrape'" />
-
-          <template v-else>
+          <component :is="Component" v-if="currentRoute.name === 'tool-scrape'" /><template v-else>
             <div class="min-w-0 flex-1 overflow-y-auto" @scroll.passive="onToolMainScroll">
               <div
                 v-if="workspaceStore.initialLoadError && !workspaceStore.settings"
                 role="alert"
                 class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
               >
-                <p class="max-w-md text-body-medium font-medium text-error">
+                <p class="max-w-md text-sm font-medium text-destructive">
                   {{ workspaceStore.initialLoadError }}
-                </p>
-                <MdButton
-                  variant="filled"
-                  :loading="workspaceStore.loadingInitial"
-                  @click="workspaceStore.loadInitial()"
-                >
-                  {{ t('tool.workspace.retryLoadConfig') }}
-                </MdButton>
-              </div>
-
-              <component :is="Component" v-else />
-            </div>
-
-            <MetadataInspectorDrawer
+                </p><Button :loading="workspaceStore.loadingInitial" @click="workspaceStore.loadInitial()">{{ t('tool.workspace.retryLoadConfig') }}</Button>
+              </div><component :is="Component" v-else />
+            </div><MetadataInspectorDrawer
               v-if="inspectorVisible"
               :open="inspectorVisible"
               :modal="!isLargeDesktop"
@@ -245,9 +224,7 @@ onBeforeUnmount(() => {
           </template>
         </RouterView>
       </main>
-    </div>
-
-    <ToolMobileBottomNav
+    </div><ToolMobileBottomNav
       :active-nav="workspaceStore.activeNav"
       :tasks-drawer-open="workspaceStore.tasksDrawerOpen"
       :has-active-task="Boolean(taskStore.activeTask)"
@@ -265,11 +242,7 @@ onBeforeUnmount(() => {
           ? workspaceStore.exitSettings()
           : workspaceStore.openSettingsTab('appearance')
       "
-    />
-
-    <ToolWorkspaceModals />
-
-    <ToolTasksDrawer
+    /><ToolWorkspaceModals /><ToolTasksDrawer
       v-if="tasksDrawerMounted"
       :open="workspaceStore.tasksDrawerOpen"
       @close="workspaceStore.tasksDrawerOpen = false"
@@ -277,5 +250,4 @@ onBeforeUnmount(() => {
       @inspect-item="scrapeStore.handleInspectTaskItem"
       @open-book-editor="scrapeStore.handleOpenTaskBookEditor"
     />
-  </div>
-</template>
+  </div></template>

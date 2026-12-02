@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SegmentedControl,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -13,12 +25,6 @@ import {
   LuUndo2,
   LuWand2,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSegmentedButton from '@/components/ui/MdSegmentedButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import type { MediaKind } from '@/types/api'
 import { toolApi } from '../api'
 import {
@@ -298,90 +304,56 @@ async function handleUndoLastBatch(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('tool.modals.batchMeta.title', { domain: domainFieldLabels.domainName })"
-    :subtitle="t('tool.modals.batchMeta.subtitle', { count: entries.length })"
-    max-width="max-w-2xl"
-    footer-align="between"
-    @close="emit('close')"
-  >
-    <template #icon>
-      <LuPencil class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <template #headerActions>
-      <MdButton variant="tonal" :icon="LuUndo2" @click="emit('openHistory')">
-        {{ t('tool.modals.batchMeta.historyBtn') }}
-      </MdButton>
-    </template>
-
-    <div class="space-y-5 py-2">
-      <!-- Selected Files Collapsible Preview -->
-      <div class="rounded-corner-lg bg-surface">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" aria-hidden="true" /><span>{{ t('tool.modals.batchMeta.title', { domain: domainFieldLabels.domainName }) }}</span></DialogTitle><DialogDescription>{{ t('tool.modals.batchMeta.subtitle', { count: entries.length }) }}</DialogDescription></div><div class="flex shrink-0 items-center gap-1.5"><Button variant="secondary" @click="emit('openHistory')"><component :is="LuUndo2" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.batchMeta.historyBtn') }}</Button></div></DialogHeader><div class="space-y-5 py-2">
+      <!-- Selected Files Collapsible Preview --><div class="rounded-lg bg-background">
         <button
           type="button"
-          class="text-body-small flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left"
+          class="text-xs flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left"
           @click="showFilesList = !showFilesList"
         >
-          <span class="font-medium text-on-surface">
+          <span class="font-medium text-foreground">
             {{ t('tool.modals.batchMeta.targetSummary', { count: entries.length }) }}
-            <span v-if="entries[0]" class="font-normal text-on-surface-variant">
+            <span v-if="entries[0]" class="font-normal text-muted-foreground">
               {{ t('tool.modals.batchMeta.firstItem', { name: entries[0].file_name }) }}
             </span>
-          </span>
-          <LuChevronUp v-if="showFilesList" class="h-4 w-4 text-on-surface-variant" aria-hidden="true" />
-          <LuChevronDown v-else class="h-4 w-4 text-on-surface-variant" aria-hidden="true" />
-        </button>
-        <div
+          </span><LuChevronUp v-if="showFilesList" class="h-4 w-4 text-muted-foreground" aria-hidden="true" /><LuChevronDown v-else class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </button><div
           v-if="showFilesList"
-          class="max-h-32 divide-y divide-outline-variant/30 overflow-y-auto bg-surface-container-low px-4 py-1.5"
+          class="max-h-32 divide-y divide-border/30 overflow-y-auto bg-card px-4 py-1.5"
         >
           <div
             v-for="(item, idx) in entries"
             :key="item.rel_path"
-            class="text-body-small flex items-center justify-between gap-2 py-1"
+            class="text-xs flex items-center justify-between gap-2 py-1"
           >
-            <span class="truncate text-on-surface">
-              <span class="text-label-small mr-1.5 font-mono text-on-surface-variant">
+            <span class="truncate text-foreground">
+              <span class="text-[11px] font-medium mr-1.5 font-mono text-muted-foreground">
                 {{ String(idx + 1).padStart(2, '0') }}
               </span>
               {{ item.file_name }}
-            </span>
-            <span class="text-label-small shrink-0 truncate text-on-surface-variant">
+            </span><span class="text-[11px] font-medium shrink-0 truncate text-muted-foreground">
               {{ item.display_title }}
             </span>
           </div>
         </div>
-      </div>
-
-      <!-- Feedback Banners -->
-      <div
+      </div><!-- Feedback Banners --><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small flex items-start gap-2 rounded-corner-lg bg-error-container px-4 py-3 text-on-error-container"
+        class="text-xs flex items-start gap-2 rounded-lg bg-destructive/15 px-4 py-3 text-destructive"
       >
-        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ errorMsg }}</span>
-      </div>
-
-      <div
+        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ errorMsg }}</span>
+      </div><div
         v-if="undoSuccessMsg"
-        class="text-body-small flex items-center gap-2 rounded-corner-lg bg-success-container px-4 py-3 font-medium text-on-success-container"
+        class="text-xs flex items-center gap-2 rounded-lg bg-success/15 px-4 py-3 font-medium text-success"
       >
-        <LuCheckCircle2 class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ undoSuccessMsg }}</span>
-      </div>
-
-      <div
+        <LuCheckCircle2 class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ undoSuccessMsg }}</span>
+      </div><div
         v-if="report"
-        class="text-body-small space-y-2 rounded-corner-lg bg-success-container px-4 py-3 text-on-success-container"
+        class="text-xs space-y-2 rounded-lg bg-success/15 px-4 py-3 text-success"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 font-medium">
-            <LuCheckCircle2 class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
+            <LuCheckCircle2 class="h-4 w-4 shrink-0" aria-hidden="true" /><span>
               {{
                 t('tool.modals.batchMeta.batchDone', {
                   updated: report.updated_count,
@@ -393,226 +365,75 @@ async function handleUndoLastBatch(): Promise<void> {
                   : ''
               }}
             </span>
-          </div>
-
-          <MdButton
-            v-if="report.batch_id"
-            variant="tonal"
-            :icon="LuRotateCcw"
-            :loading="undoing"
-            @click="handleUndoLastBatch"
-          >
-            {{ t('tool.modals.batchMeta.undoNow') }}
-          </MdButton>
-        </div>
-        <ul
+          </div><Button variant="secondary" v-if="report.batch_id" :loading="undoing" @click="handleUndoLastBatch"><component :is="LuRotateCcw" v-if="!(undoing)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.batchMeta.undoNow') }}</Button>
+        </div><ul
           v-if="report.errors.length > 0"
-          class="text-label-small max-h-24 space-y-0.5 overflow-y-auto pl-6 font-mono text-error"
+          class="text-[11px] font-medium max-h-24 space-y-0.5 overflow-y-auto pl-6 font-mono text-destructive"
         >
           <li v-for="e in report.errors" :key="e">{{ e }}</li>
         </ul>
-      </div>
-
-      <!-- Section 1: Title Template -->
-      <section class="space-y-2 rounded-corner-lg bg-surface p-4">
+      </div><!-- Section 1: Title Template --><section class="space-y-2 rounded-lg bg-background p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-title-small text-on-surface">
+          <span class="text-sm font-medium text-foreground">
             {{ t('tool.modals.batchMeta.titleTemplate') }}
-          </span>
-          <div class="flex flex-wrap gap-1">
-            <MdChip
-              v-for="tk in templateTokens"
-              :key="tk.token"
-              variant="suggestion"
-              :label="tk.token"
-              :title="t('tool.modals.batchMeta.insertToken', { label: tk.label })"
-              @click="insertToken(tk.token)"
-            />
+          </span><div class="flex flex-wrap gap-1">
+            <Button size="xs" variant="outline" v-for="tk in templateTokens" :key="tk.token" :title="t('tool.modals.batchMeta.insertToken', { label: tk.label })" @click="insertToken(tk.token)" class="h-7 rounded-md text-xs"><span>{{ tk.token }}</span></Button>
           </div>
-        </div>
-        <MdTextField
-          v-model="titleTemplate"
-          size="sm"
-          :aria-label="t('tool.modals.batchMeta.titleTemplate')"
-          :placeholder="t('tool.modals.batchMeta.titlePlaceholder')"
-        />
-        <p v-if="firstTitlePreview" class="text-body-small text-on-surface-variant">
+        </div><FormField size="sm" v-model="titleTemplate" :aria-label="t('tool.modals.batchMeta.titleTemplate')" :placeholder="t('tool.modals.batchMeta.titlePlaceholder')" /><p v-if="firstTitlePreview" class="text-xs text-muted-foreground">
           {{ t('tool.modals.batchMeta.firstPreview') }}
           <span class="font-medium text-primary">{{ firstTitlePreview }}</span>
         </p>
-      </section>
-
-      <!-- Section 2: Common Field Overrides -->
-      <section class="space-y-3 rounded-corner-lg bg-surface p-4">
-        <div class="text-title-small text-on-surface">
+      </section><!-- Section 2: Common Field Overrides --><section class="space-y-3 rounded-lg bg-background p-4">
+        <div class="text-sm font-medium text-foreground">
           {{ t('tool.modals.batchMeta.overrideHeading') }}
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MdTextField
-            v-model="creator"
-            size="sm"
-            :label="domainFieldLabels.creator"
-          />
-
-          <MdTextField
-            v-model="seriesOrAlbum"
-            size="sm"
-            :label="domainFieldLabels.series"
-          />
-
-          <MdTextField
-            v-model="publisherOrStudio"
-            size="sm"
-            :label="domainFieldLabels.publisher"
-          />
-
-          <div class="grid grid-cols-2 gap-2.5">
-            <MdTextField
-              v-model="yearText"
-              size="sm"
-              inputmode="numeric"
-              :label="t('tool.forms.common.year')"
-              placeholder="2024"
-            />
-            <MdTextField
-              v-model="language"
-              size="sm"
-              :label="t('tool.modals.batchMeta.languageCode')"
-              placeholder="zh / ja / en"
-            />
-          </div>
-
-          <div v-if="domainFieldLabels.showGenre" class="sm:col-span-2">
-            <MdTextField
-              v-model="genre"
-              size="sm"
-              :label="domainFieldLabels.genre"
-              :placeholder="t('tool.modals.batchMeta.genrePlaceholder')"
-            />
+        </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField size="sm" v-model="creator" :label="domainFieldLabels.creator" /><FormField size="sm" v-model="seriesOrAlbum" :label="domainFieldLabels.series" /><FormField size="sm" v-model="publisherOrStudio" :label="domainFieldLabels.publisher" /><div class="grid grid-cols-2 gap-2.5">
+            <FormField size="sm" v-model="yearText" inputmode="numeric" :label="t('tool.forms.common.year')" placeholder="2024" /><FormField size="sm" v-model="language" :label="t('tool.modals.batchMeta.languageCode')" placeholder="zh / ja / en" />
+          </div><div v-if="domainFieldLabels.showGenre" class="sm:col-span-2">
+            <FormField size="sm" v-model="genre" :label="domainFieldLabels.genre" :placeholder="t('tool.modals.batchMeta.genrePlaceholder')" />
           </div>
         </div>
-      </section>
-
-      <!-- Section 3: Tag Add / Remove -->
-      <section v-if="domain !== 'music'" class="space-y-2.5 rounded-corner-lg bg-surface p-4">
-        <div class="text-title-small text-on-surface">
+      </section><!-- Section 3: Tag Add / Remove --><section v-if="domain !== 'music'" class="space-y-2.5 rounded-lg bg-background p-4">
+        <div class="text-sm font-medium text-foreground">
           {{ t('tool.modals.batchMeta.tagsHeading') }}
+        </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField size="sm" v-model="addTagsText" :label="t('tool.modals.batchMeta.addTags')" :placeholder="t('tool.modals.batchMeta.addTagsPlaceholder')" /><FormField size="sm" v-model="removeTagsText" :label="t('tool.modals.batchMeta.removeTags')" :placeholder="t('tool.modals.batchMeta.removeTagsPlaceholder')" />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MdTextField
-            v-model="addTagsText"
-            size="sm"
-            :label="t('tool.modals.batchMeta.addTags')"
-            :placeholder="t('tool.modals.batchMeta.addTagsPlaceholder')"
-          />
-          <MdTextField
-            v-model="removeTagsText"
-            size="sm"
-            :label="t('tool.modals.batchMeta.removeTags')"
-            :placeholder="t('tool.modals.batchMeta.removeTagsPlaceholder')"
-          />
-        </div>
-      </section>
-
-      <!-- Section 4: Regex / Text Replace -->
-      <section class="space-y-3 rounded-corner-lg bg-surface p-4">
+      </section><!-- Section 4: Regex / Text Replace --><section class="space-y-3 rounded-lg bg-background p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-title-small flex items-center gap-1.5 text-on-surface">
-            <LuReplace class="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{{ t('tool.modals.batchMeta.replaceHeading') }}</span>
+          <div class="text-sm font-medium flex items-center gap-1.5 text-foreground">
+            <LuReplace class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ t('tool.modals.batchMeta.replaceHeading') }}</span>
+          </div><div class="flex flex-wrap gap-1">
+            <Button size="xs" variant="outline" v-for="p in replacePresets" :key="p.label" @click="applyReplacePreset(p)" class="h-7 rounded-md text-xs"><span>{{ p.label }}</span></Button>
           </div>
-          <div class="flex flex-wrap gap-1">
-            <MdChip
-              v-for="p in replacePresets"
-              :key="p.label"
-              variant="suggestion"
-              :label="p.label"
-              @click="applyReplacePreset(p)"
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <MdTextField
-            v-model="replaceFind"
-            size="sm"
-            :label="t('tool.modals.batchMeta.findLabel')"
-          />
-          <MdTextField
-            v-model="replaceWith"
-            size="sm"
-            :label="t('tool.modals.batchMeta.replaceLabel')"
-          />
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        </div><div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <FormField size="sm" v-model="replaceFind" :label="t('tool.modals.batchMeta.findLabel')" /><FormField size="sm" v-model="replaceWith" :label="t('tool.modals.batchMeta.replaceLabel')" />
+        </div><div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-label-medium text-on-surface-variant">
+            <span class="text-xs font-medium text-muted-foreground">
               {{ t('tool.modals.batchMeta.targetFields') }}
-            </span>
-            <MdChip
-              v-for="f in replaceFieldChoices"
-              :key="f.id"
-              variant="filter"
-              :label="f.label"
-              :selected="replaceFields.includes(f.id)"
-              @click="toggleReplaceField(f.id)"
-            />
-          </div>
-
-          <AppCheckbox v-model="replaceRegex" :label="t('tool.modals.batchMeta.useRegex')" />
+            </span><Button size="xs" :variant="(replaceFields.includes(f.id)) ? 'default' : 'outline'" v-for="f in replaceFieldChoices" :key="f.id" @click="toggleReplaceField(f.id)" class="h-7 rounded-md text-xs"><span>{{ f.label }}</span></Button>
+          </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="replaceRegex" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('tool.modals.batchMeta.useRegex') }}</span></span></label>
         </div>
-      </section>
-
-      <!-- Section 5: Traditional <-> Simplified Conversion -->
-      <section
-        class="flex flex-wrap items-center justify-between gap-3 rounded-corner-lg bg-surface px-4 py-3"
+      </section><!-- Section 5: Traditional <-> Simplified Conversion --><section
+        class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-background px-4 py-3"
       >
         <div class="flex items-center gap-2.5">
-          <LuLanguages class="h-4 w-4 text-primary" aria-hidden="true" />
-          <div>
-            <div class="text-title-small text-on-surface">{{ t('tool.modals.batchMeta.zhHeading') }}</div>
-            <div class="text-body-small text-on-surface-variant">
+          <LuLanguages class="h-4 w-4 text-primary" aria-hidden="true" /><div>
+            <div class="text-sm font-medium text-foreground">{{ t('tool.modals.batchMeta.zhHeading') }}</div><div class="text-xs text-muted-foreground">
               {{ t('tool.modals.batchMeta.zhDesc') }}
             </div>
           </div>
-        </div>
-
-        <MdSegmentedButton
-          v-model="zhDirection"
-          :options="[
+        </div><SegmentedControl size="sm" v-model="zhDirection" :options="[
             { value: 'none', label: t('tool.modals.batchMeta.zhNone') },
             { value: 't2s', label: t('tool.modals.batchMeta.zhT2s') },
             { value: 's2t', label: t('tool.modals.batchMeta.zhS2t') },
-          ]"
-          size="sm"
-        />
+          ]" />
       </section>
-    </div>
-
-    <template #footer>
-      <MdButton variant="text" :icon="LuRotateCcw" @click="resetForm">
-        {{ t('tool.modals.batchMeta.resetForm') }}
-      </MdButton>
-
-      <div class="flex items-center gap-2">
-        <MdButton variant="text" @click="emit('close')">
-          {{ t('tool.common.close') }}
-        </MdButton>
-        <MdButton
-          variant="filled"
-          :icon="LuWand2"
-          :loading="submitting"
-          :disabled="!hasAnyRule || entries.length === 0"
-          @click="handleSubmit"
-        >
-          {{
+    </div><DialogFooter><Button variant="ghost" @click="resetForm"><component :is="LuRotateCcw" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.batchMeta.resetForm') }}</Button><div class="flex items-center gap-2">
+        <Button variant="ghost" @click="emit('close')">{{ t('tool.common.close') }}</Button><Button :loading="submitting" :disabled="!hasAnyRule || entries.length === 0" @click="handleSubmit"><component :is="LuWand2" v-if="!(submitting)" class="size-4 shrink-0" aria-hidden="true" />{{
             submitting
               ? t('tool.actions.saving')
               : t('tool.modals.batchMeta.applyCount', { count: entries.length })
-          }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+          }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

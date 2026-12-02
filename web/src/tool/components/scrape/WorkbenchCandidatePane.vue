@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import {
+  Button,
+} from '@/components/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuLoader2, LuSearch, LuSparkles } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdEmptyState from '@/components/ui/MdEmptyState.vue'
 import { toolApi } from '../../api'
 import { mergeScrapedClientSide } from '../../merger'
 import type {
@@ -631,8 +631,7 @@ defineExpose({
 })
 </script>
 
-<template>
-  <aside class="flex h-full min-h-0 flex-col bg-surface-container-low/60">
+<template><aside class="flex h-full min-h-0 flex-col bg-card/60">
     <WorkbenchSearchHeader
       :detail="detail"
       :candidates-count="candidates.length"
@@ -663,29 +662,21 @@ defineExpose({
       @update:episode-input="episodeInput = $event"
       @search="runSearch"
       @toggle-provider="toggleProvider"
-    />
-
-    <!-- Candidate Body -->
-    <div class="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+    /><!-- Candidate Body --><div class="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
       <MdEmptyState
         v-if="!detail"
         compact
         :icon="LuSparkles"
         :title="t('tool.workbench.candidates.pickFileHint')"
         class="h-full"
-      />
-
-      <div
+      /><div
         v-else-if="searching"
-        class="text-body-small flex flex-col items-center justify-center gap-2 py-12 text-on-surface-variant"
+        class="text-xs flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground"
       >
-        <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
-        <span>
+        <LuLoader2 class="h-5 w-5 animate-spin text-primary" aria-hidden="true" /><span>
           {{ t('tool.workbench.candidates.searchingCount', { count: enabledProviderIds.length }) }}
         </span>
-      </div>
-
-      <MdEmptyState
+      </div><MdEmptyState
         v-else-if="candidates.length === 0"
         compact
         :icon="LuSearch"
@@ -693,18 +684,9 @@ defineExpose({
         :description="t('tool.workbench.candidates.emptySearchDesc')"
       >
         <template #action>
-          <MdButton
-            v-if="configuredProviders.length > 0 && canSearch"
-            variant="tonal"
-            :icon="LuSearch"
-            @click="runSearch"
-          >
-            {{ t('tool.workbench.candidates.searchCurrentTitle') }}
-          </MdButton>
+          <Button variant="secondary" v-if="configuredProviders.length > 0 && canSearch" @click="runSearch"><component :is="LuSearch" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.workbench.candidates.searchCurrentTitle') }}</Button>
         </template>
-      </MdEmptyState>
-
-      <template v-else>
+      </MdEmptyState><template v-else>
         <WorkbenchMergedCard
           :merged-meta="mergedMeta"
           :selected="selectedKey === '__merged__'"
@@ -724,29 +706,9 @@ defineExpose({
           @move-order="moveActiveProviderOrder"
           @filter-source="activeSourceFilter = $event"
           @mark-cover-broken="markCoverBroken"
-        />
-
-        <!-- Source Filter Bar -->
-        <div v-if="sourceCounts.length > 1" class="flex flex-wrap gap-1">
-          <MdChip
-            variant="filter"
-            hide-check
-            :label="t('tool.workbench.candidates.allSources', { count: candidates.length })"
-            :selected="activeSourceFilter === 'all'"
-            @click="activeSourceFilter = 'all'"
-          />
-          <MdChip
-            v-for="src in sourceCounts"
-            :key="src.id"
-            variant="filter"
-            hide-check
-            :label="`${src.name} (${src.count})`"
-            :selected="activeSourceFilter === src.id"
-            @click="activeSourceFilter = src.id"
-          />
-        </div>
-
-        <WorkbenchCandidateCard
+        /><!-- Source Filter Bar --><div v-if="sourceCounts.length > 1" class="flex flex-wrap gap-1">
+          <Button size="xs" :variant="(activeSourceFilter === 'all') ? 'default' : 'outline'" @click="activeSourceFilter = 'all'" class="h-7 rounded-md text-xs"><span>{{ t('tool.workbench.candidates.allSources', { count: candidates.length }) }}</span></Button><Button size="xs" :variant="(activeSourceFilter === src.id) ? 'default' : 'outline'" v-for="src in sourceCounts" :key="src.id" @click="activeSourceFilter = src.id" class="h-7 rounded-md text-xs"><span>{{ `${src.name} (${src.count})` }}</span></Button>
+        </div><WorkbenchCandidateCard
           v-for="c in visibleCandidates"
           :key="candKey(c)"
           :candidate="c"
@@ -762,5 +724,4 @@ defineExpose({
         />
       </template>
     </div>
-  </aside>
-</template>
+  </aside></template>

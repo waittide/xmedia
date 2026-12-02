@@ -28,12 +28,12 @@ export const cssPresets = [
 </script>
 
 <script setup lang="ts">
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { useI18n } from 'vue-i18n'
 import { LuX } from 'vue-icons-plus/lu'
-import MdChip from '@/components/ui/MdChip.vue'
-import MdIconButton from '@/components/ui/MdIconButton.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
-
 defineProps<{
   modelValue: string
 }>()
@@ -47,39 +47,14 @@ const emit = defineEmits<{
 const { t } = useI18n()
 </script>
 
-<template>
-  <div
-    class="space-y-2.5 bg-surface-container px-4 py-3"
+<template><div
+    class="space-y-2.5 bg-muted px-4 py-3"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-label-medium font-semibold text-on-surface-variant">
+        <span class="text-xs font-medium font-semibold text-muted-foreground">
           {{ t('tool.bookEditor.css.presetsLabel') }}
-        </span>
-        <MdChip
-          v-for="preset in cssPresets"
-          :key="preset.id"
-          variant="suggestion"
-          :label="preset.label"
-          :title="preset.desc"
-          @click="emit('applyPreset', preset.css, preset.label)"
-        />
-      </div>
-      <MdIconButton
-        size="sm"
-        :aria-label="t('tool.bookEditor.css.closeAria')"
-        @click="emit('close')"
-      >
-        <LuX class="h-4 w-4" />
-      </MdIconButton>
-    </div>
-    <MdTextField
-      :model-value="modelValue"
-      multiline
-      :rows="5"
-      :label="t('tool.bookEditor.css.cssLabel')"
-      :placeholder="t('tool.bookEditor.css.placeholder')"
-      @update:model-value="emit('update:modelValue', $event)"
-    />
-  </div>
-</template>
+        </span><Button size="xs" variant="outline" v-for="preset in cssPresets" :key="preset.id" :title="preset.desc" @click="emit('applyPreset', preset.css, preset.label)" class="h-7 rounded-md text-xs"><span>{{ preset.label }}</span></Button>
+      </div><Button variant="ghost" size="icon-sm" :aria-label="t('tool.bookEditor.css.closeAria')" @click="emit('close')"><LuX class="h-4 w-4" /></Button>
+    </div><FormField :model-value="modelValue" multiline :rows="5" :label="t('tool.bookEditor.css.cssLabel')" :placeholder="t('tool.bookEditor.css.placeholder')" @update:model-value="emit('update:modelValue', $event)" />
+  </div></template>

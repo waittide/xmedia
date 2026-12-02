@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -9,9 +19,6 @@ import {
   LuSearchCheck,
   LuSparkles,
 } from 'vue-icons-plus/lu'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
 import { toolApi } from '../api'
 import type { AutoScrapeOptionsDto, DryRunScrapeItemDto, MediaFileEntry } from '../types'
 
@@ -143,38 +150,20 @@ function handleManualScrape(): void {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('tool.modals.dryRun.title', { count: entries.length })"
-    :subtitle="t('tool.modals.dryRun.subtitle')"
-    max-width="max-w-3xl"
-    footer-align="between"
-    @close="emit('close')"
-  >
-    <template #icon>
-      <LuSearchCheck class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="py-1">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-3xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuSearchCheck class="h-5 w-5" aria-hidden="true" /><span>{{ t('tool.modals.dryRun.title', { count: entries.length }) }}</span></DialogTitle><DialogDescription>{{ t('tool.modals.dryRun.subtitle') }}</DialogDescription></div></DialogHeader><div class="py-1">
       <div
         v-if="loading"
-        class="text-body-small flex h-48 flex-col items-center justify-center gap-2 text-on-surface-variant"
+        class="text-xs flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
       >
-        <LuLoader2 class="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
-        <span>{{ t('tool.modals.dryRun.checkingCount', { count: entries.length }) }}</span>
-      </div>
-
-      <div
+        <LuLoader2 class="h-6 w-6 animate-spin text-primary" aria-hidden="true" /><span>{{ t('tool.modals.dryRun.checkingCount', { count: entries.length }) }}</span>
+      </div><div
         v-else-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container p-3.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 p-3.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-
-      <div v-else class="space-y-2">
-        <div class="text-body-small mb-2 flex items-center justify-between text-on-surface-variant">
+      </div><div v-else class="space-y-2">
+        <div class="text-xs mb-2 flex items-center justify-between text-muted-foreground">
           <span>
             {{
               t('tool.modals.dryRun.checkedSummary', {
@@ -185,101 +174,46 @@ function handleManualScrape(): void {
             <span v-if="lowConfidenceCount > 0" class="ml-2 text-warning">
               {{ t('tool.modals.dryRun.lowConfidenceNotice', { count: lowConfidenceCount }) }}
             </span>
-          </span>
-          <MdButton variant="outlined" @click="selectAllMatched">
-            {{ t('tool.modals.dryRun.selectAllMatched') }}
-          </MdButton>
-        </div>
-
-        <!-- Non-Interactive Row Container + Sibling AppCheckbox & Row Toggle Button (Zero Nested role="checkbox") -->
-        <div
+          </span><Button variant="outline" @click="selectAllMatched">{{ t('tool.modals.dryRun.selectAllMatched') }}</Button>
+        </div><!-- Non-Interactive Row Container + Sibling AppCheckbox & Row Toggle Button (Zero Nested role="checkbox") --><div
           v-for="item in items"
           :key="item.rel_path"
-          class="flex items-start justify-between gap-3 rounded-corner-lg p-3 transition"
-          :class="
-            isItemLowConfidence(item)
-              ? 'bg-warning-container/35'
-              : 'bg-surface'
-          "
+          class="flex items-start justify-between gap-3 rounded-lg p-3 transition"
+          :class="isItemLowConfidence(item) ? 'bg-warning/15/35' : 'bg-background'"
         >
           <div class="flex min-w-0 flex-1 items-start gap-2.5">
             <div class="pt-0.5">
-              <AppCheckbox
-                :model-value="checkedPaths.has(item.rel_path)"
-                :aria-label="item.display_title"
-                @update:model-value="() => togglePath(item.rel_path)"
-              />
-            </div>
-
-            <button
+              <Checkbox :model-value="checkedPaths.has(item.rel_path)" :aria-label="item.display_title" @update:model-value="() => togglePath(item.rel_path)" />
+            </div><button
               type="button"
-              class="md-state min-w-0 flex-1 cursor-pointer rounded-corner-sm text-left outline-none focus-visible:outline-2 focus-visible:outline-secondary"
+              class="min-w-0 flex-1 cursor-pointer rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-secondary"
               @click="togglePath(item.rel_path)"
             >
-              <div class="text-title-small truncate text-on-surface">{{ item.display_title }}</div>
-              <div class="text-body-small truncate text-on-surface-variant">{{ item.rel_path }}</div>
-              <div v-if="item.matched" class="text-body-small mt-1 flex flex-wrap items-center gap-1.5">
-                <span class="font-medium text-primary">→ {{ item.matched_title }}</span>
-                <span v-if="item.matched_creator" class="text-on-surface-variant">
+              <div class="text-sm font-medium truncate text-foreground">{{ item.display_title }}</div><div class="text-xs truncate text-muted-foreground">{{ item.rel_path }}</div><div v-if="item.matched" class="text-xs mt-1 flex flex-wrap items-center gap-1.5">
+                <span class="font-medium text-primary">→ {{ item.matched_title }}</span><span v-if="item.matched_creator" class="text-muted-foreground">
                   · {{ item.matched_creator }}
-                </span>
-                <span v-if="item.matched_year != null" class="text-on-surface-variant">
+                </span><span v-if="item.matched_year != null" class="text-muted-foreground">
                   ({{ item.matched_year }})
-                </span>
-                <span
+                </span><span
                   v-if="item.matched_provider"
-                  class="text-label-small rounded-corner-full bg-surface-container-high px-2 py-0.5"
+                  class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5"
                 >
                   {{ item.matched_provider }}
                 </span>
-              </div>
-              <div v-else class="text-body-small mt-1 text-error">
+              </div><div v-else class="text-xs mt-1 text-destructive">
                 {{ item.error || t('tool.modals.dryRun.noMatch') }}
               </div>
             </button>
-          </div>
-
-          <div
-            class="text-label-medium flex shrink-0 items-center gap-1 rounded-corner-full px-2.5 py-1"
-            :class="
-              isItemLowConfidence(item)
-                ? 'bg-warning-container text-on-warning-container'
-                : 'bg-success-container text-on-success-container'
-            "
+          </div><div
+            class="text-xs font-medium flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1"
+            :class="isItemLowConfidence(item) ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'"
           >
-            <LuAlertTriangle v-if="isItemLowConfidence(item)" class="h-3.5 w-3.5" aria-hidden="true" />
-            <LuCheckCircle2 v-else class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ item.confidence }}%</span>
+            <LuAlertTriangle v-if="isItemLowConfidence(item)" class="h-3.5 w-3.5" aria-hidden="true" /><LuCheckCircle2 v-else class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ item.confidence }}%</span>
           </div>
         </div>
       </div>
-    </div>
-
-    <template #footer>
-      <div>
-        <MdButton
-          v-if="!loading && unmatchedEntries.length > 0"
-          variant="tonal"
-          :icon="LuColumns3"
-          :title="t('tool.modals.dryRun.manualScrapeHint')"
-          @click="handleManualScrape"
-        >
-          {{ t('tool.modals.dryRun.manualScrapeCount', { count: unmatchedEntries.length }) }}
-        </MdButton>
-      </div>
-      <div class="flex items-center gap-2">
-        <MdButton variant="text" @click="emit('close')">
-          {{ t('tool.common.cancel') }}
-        </MdButton>
-        <MdButton
-          variant="filled"
-          :icon="LuSparkles"
-          :disabled="loading || selectedCount === 0"
-          @click="handleConfirm"
-        >
-          {{ t('tool.modals.dryRun.confirmScrapeCount', { count: selectedCount }) }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+    </div><DialogFooter><div>
+        <Button variant="secondary" v-if="!loading && unmatchedEntries.length > 0" :title="t('tool.modals.dryRun.manualScrapeHint')" @click="handleManualScrape"><component :is="LuColumns3" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.dryRun.manualScrapeCount', { count: unmatchedEntries.length }) }}</Button>
+      </div><div class="flex items-center gap-2">
+        <Button variant="ghost" @click="emit('close')">{{ t('tool.common.cancel') }}</Button><Button :disabled="loading || selectedCount === 0" @click="handleConfirm"><component :is="LuSparkles" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.dryRun.confirmScrapeCount', { count: selectedCount }) }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>

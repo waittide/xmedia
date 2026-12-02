@@ -1,13 +1,20 @@
 <script setup lang="ts">
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+  TabBar,
+} from '@/components/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheck, LuCombine, LuFileArchive, LuLayers } from 'vue-icons-plus/lu'
 import AppSlider from '@/components/ui/AppSlider.vue'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSelect from '@/components/ui/MdSelect.vue'
-import MdTabs from '@/components/ui/MdTabs.vue'
-import MdTextField from '@/components/ui/MdTextField.vue'
 import { formatBytes } from '@/utils/format'
 import { toolApi } from '../api'
 import type { ComicImageReencodeFormat, MediaFileDetail, MediaFileEntry } from '../types'
@@ -248,230 +255,94 @@ async function handleOptimize(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('tool.modals.comicSeries.title', { count: sortedEntries.length })"
-    :subtitle="t('tool.modals.comicSeries.subtitle')"
-    max-width="max-w-2xl"
-    :close-on-backdrop="!busy"
-    @close="!busy && emit('close')"
-  >
-    <template #icon>
-      <LuLayers class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="space-y-4 py-1">
-      <MdTabs
-        v-model="activeTab"
-        :tabs="tabOptions"
-        variant="primary"
-        :aria-label="t('tool.modals.comicSeries.title', { count: sortedEntries.length })"
-      />
-
-      <div v-if="activeTab === 'sync'" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <MdTextField
-          v-model="series"
-          size="sm"
-          :label="t('tool.modals.comicSeries.seriesKeepEmpty')"
-        />
-        <MdTextField v-model="seriesGroup" size="sm" :label="t('tool.forms.comic.seriesGroup')" />
-        <MdTextField v-model="writers" size="sm" :label="t('tool.forms.comic.writers')" />
-        <MdTextField v-model="pencillers" size="sm" :label="t('tool.forms.comic.pencillers')" />
-        <MdTextField v-model="publisher" size="sm" :label="t('tool.forms.common.publisher')" />
-        <div class="flex flex-col gap-1">
-          <span class="text-label-medium text-on-surface-variant">
+<template><Dialog :open="open" :disable-close="!(!busy)" @update:open="(v: boolean) => { if (!v) { !busy && emit('close') } }"><DialogContent :disable-close="!(!busy)" class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuLayers class="h-5 w-5" aria-hidden="true" /><span>{{ t('tool.modals.comicSeries.title', { count: sortedEntries.length }) }}</span></DialogTitle><DialogDescription>{{ t('tool.modals.comicSeries.subtitle') }}</DialogDescription></div></DialogHeader><div class="space-y-4 py-1">
+      <TabBar v-model="activeTab" :tabs="tabOptions" :aria-label="t('tool.modals.comicSeries.title', { count: sortedEntries.length })" /><div v-if="activeTab === 'sync'" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField size="sm" v-model="series" :label="t('tool.modals.comicSeries.seriesKeepEmpty')" /><FormField size="sm" v-model="seriesGroup" :label="t('tool.forms.comic.seriesGroup')" /><FormField size="sm" v-model="writers" :label="t('tool.forms.comic.writers')" /><FormField size="sm" v-model="pencillers" :label="t('tool.forms.comic.pencillers')" /><FormField size="sm" v-model="publisher" :label="t('tool.forms.common.publisher')" /><div class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-muted-foreground">
             {{ t('tool.forms.comic.direction') }}
-          </span>
-          <MdSelect v-model="readingDirection" :options="directionOptions" size="sm" />
-        </div>
-        <MdTextField v-model="genres" size="sm" :label="t('tool.forms.comic.genres')" />
-        <MdTextField v-model="tags" size="sm" :label="t('tool.forms.comic.tags')" />
-
-        <div class="space-y-2.5 rounded-corner-lg bg-surface p-4 sm:col-span-2">
-          <div class="text-title-small text-on-surface">
+          </span><SimpleSelect size="sm" v-model="readingDirection" :options="directionOptions" />
+        </div><FormField size="sm" v-model="genres" :label="t('tool.forms.comic.genres')" /><FormField size="sm" v-model="tags" :label="t('tool.forms.comic.tags')" /><div class="space-y-2.5 rounded-lg bg-background p-4 sm:col-span-2">
+          <div class="text-sm font-medium text-foreground">
             {{ t('tool.modals.comicSeries.numberingHeading') }}
-          </div>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div class="sm:col-span-6">
-              <span class="text-label-medium mb-1 block text-on-surface-variant">
+              <span class="text-xs font-medium mb-1 block text-muted-foreground">
                 {{ t('tool.modals.comicSeries.tabSync') }}
-              </span>
-              <MdSelect
-                :model-value="numberingMode"
-                :options="numberingOptions"
-                size="sm"
-                @update:model-value="(v) => (numberingMode = v as 'none' | 'chapter' | 'volume')"
-              />
-            </div>
-            <div v-if="numberingMode !== 'none'" class="sm:col-span-3">
-              <MdTextField
-                v-model="startIndex"
-                size="sm"
-                type="number"
-                min="0"
-                :label="t('tool.modals.comicSeries.startIndex')"
-              />
-            </div>
-            <div v-if="numberingMode === 'chapter'" class="sm:col-span-3">
-              <MdTextField
-                v-model="padWidth"
-                size="sm"
-                type="number"
-                min="1"
-                max="4"
-                :label="t('tool.modals.comicSeries.padWidth')"
-              />
+              </span><SimpleSelect size="sm" :model-value="numberingMode" :options="numberingOptions" @update:model-value="(v) => (numberingMode = v as 'none' | 'chapter' | 'volume')" />
+            </div><div v-if="numberingMode !== 'none'" class="sm:col-span-3">
+              <FormField size="sm" v-model="startIndex" type="number" min="0" :label="t('tool.modals.comicSeries.startIndex')" />
+            </div><div v-if="numberingMode === 'chapter'" class="sm:col-span-3">
+              <FormField size="sm" v-model="padWidth" type="number" min="1" max="4" :label="t('tool.modals.comicSeries.padWidth')" />
             </div>
           </div>
         </div>
-      </div>
-
-      <div v-else-if="activeTab === 'merge'" class="space-y-3">
-        <MdTextField
-          v-model="mergeOutputName"
-          size="sm"
-          :label="t('tool.modals.comicSeries.outputRelPath')"
-        />
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <MdTextField v-model="mergeSeries" size="sm" :label="t('tool.forms.comic.series')" />
-          <MdTextField
-            v-model="mergeTitle"
-            size="sm"
-            :label="t('tool.modals.comicSeries.volumeTitle')"
-          />
-          <MdTextField
-            v-model="mergeVolume"
-            size="sm"
-            type="number"
-            min="1"
-            :label="t('tool.forms.comic.volume')"
-          />
-        </div>
-        <div class="rounded-corner-lg bg-surface p-4">
-          <div class="text-label-medium mb-1.5 text-on-surface-variant">
+      </div><div v-else-if="activeTab === 'merge'" class="space-y-3">
+        <FormField size="sm" v-model="mergeOutputName" :label="t('tool.modals.comicSeries.outputRelPath')" /><div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <FormField size="sm" v-model="mergeSeries" :label="t('tool.forms.comic.series')" /><FormField size="sm" v-model="mergeTitle" :label="t('tool.modals.comicSeries.volumeTitle')" /><FormField size="sm" v-model="mergeVolume" type="number" min="1" :label="t('tool.forms.comic.volume')" />
+        </div><div class="rounded-lg bg-background p-4">
+          <div class="text-xs font-medium mb-1.5 text-muted-foreground">
             {{ t('tool.modals.comicSeries.mergeOrderHeading') }}
-          </div>
-          <ol class="text-body-small max-h-36 list-decimal space-y-1 overflow-y-auto pl-5">
+          </div><ol class="text-xs max-h-36 list-decimal space-y-1 overflow-y-auto pl-5">
             <li v-for="e in sortedEntries" :key="e.rel_path" class="truncate">
               {{ e.file_name }}
             </li>
           </ol>
         </div>
-      </div>
-
-      <div v-else class="space-y-3.5">
-        <div class="space-y-3 rounded-corner-lg bg-surface p-4">
-          <p class="text-body-small text-on-surface-variant">
+      </div><div v-else class="space-y-3.5">
+        <div class="space-y-3 rounded-lg bg-background p-4">
+          <p class="text-xs text-muted-foreground">
             {{ t('tool.modals.comicSeries.optimizeDesc') }}
-          </p>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          </p><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="flex flex-col gap-1">
-              <span class="text-label-medium text-on-surface-variant">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('tool.modals.comicPages.imageEncoding') }}
-              </span>
-              <MdSelect
-                :model-value="optReencode"
-                :options="reencodeOptions"
-                @update:model-value="(v) => (optReencode = v as ComicImageReencodeFormat)"
-              />
-            </div>
-            <div class="flex flex-col gap-1">
-              <span class="text-label-medium text-on-surface-variant">
+              </span><SimpleSelect :model-value="optReencode" :options="reencodeOptions" @update:model-value="(v) => (optReencode = v as ComicImageReencodeFormat)" />
+            </div><div class="flex flex-col gap-1">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('tool.modals.comicPages.maxWidth') }}
-              </span>
-              <MdSelect v-model="optMaxWidth" :options="maxWidthOptions" />
+              </span><SimpleSelect v-model="optMaxWidth" :options="maxWidthOptions" />
             </div>
+          </div><div v-if="optReencode === 'jpeg'" class="space-y-1 pt-1">
+            <div class="text-xs font-medium flex items-center justify-between text-muted-foreground">
+              <span>{{ t('tool.modals.comicPages.quality', { q: optJpegQuality }) }}</span><span class="font-mono">{{ optJpegQuality }}%</span>
+            </div><AppSlider v-model="optJpegQuality" :min="55" :max="98" :step="1" />
           </div>
-
-          <div v-if="optReencode === 'jpeg'" class="space-y-1 pt-1">
-            <div class="text-label-medium flex items-center justify-between text-on-surface-variant">
-              <span>{{ t('tool.modals.comicPages.quality', { q: optJpegQuality }) }}</span>
-              <span class="font-mono">{{ optJpegQuality }}%</span>
-            </div>
-            <AppSlider v-model="optJpegQuality" :min="55" :max="98" :step="1" />
-          </div>
-        </div>
-
-        <div class="rounded-corner-lg bg-surface p-4">
-          <div class="text-label-medium mb-1.5 text-on-surface-variant">
+        </div><div class="rounded-lg bg-background p-4">
+          <div class="text-xs font-medium mb-1.5 text-muted-foreground">
             {{
               t('tool.modals.comicSeries.optimizeTargetsHeading', {
                 count: optimizableEntries.length,
               })
             }}
-          </div>
-          <ul
+          </div><ul
             v-if="optimizableEntries.length > 0"
-            class="text-body-small max-h-36 space-y-1 overflow-y-auto"
+            class="text-xs max-h-36 space-y-1 overflow-y-auto"
           >
             <li
               v-for="e in optimizableEntries"
               :key="e.rel_path"
               class="flex items-center justify-between gap-2"
             >
-              <span class="truncate">{{ e.file_name }}</span>
-              <span class="text-label-small shrink-0 font-mono text-on-surface-variant">
+              <span class="truncate">{{ e.file_name }}</span><span class="text-[11px] font-medium shrink-0 font-mono text-muted-foreground">
                 {{ formatBytes(e.file_size) }}
               </span>
             </li>
-          </ul>
-          <p v-else class="text-body-small text-on-surface-variant">
+          </ul><p v-else class="text-xs text-muted-foreground">
             {{ t('tool.modals.comicSeries.noCbzTargets') }}
           </p>
         </div>
-      </div>
-
-      <div
+      </div><div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-lg bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-lg bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-      <div
+      </div><div
         v-if="successMsg"
-        class="text-body-small flex items-center gap-1.5 rounded-corner-lg bg-success-container px-3.5 py-2.5 text-on-success-container"
+        class="text-xs flex items-center gap-1.5 rounded-lg bg-success/15 px-3.5 py-2.5 text-success"
       >
-        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{{ successMsg }}</span>
+        <LuCheck class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ successMsg }}</span>
       </div>
-    </div>
-
-    <template #footer>
-      <div class="ml-auto flex items-center gap-2">
-        <MdButton variant="text" :disabled="busy" @click="emit('close')">
-          {{ t('tool.common.close') }}
-        </MdButton>
-        <MdButton
-          v-if="activeTab === 'sync'"
-          variant="filled"
-          :loading="busy"
-          :disabled="sortedEntries.length === 0"
-          @click="handleBatchSync"
-        >
-          {{ t('tool.modals.comicSeries.executeSync') }}
-        </MdButton>
-        <MdButton
-          v-else-if="activeTab === 'merge'"
-          variant="filled"
-          :loading="busy"
-          :disabled="sortedEntries.length < 2"
-          @click="handleMerge"
-        >
-          {{ t('tool.modals.comicSeries.executeMerge') }}
-        </MdButton>
-        <MdButton
-          v-else
-          variant="filled"
-          :icon="LuFileArchive"
-          :loading="busy"
-          :disabled="optimizableEntries.length === 0"
-          @click="handleOptimize"
-        >
-          {{ t('tool.modals.comicSeries.executeOptimize', { count: optimizableEntries.length }) }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+    </div><DialogFooter><div class="ml-auto flex items-center gap-2">
+        <Button variant="ghost" :disabled="busy" @click="emit('close')">{{ t('tool.common.close') }}</Button><Button v-if="activeTab === 'sync'" :loading="busy" :disabled="sortedEntries.length === 0" @click="handleBatchSync">{{ t('tool.modals.comicSeries.executeSync') }}</Button><Button v-else-if="activeTab === 'merge'" :loading="busy" :disabled="sortedEntries.length < 2" @click="handleMerge">{{ t('tool.modals.comicSeries.executeMerge') }}</Button><Button v-else :loading="busy" :disabled="optimizableEntries.length === 0" @click="handleOptimize"><component :is="LuFileArchive" v-if="!(busy)" class="size-4 shrink-0" aria-hidden="true" />{{ t('tool.modals.comicSeries.executeOptimize', { count: optimizableEntries.length }) }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>
