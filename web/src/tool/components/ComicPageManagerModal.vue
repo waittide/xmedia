@@ -499,7 +499,7 @@ async function handleSave(): Promise<void> {
                 </span>
               </div>
               <span
-                class="absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/70 p-1 text-white opacity-0 transition group-hover:opacity-100"
+                class="absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/70 p-1 text-white opacity-75 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100"
                 aria-hidden="true"
               >
                 <LuMaximize2 class="h-3 w-3" />

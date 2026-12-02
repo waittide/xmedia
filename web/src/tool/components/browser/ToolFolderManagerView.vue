@@ -259,7 +259,7 @@ function formatModifiedDate(unixSecs: number): string {
           <div class="flex w-24 shrink-0 items-center justify-end gap-0.5 text-on-surface-variant">
             <MdIconButton
               size="sm"
-              class="opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+              class="opacity-75 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
               :icon="LuTrash2"
               :tooltip="t('tool.folderView.deleteFolderTitle')"
               :aria-label="t('tool.folderView.deleteFolderTitle')"

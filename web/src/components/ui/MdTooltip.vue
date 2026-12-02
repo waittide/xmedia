@@ -67,10 +67,34 @@ function updatePosition(): void {
   }
 }
 
+function supportsFineHover(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches
+}
+
 function show(): void {
   if (!props.text) return
   syncTeleportTarget()
   visible.value = true
+}
+
+function onPointerEnter(ev: PointerEvent): void {
+  if (ev.pointerType !== 'mouse' || !supportsFineHover()) return
+  show()
+}
+
+function onFocusIn(ev: FocusEvent): void {
+  const target = ev.target
+  if (target instanceof HTMLElement) {
+    try {
+      if (!target.matches(':focus-visible')) return
+    } catch {
+      if (!supportsFineHover()) return
+    }
+  } else if (!supportsFineHover()) {
+    return
+  }
+  show()
 }
 
 function hide(): void {
@@ -109,9 +133,9 @@ onBeforeUnmount(unbindListeners)
   <span
     ref="triggerRef"
     class="inline-flex"
-    @mouseenter="show"
-    @mouseleave="hide"
-    @focusin="show"
+    @pointerenter="onPointerEnter"
+    @pointerleave="hide"
+    @focusin="onFocusIn"
     @focusout="hide"
     @pointerdown="hide"
     @keydown.escape="hide"

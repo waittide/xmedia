@@ -102,7 +102,7 @@ const resolvedWidthClass = computed(() => {
     <Transition name="md-fade" @before-leave="stripAriaModalOnLeave">
       <div
         v-if="open"
-        class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-scrim/32"
+        class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center overscroll-contain bg-scrim/32"
         :class="effectiveFullscreen ? 'p-0' : 'p-4'"
         @pointerdown="onBackdropPointerDown"
         @click="onBackdropClick"
@@ -233,8 +233,8 @@ const resolvedWidthClass = computed(() => {
                 noBodyPadding
                   ? 'flex flex-col overflow-hidden'
                   : effectiveFullscreen
-                    ? 'overflow-y-auto pt-5 pb-[calc(var(--safe-area-bottom)+1.25rem)] pl-[calc(var(--safe-area-left)+1.25rem)] pr-[calc(var(--safe-area-right)+1.25rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]'
-                    : 'overflow-y-auto px-6 py-2'
+                    ? 'overflow-y-auto overscroll-contain pt-5 pb-[calc(var(--safe-area-bottom)+1.25rem)] pl-[calc(var(--safe-area-left)+1.25rem)] pr-[calc(var(--safe-area-right)+1.25rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]'
+                    : 'overflow-y-auto overscroll-contain px-6 py-2'
               "
             >
               <slot />

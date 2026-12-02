@@ -124,7 +124,7 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
       />
 
       <div
-        class="pointer-events-none absolute right-2 bottom-2 z-20 hidden opacity-0 transition-opacity duration-150 ease-standard sm:block sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
+        class="absolute right-2 bottom-2 z-20 hidden transition-opacity duration-150 ease-standard sm:block [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100"
       >
         <MdIconButton
           size="sm"
@@ -133,7 +133,7 @@ async function quickPlayAlbum(ev: MouseEvent): Promise<void> {
           :disabled="playingLoading"
           :title="t('common.playAll')"
           :aria-label="t('common.playAll')"
-          class="pointer-events-auto shadow-elevation-1"
+          class="shadow-elevation-1"
           @click="quickPlayAlbum"
         >
           <LuPlay class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />

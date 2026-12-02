@@ -91,7 +91,12 @@ function onBackdropPointerDown(ev: PointerEvent): void {
 }
 
 function onBackdropClick(ev: MouseEvent): void {
-  if (backdropPressedOnSelf && ev.target === ev.currentTarget && props.closeOnBackdrop) {
+  if (
+    backdropPressedOnSelf &&
+    ev.target === ev.currentTarget &&
+    !effectiveMobileFullPage.value &&
+    props.closeOnBackdrop
+  ) {
     emit('close')
   }
   backdropPressedOnSelf = false
@@ -168,7 +173,7 @@ defineExpose({
     <Transition name="md-fade" @before-leave="stripAriaModalOnLeave">
       <div
         v-if="open"
-        class="fixed inset-0 z-[var(--z-sheet)] flex items-end justify-center bg-scrim/32 sm:items-stretch sm:justify-end"
+        class="fixed inset-0 z-[var(--z-sheet)] flex items-end justify-center overscroll-contain bg-scrim/32 sm:items-stretch sm:justify-end"
         @pointerdown="onBackdropPointerDown"
         @click="onBackdropClick"
       >
@@ -267,7 +272,7 @@ defineExpose({
             </div>
 
             <div
-              class="flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
+              class="flex-1 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-6"
               :class="effectiveMobileFullPage ? 'pt-4' : ''"
             >
               <slot />
