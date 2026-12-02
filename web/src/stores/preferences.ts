@@ -17,7 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { resolveStoredAppIcon } from '@/theme/appIcons'
 import { normalizeStoredUiFont, onCustomFontDeleted } from '@/theme/customFonts'
-import { normalizeThemeMode, resolveSeedColor } from '@/theme/md3'
+import { normalizeThemeMode, resolveSeedColor } from '@/theme/shadcn'
 import {
   PREFS_STORAGE_KEY,
   readStoredPreferencesRaw,

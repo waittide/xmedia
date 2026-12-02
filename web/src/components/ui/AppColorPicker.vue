@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
-import { normalizeHex, parseHexRgb, rgbToHex, SEED_PRESETS } from '@/theme/md3'
+import { normalizeHex, parseHexRgb, rgbToHex, SEED_PRESETS } from '@/theme/shadcn'
 
 const props = defineProps<{
   modelValue: string

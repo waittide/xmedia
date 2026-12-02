@@ -1,4 +1,4 @@
-import type { ThemeMode } from '@/theme/md3'
+import type { ThemeMode } from '@/theme/shadcn'
 
 export type LocaleCode = 'zh-CN' | 'en-US'
 export type MediaKind = 'book' | 'comic' | 'music' | 'video'

@@ -8,7 +8,7 @@ import MdSelect, { type SelectOption } from '@/components/ui/MdSelect.vue'
 import MdSwitch from '@/components/ui/MdSwitch.vue'
 import { useThemeStore } from '@/stores/theme'
 import { APP_ICON_PRESETS } from '@/theme/appIcons'
-import { SEED_PRESETS, type ThemeMode } from '@/theme/md3'
+import { SEED_PRESETS, type ThemeMode } from '@/theme/shadcn'
 import type { LocaleCode } from '@/types/api'
 
 const { t } = useI18n()

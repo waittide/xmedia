@@ -25,5 +25,14 @@ export function matchVueVendorChunk(id: string): string | undefined {
   ) {
     return 'vue-vendor'
   }
+  if (
+    id.includes('/node_modules/reka-ui/') ||
+    id.includes('/node_modules/@floating-ui/') ||
+    id.includes('/node_modules/class-variance-authority/') ||
+    id.includes('/node_modules/tailwind-merge/') ||
+    id.includes('/node_modules/clsx/')
+  ) {
+    return 'ui-vendor'
+  }
   return undefined
 }

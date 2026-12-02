@@ -2,7 +2,7 @@ import { computed } from 'vue'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useThemeStore } from '@/stores/theme'
 import { hostSystemFonts, uploadedFonts } from '@/theme/customFonts'
-import { normalizeHex } from '@/theme/md3'
+import { normalizeHex } from '@/theme/shadcn'
 import { resolveFontStack } from '@/utils/format'
 
 export interface ReaderPaperPreset {

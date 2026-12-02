@@ -7,7 +7,7 @@ import MdSegmentedButton, { type SegmentedOption } from '@/components/ui/MdSegme
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { useThemeStore } from '@/stores/theme'
-import { chooseContrastText, SEED_PRESETS, type ThemeMode } from '@/theme/md3'
+import { chooseContrastText, SEED_PRESETS, type ThemeMode } from '@/theme/shadcn'
 import type { LocaleCode } from '@/types/api'
 
 defineProps<{

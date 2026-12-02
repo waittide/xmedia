@@ -18,15 +18,15 @@ import {
   uploadedFonts,
 } from '@/theme/customFonts'
 import {
-  applyMd3Theme,
+  applyShadcnTheme,
   DEFAULT_SEED_COLOR,
-  generateMd3Schemes,
   normalizeHex,
   normalizeThemeMode,
   resolveSeedColor,
-  type Md3ColorScheme,
+  resolveShadcnColors,
+  type ShadcnResolvedColors,
   type ThemeMode,
-} from '@/theme/md3'
+} from '@/theme/shadcn'
 import { i18n, setAppLocale } from '@/i18n'
 import { isMediaKind } from '@/sources/routes'
 import { useAppClientStore } from '@/stores/appServers'
@@ -112,10 +112,8 @@ export const useThemeStore = defineStore('theme', () => {
 
   const appIconSrc = computed<string>(() => appIconUrl(effectiveAppIcon.value))
 
-  const activeSchemePair = computed(() => generateMd3Schemes(effectiveSeedColor.value))
-
-  const activeScheme = computed<Md3ColorScheme>(() =>
-    isDark.value ? activeSchemePair.value.dark : activeSchemePair.value.light,
+  const activeScheme = computed<ShadcnResolvedColors>(() =>
+    resolveShadcnColors(seedColor.value, isDark.value),
   )
 
   let lastAppliedSeed: string | null | undefined = undefined
@@ -127,7 +125,7 @@ export const useThemeStore = defineStore('theme', () => {
     if (seed === lastAppliedSeed && dark === lastAppliedDark) return
     lastAppliedSeed = seed
     lastAppliedDark = dark
-    applyMd3Theme(seed, dark, activeSchemePair.value)
+    applyShadcnTheme(seed, dark)
   }
 
   function persistAndNotifyVisualChange(): void {
