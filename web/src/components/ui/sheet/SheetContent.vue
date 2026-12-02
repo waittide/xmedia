@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { inject, ref, type HTMLAttributes } from 'vue'
+import { computed, inject, ref, useAttrs, type HTMLAttributes } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
 import { DIALOG_OPEN_KEY } from '../dialog/context'
 import { LuX } from 'vue-icons-plus/lu'
 import { cn } from '@/lib/utils'
+
+defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(
   defineProps<{
@@ -18,19 +20,48 @@ const props = withDefaults(
 )
 const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
+const attrs = useAttrs()
+const forwardedAttrs = computed(() => {
+  const { class: _cls, ...rest } = attrs
+  return rest
+})
 
 const sideClasses: Record<string, string> = {
   right:
-    'inset-y-0 right-0 h-full w-full sm:max-w-md border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right safe-pt safe-pb',
+    'inset-y-0 right-0 h-full w-full sm:max-w-md border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
   left:
-    'inset-y-0 left-0 h-full w-3/4 max-w-xs border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left safe-pt safe-pb',
+    'inset-y-0 left-0 h-full w-3/4 max-w-xs border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
   bottom:
-    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom safe-pb',
+    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
   top:
-    'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top safe-pt',
+    'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
   responsive:
-    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-full sm:max-h-none sm:w-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l safe-pb sm:safe-pt',
+    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-full sm:max-h-none sm:w-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l',
 }
+
+// Applied AFTER props.class so caller utility overrides like `p-0` never wipe out
+// Android/iOS notch, status bar, or gesture bar safe-area insets.
+const safeAreaClasses: Record<string, string> = {
+  right: 'pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pr-[var(--safe-area-right)]',
+  left: 'pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)]',
+  bottom: 'pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]',
+  top: 'pt-[var(--safe-area-top)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]',
+  responsive:
+    'pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] sm:pt-[var(--safe-area-top)] sm:pl-0',
+}
+
+const closeButtonTopClass = computed(() => {
+  switch (props.side) {
+    case 'left':
+    case 'right':
+    case 'top':
+      return 'top-[calc(1rem+var(--safe-area-top))]'
+    case 'responsive':
+      return 'top-4 sm:top-[calc(1rem+var(--safe-area-top))]'
+    default:
+      return 'top-4'
+  }
+})
 </script>
 
 <template>
@@ -45,6 +76,7 @@ const sideClasses: Record<string, string> = {
       "
     />
     <DialogContent
+      v-bind="forwardedAttrs"
       data-slot="sheet-content"
       :aria-modal="isOpen ? 'true' : undefined"
       :aria-describedby="undefined"
@@ -54,6 +86,7 @@ const sideClasses: Record<string, string> = {
           zClass,
           sideClasses[side],
           props.class,
+          safeAreaClasses[side],
         )
       "
       @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
@@ -63,7 +96,12 @@ const sideClasses: Record<string, string> = {
       <slot />
       <DialogClose
         v-if="showCloseButton && !disableClose"
-        class="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer"
+        :class="
+          cn(
+            'ring-offset-background focus:ring-ring absolute right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer',
+            closeButtonTopClass,
+          )
+        "
         :aria-label="t('common.close')"
       >
         <LuX class="size-4" />

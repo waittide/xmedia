@@ -437,6 +437,16 @@ async function switchDomain(kind: MediaKind): Promise<void> {
   await router.push(target)
 }
 
+async function handleDrawerSwitchDomain(kind: MediaKind): Promise<void> {
+  await switchDomain(kind)
+  mobileDrawerOpen.value = false
+}
+
+async function handleDrawerOpenSettings(): Promise<void> {
+  await router.push('/settings')
+  mobileDrawerOpen.value = false
+}
+
 function navigateTab(tab: MobileDomainSubTab): void {
   void router.push(tab.to)
 }
@@ -776,8 +786,8 @@ onBeforeUnmount(() => {
       :active-task-count="globalActiveTaskCount"
       :failed-task-count="globalFailedTaskCount"
       @close="mobileDrawerOpen = false"
-      @switch-domain="switchDomain"
-      @open-settings="router.push('/settings')"
+      @switch-domain="handleDrawerSwitchDomain"
+      @open-settings="handleDrawerOpenSettings"
       @open-tasks="openTasksDrawer"
     />
 

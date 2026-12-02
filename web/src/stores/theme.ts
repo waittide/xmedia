@@ -40,7 +40,7 @@ import {
 import type { LocaleCode, MediaKind, UserPreferences } from '@/types/api'
 
 export interface ThemeCloudSyncBridge {
-  onVisualChange: () => void
+  onVisualChange: (options?: { immediate?: boolean }) => void
   onHydrateUser: (prefs: UserPreferences) => void
 }
 
@@ -128,9 +128,9 @@ export const useThemeStore = defineStore('theme', () => {
     applyShadcnTheme(seed, dark)
   }
 
-  function persistAndNotifyVisualChange(): void {
+  function persistAndNotifyVisualChange(options?: { immediate?: boolean }): void {
     writeStoredVisualPreferences(getVisualSnapshot())
-    cloudSyncBridge?.onVisualChange()
+    cloudSyncBridge?.onVisualChange(options)
   }
 
   function applyVisualChange(): void {
@@ -175,7 +175,7 @@ export const useThemeStore = defineStore('theme', () => {
   function rememberActiveDomain(next: MediaKind): void {
     if (activeDomainPref.value === next) return
     activeDomainPref.value = next
-    persistAndNotifyVisualChange()
+    persistAndNotifyVisualChange({ immediate: true })
   }
 
   function setShowSidebarLabels(next: boolean): void {

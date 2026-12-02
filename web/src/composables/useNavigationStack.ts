@@ -7,6 +7,7 @@ let popstateAttached = false
 let drainScheduled = false
 let programmaticPopInFlight = false
 let handlingPopstate = false
+let routeNavigationActive = false
 
 const activeIds = new Map<string, number>()
 const knownClosedIds = new Map<string, string>()
@@ -41,23 +42,29 @@ function getTopActiveEntry(): [string, number] | null {
   return top
 }
 
+function stripOverlayKeysInPlace(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const prev =
+      window.history.state && typeof window.history.state === 'object'
+        ? { ...(window.history.state as Record<string, unknown>) }
+        : {}
+    if (!(OVERLAY_STATE_KEY in prev) && !(OVERLAY_SEQ_KEY in prev)) return
+    delete prev[OVERLAY_STATE_KEY]
+    delete prev[OVERLAY_SEQ_KEY]
+    window.history.replaceState(prev, '', window.location.href)
+  } catch {
+    // ignore history errors
+  }
+}
+
 function drainClosedOverlays(): void {
-  if (programmaticPopInFlight || typeof window === 'undefined') return
+  if (programmaticPopInFlight || routeNavigationActive || typeof window === 'undefined') return
   const { id } = getOverlayStateInfo()
   if (id !== null && !activeIds.has(id) && knownClosedIds.has(id)) {
     const pushedUrl = knownClosedIds.get(id)
     if (pushedUrl && window.location.href !== pushedUrl) {
-      try {
-        const prev =
-          window.history.state && typeof window.history.state === 'object'
-            ? { ...(window.history.state as Record<string, unknown>) }
-            : {}
-        delete prev[OVERLAY_STATE_KEY]
-        delete prev[OVERLAY_SEQ_KEY]
-        window.history.replaceState(prev, '', window.location.href)
-      } catch {
-        // ignore history errors
-      }
+      stripOverlayKeysInPlace()
       return
     }
     programmaticPopInFlight = true
@@ -68,12 +75,21 @@ function drainClosedOverlays(): void {
 function scheduleDrainClosedOverlays(): void {
   if (drainScheduled) return
   drainScheduled = true
-  // Defer via microtask so synchronous router.push() inside click handlers updates
-  // history.state first; only pop if a closed synthetic overlay entry is still on top.
-  queueMicrotask(() => {
+  // Defer past the current task so click handlers that close an overlay and immediately
+  // invoke an async router.push() enter beginRouteNavigation() before we inspect history.
+  setTimeout(() => {
     drainScheduled = false
     drainClosedOverlays()
-  })
+  }, 0)
+}
+
+export function beginRouteNavigation(): void {
+  routeNavigationActive = true
+}
+
+export function endRouteNavigation(): void {
+  routeNavigationActive = false
+  scheduleDrainClosedOverlays()
 }
 
 function handlePopState(): void {

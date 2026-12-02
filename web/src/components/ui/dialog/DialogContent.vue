@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { inject, ref, type HTMLAttributes } from 'vue'
+import { computed, inject, ref, useAttrs, type HTMLAttributes } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
 import { DIALOG_OPEN_KEY } from './context'
 import { LuX } from 'vue-icons-plus/lu'
 import { cn } from '@/lib/utils'
+
+defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(
   defineProps<{
@@ -17,6 +19,11 @@ const props = withDefaults(
 )
 const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
+const attrs = useAttrs()
+const forwardedAttrs = computed(() => {
+  const { class: _cls, ...rest } = attrs
+  return rest
+})
 </script>
 
 <template>
@@ -31,6 +38,7 @@ const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
       "
     />
     <DialogContent
+      v-bind="forwardedAttrs"
       data-slot="dialog-content"
       :aria-modal="isOpen ? 'true' : undefined"
       :aria-describedby="undefined"

@@ -5,11 +5,15 @@ import {
   type LocationQueryRaw,
 } from 'vue-router'
 import { setUnauthorizedHandler } from '@/api/client'
+import { beginRouteNavigation, endRouteNavigation } from '@/composables/useNavigationStack'
 import { getDomainPlugin } from '@/sources/domainRegistry'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useDomainStore } from '@/stores/domain'
+import { useThemeStore } from '@/stores/theme'
 import type { MediaKind } from '@/types/api'
+
+const EmptyRootRedirectView = { render: () => null }
 
 const DESKTOP_SETTINGS_MEDIA_QUERY = '(min-width: 840px)'
 
@@ -109,15 +113,7 @@ export const router = createRouter({
         {
           path: '',
           name: 'root',
-          redirect: () => {
-            const auth = useAuthStore()
-            const domainStore = useDomainStore()
-            const target = resolvePreferredDomain(
-              domainStore.activeDomain,
-              auth.enabledModules,
-            )
-            return target ? `/${target}/library` : '/settings'
-          },
+          component: EmptyRootRedirectView,
         },
 
         // 1. Book Domain (/book -> /book/library)
@@ -373,8 +369,10 @@ setUnauthorizedHandler(() => {
 })
 
 router.beforeEach(async (to) => {
+  beginRouteNavigation()
   const auth = useAuthStore()
   const domainStore = useDomainStore()
+  const themeStore = useThemeStore()
   const appClient = useAppClientStore()
 
   await appClient.bootstrap()
@@ -430,6 +428,12 @@ router.beforeEach(async (to) => {
     }
   }
 
+  if (to.name === 'root') {
+    const preferred = themeStore.activeDomainPref ?? domainStore.activeDomain
+    const target = resolvePreferredDomain(preferred, auth.enabledModules)
+    return target ? { path: `/${target}/library`, replace: true } : { name: 'settings', replace: true }
+  }
+
   const isSettingsTarget = to.name === 'settings' || to.name === 'settings-section'
   const routeDomain = to.meta.domain as MediaKind | undefined
   if (routeDomain && !auth.hasModule(routeDomain)) {
@@ -455,6 +459,17 @@ router.beforeEach(async (to) => {
   }
 
   domainStore.syncFromPath(to.fullPath)
+  if (auth.isAuthenticated && routeDomain) {
+    themeStore.rememberActiveDomain(routeDomain)
+  }
 
   return true
+})
+
+router.afterEach(() => {
+  endRouteNavigation()
+})
+
+router.onError(() => {
+  endRouteNavigation()
 })

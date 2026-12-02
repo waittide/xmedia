@@ -39,12 +39,10 @@ const { t } = useI18n()
 const themeStore = useThemeStore()
 
 function selectDomain(kind: MediaKind): void {
-  emit('close')
   emit('switchDomain', kind)
 }
 
 function handleOpenSettings(): void {
-  emit('close')
   emit('openSettings')
 }
 

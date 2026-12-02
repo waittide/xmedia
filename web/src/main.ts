@@ -17,8 +17,8 @@ const themeStore = useThemeStore(pinia)
 const preferencesStore = usePreferencesStore(pinia)
 preferencesStore.registerVisualProvider(() => themeStore.getVisualSnapshot())
 registerThemeCloudSync({
-  onVisualChange: () => {
-    preferencesStore.persistAndSync()
+  onVisualChange: (options) => {
+    preferencesStore.persistAndSync(options)
   },
   onHydrateUser: (prefs) => {
     preferencesStore.hydrateDomainPreferences(prefs)
