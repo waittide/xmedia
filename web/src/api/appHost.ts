@@ -234,6 +234,58 @@ export interface JellyfinShowDetailDto {
   episodes: JellyfinEpisodeDto[]
 }
 
+export interface AppSyncStatusDto {
+  configured: boolean
+  enabled: boolean
+  server_url: string
+  username: string
+  allow_insecure_tls: boolean
+  interval_secs: number
+  device_id: string
+  remote_host_id?: string | null
+  syncing: boolean
+  last_sync_at?: number | null
+  last_pushed: number
+  last_pulled: number
+  last_deferred: number
+  last_error?: string | null
+}
+
+export interface UpdateAppSyncConfigPayload {
+  server_url?: string
+  username?: string
+  password?: string
+  api_key?: string
+  allow_insecure_tls?: boolean
+  enabled?: boolean
+  interval_secs?: number
+}
+
+export interface TestAppSyncConfigPayload {
+  server_url?: string
+  username?: string
+  password?: string
+  api_key?: string
+  allow_insecure_tls?: boolean
+}
+
+export interface TestAppSyncResultDto {
+  ok: boolean
+  host_id?: string | null
+  username?: string | null
+  protocol_version?: number | null
+  error?: string | null
+}
+
+export interface AppSyncRunResultDto {
+  ok: boolean
+  pushed: number
+  pulled: number
+  deferred: number
+  skipped_stale: number
+  status: AppSyncStatusDto
+}
+
 function isJsonResponse(res: Response): boolean {
   const contentType = res.headers.get('content-type') ?? ''
   return contentType.toLowerCase().includes('application/json')
@@ -817,4 +869,22 @@ export const appHostApi = {
       `/jellyfin/${encodeURIComponent(id)}/shows/${encodeURIComponent(showId)}`,
       { method: 'GET' },
     ),
+
+  getSyncStatus: () => requestAppJson<AppSyncStatusDto>('/sync/status', { method: 'GET' }),
+
+  updateSyncConfig: (payload: UpdateAppSyncConfigPayload) =>
+    requestAppJson<AppSyncStatusDto>('/sync/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  clearSyncConfig: () => requestAppJson<AppSyncStatusDto>('/sync/config', { method: 'DELETE' }),
+
+  testSyncConfig: (payload: TestAppSyncConfigPayload) =>
+    requestAppJson<TestAppSyncResultDto>('/sync/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  triggerSyncNow: () => requestAppJson<AppSyncRunResultDto>('/sync/now', { method: 'POST' }),
 }

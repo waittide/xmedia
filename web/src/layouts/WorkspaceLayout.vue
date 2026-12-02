@@ -361,6 +361,8 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navAppearance')
     case 'account':
       return t('settings.navAccountSecurity')
+    case 'sync':
+      return t('settings.navSync')
     case 'about':
       return t('settings.navAbout')
     default:

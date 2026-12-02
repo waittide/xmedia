@@ -325,12 +325,15 @@ export const router = createRouter({
           },
         },
         {
-          path: 'settings/:section(appearance|account|about)',
+          path: 'settings/:section(appearance|account|sync|about)',
           name: 'settings-section',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: (to) => {
             const appClient = useAppClientStore()
             if (appClient.isStandaloneApp && to.params.section === 'account') {
+              return { path: '/settings', replace: true }
+            }
+            if (!appClient.isStandaloneApp && to.params.section === 'sync') {
               return { path: '/settings', replace: true }
             }
             return true

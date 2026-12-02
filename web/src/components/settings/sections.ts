@@ -13,11 +13,12 @@ import {
   LuKeyRound,
   LuLayers,
   LuPalette,
+  LuRefreshCw,
 } from 'vue-icons-plus/lu'
 import { isMediaKind, libraryRoute, type LibraryRouteParams } from '@/sources'
 import type { MediaKind } from '@/types/api'
 
-export type SettingsSection = 'appearance' | 'account' | 'about'
+export type SettingsSection = 'appearance' | 'account' | 'sync' | 'about'
 
 export interface SettingsSectionDef {
   id: SettingsSection
@@ -43,6 +44,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     summaryKey: 'settings.summaryAccount',
     icon: LuKeyRound,
     testId: 'account',
+  },
+  {
+    id: 'sync',
+    labelKey: 'settings.navSync',
+    summaryKey: 'settings.summarySync',
+    icon: LuRefreshCw,
+    testId: 'sync',
   },
   {
     id: 'about',

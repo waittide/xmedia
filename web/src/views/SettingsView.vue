@@ -6,6 +6,7 @@ import { LuAlertCircle, LuChevronRight } from 'vue-icons-plus/lu'
 import AppearanceSettingsPanel from '@/components/AppearanceSettingsPanel.vue'
 import SettingsAccountTab from '@/components/settings/SettingsAccountTab.vue'
 import SettingsGeneralTab from '@/components/settings/SettingsGeneralTab.vue'
+import SettingsSyncTab from '@/components/settings/SettingsSyncTab.vue'
 import SettingsUsersTab from '@/components/settings/SettingsUsersTab.vue'
 import {
   hasExplicitSectionInRoute,
@@ -29,6 +30,7 @@ const visibleSections = computed<SettingsSectionDef[]>(() =>
   SETTINGS_SECTIONS.filter((item) => {
     if (item.adminOnly && !authStore.isAdmin) return false
     if (appClientStore.isStandaloneApp && item.id === 'account') return false
+    if (!appClientStore.isStandaloneApp && item.id === 'sync') return false
     return true
   }),
 )
@@ -172,7 +174,12 @@ function selectSection(section: SettingsSection): void {
             <SettingsUsersTab v-if="authStore.isAdmin" @error="errorMsg = $event" />
           </div>
 
-          <!-- 3. About & System Info -->
+          <!-- 3. Server Sync (Standalone App mode only) -->
+          <SettingsSyncTab
+            v-else-if="activeSection === 'sync' && appClientStore.isStandaloneApp"
+          />
+
+          <!-- 4. About & System Info -->
           <SettingsGeneralTab v-else-if="activeSection === 'about'" />
         </div>
       </div>
