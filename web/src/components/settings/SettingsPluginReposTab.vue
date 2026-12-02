@@ -15,11 +15,10 @@ import {
   isSafeHttpUrl,
 } from '@/components/online-sources/types'
 import {
-  MdButton,
+  Button,
+  FormField,
   MdEmptyState,
-  MdIconButton,
-  MdSkeleton,
-  MdTextField,
+  Skeleton,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { getDomainPlugin } from '@/sources'
@@ -46,7 +45,7 @@ const saving = ref(false)
 const repos = ref<string[]>([])
 const showAddForm = ref(false)
 const newRepoUrl = ref('')
-const inputFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+const inputFieldRef = ref<InstanceType<typeof FormField> | null>(null)
 
 const activeAdapter = computed(() =>
   getDomainPlugin(props.domain).onlineSources.getAdapter(),
@@ -147,89 +146,35 @@ onMounted(() => {
 })
 </script>
 
-<template>
-  <div class="flex flex-col gap-4">
-    <!-- Header & On-Demand Add Store Repository Card -->
-    <section class="rounded-corner-xl bg-surface-container-low p-4 sm:p-5">
+<template><div class="flex flex-col gap-4">
+    <!-- Header & On-Demand Add Store Repository Card --><section class="rounded-lg bg-card p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
-          <h3 class="text-title-small text-on-surface">
+          <h3 class="text-sm font-medium text-foreground">
             {{ t('onlineSources.market.reposSectionTitle') }}
-          </h3>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
+          </h3><p class="text-xs mt-0.5 text-muted-foreground">
             {{ t('settings.pluginReposHint') }}
           </p>
+        </div><div class="flex shrink-0 items-center gap-2">
+          <Button size="sm" v-if="!showAddForm" @click="openAddForm"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.market.addRepoBtn') }}</Button><Button variant="secondary" size="sm" @click="goExploreStore"><component :is="LuStore" class="size-4 shrink-0" aria-hidden="true" />{{ t('domainUi.exploreGoStoreBtn') }}</Button>
         </div>
-
-        <div class="flex shrink-0 items-center gap-2">
-          <MdButton
-            v-if="!showAddForm"
-            variant="filled"
-            size="sm"
-            :icon="LuPlus"
-            @click="openAddForm"
-          >
-            {{ t('onlineSources.market.addRepoBtn') }}
-          </MdButton>
-          <MdButton
-            variant="tonal"
-            size="sm"
-            :icon="LuStore"
-            @click="goExploreStore"
-          >
-            {{ t('domainUi.exploreGoStoreBtn') }}
-          </MdButton>
-        </div>
-      </div>
-
-      <form
+      </div><form
         v-if="showAddForm"
         class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
         @submit.prevent="handleAddRepo"
         @keydown.esc.prevent="closeAddForm"
       >
         <div class="min-w-0 flex-1">
-          <MdTextField
-            ref="inputFieldRef"
-            v-model="newRepoUrl"
-            type="url"
-            size="sm"
-            :disabled="saving"
-            :placeholder="t('onlineSources.market.repoInputPlaceholder')"
-            :aria-label="t('onlineSources.market.repoInputPlaceholder')"
-          />
-        </div>
-        <div class="flex shrink-0 items-center justify-end gap-1.5">
-          <MdButton
-            type="button"
-            variant="text"
-            size="sm"
-            :disabled="saving"
-            @click="closeAddForm"
-          >
-            {{ t('common.cancel') }}
-          </MdButton>
-          <MdButton
-            type="submit"
-            variant="filled"
-            size="sm"
-            :icon="LuPlus"
-            :disabled="saving || !newRepoUrl.trim()"
-          >
-            {{ t('common.confirm') }}
-          </MdButton>
+          <FormField size="sm" ref="inputFieldRef" v-model="newRepoUrl" type="url" :disabled="saving" :placeholder="t('onlineSources.market.repoInputPlaceholder')" :aria-label="t('onlineSources.market.repoInputPlaceholder')" />
+        </div><div class="flex shrink-0 items-center justify-end gap-1.5">
+          <Button variant="ghost" size="sm" type="button" :disabled="saving" @click="closeAddForm">{{ t('common.cancel') }}</Button><Button size="sm" type="submit" :disabled="saving || !newRepoUrl.trim()"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.confirm') }}</Button>
         </div>
       </form>
-    </section>
-
-    <!-- Subscribed Repositories List -->
-    <div v-if="showSkeleton && repos.length === 0" class="space-y-2">
-      <MdSkeleton v-for="i in 2" :key="`repo-sk-${i}`" variant="rect" height="48px" />
-    </div>
-
-    <div
+    </section><!-- Subscribed Repositories List --><div v-if="showSkeleton && repos.length === 0" class="space-y-2">
+      <Skeleton :style="{ height: '48px' }" v-for="i in 2" :key="`repo-sk-${i}`" />
+    </div><div
       v-else-if="repos.length > 0"
-      class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
+      class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card"
     >
       <div
         v-for="(repoUrl, idx) in repos"
@@ -237,44 +182,21 @@ onMounted(() => {
         class="flex min-h-13 items-center justify-between gap-2.5 px-4 py-2 sm:px-5"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
-          <LuGlobe class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <span
-            class="text-body-small min-w-0 flex-1 truncate font-mono text-on-surface"
+          <LuGlobe class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span
+            class="text-xs min-w-0 flex-1 truncate font-mono text-foreground"
             :title="repoUrl"
           >
             {{ repoUrl }}
           </span>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-0.5">
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="copiedKey === `repo-${idx}` ? LuCheck : LuCopy"
-            :tooltip="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')"
-            :aria-label="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')"
-            @click="copyText(`repo-${idx}`, repoUrl)"
-          />
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuTrash2"
-            :disabled="saving"
-            :tooltip="t('common.delete')"
-            :aria-label="t('common.delete')"
-            class="text-on-surface-variant hover:text-error"
-            @click="handleRemoveRepo(idx)"
-          />
+        </div><div class="flex shrink-0 items-center gap-0.5">
+          <Button variant="ghost" size="icon-sm" :title="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')" :aria-label="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')" @click="copyText(`repo-${idx}`, repoUrl)"><component :is="copiedKey === `repo-${idx}` ? LuCheck : LuCopy" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('common.delete')" :disabled="saving" :aria-label="t('common.delete')" @click="handleRemoveRepo(idx)" class="text-muted-foreground hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
         </div>
       </div>
-    </div>
-
-    <MdEmptyState
+    </div><MdEmptyState
       v-else-if="!loading"
       compact
       :icon="LuGlobe"
       :title="t('settings.pluginReposEmptyTitle')"
       :description="t('settings.pluginReposEmptyHint')"
     />
-  </div>
-</template>
+  </div></template>

@@ -14,16 +14,19 @@ import {
 import { api } from '@/api/client'
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import {
-  MdButton,
-  MdCard,
-  MdChip,
-  MdDialog,
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
   MdEmptyState,
-  MdIconButton,
-  MdSelect,
-  MdSwitch,
-  MdTextField,
   RefreshButton,
+  SimpleSelect,
+  Switch,
 } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -348,66 +351,23 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
 }
 </script>
 
-<template>
-  <!-- Admin-only Gate -->
-  <MdCard v-if="!authStore.isAdmin" variant="tonal" padding="lg" class="py-14 text-center">
-    <div
-      class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-corner-lg bg-surface-container-high text-on-surface-variant"
+<template><!-- Admin-only Gate --><Card v-if="!authStore.isAdmin" class="p-6 py-14 text-center"><div
+      class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-muted-foreground"
     >
       <LuLock class="h-5 w-5" />
-    </div>
-    <p class="text-title-medium text-on-surface">
+    </div><p class="text-base font-semibold text-foreground">
       {{ t('settings.librariesAdminOnly') }}
-    </p>
-  </MdCard>
-
-  <div v-else class="flex flex-col gap-3">
-    <!-- Filter Chips + Compact Single-Line Action Bar -->
-    <div class="flex items-center justify-between gap-2">
+    </p></Card><div v-else class="flex flex-col gap-3">
+    <!-- Filter Chips + Compact Single-Line Action Bar --><div class="flex items-center justify-between gap-2">
       <div
         v-if="!lockedDomain"
         class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
       >
-        <MdChip
-          variant="filter"
-          :label="`${t('admin.libraryFilterAll')} (${enabledLibraries.length})`"
-          :selected="effectiveFilterDomain === 'all'"
-          @click="emit('update:filterDomain', 'all')"
-        />
-        <MdChip
-          v-for="kind in enabledDomains"
-          :key="kind"
-          variant="filter"
-          hide-check
-          :icon="DOMAIN_ICONS[kind]"
-          :label="`${t(`app.domains.${kind}`)} (${countsByDomain[kind]})`"
-          :selected="effectiveFilterDomain === kind"
-          @click="emit('update:filterDomain', effectiveFilterDomain === kind ? 'all' : kind)"
-        />
+        <Button size="xs" :variant="(effectiveFilterDomain === 'all') ? 'default' : 'outline'" @click="emit('update:filterDomain', 'all')" class="h-7 rounded-md text-xs"><span>{{ `${t('admin.libraryFilterAll')} (${enabledLibraries.length})` }}</span></Button><Button size="xs" :variant="(effectiveFilterDomain === kind) ? 'default' : 'outline'" v-for="kind in enabledDomains" :key="kind" @click="emit('update:filterDomain', effectiveFilterDomain === kind ? 'all' : kind)" class="h-7 rounded-md text-xs"><component :is="DOMAIN_ICONS[kind]" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${t(`app.domains.${kind}`)} (${countsByDomain[kind]})` }}</span></Button>
+      </div><div v-else class="flex-1" /><div class="flex shrink-0 items-center gap-1.5">
+        <RefreshButton :action="refreshAdminLibraries" /><Button variant="outline" size="sm" v-if="hasLocalMountInView" :loading="scanningAll" @click="handleScanAll"><component :is="LuRefreshCw" v-if="!(scanningAll)" class="size-4 shrink-0" aria-hidden="true" />{{ t('admin.scanAllBtn') }}</Button><Button size="sm" @click="openAddDialog"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.addLibraryBtn') }}</Button>
       </div>
-      <div v-else class="flex-1" />
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <RefreshButton :action="refreshAdminLibraries" />
-        <MdButton
-          v-if="hasLocalMountInView"
-          size="sm"
-          variant="outlined"
-          :icon="LuRefreshCw"
-          :loading="scanningAll"
-          @click="handleScanAll"
-        >
-          {{ t('admin.scanAllBtn') }}
-        </MdButton>
-        <MdButton size="sm" variant="filled" :icon="LuPlus" @click="openAddDialog">
-          {{ t('settings.addLibraryBtn') }}
-        </MdButton>
-      </div>
-    </div>
-
-    <!-- Compact Single-Line Library List -->
-    <MdCard variant="tonal" padding="none" class="overflow-hidden">
-      <MdEmptyState
+    </div><!-- Compact Single-Line Library List --><Card class="p-0 overflow-hidden"><MdEmptyState
         v-if="filteredLibraries.length === 0 && !loading"
         compact
         :icon="LuLibrary"
@@ -415,177 +375,59 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
         :description="t('admin.mountLibraryDesc')"
       >
         <template #action>
-          <MdButton size="sm" variant="filled" :icon="LuPlus" @click="openAddDialog">
-            {{ t('settings.addLibraryBtn') }}
-          </MdButton>
+          <Button size="sm" @click="openAddDialog"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.addLibraryBtn') }}</Button>
         </template>
-      </MdEmptyState>
-
-      <ul v-else class="divide-y divide-on-surface/6">
+      </MdEmptyState><ul v-else class="divide-y divide-border/6">
         <li
           v-for="lib in filteredLibraries"
           :key="lib.id"
-          class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-surface-container"
+          class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-muted"
         >
           <div class="flex min-w-0 flex-1 items-center gap-2">
             <component
               :is="lockedDomain ? LuFolderOpen : DOMAIN_ICONS[lib.media_kind]"
               class="h-4 w-4 shrink-0 text-primary"
               aria-hidden="true"
-            />
-
-            <button
+            /><button
               type="button"
               :title="
                 lib.kind.type === 'local_mount'
                   ? `${lib.name} (${lib.kind.root_path})`
                   : lib.name
               "
-              class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium text-on-surface transition-colors hover:text-primary"
+              class="text-sm min-w-0 cursor-pointer truncate text-left font-medium text-foreground transition-colors hover:text-primary"
               @click="openLibraryInDomain(lib)"
             >
               {{ lib.name }}
-            </button>
-
-            <span class="text-label-small shrink-0 tabular-nums text-on-surface-variant">
+            </button><span class="text-[11px] font-medium shrink-0 tabular-nums text-muted-foreground">
               {{ t('admin.itemsCountBadge', { count: lib.item_count }) }}
-            </span>
-
-            <span
+            </span><span
               v-if="lib.scan_status.state === 'scanning' || lib.scan_status.state === 'failed'"
               :title="formatScanTooltip(lib)"
-              class="text-label-small shrink-0 rounded-corner-full px-2 py-0.5 tabular-nums"
-              :class="
-                lib.scan_status.state === 'failed'
-                  ? 'bg-error-container text-on-error-container'
-                  : 'bg-primary-container text-on-primary-container'
-              "
+              class="text-[11px] font-medium shrink-0 rounded-full px-2 py-0.5 tabular-nums"
+              :class="lib.scan_status.state === 'failed' ? 'bg-destructive/15 text-destructive' : 'bg-primary text-primary-foreground'"
             >
               {{ formatCompactScanBadge(lib) }}
             </span>
-          </div>
-
-          <div class="flex shrink-0 items-center gap-0.5">
-            <MdIconButton
-              v-if="lib.kind.type === 'local_mount'"
-              size="sm"
-              :icon="LuRefreshCw"
-              :loading="scanningId === lib.id || lib.scan_status.state === 'scanning'"
-              :tooltip="t('admin.rescanBtn')"
-              :aria-label="t('admin.rescanBtn')"
-              @click="handleRescan(lib)"
-            />
-
-            <MdIconButton
-              size="sm"
-              :icon="LuPencil"
-              :tooltip="t('admin.renameLibrary')"
-              :aria-label="t('admin.renameLibrary')"
-              @click="openRenameDialog(lib)"
-            />
-
-            <MdIconButton
-              v-if="lib.kind.type === 'local_mount'"
-              size="sm"
-              :icon="LuTrash2"
-              :tooltip="t('admin.deleteLibrary')"
-              :aria-label="t('admin.deleteLibrary')"
-              class="hover:text-error"
-              @click="handleDeleteLibrary(lib)"
-            />
+          </div><div class="flex shrink-0 items-center gap-0.5">
+            <Button variant="ghost" size="icon-sm" :title="t('admin.rescanBtn')" v-if="lib.kind.type === 'local_mount'" :loading="scanningId === lib.id || lib.scan_status.state === 'scanning'" :aria-label="t('admin.rescanBtn')" @click="handleRescan(lib)"><component :is="LuRefreshCw" v-if="!(scanningId === lib.id || lib.scan_status.state === 'scanning')" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.renameLibrary')" :aria-label="t('admin.renameLibrary')" @click="openRenameDialog(lib)"><component :is="LuPencil" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.deleteLibrary')" v-if="lib.kind.type === 'local_mount'" :aria-label="t('admin.deleteLibrary')" @click="handleDeleteLibrary(lib)" class="hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
           </div>
         </li>
-      </ul>
-    </MdCard>
-
-    <!-- Add Library Dialog -->
-    <MdDialog
-      :open="addDialogOpen"
-      :title="t('admin.mountLibraryTitle')"
-      :subtitle="t('admin.mountLibraryDesc')"
-      size="sm"
-      @close="!mounting && (addDialogOpen = false)"
-    >
-      <template #icon>
-        <LuLibrary class="h-5 w-5" />
-      </template>
-
-      <form id="settings-add-library-form" class="flex flex-col gap-4 py-1" @submit.prevent="handleMountLibrary">
+      </ul></Card><!-- Add Library Dialog --><Dialog :open="addDialogOpen" @update:open="(v: boolean) => { if (!v) { !mounting && (addDialogOpen = false) } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuLibrary class="h-5 w-5" /><span>{{ t('admin.mountLibraryTitle') }}</span></DialogTitle><DialogDescription>{{ t('admin.mountLibraryDesc') }}</DialogDescription></div></DialogHeader><form id="settings-add-library-form" class="flex flex-col gap-4 py-1" @submit.prevent="handleMountLibrary">
         <div
           v-if="dialogError"
           role="alert"
-          class="text-body-small rounded-corner-md bg-error-container px-3.5 py-2.5 text-on-error-container"
+          class="text-xs rounded-md bg-destructive/15 px-3.5 py-2.5 text-destructive"
         >
           {{ dialogError }}
-        </div>
-
-        <div v-if="!lockedDomain">
-          <label class="text-label-medium mb-1.5 block text-on-surface-variant">
+        </div><div v-if="!lockedDomain">
+          <label class="text-xs font-medium mb-1.5 block text-muted-foreground">
             {{ t('admin.libraryKind') }}
-          </label>
-          <MdSelect
-            :model-value="libKind"
-            :options="domainSelectOptions"
-            :disabled="mounting"
-            @update:model-value="libKind = $event as MediaKind"
-          />
+          </label><SimpleSelect :model-value="libKind" :options="domainSelectOptions" :disabled="mounting" @update:model-value="libKind = $event as MediaKind" />
+        </div><FormField v-model="libPath" required :disabled="mounting" :label="t('admin.libraryPath')" :placeholder="t('admin.libraryPathPlaceholder')" /><FormField :hint="t('settings.libraryNameAutoHint')" v-model="libName" :disabled="mounting" :label="t('admin.libraryName')" :placeholder="inferNameFromPath(libPath) || t('admin.libraryNamePlaceholder')" /><div class="rounded-md bg-muted px-4 py-2.5">
+          <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="scanNow" :disabled="mounting" /><span>{{ t('admin.scanAfterMountLabel') }}</span></label>
         </div>
-
-        <MdTextField
-          v-model="libPath"
-          required
-          :disabled="mounting"
-          :label="t('admin.libraryPath')"
-          :placeholder="t('admin.libraryPathPlaceholder')"
-        />
-
-        <MdTextField
-          v-model="libName"
-          :disabled="mounting"
-          :label="t('admin.libraryName')"
-          :placeholder="inferNameFromPath(libPath) || t('admin.libraryNamePlaceholder')"
-          :supporting-text="t('settings.libraryNameAutoHint')"
-        />
-
-        <div class="rounded-corner-md bg-surface-container px-4 py-2.5">
-          <MdSwitch
-            v-model="scanNow"
-            :disabled="mounting"
-            :label="t('admin.scanAfterMountLabel')"
-          />
-        </div>
-      </form>
-
-      <template #footer>
-        <MdButton variant="text" :disabled="mounting" @click="addDialogOpen = false">
-          {{ t('common.cancel') }}
-        </MdButton>
-        <MdButton
-          type="submit"
-          form="settings-add-library-form"
-          variant="filled"
-          :icon="LuLibrary"
-          :loading="mounting"
-          :disabled="!libPath.trim()"
-        >
-          {{ scanNow ? t('admin.mountAndScanBtn') : t('admin.mountOnlyBtn') }}
-        </MdButton>
-      </template>
-    </MdDialog>
-
-    <!-- Rename Library Dialog -->
-    <MdDialog
-      :open="renameDialogOpen"
-      :title="t('admin.renameLibraryTitle')"
-      :subtitle="t('admin.renameLibraryDesc')"
-      size="sm"
-      @close="!renaming && (renameDialogOpen = false)"
-    >
-      <template #icon>
-        <LuPencil class="h-5 w-5" />
-      </template>
-
-      <form
+      </form><DialogFooter><Button variant="ghost" :disabled="mounting" @click="addDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-add-library-form" :loading="mounting" :disabled="!libPath.trim()"><component :is="LuLibrary" v-if="!(mounting)" class="size-4 shrink-0" aria-hidden="true" />{{ scanNow ? t('admin.mountAndScanBtn') : t('admin.mountOnlyBtn') }}</Button></DialogFooter></DialogContent></Dialog><!-- Rename Library Dialog --><Dialog :open="renameDialogOpen" @update:open="(v: boolean) => { if (!v) { !renaming && (renameDialogOpen = false) } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" /><span>{{ t('admin.renameLibraryTitle') }}</span></DialogTitle><DialogDescription>{{ t('admin.renameLibraryDesc') }}</DialogDescription></div></DialogHeader><form
         id="settings-rename-library-form"
         class="flex flex-col gap-4 py-1"
         @submit.prevent="handleRenameLibrary"
@@ -593,44 +435,15 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
         <div
           v-if="renameError"
           role="alert"
-          class="text-body-small rounded-corner-md bg-error-container px-3.5 py-2.5 text-on-error-container"
+          class="text-xs rounded-md bg-destructive/15 px-3.5 py-2.5 text-destructive"
         >
           {{ renameError }}
-        </div>
-
-        <p
+        </div><p
           v-if="renameTarget?.kind.type === 'local_mount'"
-          class="text-body-small truncate rounded-corner-md bg-surface-container px-3.5 py-2 font-mono text-on-surface-variant"
+          class="text-xs truncate rounded-md bg-muted px-3.5 py-2 font-mono text-muted-foreground"
           :title="renameTarget.kind.root_path"
         >
           {{ renameTarget.kind.root_path }}
-        </p>
-
-        <MdTextField
-          v-model="renameValue"
-          required
-          autofocus
-          :maxlength="128"
-          :disabled="renaming"
-          :label="t('admin.libraryName')"
-          :placeholder="t('admin.libraryNamePlaceholder')"
-        />
-      </form>
-
-      <template #footer>
-        <MdButton variant="text" :disabled="renaming" @click="renameDialogOpen = false">
-          {{ t('common.cancel') }}
-        </MdButton>
-        <MdButton
-          type="submit"
-          form="settings-rename-library-form"
-          variant="filled"
-          :loading="renaming"
-          :disabled="!renameValue.trim()"
-        >
-          {{ t('common.save') }}
-        </MdButton>
-      </template>
-    </MdDialog>
-  </div>
-</template>
+        </p><FormField v-model="renameValue" required autofocus :maxlength="128" :disabled="renaming" :label="t('admin.libraryName')" :placeholder="t('admin.libraryNamePlaceholder')" />
+      </form><DialogFooter><Button variant="ghost" :disabled="renaming" @click="renameDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-rename-library-form" :loading="renaming" :disabled="!renameValue.trim()">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog>
+  </div></template>

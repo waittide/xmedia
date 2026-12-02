@@ -1,4 +1,6 @@
 export { default as Tabs } from './Tabs.vue'
 export { default as TabsContent } from './TabsContent.vue'
 export { default as TabsList } from './TabsList.vue'
+export { default as TabBar } from './TabBar.vue'
+export type { TabItem } from './TabBar.vue'
 export { default as TabsTrigger } from './TabsTrigger.vue'

@@ -15,7 +15,9 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import { useRouter } from 'vue-router'
-import { MdSkeleton } from '@/components/ui'
+import {
+  Skeleton,
+} from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { parseSourceGroups } from './sourceGroups'
 import {
@@ -272,181 +274,134 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="flex flex-col gap-3.5">
-    <!-- Subscribed Repositories Collapsible Card (inline editor only when showRepoEditor=true) -->
-    <div v-if="showRepoEditor" class="rounded-corner-xl bg-surface-container-low px-4 py-3">
+<template><div class="flex flex-col gap-3.5">
+    <!-- Subscribed Repositories Collapsible Card (inline editor only when showRepoEditor=true) --><div v-if="showRepoEditor" class="rounded-lg bg-card px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
           class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
           @click="showReposEditor = !showReposEditor"
         >
-          <LuGlobe class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <span class="text-label-large text-on-surface">
+          <LuGlobe class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="text-xs font-medium text-foreground">
             {{ t('onlineSources.market.reposSectionTitle') }} ({{ repos.length }})
-          </span>
-          <component
+          </span><component
             :is="showReposEditor ? LuChevronUp : LuChevronDown"
-            class="h-4 w-4 text-on-surface-variant"
+            class="h-4 w-4 text-muted-foreground"
             aria-hidden="true"
           />
-        </button>
-
-        <button
+        </button><button
           type="button"
           :disabled="loadingCatalog"
-          class="md-btn md-btn-text md-state h-8 px-2.5 text-xs"
+          class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50 h-8 px-2.5 text-xs"
           @click="refreshCatalogOnly"
         >
-          <LuRefreshCw class="h-3.5 w-3.5" />
-          <span>{{ t('onlineSources.market.refreshCatalogBtn') }}</span>
+          <LuRefreshCw class="h-3.5 w-3.5" /><span>{{ t('onlineSources.market.refreshCatalogBtn') }}</span>
         </button>
-      </div>
-
-      <div v-if="showReposEditor" class="mt-3 flex flex-col gap-2.5">
+      </div><div v-if="showReposEditor" class="mt-3 flex flex-col gap-2.5">
         <div v-if="repos.length > 0" class="flex flex-col gap-1.5">
           <div
             v-for="(repoUrl, idx) in repos"
             :key="`${repoUrl}-${idx}`"
-            class="flex items-center justify-between gap-2 rounded-corner-md bg-surface-container-high px-3 py-1.5"
+            class="flex items-center justify-between gap-2 rounded-md bg-muted px-3 py-1.5"
           >
-            <span class="truncate font-mono text-xs text-on-surface">{{ repoUrl }}</span>
-            <button
+            <span class="truncate font-mono text-xs text-foreground">{{ repoUrl }}</span><button
               type="button"
-              class="md-icon-btn md-state h-7 w-7 shrink-0 text-on-surface-variant hover:text-error"
+              class="md-icon-btn h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
               @click="handleRemoveRepo(idx)"
             >
               <LuTrash2 class="h-3.5 w-3.5" />
             </button>
           </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
+        </div><div class="flex flex-wrap items-center gap-2">
           <input
             v-model="newRepoInput"
             type="url"
-            class="md-input h-9 min-w-[14rem] flex-1 text-xs"
+            class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 min-w-[14rem] flex-1 text-xs"
             :placeholder="t('onlineSources.market.repoInputPlaceholder')"
             @keydown.enter.prevent="handleAddRepo"
-          />
-          <button
+          /><button
             type="button"
-            class="md-btn md-btn-tonal md-state h-9 px-3 text-xs"
+            class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50 h-9 px-3 text-xs"
             @click="handleAddRepo"
           >
-            <LuPlus class="h-3.5 w-3.5" />
-            <span>{{ t('onlineSources.market.addRepoBtn') }}</span>
-          </button>
-          <button
+            <LuPlus class="h-3.5 w-3.5" /><span>{{ t('onlineSources.market.addRepoBtn') }}</span>
+          </button><button
             type="button"
             :disabled="savingRepos"
-            class="md-btn md-btn-filled md-state h-9 px-3.5 text-xs"
+            class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 h-9 px-3.5 text-xs"
             @click="handleSaveRepos"
           >
             <span>{{ t('onlineSources.market.saveReposBtn') }}</span>
           </button>
         </div>
       </div>
-    </div>
-
-    <!-- Search + Domain Filter + Batch Update -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    </div><!-- Search + Domain Filter + Batch Update --><div class="flex flex-wrap items-center justify-between gap-2">
       <div class="relative min-w-[13rem] flex-1">
         <LuSearch
-          class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-variant"
+          class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
-        />
-        <input
+        /><input
           v-model="searchQuery"
           type="search"
-          class="md-input h-9 w-full pl-9 text-xs"
+          class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 w-full pl-9 text-xs"
           :placeholder="t('onlineSources.market.searchPlaceholder')"
         />
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5">
+      </div><div class="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
-          class="md-chip md-state"
-          :class="
-            !scopeAllDomains
-              ? 'md-chip-selected'
-              : 'border-transparent bg-surface-container-low text-on-surface-variant'
-          "
+          class="md-chip"
+          :class="!scopeAllDomains ? 'md-chip-selected' : 'border-transparent bg-card text-muted-foreground'"
           @click="toggleDomainScope(false)"
         >
           {{ t(`app.domains.${adapter.domain}`) }}
-        </button>
-        <button
+        </button><button
           type="button"
-          class="md-chip md-state"
-          :class="
-            scopeAllDomains
-              ? 'md-chip-selected'
-              : 'border-transparent bg-surface-container-low text-on-surface-variant'
-          "
+          class="md-chip"
+          :class="scopeAllDomains ? 'md-chip-selected' : 'border-transparent bg-card text-muted-foreground'"
           @click="toggleDomainScope(true)"
         >
           {{ t('onlineSources.market.scopeAllDomains') }}
-        </button>
-
-        <button
+        </button><button
           v-if="!showRepoEditor"
           type="button"
-          class="md-btn md-btn-text md-state h-8 px-2.5 text-xs"
+          class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50 h-8 px-2.5 text-xs"
           @click="goManageRepos"
         >
-          <LuSettings2 class="h-3.5 w-3.5" />
-          <span>{{ t('onlineSources.market.reposSectionTitle') }} ({{ repos.length }})</span>
-        </button>
-
-        <button
+          <LuSettings2 class="h-3.5 w-3.5" /><span>{{ t('onlineSources.market.reposSectionTitle') }} ({{ repos.length }})</span>
+        </button><button
           v-if="updatablePlugins.length > 0"
           type="button"
           :disabled="updatingAll"
-          class="md-btn md-btn-filled md-state h-8 px-3 text-xs"
+          class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 h-8 px-3 text-xs"
           @click="handleUpdateAll"
         >
-          <LuDownload class="h-3.5 w-3.5" />
-          <span>
+          <LuDownload class="h-3.5 w-3.5" /><span>
             {{ t('onlineSources.market.updateAllBtn', { count: updatablePlugins.length }) }}
           </span>
         </button>
       </div>
-    </div>
-
-    <!-- Fetch Errors -->
-    <div v-if="catalogErrors.length > 0" class="flex flex-col gap-1.5">
+    </div><!-- Fetch Errors --><div v-if="catalogErrors.length > 0" class="flex flex-col gap-1.5">
       <div
         v-for="err in catalogErrors"
         :key="err.repo_url"
         role="alert"
-        class="flex items-start gap-2 rounded-corner-md bg-error-container/80 px-3 py-2 text-xs text-on-error-container"
+        class="flex items-start gap-2 rounded-md bg-destructive/15/80 px-3 py-2 text-xs text-destructive"
       >
-        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span class="break-all">
+        <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span class="break-all">
           {{ t('onlineSources.market.repoErrorPrefix', { url: err.repo_url, error: err.error }) }}
         </span>
       </div>
-    </div>
-
-    <!-- Catalog List -->
-    <div
+    </div><!-- Catalog List --><div
       v-if="loadingCatalog && catalogPlugins.length === 0"
       class="space-y-2"
     >
-      <MdSkeleton v-for="i in 5" :key="`cat-sk-${i}`" variant="rect" height="72px" />
-    </div>
-
-    <div
+      <Skeleton :style="{ height: '72px' }" v-for="i in 5" :key="`cat-sk-${i}`" />
+    </div><div
       v-else-if="filteredPlugins.length === 0"
-      class="rounded-corner-xl bg-surface-container-low py-10 text-center text-sm text-on-surface-variant"
+      class="rounded-lg bg-card py-10 text-center text-sm text-muted-foreground"
     >
       {{ t('onlineSources.market.emptyCatalog') }}
-    </div>
-
-    <div
+    </div><div
       v-else
       class="flex flex-col gap-2"
       :class="compactList ? 'max-h-[52vh] overflow-y-auto pr-0.5' : ''"
@@ -454,35 +409,30 @@ defineExpose({
       <div
         v-for="entry in filteredPlugins"
         :key="pluginKey(entry)"
-        class="flex items-start justify-between gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3.5 transition-colors hover:bg-surface-container"
+        class="flex items-start justify-between gap-3 rounded-lg bg-card px-4 py-3.5 transition-colors hover:bg-muted"
       >
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-title-small text-on-surface">{{ entry.name }}</span>
-            <span
-              class="rounded-corner-full bg-surface-container-highest px-2 py-0.5 font-mono text-[11px] text-on-surface-variant"
+            <span class="text-sm font-medium text-foreground">{{ entry.name }}</span><span
+              class="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
             >
               v{{ entry.version }}
-            </span>
-            <span
+            </span><span
               v-if="scopeAllDomains"
-              class="rounded-corner-full bg-secondary-container px-2 py-0.5 text-[11px] text-on-secondary-container"
+              class="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground"
             >
               {{ domainBadgeLabel(entry.domain) }}
-            </span>
-            <span
+            </span><span
               v-for="grp in parseSourceGroups(entry.group)"
               :key="grp"
-              class="rounded-corner-full bg-surface-container-high px-2 py-0.5 text-[11px] text-on-surface-variant"
+              class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"
             >
               {{ grp }}
-            </span>
-            <span
+            </span><span
               v-if="entry.installed_source_id"
-              class="inline-flex items-center gap-1 rounded-corner-full bg-success-container/70 px-2 py-0.5 text-[11px] text-on-success-container"
+              class="inline-flex items-center gap-1 rounded-full bg-success/15/70 px-2 py-0.5 text-[11px] text-success"
             >
-              <LuCheckCircle2 class="h-3 w-3" aria-hidden="true" />
-              <span>
+              <LuCheckCircle2 class="h-3 w-3" aria-hidden="true" /><span>
                 {{
                   t('onlineSources.market.installedBadge', {
                     version: entry.installed_version || '1.0.0',
@@ -490,35 +440,23 @@ defineExpose({
                 }}
               </span>
             </span>
-          </div>
-
-          <p class="mt-0.5 truncate font-mono text-xs text-on-surface-variant">
+          </div><p class="mt-0.5 truncate font-mono text-xs text-muted-foreground">
             {{ entry.id }} · {{ entry.base_url }}
-          </p>
-          <p
+          </p><p
             v-if="entry.description"
-            class="mt-1 line-clamp-2 text-xs text-on-surface-variant"
+            class="mt-1 line-clamp-2 text-xs text-muted-foreground"
           >
             {{ entry.description }}
           </p>
-        </div>
-
-        <div class="shrink-0 pt-0.5">
+        </div><div class="shrink-0 pt-0.5">
           <button
             type="button"
             :disabled="installingKeys.has(pluginKey(entry)) || updatingAll"
-            class="md-btn md-state h-8 px-3 text-xs"
-            :class="
-              entry.has_update
-                ? 'md-btn-filled'
-                : entry.installed_source_id
-                  ? 'md-btn-text'
-                  : 'md-btn-tonal'
-            "
+            class="h-8 px-3 text-xs"
+            :class="entry.has_update ? 'inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50' : entry.installed_source_id ? 'inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50' : 'inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50'"
             @click="handleInstallSingle(entry)"
           >
-            <LuDownload class="h-3.5 w-3.5" />
-            <span>
+            <LuDownload class="h-3.5 w-3.5" /><span>
               {{
                 entry.has_update
                   ? t('onlineSources.market.updateBtn', { version: entry.version })
@@ -531,5 +469,4 @@ defineExpose({
         </div>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

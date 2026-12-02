@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
+  (e: 'change', value: boolean): void
 }>()
 </script>
 
@@ -32,7 +33,7 @@ const emit = defineEmits<{
         props.class,
       )
     "
-    @update:model-value="(val) => emit('update:modelValue', val === true)"
+    @update:model-value="(val) => { const next = val === true; emit('update:modelValue', next); emit('change', next) }"
   >
     <CheckboxIndicator data-slot="checkbox-indicator" class="flex items-center justify-center text-current">
       <LuMinus v-if="modelValue === 'indeterminate'" class="size-3" />

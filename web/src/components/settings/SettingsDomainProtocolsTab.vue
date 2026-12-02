@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheck, LuCopy, LuEye, LuEyeOff, LuKeyRound, LuRadio } from 'vue-icons-plus/lu'
-import { MdEmptyState, MdIconButton } from '@/components/ui'
+import {
+  Button,
+  MdEmptyState,
+} from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import type { MediaKind } from '@/types/api'
 import { useCopyFeedback } from './clipboard'
@@ -98,62 +101,35 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
 })
 </script>
 
-<template>
-  <section
+<template><section
     v-if="protocolEndpoints.length > 0"
     id="protocols"
     class="scroll-mt-20 space-y-2"
   >
     <div class="flex items-center justify-between gap-2 px-1">
       <div class="flex items-center gap-1.5">
-        <LuRadio class="h-4 w-4 text-primary" aria-hidden="true" />
-        <h2 class="text-label-large text-primary">
+        <LuRadio class="h-4 w-4 text-primary" aria-hidden="true" /><h2 class="text-xs font-medium text-primary">
           {{ t('settings.protocolsGuideTitle') }}
         </h2>
-      </div>
-      <span class="text-label-small rounded-corner-full bg-success-container px-2.5 py-0.5 font-medium text-on-success-container">
+      </div><span class="text-[11px] font-medium rounded-full bg-success/15 px-2.5 py-0.5 font-medium text-success">
         {{ t('settings.protocolActive') }}
       </span>
-    </div>
-
-    <div class="overflow-hidden rounded-corner-xl bg-surface-container-low">
+    </div><div class="overflow-hidden rounded-lg bg-card">
       <div
         v-if="userApiKey"
-        class="flex h-12 items-center justify-between gap-2.5 border-b border-outline-variant/25 bg-surface-container/60 px-4 sm:px-5"
+        class="flex h-12 items-center justify-between gap-2.5 border-b border-border/25 bg-muted/60 px-4 sm:px-5"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2">
-          <LuKeyRound class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <span class="text-body-medium shrink-0 text-on-surface">{{ t('settings.apiKeyTitle') }}</span>
-          <code
-            class="text-label-small min-w-0 flex-1 truncate font-mono text-primary"
+          <LuKeyRound class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="text-sm shrink-0 text-foreground">{{ t('settings.apiKeyTitle') }}</span><code
+            class="text-[11px] font-medium min-w-0 flex-1 truncate font-mono text-primary"
             :title="showApiKey ? userApiKey : undefined"
           >
             {{ maskedApiKey }}
           </code>
+        </div><div class="flex shrink-0 items-center gap-0.5">
+          <Button variant="ghost" size="icon-sm" :title="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')" :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')" @click="showApiKey = !showApiKey" :class="(showApiKey) ? 'bg-accent text-accent-foreground' : ''"><component :is="showApiKey ? LuEyeOff : LuEye" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')" :aria-label="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')" @click="copyText('protocolApiKey', userApiKey)"><component :is="copiedKey === 'protocolApiKey' ? LuCheck : LuCopy" class="size-4" aria-hidden="true" /></Button>
         </div>
-
-        <div class="flex shrink-0 items-center gap-0.5">
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="showApiKey ? LuEyeOff : LuEye"
-            :selected="showApiKey"
-            :tooltip="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
-            :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
-            @click="showApiKey = !showApiKey"
-          />
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="copiedKey === 'protocolApiKey' ? LuCheck : LuCopy"
-            :tooltip="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')"
-            :aria-label="copiedKey === 'protocolApiKey' ? t('common.copied') : t('common.copy')"
-            @click="copyText('protocolApiKey', userApiKey)"
-          />
-        </div>
-      </div>
-
-      <ul class="divide-y divide-outline-variant/25">
+      </div><ul class="divide-y divide-border/25">
         <li
           v-for="ep in protocolEndpoints"
           :key="ep.key"
@@ -164,33 +140,20 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
               :is="DOMAIN_ICONS[ep.domain]"
               class="h-4 w-4 shrink-0 text-primary"
               aria-hidden="true"
-            />
-            <span class="text-body-medium shrink-0 text-on-surface">{{ ep.label }}</span>
-            <span
-              class="text-label-small min-w-0 flex-1 truncate font-mono text-on-surface-variant"
+            /><span class="text-sm shrink-0 text-foreground">{{ ep.label }}</span><span
+              class="text-[11px] font-medium min-w-0 flex-1 truncate font-mono text-muted-foreground"
               :title="ep.url"
             >
               {{ ep.url }}
             </span>
-          </div>
-
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="copiedKey === ep.key ? LuCheck : LuCopy"
-            :tooltip="copiedKey === ep.key ? t('common.copied') : t('common.copy')"
-            :aria-label="copiedKey === ep.key ? t('common.copied') : t('common.copy')"
-            @click="copyText(ep.key, ep.url)"
-          />
+          </div><Button variant="ghost" size="icon-sm" :title="copiedKey === ep.key ? t('common.copied') : t('common.copy')" :aria-label="copiedKey === ep.key ? t('common.copied') : t('common.copy')" @click="copyText(ep.key, ep.url)"><component :is="copiedKey === ep.key ? LuCheck : LuCopy" class="size-4" aria-hidden="true" /></Button>
         </li>
       </ul>
     </div>
-  </section>
-
-  <section
+  </section><section
     v-else
     id="protocols"
-    class="scroll-mt-20 overflow-hidden rounded-corner-xl bg-surface-container-low"
+    class="scroll-mt-20 overflow-hidden rounded-lg bg-card"
   >
     <MdEmptyState
       compact
@@ -198,5 +161,4 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
       :title="t('settings.domainProtocolEmptyTitle')"
       :description="t('settings.domainProtocolEmptyHint')"
     />
-  </section>
-</template>
+  </section></template>

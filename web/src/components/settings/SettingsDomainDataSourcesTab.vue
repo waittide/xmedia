@@ -17,12 +17,10 @@ const remoteProtocol = computed(
 )
 </script>
 
-<template>
-  <div
+<template><div
     v-if="appClientStore.isStandaloneApp && remoteProtocol"
     id="remote-servers"
     class="scroll-mt-20"
   >
     <RemoteSourcesView :embedded-protocol="remoteProtocol" :domain="domain" />
-  </div>
-</template>
+  </div></template>

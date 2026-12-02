@@ -13,7 +13,11 @@ import {
   LuUser,
 } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
-import { MdButton, MdCard, MdIconButton, MdTextField } from '@/components/ui'
+import {
+  Button,
+  Card,
+  FormField,
+} from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -213,246 +217,109 @@ async function handleRotateApiKey(): Promise<void> {
 }
 </script>
 
-<template>
-  <!-- Profile Summary -->
-  <MdCard v-if="authStore.user" as="section" variant="tonal" padding="lg">
-    <div class="flex flex-wrap items-center justify-between gap-4">
+<template><!-- Profile Summary --><Card v-if="authStore.user" class="p-6"><div class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3.5">
         <div
-          class="text-title-large flex h-12 w-12 shrink-0 items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container"
+          class="text-lg font-semibold flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
           aria-hidden="true"
         >
           {{ avatarInitial }}
-        </div>
-        <div class="min-w-0">
+        </div><div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-title-medium truncate text-on-surface">
+            <h2 class="text-base font-semibold truncate text-foreground">
               {{ displayLabel }}
-            </h2>
-            <span
-              class="text-label-small inline-flex items-center gap-1 rounded-corner-full px-2.5 py-0.5"
-              :class="
-                authStore.isAdmin
-                  ? 'bg-primary-container text-on-primary-container'
-                  : 'bg-secondary-container text-on-secondary-container'
-              "
+            </h2><span
+              class="text-[11px] font-medium inline-flex items-center gap-1 rounded-full px-2.5 py-0.5"
+              :class="authStore.isAdmin ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'"
             >
-              <LuShieldCheck v-if="authStore.isAdmin" class="h-3 w-3" />
-              <LuUser v-else class="h-3 w-3" />
-              <span>{{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}</span>
+              <LuShieldCheck v-if="authStore.isAdmin" class="h-3 w-3" /><LuUser v-else class="h-3 w-3" /><span>{{ authStore.isAdmin ? t('auth.roleAdmin') : t('auth.roleMember') }}</span>
             </span>
-          </div>
-          <p class="text-body-small mt-0.5 truncate font-mono text-on-surface-variant">
+          </div><p class="text-xs mt-0.5 truncate font-mono text-muted-foreground">
             @{{ authStore.user.username }}
           </p>
         </div>
-      </div>
-
-      <span
-        class="text-label-medium rounded-corner-full px-3 py-1"
-        :class="
-          authStore.user.is_active
-            ? 'bg-success-container text-on-success-container'
-            : 'bg-surface-container-high text-on-surface-variant'
-        "
+      </div><span
+        class="text-xs font-medium rounded-full px-3 py-1"
+        :class="authStore.user.is_active ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'"
       >
         {{ authStore.user.is_active ? t('auth.activeAccount') : t('auth.disabledAccount') }}
       </span>
-    </div>
-  </MdCard>
-
-  <!-- QR Device Pairing -->
-  <MdCard
-    v-if="!appClientStore.isStandaloneApp"
-    as="section"
-    variant="tonal"
-    padding="lg"
-    class="space-y-4"
-  >
-    <div class="flex flex-wrap items-start justify-between gap-3">
+    </div></Card><!-- QR Device Pairing --><Card v-if="!appClientStore.isStandaloneApp" class="p-6 space-y-4"><div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <LuQrCode class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <h2 class="text-title-medium text-on-surface">
+          <LuQrCode class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><h2 class="text-base font-semibold text-foreground">
             {{ t('settings.qrPairTitle') }}
           </h2>
-        </div>
-        <p class="text-body-small mt-1 text-on-surface-variant">
+        </div><p class="text-xs mt-1 text-muted-foreground">
           {{ t('settings.qrPairDesc') }}
         </p>
-      </div>
-
-      <MdButton
-        :variant="pairQrSvgDataUrl ? 'tonal' : 'filled'"
-        :icon="pairQrSvgDataUrl ? LuRotateCw : LuQrCode"
-        :loading="generatingPair"
-        @click="handleGeneratePairTicket"
-      >
-        {{ pairQrSvgDataUrl ? t('common.refresh') : t('settings.qrPairGenerateBtn') }}
-      </MdButton>
-    </div>
-
-    <div
+      </div><Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(pairQrSvgDataUrl ? 'tonal' : 'filled')" :loading="generatingPair" @click="handleGeneratePairTicket"><component :is="pairQrSvgDataUrl ? LuRotateCw : LuQrCode" v-if="!(generatingPair)" class="size-4 shrink-0" aria-hidden="true" />{{ pairQrSvgDataUrl ? t('common.refresh') : t('settings.qrPairGenerateBtn') }}</Button>
+    </div><div
       v-if="pairTicket && pairQrSvgDataUrl"
-      class="flex flex-col items-center gap-4 rounded-corner-lg bg-surface-container p-4 sm:flex-row sm:items-start"
+      class="flex flex-col items-center gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-start"
     >
       <img
         :src="pairQrSvgDataUrl"
         :alt="t('settings.qrPairTitle')"
-        class="h-44 w-44 shrink-0 rounded-corner-md bg-white p-2 shadow-sm select-none"
-      />
-
-      <div class="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+        class="h-44 w-44 shrink-0 rounded-md bg-white p-2 shadow-sm select-none"
+      /><div class="min-w-0 flex-1 space-y-3 text-center sm:text-left">
         <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
           <span
-            class="text-label-medium rounded-corner-full bg-primary-container px-3 py-1 tabular-nums text-on-primary-container"
+            class="text-xs font-medium rounded-full bg-primary px-3 py-1 tabular-nums text-primary-foreground"
           >
             {{ t('settings.qrPairExpiresIn', { time: formattedPairCountdown }) }}
-          </span>
-          <span class="text-label-small text-on-surface-variant">
+          </span><span class="text-[11px] font-medium text-muted-foreground">
             {{ t('settings.qrPairSingleUseBadge') }}
           </span>
-        </div>
-
-        <div v-if="pairBaseUrlOptions.length > 1" class="space-y-1.5">
-          <p class="text-label-small text-on-surface-variant">
+        </div><div v-if="pairBaseUrlOptions.length > 1" class="space-y-1.5">
+          <p class="text-[11px] font-medium text-muted-foreground">
             {{ t('settings.qrPairRouteLabel') }}
-          </p>
-          <div class="flex flex-wrap justify-center gap-1.5 sm:justify-start">
+          </p><div class="flex flex-wrap justify-center gap-1.5 sm:justify-start">
             <button
               v-for="candidate in pairBaseUrlOptions"
               :key="candidate"
               type="button"
-              class="md-state text-label-small cursor-pointer rounded-corner-full px-2.5 py-1 font-mono transition-colors"
-              :class="
-                candidate === effectivePairBaseUrl
-                  ? 'bg-secondary-container text-on-secondary-container'
-                  : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
-              "
+              class="text-[11px] font-medium cursor-pointer rounded-full px-2.5 py-1 font-mono transition-colors"
+              :class="candidate === effectivePairBaseUrl ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'"
               @click="selectedPairBaseUrl = candidate"
             >
               {{ candidate }}
             </button>
           </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-          <MdButton
-            variant="tonal"
-            size="sm"
-            :icon="copiedKey === 'pairLink' ? LuCheck : LuCopy"
-            @click="copyText('pairLink', pairQrUrl)"
-          >
-            {{ copiedKey === 'pairLink' ? t('common.copied') : t('settings.qrPairCopyLinkBtn') }}
-          </MdButton>
+        </div><div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+          <Button variant="secondary" size="sm" @click="copyText('pairLink', pairQrUrl)"><component :is="copiedKey === 'pairLink' ? LuCheck : LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ copiedKey === 'pairLink' ? t('common.copied') : t('settings.qrPairCopyLinkBtn') }}</Button>
         </div>
       </div>
-    </div>
-
-    <p
+    </div><p
       v-else-if="pairTicket && pairRemainingSecs <= 0"
-      class="text-body-small rounded-corner-md bg-surface-container px-3.5 py-2.5 text-on-surface-variant"
+      class="text-xs rounded-md bg-muted px-3.5 py-2.5 text-muted-foreground"
     >
       {{ t('settings.qrPairExpiredHint') }}
-    </p>
-  </MdCard>
-
-  <!-- API Key -->
-  <MdCard as="section" variant="tonal" padding="lg" class="space-y-4">
-    <div>
-      <h2 class="text-title-medium text-on-surface">
+    </p></Card><!-- API Key --><Card class="p-6 space-y-4"><div>
+      <h2 class="text-base font-semibold text-foreground">
         {{ t('settings.apiKeyTitle') }}
-      </h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      </h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('settings.apiKeyDesc') }}
       </p>
-    </div>
-
-    <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+    </div><div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
       <div class="min-w-0 flex-1">
-        <MdTextField
-          :model-value="authStore.user?.api_key || ''"
-          :type="showApiKey ? 'text' : 'password'"
-          readonly
-          size="sm"
-          autocomplete="off"
-          :aria-label="t('settings.apiKeyTitle')"
-        >
-          <template #trailing>
-            <MdIconButton
-              size="sm"
-              :icon="showApiKey ? LuEyeOff : LuEye"
-              :selected="showApiKey"
-              :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
-              @click="showApiKey = !showApiKey"
-            />
-          </template>
-        </MdTextField>
+        <FormField size="sm" :model-value="authStore.user?.api_key || ''" :type="showApiKey ? 'text' : 'password'" readonly autocomplete="off" :aria-label="t('settings.apiKeyTitle')"><template #trailing>
+            <Button variant="ghost" size="icon-sm" :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')" @click="showApiKey = !showApiKey" :class="(showApiKey) ? 'bg-accent text-accent-foreground' : ''"><component :is="showApiKey ? LuEyeOff : LuEye" class="size-4" aria-hidden="true" /></Button>
+          </template></FormField>
+      </div><div class="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" @click="copyText('apiKey', authStore.user?.api_key || '')"><component :is="copiedKey === 'apiKey' ? LuCheck : LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ copiedKey === 'apiKey' ? t('common.copied') : t('common.copy') }}</Button><Button variant="outline" :loading="rotatingKey" @click="handleRotateApiKey" class="text-destructive hover:text-destructive hover:bg-destructive/10"><component :is="LuRotateCw" v-if="!(rotatingKey)" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.rotateApiKeyBtn') }}</Button>
       </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <MdButton
-          variant="tonal"
-          :icon="copiedKey === 'apiKey' ? LuCheck : LuCopy"
-          @click="copyText('apiKey', authStore.user?.api_key || '')"
-        >
-          {{ copiedKey === 'apiKey' ? t('common.copied') : t('common.copy') }}
-        </MdButton>
-
-        <MdButton
-          variant="outlined"
-          tone="error"
-          :icon="LuRotateCw"
-          :loading="rotatingKey"
-          @click="handleRotateApiKey"
-        >
-          {{ t('settings.rotateApiKeyBtn') }}
-        </MdButton>
-      </div>
-    </div>
-  </MdCard>
-
-  <!-- Change Password -->
-  <MdCard as="section" variant="tonal" padding="lg" class="space-y-4">
-    <div>
-      <h2 class="text-title-medium text-on-surface">
+    </div></Card><!-- Change Password --><Card class="p-6 space-y-4"><div>
+      <h2 class="text-base font-semibold text-foreground">
         {{ t('settings.changePasswordTitle') }}
-      </h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      </h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('settings.changePasswordDesc') }}
       </p>
-    </div>
-
-    <div
+    </div><div
       v-if="pwdSuccess"
-      class="text-body-small rounded-corner-md bg-success-container px-3.5 py-2.5 text-on-success-container"
+      class="text-xs rounded-md bg-success/15 px-3.5 py-2.5 text-success"
     >
       {{ pwdSuccess }}
-    </div>
-
-    <form class="max-w-md space-y-4" @submit.prevent="submitPasswordChange">
-      <MdTextField
-        v-model="currentPwd"
-        type="password"
-        required
-        autocomplete="current-password"
-        :label="t('auth.currentPassword')"
-        :disabled="savingPwd"
-      />
-
-      <MdTextField
-        v-model="nextPwd"
-        type="password"
-        required
-        autocomplete="new-password"
-        :label="t('auth.newPassword')"
-        :placeholder="t('auth.passwordPlaceholder')"
-        :disabled="savingPwd"
-      />
-
-      <MdButton type="submit" variant="filled" :loading="savingPwd">
-        {{ t('common.save') }}
-      </MdButton>
-    </form>
-  </MdCard>
-</template>
+    </div><form class="max-w-md space-y-4" @submit.prevent="submitPasswordChange">
+      <FormField v-model="currentPwd" type="password" required autocomplete="current-password" :label="t('auth.currentPassword')" :disabled="savingPwd" /><FormField v-model="nextPwd" type="password" required autocomplete="new-password" :label="t('auth.newPassword')" :placeholder="t('auth.passwordPlaceholder')" :disabled="savingPwd" /><Button type="submit" :loading="savingPwd">{{ t('common.save') }}</Button>
+    </form></Card></template>

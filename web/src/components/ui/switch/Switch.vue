@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
+  (e: 'change', value: boolean): void
 }>()
 </script>
 
@@ -31,7 +32,7 @@ const emit = defineEmits<{
         props.class,
       )
     "
-    @update:model-value="(val) => emit('update:modelValue', Boolean(val))"
+    @update:model-value="(val) => { const next = Boolean(val); emit('update:modelValue', next); emit('change', next) }"
   >
     <SwitchThumb
       data-slot="switch-thumb"

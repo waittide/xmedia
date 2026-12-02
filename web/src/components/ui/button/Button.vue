@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
+import { computed, type HTMLAttributes } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { Primitive, type PrimitiveProps } from 'reka-ui'
 import { LuLoader2 } from 'vue-icons-plus/lu'
 import { cn } from '@/lib/utils'
@@ -12,6 +13,8 @@ interface Props extends PrimitiveProps {
   loading?: boolean
   disabled?: boolean
   type?: 'button' | 'submit' | 'reset'
+  to?: RouteLocationRaw
+  href?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -20,17 +23,26 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
   disabled: false,
 })
+
+const resolvedAs = computed(() => {
+  if (props.to) return RouterLink
+  if (props.href) return 'a'
+  return props.as
+})
 </script>
 
 <template>
   <Primitive
     data-slot="button"
-    :as="as"
+    :as="resolvedAs"
     :as-child="asChild"
-    :type="as === 'button' ? type : undefined"
-    :disabled="disabled || loading"
+    :to="to"
+    :href="href"
+    :type="resolvedAs === 'button' ? type : undefined"
+    :disabled="resolvedAs === 'button' ? (disabled || loading) : undefined"
+    :aria-disabled="(disabled || loading) || undefined"
     :aria-busy="loading || undefined"
-    :class="cn(buttonVariants({ variant, size }), props.class)"
+    :class="cn(buttonVariants({ variant, size }), (disabled || loading) && 'pointer-events-none opacity-50', props.class)"
   >
     <LuLoader2 v-if="loading" class="size-4 animate-spin" aria-hidden="true" />
     <slot />

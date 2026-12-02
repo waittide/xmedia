@@ -4,13 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { LuTrash2, LuUserPlus } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
 import {
-  MdButton,
-  MdCard,
-  MdIconButton,
-  MdSelect,
-  MdSwitch,
-  MdTextField,
+  Button,
+  Card,
+  FormField,
   RefreshButton,
+  SimpleSelect,
+  Switch,
 } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -139,85 +138,31 @@ async function handleDeleteUser(u: UserDto): Promise<void> {
 }
 </script>
 
-<template>
-  <!-- Create New User -->
-  <MdCard as="section" variant="tonal" padding="lg" class="space-y-4">
-    <div>
-      <h2 class="text-title-medium text-on-surface">
+<template><!-- Create New User --><Card class="p-6 space-y-4"><div>
+      <h2 class="text-base font-semibold text-foreground">
         {{ t('admin.createUserTitle') }}
-      </h2>
-      <p class="text-body-small mt-1 text-on-surface-variant">
+      </h2><p class="text-xs mt-1 text-muted-foreground">
         {{ t('admin.createUserDesc') }}
       </p>
-    </div>
-
-    <form class="space-y-4" @submit.prevent="handleCreateUser">
+    </div><form class="space-y-4" @submit.prevent="handleCreateUser">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <MdTextField
-          v-model="newUsername"
-          required
-          size="sm"
-          :label="t('auth.username')"
-          :placeholder="t('auth.usernamePlaceholder')"
-          :disabled="creatingUser"
-        />
-
-        <MdTextField
-          v-model="newDisplayName"
-          size="sm"
-          :label="t('auth.displayName')"
-          :placeholder="t('auth.displayNamePlaceholder')"
-          :disabled="creatingUser"
-        />
-
-        <MdTextField
-          v-model="newPassword"
-          type="password"
-          required
-          size="sm"
-          autocomplete="new-password"
-          :label="t('auth.password')"
-          :placeholder="t('auth.passwordPlaceholder')"
-          :disabled="creatingUser"
-        />
-
-        <div>
-          <label class="text-label-medium mb-1 block text-on-surface-variant">
+        <FormField size="sm" v-model="newUsername" required :label="t('auth.username')" :placeholder="t('auth.usernamePlaceholder')" :disabled="creatingUser" /><FormField size="sm" v-model="newDisplayName" :label="t('auth.displayName')" :placeholder="t('auth.displayNamePlaceholder')" :disabled="creatingUser" /><FormField size="sm" v-model="newPassword" type="password" required autocomplete="new-password" :label="t('auth.password')" :placeholder="t('auth.passwordPlaceholder')" :disabled="creatingUser" /><div>
+          <label class="text-xs font-medium mb-1 block text-muted-foreground">
             {{ t('admin.userRoleLabel') }}
-          </label>
-          <MdSelect
-            size="sm"
-            :model-value="newRole"
-            :options="roleOptions"
-            :disabled="creatingUser"
-            @update:model-value="newRole = $event as UserRole"
-          />
+          </label><SimpleSelect size="sm" :model-value="newRole" :options="roleOptions" :disabled="creatingUser" @update:model-value="newRole = $event as UserRole" />
         </div>
-      </div>
-
-      <MdButton type="submit" variant="filled" :icon="LuUserPlus" :loading="creatingUser">
-        {{ t('admin.createUserBtn') }}
-      </MdButton>
-    </form>
-  </MdCard>
-
-  <!-- System Users List -->
-  <MdCard as="section" variant="tonal" padding="none" class="overflow-hidden">
-    <div class="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
+      </div><Button type="submit" :loading="creatingUser"><component :is="LuUserPlus" v-if="!(creatingUser)" class="size-4 shrink-0" aria-hidden="true" />{{ t('admin.createUserBtn') }}</Button>
+    </form></Card><!-- System Users List --><Card class="p-0 overflow-hidden"><div class="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
       <div class="flex items-center gap-2">
-        <h2 class="text-title-medium text-on-surface">
+        <h2 class="text-base font-semibold text-foreground">
           {{ t('admin.usersListTitle') }}
-        </h2>
-        <span
-          class="text-label-small rounded-corner-full bg-surface-container-high px-2.5 py-0.5 tabular-nums text-on-surface-variant"
+        </h2><span
+          class="text-[11px] font-medium rounded-full bg-muted px-2.5 py-0.5 tabular-nums text-muted-foreground"
         >
           {{ users.length }}
         </span>
-      </div>
-      <RefreshButton :action="loadUsers" />
-    </div>
-
-    <ul class="divide-y divide-on-surface/6">
+      </div><RefreshButton :action="loadUsers" />
+    </div><ul class="divide-y divide-border/6">
       <li
         v-for="u in users"
         :key="u.id"
@@ -225,68 +170,23 @@ async function handleDeleteUser(u: UserDto): Promise<void> {
       >
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-title-small truncate text-on-surface">
+            <span class="text-sm font-medium truncate text-foreground">
               {{ u.display_name || u.username }}
-            </span>
-            <span class="text-body-small font-mono text-on-surface-variant">
+            </span><span class="text-xs font-mono text-muted-foreground">
               @{{ u.username }}
             </span>
           </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        </div><div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div class="w-32">
-            <MdSelect
-              :model-value="u.role"
-              :options="roleOptions"
-              :disabled="u.id === authStore.user?.id"
-              variant="compact"
-              @update:model-value="handleRoleChange(u, $event)"
-            />
-          </div>
-
-          <MdSwitch
-            :model-value="u.is_active"
-            :disabled="u.id === authStore.user?.id"
-            :label="u.is_active ? t('auth.activeAccount') : t('auth.disabledAccount')"
-            @update:model-value="handleActiveToggle(u, $event)"
-          />
-
-          <form
+            <SimpleSelect size="sm" :model-value="u.role" :options="roleOptions" :disabled="u.id === authStore.user?.id" @update:model-value="handleRoleChange(u, $event)" />
+          </div><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch :model-value="u.is_active" :disabled="u.id === authStore.user?.id" @update:model-value="handleActiveToggle(u, $event)" /><span>{{ u.is_active ? t('auth.activeAccount') : t('auth.disabledAccount') }}</span></label><form
             class="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial"
             @submit.prevent="handleResetUserPassword(u)"
           >
             <div class="min-w-0 flex-1 sm:w-40">
-              <MdTextField
-                v-model="resetPwdMap[u.id]"
-                type="password"
-                size="sm"
-                autocomplete="new-password"
-                :placeholder="t('admin.resetPasswordPlaceholder')"
-                :aria-label="t('admin.resetPasswordPlaceholder')"
-              />
-            </div>
-            <MdButton
-              type="submit"
-              variant="outlined"
-              class="shrink-0"
-              :disabled="(resetPwdMap[u.id]?.length ?? 0) < 6"
-            >
-              {{ t('admin.resetPasswordBtn') }}
-            </MdButton>
-          </form>
-
-          <MdIconButton
-            v-if="u.id !== authStore.user?.id"
-            size="sm"
-            :icon="LuTrash2"
-            :tooltip="t('admin.deleteUser')"
-            :aria-label="t('admin.deleteUser')"
-            class="hover:text-error"
-            @click="handleDeleteUser(u)"
-          />
+              <FormField size="sm" v-model="resetPwdMap[u.id]" type="password" autocomplete="new-password" :placeholder="t('admin.resetPasswordPlaceholder')" :aria-label="t('admin.resetPasswordPlaceholder')" />
+            </div><Button variant="outline" type="submit" :disabled="(resetPwdMap[u.id]?.length ?? 0) < 6" class="shrink-0">{{ t('admin.resetPasswordBtn') }}</Button>
+          </form><Button variant="ghost" size="icon-sm" :title="t('admin.deleteUser')" v-if="u.id !== authStore.user?.id" :aria-label="t('admin.deleteUser')" @click="handleDeleteUser(u)" class="hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
         </div>
       </li>
-    </ul>
-  </MdCard>
-</template>
+    </ul></Card></template>

@@ -32,19 +32,20 @@ import {
   type MediaItemCoverStyle,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FormField,
   MdEmptyState,
-  MdMenu,
-  MdMenuItem,
-  MdSelect,
-  MdSkeleton,
-  MdTextField,
+  PullRefreshIndicator,
   type SelectOption,
+  SimpleSelect,
+  Skeleton,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
-import { PullRefreshIndicator } from '@/components/ui'
 import {
   useOnlineItemStates,
   type MediaItemVM,
@@ -505,8 +506,7 @@ function handleKeywordClear(): void {
 }
 </script>
 
-<template>
-  <div
+<template><div
     ref="shellRootRef"
     class="space-y-4"
     @touchstart.passive="ptr.onTouchStart"
@@ -520,46 +520,20 @@ function handleKeywordClear(): void {
       :progress="ptr.progress.value"
       :ready="ptr.readyToRelease.value"
       :refreshing="ptrRefreshing"
-    />
-    <!-- Optional Single Search Bar (omitted when nested inside DomainLibraryTemplate) -->
-    <form
+    /><!-- Optional Single Search Bar (omitted when nested inside DomainLibraryTemplate) --><form
       v-if="showSearchInput"
       class="flex items-center gap-2"
       @submit.prevent="emit('search-submit')"
     >
       <div class="min-w-0 flex-1">
-        <MdTextField
-          :model-value="keyword"
-          type="search"
-          size="sm"
-          clearable
-          :placeholder="resolvedSearchPlaceholder"
-          :disabled="enabledSources.length === 0 && !loadingInit"
-          @update:model-value="emit('update:keyword', $event)"
-          @clear="handleKeywordClear"
-        />
-      </div>
-      <MdButton
-        type="submit"
-        variant="filled"
-        :icon="LuSearch"
-        :loading="searching"
-        :disabled="(!keyword.trim() && activeFilterCount === 0) || enabledSources.length === 0"
-      >
-        {{ searchBtnLabel }}
-      </MdButton>
-    </form>
-
-    <!-- Sources Load Error (T2-F13-06: explicit [role="alert"] + Retry, hides empty-sources CTA) -->
-    <MediaErrorState
+        <FormField size="sm" :model-value="keyword" type="search" clearable :placeholder="resolvedSearchPlaceholder" :disabled="enabledSources.length === 0 && !loadingInit" @update:model-value="emit('update:keyword', $event)" @clear="handleKeywordClear" />
+      </div><Button type="submit" :loading="searching" :disabled="(!keyword.trim() && activeFilterCount === 0) || enabledSources.length === 0"><component :is="LuSearch" v-if="!(searching)" class="size-4 shrink-0" aria-hidden="true" />{{ searchBtnLabel }}</Button>
+    </form><!-- Sources Load Error (T2-F13-06: explicit [role="alert"] + Retry, hides empty-sources CTA) --><MediaErrorState
       v-if="!loadingInit && sourcesLoadError"
       compact
       :message="sourcesLoadError"
       @retry="emit('retry-init')"
-    />
-
-    <!-- Single-Line Source Selector + Explore Category Strip + Filter Toggle -->
-    <div
+    /><!-- Single-Line Source Selector + Explore Category Strip + Filter Toggle --><div
       v-else-if="
         enabledSources.length > 0 &&
         (!hideSourceSelector ||
@@ -568,119 +542,36 @@ function handleKeywordClear(): void {
       "
       class="flex min-w-0 items-center gap-2"
     >
-      <!-- Compact Source Scope Selector Menu (replaces multi-row source chip wall) -->
-      <MdMenu
-        v-if="!hideSourceSelector"
-        placement="bottom-start"
-        :min-width="216"
-        :max-width="300"
-        :aria-label="allSourcesLabel"
-      >
-        <template #trigger="{ open, toggle, triggerAttrs }">
-          <button
+      <!-- Compact Source Scope Selector Menu (replaces multi-row source chip wall) --><DropdownMenu v-if="!hideSourceSelector"><DropdownMenuTrigger as-child><button
             type="button"
-            v-bind="triggerAttrs"
-            class="md-state md-touch-target text-label-large inline-flex h-8 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-corner-md px-3 transition-colors duration-150 ease-standard sm:max-w-56"
-            :class="
-              selectedSourceIds.length > 0
-                ? 'bg-secondary-container text-on-secondary-container'
-                : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest'
-            "
-            @click="toggle"
+            class="md-touch-target text-xs font-medium inline-flex h-8 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 transition-colors duration-150 sm:max-w-56"
+            :class="selectedSourceIds.length > 0 ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-foreground hover:bg-muted'"
           >
-            <LuGlobe class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span class="truncate">{{ selectedSourceTriggerLabel }}</span>
-            <LuChevronDown
+            <LuGlobe class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /><span class="truncate">{{ selectedSourceTriggerLabel }}</span><LuChevronDown
               class="h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-150"
-              :class="open ? 'rotate-180' : ''"
+              
               aria-hidden="true"
             />
-          </button>
-        </template>
-
-        <MdMenuItem
-          :icon="LuGlobe"
-          :label="allSourcesLabel"
-          :selected="selectedSourceIds.length === 0"
-          @select="emit('clear-sources')"
-        />
-        <hr class="mx-2 my-1 border-outline-variant/40" />
-        <MdMenuItem
-          v-for="src in enabledSources"
-          :key="src.id"
-          :label="src.name"
-          :selected="selectedSourceIds.includes(src.id)"
-          keep-open
-          @select="emit('toggle-source', src.id)"
-        />
-      </MdMenu>
-
-      <span
+          </button></DropdownMenuTrigger><DropdownMenuContent align="start" side="bottom"><DropdownMenuItem @select="emit('clear-sources')" :class="(selectedSourceIds.length === 0) ? 'bg-accent font-medium' : ''"><component :is="LuGlobe" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ allSourcesLabel }}</span></DropdownMenuItem><hr class="mx-2 my-1 border-border/40" /><DropdownMenuItem v-for="src in enabledSources" :key="src.id" @select="emit('toggle-source', src.id)" :class="(selectedSourceIds.includes(src.id)) ? 'bg-accent font-medium' : ''"><span class="flex-1 truncate">{{ src.name }}</span></DropdownMenuItem></DropdownMenuContent></DropdownMenu><span
         v-if="!hideSourceSelector && showBrowseView && browseCategories.length > 0"
-        class="h-4 w-px shrink-0 bg-outline-variant/45"
+        class="h-4 w-px shrink-0 bg-border/45"
         aria-hidden="true"
-      />
-
-      <!-- Back to Home when drilled into a home section with no category bar -->
-      <MdButton
-        v-if="showBrowseView && browseCategories.length === 0 && activeCategoryId !== null"
-        variant="text"
-        size="sm"
-        :icon="LuArrowLeft"
-        @click="emit('select-category', null)"
-      >
-        {{ t('common.back') }}
-      </MdButton>
-
-      <!-- Single-row Horizontally Scrollable Explore Categories -->
-      <div
+      /><!-- Back to Home when drilled into a home section with no category bar --><Button variant="ghost" size="sm" v-if="showBrowseView && browseCategories.length === 0 && activeCategoryId !== null" @click="emit('select-category', null)"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.back') }}</Button><!-- Single-row Horizontally Scrollable Explore Categories --><div
         v-if="showBrowseView && browseCategories.length > 0"
         role="group"
         :aria-label="categoriesAriaLabel"
         class="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
       >
-        <MdChip
-          class="shrink-0"
-          variant="filter"
-          :icon="homeSections.length > 0 || showHomeView ? LuSparkles : LuCompass"
-          :label="allCategoriesLabel"
-          :selected="activeCategoryId === null"
-          hide-check
-          @click="emit('select-category', null)"
-        />
-        <MdChip
-          v-for="cat in browseCategories"
-          :key="cat.id"
-          class="shrink-0"
-          variant="filter"
-          :label="cat.name"
-          :selected="activeCategoryId === cat.id"
-          hide-check
-          @click="emit('select-category', cat.id)"
-        />
-      </div>
-
-      <MdChip
-        v-if="filtersSchema.length > 0"
-        class="ml-auto shrink-0"
-        variant="filter"
-        :icon="LuSlidersHorizontal"
-        :label="
+        <Button size="xs" :variant="(activeCategoryId === null) ? 'default' : 'outline'" @click="emit('select-category', null)" class="h-7 rounded-md text-xs shrink-0"><component :is="homeSections.length > 0 || showHomeView ? LuSparkles : LuCompass" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ allCategoriesLabel }}</span></Button><Button size="xs" :variant="(activeCategoryId === cat.id) ? 'default' : 'outline'" v-for="cat in browseCategories" :key="cat.id" @click="emit('select-category', cat.id)" class="h-7 rounded-md text-xs shrink-0"><span>{{ cat.name }}</span></Button>
+      </div><Button size="xs" :variant="(filtersPanelOpen || activeFilterCount > 0) ? 'default' : 'outline'" v-if="filtersSchema.length > 0" @click="filtersPanelOpen = !filtersPanelOpen" class="h-7 rounded-md text-xs ml-auto shrink-0"><component :is="LuSlidersHorizontal" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ 
           activeFilterCount > 0
             ? t('onlineSearch.filtersActiveCount', { count: activeFilterCount })
             : t('onlineSearch.filtersBtn')
-        "
-        :selected="filtersPanelOpen || activeFilterCount > 0"
-        hide-check
-        @click="filtersPanelOpen = !filtersPanelOpen"
-      />
-    </div>
-
-    <!-- Declarative Search Filters Drawer (`select` / `sort` / tri-state `check`) -->
-    <div
+         }}</span></Button>
+    </div><!-- Declarative Search Filters Drawer (`select` / `sort` / tri-state `check`) --><div
       v-if="filtersSchema.length > 0 && filtersPanelOpen"
       data-plugin-filters-panel
-      class="flex flex-col gap-3 rounded-corner-lg bg-surface-container px-4 py-3.5"
+      class="flex flex-col gap-3 rounded-lg bg-muted px-4 py-3.5"
     >
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div
@@ -688,44 +579,15 @@ function handleKeywordClear(): void {
           :key="field.key"
           class="flex flex-col gap-1.5"
         >
-          <span class="text-label-medium text-on-surface-variant">{{ field.label }}</span>
-
-          <!-- Select Filter -->
-          <MdSelect
-            v-if="field.type === 'select'"
-            :model-value="String(filterValues[field.key] ?? '')"
-            :options="filterSelectOptions(field)"
-            size="sm"
-            @update:model-value="emit('update-filter', field.key, $event)"
-          />
-
-          <!-- Sort Filter (+ optional ascending/descending toggle) -->
-          <div v-else-if="field.type === 'sort'" class="flex items-center gap-1.5">
+          <span class="text-xs font-medium text-muted-foreground">{{ field.label }}</span><!-- Select Filter --><SimpleSelect size="sm" v-if="field.type === 'select'" :model-value="String(filterValues[field.key] ?? '')" :options="filterSelectOptions(field)" @update:model-value="emit('update-filter', field.key, $event)" /><!-- Sort Filter (+ optional ascending/descending toggle) --><div v-else-if="field.type === 'sort'" class="flex items-center gap-1.5">
             <div class="min-w-0 flex-1">
-              <MdSelect
-                :model-value="getSortState(field).value"
-                :options="filterSelectOptions(field)"
-                size="sm"
-                @update:model-value="handleSortOptionSelect(field, String($event))"
-              />
-            </div>
-            <MdButton
-              v-if="field.can_ascend"
-              size="sm"
-              variant="tonal"
-              :icon="getSortState(field).ascending ? LuArrowUpNarrowWide : LuArrowDownWideNarrow"
-              @click="handleToggleSortAscend(field)"
-            >
-              {{
+              <SimpleSelect size="sm" :model-value="getSortState(field).value" :options="filterSelectOptions(field)" @update:model-value="handleSortOptionSelect(field, String($event))" />
+            </div><Button variant="secondary" size="sm" v-if="field.can_ascend" @click="handleToggleSortAscend(field)"><component :is="getSortState(field).ascending ? LuArrowUpNarrowWide : LuArrowDownWideNarrow" class="size-4 shrink-0" aria-hidden="true" />{{
                 getSortState(field).ascending
                   ? t('onlineSearch.sortAsc')
                   : t('onlineSearch.sortDesc')
-              }}
-            </MdButton>
-          </div>
-
-          <!-- Tri-state Check Filter (multi-option or single toggle) -->
-          <div
+              }}</Button>
+          </div><!-- Tri-state Check Filter (multi-option or single toggle) --><div
             v-else-if="field.type === 'check' && field.options && field.options.length > 0"
             class="flex flex-wrap items-center gap-1.5"
           >
@@ -733,162 +595,76 @@ function handleKeywordClear(): void {
               v-for="opt in field.options"
               :key="opt.value"
               type="button"
-              class="md-chip md-state text-xs"
-              :class="
-                getCheckOptionState(field, opt.value) === 'include'
-                  ? 'md-chip-selected'
-                  : getCheckOptionState(field, opt.value) === 'exclude'
-                    ? 'bg-error-container text-on-error-container'
-                    : 'border-transparent bg-surface-container-high text-on-surface-variant'
-              "
+              class="md-chip text-xs"
+              :class="getCheckOptionState(field, opt.value) === 'include' ? 'md-chip-selected' : getCheckOptionState(field, opt.value) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
               @click="cycleCheckOption(field, opt.value)"
             >
               <LuCheck
                 v-if="getCheckOptionState(field, opt.value) === 'include'"
                 class="h-3.5 w-3.5"
-              />
-              <LuX
+              /><LuX
                 v-else-if="getCheckOptionState(field, opt.value) === 'exclude'"
                 class="h-3.5 w-3.5"
-              />
-              <span>{{ opt.label }}</span>
+              /><span>{{ opt.label }}</span>
             </button>
-          </div>
-
-          <div v-else-if="field.type === 'check'" class="flex items-center">
+          </div><div v-else-if="field.type === 'check'" class="flex items-center">
             <button
               type="button"
-              class="md-chip md-state text-xs"
-              :class="
-                getSingleCheckState(field) === 'include'
-                  ? 'md-chip-selected'
-                  : getSingleCheckState(field) === 'exclude'
-                    ? 'bg-error-container text-on-error-container'
-                    : 'border-transparent bg-surface-container-high text-on-surface-variant'
-              "
+              class="md-chip text-xs"
+              :class="getSingleCheckState(field) === 'include' ? 'md-chip-selected' : getSingleCheckState(field) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
               @click="cycleSingleCheck(field)"
             >
-              <LuCheck v-if="getSingleCheckState(field) === 'include'" class="h-3.5 w-3.5" />
-              <LuX v-else-if="getSingleCheckState(field) === 'exclude'" class="h-3.5 w-3.5" />
-              <span>{{ field.label }}</span>
+              <LuCheck v-if="getSingleCheckState(field) === 'include'" class="h-3.5 w-3.5" /><LuX v-else-if="getSingleCheckState(field) === 'exclude'" class="h-3.5 w-3.5" /><span>{{ field.label }}</span>
             </button>
           </div>
         </div>
+      </div><div class="flex items-center justify-end gap-2">
+        <Button variant="ghost" size="sm" v-if="activeFilterCount > 0" @click="emit('reset-filters')">{{ t('onlineSearch.resetFiltersBtn') }}</Button><Button size="sm" :loading="searching" @click="emit('apply-filters')"><component :is="LuSearch" v-if="!(searching)" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.applyFiltersBtn') }}</Button>
       </div>
-
-      <div class="flex items-center justify-end gap-2">
-        <MdButton
-          v-if="activeFilterCount > 0"
-          size="sm"
-          variant="text"
-          @click="emit('reset-filters')"
-        >
-          {{ t('onlineSearch.resetFiltersBtn') }}
-        </MdButton>
-        <MdButton
-          size="sm"
-          variant="filled"
-          :icon="LuSearch"
-          :loading="searching"
-          @click="emit('apply-filters')"
-        >
-          {{ t('onlineSearch.applyFiltersBtn') }}
-        </MdButton>
-      </div>
-    </div>
-
-    <!-- Search Toasts & Per-Source Search Errors (T2-F13-05: partial results + error notice) -->
-    <div v-if="searchToasts.length > 0 || searchErrors.length > 0" class="space-y-2">
+    </div><!-- Search Toasts & Per-Source Search Errors (T2-F13-05: partial results + error notice) --><div v-if="searchToasts.length > 0 || searchErrors.length > 0" class="space-y-2">
       <div
         v-for="(toast, idx) in searchToasts"
         :key="`toast-${idx}`"
-        class="text-body-small rounded-corner-md bg-surface-container px-3.5 py-2 text-on-surface-variant"
+        class="text-xs rounded-md bg-muted px-3.5 py-2 text-muted-foreground"
       >
         {{ toast }}
-      </div>
-
-      <div
+      </div><div
         v-for="err in searchErrors"
         :key="err.source_id"
         role="alert"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-corner-md bg-error-container/80 px-3.5 py-2.5 text-on-error-container"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/15/80 px-3.5 py-2.5 text-destructive"
       >
         <div class="flex min-w-0 flex-1 items-start gap-2">
-          <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span class="text-body-small min-w-0 flex-1 break-words">
+          <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span class="text-xs min-w-0 flex-1 break-words">
             {{ formatSourceSearchError(err) }}
           </span>
-        </div>
-        <div class="flex shrink-0 items-center gap-1.5">
-          <MdButton
-            v-if="findSourceById(err.source_id)"
-            size="sm"
-            variant="tonal"
-            :icon="LuKeyRound"
-            @click="openSourceLogin(findSourceById(err.source_id))"
-          >
-            {{ t('onlineSearch.loginSourceBtn') }}
-          </MdButton>
-          <MdButton
-            v-if="hasFatalSearchError"
-            variant="tonal"
-            :icon="LuRefreshCw"
-            @click="emit('retry-search')"
-          >
-            {{ t('remote.retryBtn') }}
-          </MdButton>
+        </div><div class="flex shrink-0 items-center gap-1.5">
+          <Button variant="secondary" size="sm" v-if="findSourceById(err.source_id)" @click="openSourceLogin(findSourceById(err.source_id))"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.loginSourceBtn') }}</Button><Button variant="secondary" v-if="hasFatalSearchError" @click="emit('retry-search')"><component :is="LuRefreshCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('remote.retryBtn') }}</Button>
         </div>
       </div>
-    </div>
-
-    <!-- Browse Error Banner (hides empty state) -->
-    <div v-if="showBrowseView && browseError" class="space-y-2">
+    </div><!-- Browse Error Banner (hides empty state) --><div v-if="showBrowseView && browseError" class="space-y-2">
       <MediaErrorState
         compact
         :message="browseError"
         :retrying="browsing"
         @retry="emit('retry-browse')"
-      />
-      <div v-if="primaryAuthSource" class="flex justify-center">
-        <MdButton
-          size="sm"
-          variant="tonal"
-          :icon="LuKeyRound"
-          @click="openSourceLogin(primaryAuthSource)"
-        >
-          {{ t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name }) }}
-        </MdButton>
+      /><div v-if="primaryAuthSource" class="flex justify-center">
+        <Button variant="secondary" size="sm" @click="openSourceLogin(primaryAuthSource)"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name }) }}</Button>
       </div>
-    </div>
-
-    <!-- Empty Enabled Sources Guidance (T2-F13-01: includes 来源/source, hidden on error) -->
-    <MdEmptyState
+    </div><!-- Empty Enabled Sources Guidance (T2-F13-01: includes 来源/source, hidden on error) --><MdEmptyState
       v-if="hasNoEnabledSources"
       :icon="LuGlobe"
       :title="noSourcesTitle"
       :description="noSourcesDescription"
     >
       <template v-if="resolvedIsAdmin" #action>
-        <MdButton variant="tonal" :icon="LuSettings2" :to="resolvedSettingsTo">
-          {{ manageSourcesLabel }}
-        </MdButton>
+        <Button variant="secondary" :to="resolvedSettingsTo"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ manageSourcesLabel }}</Button>
       </template>
-    </MdEmptyState>
-
-    <!-- Primary Loading Skeleton (delayed to avoid flash on fast navigations) -->
-    <div v-else-if="isLoadingContent" :class="gridClass" aria-busy="true">
+    </MdEmptyState><!-- Primary Loading Skeleton (delayed to avoid flash on fast navigations) --><div v-else-if="isLoadingContent" :class="gridClass" aria-busy="true">
       <template v-if="showSkeleton">
-        <MdSkeleton
-          v-for="idx in skeletonCount"
-          :key="`online-sk-${idx}`"
-          variant="card"
-          :aspect="resolvedAspect"
-        />
+        <div v-for="idx in skeletonCount" :key="`online-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg aspect-[2/3]" /><Skeleton class="h-4 w-3/4" /></div>
       </template>
-    </div>
-
-    <!-- Empty Search Results (only when no search errors) -->
-    <MdEmptyState
+    </div><!-- Empty Search Results (only when no search errors) --><MdEmptyState
       v-else-if="showEmptySearch"
       compact
       :icon="LuSearch"
@@ -896,22 +672,13 @@ function handleKeywordClear(): void {
       :description="primaryAuthSource ? t('onlineSearch.emptyLoginHint') : undefined"
     >
       <template v-if="primaryAuthSource" #action>
-        <MdButton
-          variant="tonal"
-          :icon="LuKeyRound"
-          @click="openSourceLogin(primaryAuthSource)"
-        >
-          {{
+        <Button variant="secondary" @click="openSourceLogin(primaryAuthSource)"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{
             authCapableActiveSources.length === 1
               ? t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name })
               : t('onlineSearch.loginSourceBtn')
-          }}
-        </MdButton>
+          }}</Button>
       </template>
-    </MdEmptyState>
-
-    <!-- Idle State (when q is empty and source has no explore items) -->
-    <template v-else-if="showIdleState">
+    </MdEmptyState><!-- Idle State (when q is empty and source has no explore items) --><template v-else-if="showIdleState">
       <slot name="idle">
         <MdEmptyState
           compact
@@ -922,24 +689,15 @@ function handleKeywordClear(): void {
           "
         >
           <template v-if="primaryAuthSource" #action>
-            <MdButton
-              variant="tonal"
-              :icon="LuKeyRound"
-              @click="openSourceLogin(primaryAuthSource)"
-            >
-              {{
+            <Button variant="secondary" @click="openSourceLogin(primaryAuthSource)"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{
                 authCapableActiveSources.length === 1
                   ? t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name })
                   : t('onlineSearch.loginSourceBtn')
-              }}
-            </MdButton>
+              }}</Button>
           </template>
         </MdEmptyState>
       </slot>
-    </template>
-
-    <!-- Componentized Multi-Section Discovery Home (`getHome`: banner / scroller / list) -->
-    <div
+    </template><!-- Componentized Multi-Section Discovery Home (`getHome`: banner / scroller / list) --><div
       v-else-if="!hasFatalBrowseError && showHomeView && homeSections.length > 0"
       data-plugin-home-sections
       class="flex flex-col gap-6"
@@ -951,30 +709,13 @@ function handleKeywordClear(): void {
       >
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h3 class="text-title-medium truncate text-on-surface">{{ sec.title }}</h3>
-            <p v-if="sec.subtitle" class="text-body-small truncate text-on-surface-variant">
+            <h3 class="text-base font-semibold truncate text-foreground">{{ sec.title }}</h3><p v-if="sec.subtitle" class="text-xs truncate text-muted-foreground">
               {{ sec.subtitle }}
             </p>
-          </div>
-          <MdButton
-            v-if="sec.moreCategoryId"
-            size="sm"
-            variant="text"
-            @click="emit('select-category', sec.moreCategoryId)"
-          >
-            <span>{{ t('onlineSearch.homeMoreBtn') }}</span>
-            <LuChevronRight class="h-4 w-4" aria-hidden="true" />
-          </MdButton>
-        </div>
-
-        <!-- Style 1: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for video) -->
-        <div
+          </div><Button variant="ghost" size="sm" v-if="sec.moreCategoryId" @click="emit('select-category', sec.moreCategoryId)"><span>{{ t('onlineSearch.homeMoreBtn') }}</span><LuChevronRight class="h-4 w-4" aria-hidden="true" /></Button>
+        </div><!-- Style 1: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for video) --><div
           v-if="sec.style === 'banner'"
-          :class="
-            resolvedAspect === 'video'
-              ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1'
-              : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'
-          "
+          :class="resolvedAspect === 'video' ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1' : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'"
         >
           <div
             v-for="(item, idx) in sec.items"
@@ -994,16 +735,9 @@ function handleKeywordClear(): void {
               </template>
             </MediaItemCard>
           </div>
-        </div>
-
-        <!-- Style 2: Compact List (single-column for music so 3-item sections stay strictly 3 rows × 1 track) -->
-        <div
+        </div><!-- Style 2: Compact List (single-column for music so 3-item sections stay strictly 3 rows × 1 track) --><div
           v-else-if="sec.style === 'list'"
-          :class="
-            domain === 'music'
-              ? 'grid grid-cols-1 gap-2'
-              : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
-          "
+          :class="domain === 'music' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'"
         >
           <component
             :is="item.to ? RouterLink : 'button'"
@@ -1011,7 +745,7 @@ function handleKeywordClear(): void {
             :key="`list-${sec.id}-${itemKey(item, idx)}`"
             :to="item.to || undefined"
             :type="item.to ? undefined : 'button'"
-            class="md-state flex items-center gap-3 rounded-corner-md bg-surface-container-low p-2.5 text-left transition-colors hover:bg-surface-container"
+            class="flex items-center gap-3 rounded-md bg-card p-2.5 text-left transition-colors hover:bg-muted"
             @click="emit('select-item', item)"
           >
             <img
@@ -1019,28 +753,19 @@ function handleKeywordClear(): void {
               :src="item.cover"
               alt=""
               loading="lazy"
-              :class="[
-                'shrink-0 rounded-corner-sm object-cover',
-                resolvedAspect === 'square' ? 'h-12 w-12' : 'h-16 w-12',
-              ]"
-            />
-            <div class="min-w-0 flex-1">
-              <p class="text-title-small truncate text-on-surface">{{ item.title }}</p>
-              <p v-if="item.subtitle" class="text-body-small truncate text-on-surface-variant">
+              :class="[ 'shrink-0 rounded-md object-cover', resolvedAspect === 'square' ? 'h-12 w-12' : 'h-16 w-12', ]"
+            /><div class="min-w-0 flex-1">
+              <p class="text-sm font-medium truncate text-foreground">{{ item.title }}</p><p v-if="item.subtitle" class="text-xs truncate text-muted-foreground">
                 {{ item.subtitle }}
-              </p>
-              <p
+              </p><p
                 v-if="item.badge?.status"
-                class="mt-0.5 truncate text-xs text-on-surface-variant/80"
+                class="mt-0.5 truncate text-xs text-muted-foreground/80"
               >
                 {{ item.badge.status }}
               </p>
             </div>
           </component>
-        </div>
-
-        <!-- Style 3: Horizontal Scroller (default) -->
-        <div
+        </div><!-- Style 3: Horizontal Scroller (default) --><div
           v-else
           class="no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1"
         >
@@ -1063,25 +788,17 @@ function handleKeywordClear(): void {
           </div>
         </div>
       </section>
-    </div>
-
-    <!-- Results Area (hidden when fatal browse error or fatal search error) -->
-    <template v-else-if="!hasFatalBrowseError && !hasFatalSearchError && resolvedItemCount > 0">
-      <!-- Top Summary & Optional Batch Actions (e.g. Music Play All / Shuffle) -->
-      <div
+    </div><!-- Results Area (hidden when fatal browse error or fatal search error) --><template v-else-if="!hasFatalBrowseError && !hasFatalSearchError && resolvedItemCount > 0">
+      <!-- Top Summary & Optional Batch Actions (e.g. Music Play All / Shuffle) --><div
         v-if="slots['summary-actions']"
         class="flex flex-wrap items-center justify-between gap-2"
       >
-        <span class="text-body-small tabular-nums text-on-surface-variant">
+        <span class="text-xs tabular-nums text-muted-foreground">
           {{ resultsSummaryText }}
-        </span>
-        <div class="flex flex-wrap items-center gap-2">
+        </span><div class="flex flex-wrap items-center gap-2">
           <slot name="summary-actions" />
         </div>
-      </div>
-
-      <!-- Custom Results Slot or Default Borderless MD3 MediaItemCard Grid -->
-      <slot name="results" :items="resolvedItems" :item-states="resolvedItemStates">
+      </div><!-- Custom Results Slot or Default Borderless MD3 MediaItemCard Grid --><slot name="results" :items="resolvedItems" :item-states="resolvedItemStates">
         <div :class="gridClass">
           <MediaItemCard
             v-for="(item, idx) in resolvedItems"
@@ -1097,17 +814,13 @@ function handleKeywordClear(): void {
             </template>
           </MediaItemCard>
         </div>
-      </slot>
-
-      <PaginationBar
+      </slot><PaginationBar
         mode="load-more"
         :has-more="hasMore"
         :loading="loadingMore"
         @load-more="emit('load-more')"
       />
-    </template>
-
-    <OnlineSourceLoginModal
+    </template><OnlineSourceLoginModal
       :open="loginTargetSource !== null"
       :domain-label="t(`app.domains.${domain}`)"
       :source="loginTargetSource"
@@ -1117,5 +830,4 @@ function handleKeywordClear(): void {
       @close="loginTargetSource = null"
       @updated="handleLoginModalUpdated"
     />
-  </div>
-</template>
+  </div></template>

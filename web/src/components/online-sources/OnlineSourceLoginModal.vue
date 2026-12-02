@@ -17,8 +17,17 @@ import {
   LuSmartphone,
   LuUserCheck,
 } from 'vue-icons-plus/lu'
-import { MdSelect, MdSwitch, MdTabs, type MdTabItem, type SelectOption } from '@/components/ui'
-import MdDialog from '@/components/ui/MdDialog.vue'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  type SelectOption,
+  SimpleSelect,
+  Switch,
+  TabBar,
+  type TabItem,
+} from '@/components/ui'
 import { clearOnlineItemStateCache } from '@/sources'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
@@ -146,10 +155,10 @@ const hasDeclarativeSettings = computed(
     ),
 )
 
-const contractAuthTabs = computed<MdTabItem[]>(() => {
+const contractAuthTabs = computed<TabItem[]>(() => {
   const auth = props.source?.auth
   if (!auth) return []
-  const items: MdTabItem[] = []
+  const items: TabItem[] = []
   if (auth.qr_code) {
     items.push({
       value: 'qr',
@@ -976,112 +985,85 @@ watch(
 )
 </script>
 
-<template>
-  <MdDialog
-    :open="open && Boolean(source)"
-    size="md"
-    @close="emit('close')"
-  >
-    <template v-if="source" #header>
-      <div class="flex min-w-0 flex-1 items-start gap-3">
+<template><Dialog :open="open && Boolean(source)" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogTitle class="sr-only">Dialog</DialogTitle><template v-if="source"><div class="flex min-w-0 flex-1 items-start gap-3">
         <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-full bg-primary-container text-on-primary-container"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
         >
           <LuKeyRound class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="min-w-0 flex-1">
+        </div><div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-title-large truncate text-on-surface">
+            <h2 class="text-lg font-semibold truncate text-foreground">
               {{
                 t('onlineSources.login.title', {
                   domain: domainLabel,
                   name: source.name,
                 })
               }}
-            </h2>
-            <span
+            </h2><span
               v-if="authProfile?.logged_in"
-              class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-0.5 text-on-success-container"
+              class="text-[11px] font-medium inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 text-success"
             >
-              <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{{ t('onlineSources.login.loggedInBadge') }}</span>
-            </span>
-            <span
+              <LuCheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('onlineSources.login.loggedInBadge') }}</span>
+            </span><span
               v-else-if="source.cookie_hosts.length > 0"
-              class="text-label-small rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+              class="text-[11px] font-medium rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
             >
               {{ t('onlineSources.login.cookieStored', { count: source.cookie_hosts.length }) }}
             </span>
-          </div>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
+          </div><p class="text-xs mt-0.5 text-muted-foreground">
             <template v-if="source.auth?.description">
               {{ source.auth.description }}
-            </template>
-            <template v-else-if="source.cookie_hosts.length > 0">
+            </template><template v-else-if="source.cookie_hosts.length > 0">
               {{
                 t('onlineSources.login.cookieHostsPrefix', {
                   hosts: source.cookie_hosts.slice(0, 3).join(', '),
                 })
               }}{{ source.cookie_hosts.length > 3 ? t('onlineSources.login.cookieHostsMore') : '' }}
-            </template>
-            <template v-else>
+            </template><template v-else>
               {{ t('onlineSources.login.subtitleEmpty') }}
             </template>
           </p>
         </div>
-      </div>
-    </template>
-
-    <div v-if="source" class="flex flex-col gap-4 py-1">
-      <!-- 1. Plugin v2 Contract Auth Section -->
-      <template v-if="hasContractAuth">
-        <!-- Profile Status Card -->
-        <div
+      </div></template><div v-if="source" class="flex flex-col gap-4 py-1">
+      <!-- 1. Plugin v2 Contract Auth Section --><template v-if="hasContractAuth">
+        <!-- Profile Status Card --><div
           v-if="loadingStatus"
-          class="text-body-small flex items-center gap-2 rounded-corner-lg bg-surface-container px-4 py-3 text-on-surface-variant"
+          class="text-xs flex items-center gap-2 rounded-lg bg-muted px-4 py-3 text-muted-foreground"
         >
-          <LuLoader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>{{ t('onlineSources.login.checkingStatus') }}</span>
-        </div>
-
-        <div
+          <LuLoader2 class="h-4 w-4 animate-spin" aria-hidden="true" /><span>{{ t('onlineSources.login.checkingStatus') }}</span>
+        </div><div
           v-else-if="authProfile?.logged_in"
           data-contract-auth-profile
-          class="flex items-center justify-between gap-3 rounded-corner-lg bg-success-container/45 px-4 py-3"
+          class="flex items-center justify-between gap-3 rounded-lg bg-success/15/45 px-4 py-3"
         >
           <div class="flex min-w-0 items-center gap-3">
             <img
               v-if="resolvedProfileAvatar"
               :src="resolvedProfileAvatar"
               alt=""
-              class="h-10 w-10 shrink-0 rounded-corner-full object-cover"
-            />
-            <div
+              class="h-10 w-10 shrink-0 rounded-full object-cover"
+            /><div
               v-else
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-corner-full bg-success-container text-on-success-container"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/15 text-success"
             >
               <LuUserCheck class="h-5 w-5" aria-hidden="true" />
-            </div>
-
-            <div class="min-w-0">
+            </div><div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-title-small truncate text-on-surface">
+                <span class="text-sm font-medium truncate text-foreground">
                   {{
                     authProfile.nickname ||
                     authProfile.user_id ||
                     t('onlineSources.login.loggedInBadge')
                   }}
-                </span>
-                <span
+                </span><span
                   v-if="authProfile.vip_label"
-                  class="text-label-small rounded-corner-full bg-tertiary-container px-2 py-0.5 text-on-tertiary-container"
+                  class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-foreground"
                 >
                   {{ authProfile.vip_label }}
                 </span>
-              </div>
-              <p
+              </div><p
                 v-if="authProfile.user_id || authProfile.message"
-                class="text-body-small truncate text-on-surface-variant"
+                class="text-xs truncate text-muted-foreground"
               >
                 {{
                   [
@@ -1093,9 +1075,7 @@ watch(
                 }}
               </p>
             </div>
-          </div>
-
-          <button
+          </div><button
             v-if="
               source.auth?.has_logout ||
               authProfile?.logged_in ||
@@ -1103,73 +1083,46 @@ watch(
             "
             type="button"
             :disabled="loggingOut"
-            class="md-btn md-btn-tonal md-state shrink-0"
+            class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50 shrink-0"
             @click="handleContractLogout"
           >
-            <LuLoader2 v-if="loggingOut" class="h-4 w-4 animate-spin" />
-            <LuLogOut v-else class="h-4 w-4" />
-            <span>{{ t('onlineSources.login.logoutBtn') }}</span>
+            <LuLoader2 v-if="loggingOut" class="h-4 w-4 animate-spin" /><LuLogOut v-else class="h-4 w-4" /><span>{{ t('onlineSources.login.logoutBtn') }}</span>
           </button>
-        </div>
-
-        <!-- Auth Method Tabs & Forms (hidden while checking status or when already logged in) -->
-        <div
+        </div><!-- Auth Method Tabs & Forms (hidden while checking status or when already logged in) --><div
           v-else-if="contractAuthTabs.length > 0"
-          class="flex flex-col gap-3.5 rounded-corner-lg bg-surface-container p-4"
+          class="flex flex-col gap-3.5 rounded-lg bg-muted p-4"
         >
-          <MdTabs
-            v-if="contractAuthTabs.length > 1"
-            :model-value="activeAuthTab"
-            :tabs="contractAuthTabs"
-            variant="secondary"
-            @update:model-value="handleSwitchAuthTab"
-          />
-
-          <!-- QR Code Tab -->
-          <div
+          <TabBar v-if="contractAuthTabs.length > 1" :model-value="activeAuthTab" :tabs="contractAuthTabs" @update:model-value="handleSwitchAuthTab" /><!-- QR Code Tab --><div
             v-if="activeAuthTab === 'qr' && source.auth?.qr_code"
             data-contract-auth-qr
             class="flex flex-col items-center justify-center gap-3 py-2 text-center"
           >
-            <div class="flex items-center justify-center rounded-corner-lg bg-white p-3 shadow-elevation-1">
+            <div class="flex items-center justify-center rounded-lg bg-white p-3 shadow-xs">
               <div
                 v-if="qrLoading"
-                class="flex h-44 w-44 items-center justify-center text-on-surface-variant"
+                class="flex h-44 w-44 items-center justify-center text-muted-foreground"
               >
                 <LuLoader2 class="h-7 w-7 animate-spin text-primary" />
-              </div>
-              <img
+              </div><img
                 v-else-if="contractQrDataImage"
                 :src="contractQrDataImage"
                 alt="QR Code"
                 class="h-44 w-44 object-contain select-none"
-              />
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <div
+              /><!-- eslint-disable-next-line vue/no-v-html --><div
                 v-else-if="contractQrSvg"
                 data-qrcode-svg
                 class="h-44 w-44 [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
                 v-html="contractQrSvg"
-              />
-              <div
+              /><div
                 v-else
-                class="flex h-44 w-44 flex-col items-center justify-center gap-2 px-3 text-on-surface-variant"
+                class="flex h-44 w-44 flex-col items-center justify-center gap-2 px-3 text-muted-foreground"
               >
-                <LuQrCode class="h-8 w-8 opacity-60" />
-                <span class="text-xs">{{ t('onlineSources.login.qrGenerateHint') }}</span>
+                <LuQrCode class="h-8 w-8 opacity-60" /><span class="text-xs">{{ t('onlineSources.login.qrGenerateHint') }}</span>
               </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-center gap-2">
+            </div><div class="flex flex-wrap items-center justify-center gap-2">
               <span
-                class="text-label-small rounded-corner-full px-2.5 py-0.5"
-                :class="
-                  qrStatus === 'confirmed'
-                    ? 'bg-success-container text-on-success-container'
-                    : qrStatus === 'expired' || qrStatus === 'failed'
-                      ? 'bg-error-container text-on-error-container'
-                      : 'bg-surface-container-high text-on-surface-variant'
-                "
+                class="text-[11px] font-medium rounded-full px-2.5 py-0.5"
+                :class="qrStatus === 'confirmed' ? 'bg-success/15 text-success' : qrStatus === 'expired' || qrStatus === 'failed' ? 'bg-destructive/15 text-destructive' : 'bg-muted text-muted-foreground'"
               >
                 {{
                   qrMessage ||
@@ -1181,22 +1134,16 @@ watch(
                         ? t('onlineSources.login.qrExpiredHint')
                         : t('onlineSources.login.qrcodeScanHint'))
                 }}
-              </span>
-
-              <button
+              </span><button
                 type="button"
                 :disabled="qrLoading"
-                class="md-btn md-btn-text md-state px-2.5 text-xs"
+                class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50 px-2.5 text-xs"
                 @click="startQrLogin"
               >
-                <LuRefreshCw class="h-3.5 w-3.5" :class="qrLoading ? 'animate-spin' : ''" />
-                <span>{{ t('onlineSources.login.clickToRefresh') }}</span>
+                <LuRefreshCw class="h-3.5 w-3.5" :class="qrLoading ? 'animate-spin' : ''" /><span>{{ t('onlineSources.login.clickToRefresh') }}</span>
               </button>
             </div>
-          </div>
-
-          <!-- SMS OTP Tab -->
-          <form
+          </div><!-- SMS OTP Tab --><form
             v-else-if="activeAuthTab === 'otp' && source.auth?.otp"
             data-contract-auth-otp
             class="flex flex-col gap-3"
@@ -1204,52 +1151,44 @@ watch(
           >
             <div class="flex gap-2.5">
               <div class="w-24 shrink-0">
-                <label class="mb-1 block text-xs text-on-surface-variant">
+                <label class="mb-1 block text-xs text-muted-foreground">
                   {{ t('onlineSources.login.countryCodeLabel') }}
-                </label>
-                <input
+                </label><input
                   v-model="otpCountryCode"
                   type="text"
-                  class="md-input h-10 w-full text-sm"
+                  class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full text-sm"
                   placeholder="86"
                 />
-              </div>
-              <div class="min-w-0 flex-1">
-                <label class="mb-1 block text-xs text-on-surface-variant">
+              </div><div class="min-w-0 flex-1">
+                <label class="mb-1 block text-xs text-muted-foreground">
                   {{ t('onlineSources.login.phoneLabel') }}
-                </label>
-                <input
+                </label><input
                   v-model="otpPhone"
                   type="tel"
                   autocomplete="tel"
-                  class="md-input h-10 w-full text-sm"
+                  class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full text-sm"
                   :placeholder="t('onlineSources.login.phonePlaceholder')"
                 />
               </div>
-            </div>
-
-            <div class="flex items-end gap-2.5">
+            </div><div class="flex items-end gap-2.5">
               <div class="min-w-0 flex-1">
-                <label class="mb-1 block text-xs text-on-surface-variant">
+                <label class="mb-1 block text-xs text-muted-foreground">
                   {{ t('onlineSources.login.otpCodeLabel') }}
-                </label>
-                <input
+                </label><input
                   v-model="otpCode"
                   type="text"
                   inputmode="numeric"
                   autocomplete="one-time-code"
-                  class="md-input h-10 w-full text-sm"
+                  class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full text-sm"
                   :placeholder="t('onlineSources.login.otpCodePlaceholder')"
                 />
-              </div>
-              <button
+              </div><button
                 type="button"
                 :disabled="!otpPhone.trim() || otpSending || otpCooldown > 0"
-                class="md-btn md-btn-tonal md-state h-10 shrink-0"
+                class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50 h-10 shrink-0"
                 @click="handleSendOtp"
               >
-                <LuLoader2 v-if="otpSending" class="h-4 w-4 animate-spin" />
-                <span>
+                <LuLoader2 v-if="otpSending" class="h-4 w-4 animate-spin" /><span>
                   {{
                     otpCooldown > 0
                       ? t('onlineSources.login.sendOtpCooldownBtn', { secs: otpCooldown })
@@ -1257,87 +1196,70 @@ watch(
                   }}
                 </span>
               </button>
-            </div>
-
-            <button
+            </div><button
               type="submit"
               :disabled="!otpPhone.trim() || !otpCode.trim() || otpVerifying"
-              class="md-btn md-btn-filled md-state mt-1 w-full justify-center"
+              class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 mt-1 w-full justify-center"
             >
-              <LuLoader2 v-if="otpVerifying" class="h-4 w-4 animate-spin" />
-              <span>{{ t('onlineSources.login.submitLoginBtn') }}</span>
+              <LuLoader2 v-if="otpVerifying" class="h-4 w-4 animate-spin" /><span>{{ t('onlineSources.login.submitLoginBtn') }}</span>
             </button>
-          </form>
-
-          <!-- Username + Password Tab -->
-          <form
+          </form><!-- Username + Password Tab --><form
             v-else-if="activeAuthTab === 'password' && source.auth?.password"
             data-contract-auth-password
             class="flex flex-col gap-3"
             @submit.prevent="handlePasswordLogin"
           >
             <div>
-              <label class="mb-1 block text-xs text-on-surface-variant">
+              <label class="mb-1 block text-xs text-muted-foreground">
                 {{ t('auth.username') }}
-              </label>
-              <input
+              </label><input
                 v-model="pwdUsername"
                 type="text"
                 autocomplete="off"
-                class="md-input h-10 w-full text-sm"
+                class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full text-sm"
                 :placeholder="t('onlineSources.login.accountPlaceholder')"
               />
-            </div>
-            <div>
-              <label class="mb-1 block text-xs text-on-surface-variant">
+            </div><div>
+              <label class="mb-1 block text-xs text-muted-foreground">
                 {{ t('auth.password') }}
-              </label>
-              <input
+              </label><input
                 v-model="pwdPassword"
                 type="password"
                 autocomplete="off"
-                class="md-input h-10 w-full text-sm"
+                class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full text-sm"
                 :placeholder="t('onlineSources.login.passwordPlaceholder')"
               />
-            </div>
-
-            <div v-if="source.auth?.password_captcha">
-              <label class="mb-1 block text-xs text-on-surface-variant">
+            </div><div v-if="source.auth?.password_captcha">
+              <label class="mb-1 block text-xs text-muted-foreground">
                 {{ t('onlineSources.login.captchaLabel') }}
-              </label>
-              <div class="flex items-center gap-2.5">
+              </label><div class="flex items-center gap-2.5">
                 <input
                   v-model="pwdCaptchaCode"
                   type="text"
                   autocomplete="off"
-                  class="md-input h-10 min-w-0 flex-1 text-sm"
+                  class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 min-w-0 flex-1 text-sm"
                   :placeholder="t('onlineSources.login.captchaPlaceholder')"
-                />
-                <button
+                /><button
                   type="button"
                   :disabled="pwdCaptchaLoading"
                   :title="t('onlineSources.login.captchaRefreshTitle')"
-                  class="flex h-10 w-32 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-corner-md border border-outline-variant bg-white px-1"
+                  class="flex h-10 w-32 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-white px-1"
                   @click="fetchPasswordCaptcha"
                 >
                   <LuLoader2
                     v-if="pwdCaptchaLoading"
                     class="h-4 w-4 animate-spin text-primary"
-                  />
-                  <img
+                  /><img
                     v-else-if="resolvedCaptchaImage"
                     :src="resolvedCaptchaImage"
                     alt="Captcha"
                     class="h-full w-full object-contain select-none"
-                  />
-                  <span v-else class="flex items-center gap-1 text-xs text-neutral-600">
+                  /><span v-else class="flex items-center gap-1 text-xs text-neutral-600">
                     <LuRefreshCw class="h-3.5 w-3.5" />
                   </span>
                 </button>
               </div>
-            </div>
-
-            <button
+            </div><button
               type="submit"
               :disabled="
                 !pwdUsername.trim() ||
@@ -1345,125 +1267,96 @@ watch(
                 (Boolean(source.auth?.password_captcha) && !pwdCaptchaCode.trim()) ||
                 pwdSubmitting
               "
-              class="md-btn md-btn-filled md-state mt-1 w-full justify-center"
+              class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 mt-1 w-full justify-center"
             >
-              <LuLoader2 v-if="pwdSubmitting" class="h-4 w-4 animate-spin" />
-              <span>{{ t('onlineSources.login.submitLoginBtn') }}</span>
+              <LuLoader2 v-if="pwdSubmitting" class="h-4 w-4 animate-spin" /><span>{{ t('onlineSources.login.submitLoginBtn') }}</span>
             </button>
-          </form>
-
-          <!-- OAuth2 / PKCE Tab -->
-          <form
+          </form><!-- OAuth2 / PKCE Tab --><form
             v-else-if="activeAuthTab === 'oauth' && source.auth?.oauth"
             data-contract-auth-oauth
             class="flex flex-col gap-3"
             @submit.prevent="handleExchangeOauth"
           >
-            <p class="text-body-small text-on-surface-variant">
+            <p class="text-xs text-muted-foreground">
               {{ t('onlineSources.login.oauthHint') }}
-            </p>
-            <div class="flex flex-wrap items-center gap-2">
+            </p><div class="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 :disabled="oauthStarting"
-                class="md-btn md-btn-tonal md-state flex-1 justify-center"
+                class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50 flex-1 justify-center"
                 @click="handleStartOauth"
               >
-                <LuLoader2 v-if="oauthStarting" class="h-4 w-4 animate-spin" />
-                <LuExternalLink v-else class="h-4 w-4" />
-                <span>{{ t('onlineSources.login.oauthStartBtn') }}</span>
-              </button>
-              <button
+                <LuLoader2 v-if="oauthStarting" class="h-4 w-4 animate-spin" /><LuExternalLink v-else class="h-4 w-4" /><span>{{ t('onlineSources.login.oauthStartBtn') }}</span>
+              </button><button
                 v-if="oauthUrl"
                 type="button"
-                class="md-btn md-btn-text md-state shrink-0"
+                class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50 shrink-0"
                 @click="handleCopyOauthUrl"
               >
-                <LuCopy class="h-4 w-4" />
-                <span>{{ t('onlineSources.login.oauthCopyLinkBtn') }}</span>
+                <LuCopy class="h-4 w-4" /><span>{{ t('onlineSources.login.oauthCopyLinkBtn') }}</span>
               </button>
-            </div>
-            <div>
-              <label class="mb-1 block text-xs text-on-surface-variant">
+            </div><div>
+              <label class="mb-1 block text-xs text-muted-foreground">
                 {{ t('onlineSources.login.oauthCallbackLabel') }}
-              </label>
-              <input
+              </label><input
                 v-model="oauthCallbackInput"
                 type="text"
                 autocomplete="off"
-                class="md-input h-10 w-full font-mono text-xs"
+                class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-10 w-full font-mono text-xs"
                 :placeholder="t('onlineSources.login.oauthCallbackPlaceholder')"
               />
-            </div>
-            <button
+            </div><button
               type="submit"
               :disabled="!oauthCallbackInput.trim() || oauthExchanging"
-              class="md-btn md-btn-filled md-state w-full justify-center"
+              class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 w-full justify-center"
             >
-              <LuLoader2 v-if="oauthExchanging" class="h-4 w-4 animate-spin" />
-              <span>{{ t('onlineSources.login.oauthSubmitBtn') }}</span>
+              <LuLoader2 v-if="oauthExchanging" class="h-4 w-4 animate-spin" /><span>{{ t('onlineSources.login.oauthSubmitBtn') }}</span>
             </button>
-          </form>
-
-          <!-- Cookie Tab -->
-          <form
+          </form><!-- Cookie Tab --><form
             v-else-if="activeAuthTab === 'cookie' && source.auth?.cookie"
             data-contract-auth-cookie
             class="flex flex-col gap-2.5"
             @submit.prevent="handleCookieLogin"
           >
-            <p class="text-body-small text-on-surface-variant">
+            <p class="text-xs text-muted-foreground">
               {{ source.auth.cookie_hint || t('onlineSources.login.cookieHintDefault') }}
-            </p>
-            <textarea
+            </p><textarea
               v-model="cookieInput"
               rows="4"
-              class="md-input w-full py-2 font-mono text-xs"
+              class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 w-full py-2 font-mono text-xs"
               placeholder="MUSIC_U=...; __csrf=...;"
-            />
-            <button
+            /><button
               type="submit"
               :disabled="!cookieInput.trim() || cookieSubmitting"
-              class="md-btn md-btn-filled md-state w-full justify-center"
+              class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50 w-full justify-center"
             >
-              <LuLoader2 v-if="cookieSubmitting" class="h-4 w-4 animate-spin" />
-              <span>{{ t('onlineSources.login.saveCookieBtn') }}</span>
+              <LuLoader2 v-if="cookieSubmitting" class="h-4 w-4 animate-spin" /><span>{{ t('onlineSources.login.saveCookieBtn') }}</span>
             </button>
           </form>
         </div>
-      </template>
-
-      <!-- 2. Declarative Plugin Settings -->
-      <div
+      </template><!-- 2. Declarative Plugin Settings --><div
         v-if="hasDeclarativeSettings"
         data-plugin-settings-section
-        class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-4"
+        class="flex flex-col gap-3 rounded-lg bg-muted p-4"
       >
         <div class="flex items-center gap-2">
-          <LuSlidersHorizontal class="h-4 w-4 text-primary" aria-hidden="true" />
-          <h3 class="text-title-small text-on-surface">
+          <LuSlidersHorizontal class="h-4 w-4 text-primary" aria-hidden="true" /><h3 class="text-sm font-medium text-foreground">
             {{ t('onlineSources.login.settingsSectionTitle') }}
           </h3>
-        </div>
-
-        <div class="flex flex-col gap-3">
+        </div><div class="flex flex-col gap-3">
           <template v-for="(field, fIdx) in visibleSettingsSchema" :key="field.key || `group-${fIdx}`">
-            <!-- Group Container -->
-            <div
+            <!-- Group Container --><div
               v-if="field.type === 'group'"
               data-plugin-settings-group
-              class="flex flex-col gap-2.5 rounded-corner-md bg-surface-container-high/70 p-3.5"
+              class="flex flex-col gap-2.5 rounded-md bg-muted/70 p-3.5"
             >
               <div v-if="field.label || field.description">
-                <p v-if="field.label" class="text-label-large text-on-surface">
+                <p v-if="field.label" class="text-xs font-medium text-foreground">
                   {{ field.label }}
-                </p>
-                <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                </p><p v-if="field.description" class="text-xs text-muted-foreground">
                   {{ field.description }}
                 </p>
-              </div>
-
-              <div
+              </div><div
                 v-for="subField in field.items ?? []"
                 :key="subField.key"
                 class="flex flex-col gap-1"
@@ -1473,120 +1366,76 @@ watch(
                   class="flex items-center justify-between gap-3 py-1"
                 >
                   <div class="min-w-0">
-                    <p class="text-body-medium text-on-surface">{{ subField.label }}</p>
-                    <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                    <p class="text-sm text-foreground">{{ subField.label }}</p><p v-if="subField.description" class="text-xs text-muted-foreground">
                       {{ subField.description }}
                     </p>
-                  </div>
-                  <MdSwitch
-                    :model-value="Boolean(settingsDraft[subField.key])"
-                    @update:model-value="settingsDraft[subField.key] = $event"
-                  />
-                </div>
-
-                <template v-else-if="subField.type === 'select'">
-                  <label class="text-label-medium text-on-surface-variant">
+                  </div><Switch :model-value="Boolean(settingsDraft[subField.key])" @update:model-value="settingsDraft[subField.key] = $event" />
+                </div><template v-else-if="subField.type === 'select'">
+                  <label class="text-xs font-medium text-muted-foreground">
                     {{ subField.label }}
-                  </label>
-                  <MdSelect
-                    :model-value="String(settingsDraft[subField.key] ?? '')"
-                    :options="selectOptionsFor(subField)"
-                    size="sm"
-                    @update:model-value="settingsDraft[subField.key] = $event"
-                  />
-                  <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                  </label><SimpleSelect size="sm" :model-value="String(settingsDraft[subField.key] ?? '')" :options="selectOptionsFor(subField)" @update:model-value="settingsDraft[subField.key] = $event" /><p v-if="subField.description" class="text-xs text-muted-foreground">
                     {{ subField.description }}
                   </p>
-                </template>
-
-                <template v-else>
-                  <label class="text-label-medium text-on-surface-variant">
+                </template><template v-else>
+                  <label class="text-xs font-medium text-muted-foreground">
                     {{ subField.label }}
-                  </label>
-                  <input
+                  </label><input
                     :value="String(settingsDraft[subField.key] ?? '')"
                     :type="subField.type === 'password' ? 'password' : 'text'"
                     :autocomplete="subField.type === 'password' ? 'off' : undefined"
                     :placeholder="subField.placeholder || ''"
-                    class="md-input h-9 w-full text-xs"
+                    class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 w-full text-xs"
                     @input="settingsDraft[subField.key] = ($event.target as HTMLInputElement).value"
-                  />
-                  <p v-if="subField.description" class="text-body-small text-on-surface-variant">
+                  /><p v-if="subField.description" class="text-xs text-muted-foreground">
                     {{ subField.description }}
                   </p>
                 </template>
-              </div>
-
-              <p
+              </div><p
                 v-if="field.footer"
-                class="border-t border-outline-variant/40 pt-2 text-xs text-on-surface-variant"
+                class="border-t border-border/40 pt-2 text-xs text-muted-foreground"
               >
                 {{ field.footer }}
               </p>
-            </div>
-
-            <!-- Flat Leaf Field -->
-            <div v-else class="flex flex-col gap-1">
+            </div><!-- Flat Leaf Field --><div v-else class="flex flex-col gap-1">
               <div
                 v-if="field.type === 'switch'"
                 class="flex items-center justify-between gap-3 py-1"
               >
                 <div class="min-w-0">
-                  <p class="text-body-medium text-on-surface">{{ field.label }}</p>
-                  <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                  <p class="text-sm text-foreground">{{ field.label }}</p><p v-if="field.description" class="text-xs text-muted-foreground">
                     {{ field.description }}
                   </p>
-                </div>
-                <MdSwitch
-                  :model-value="Boolean(settingsDraft[field.key])"
-                  @update:model-value="settingsDraft[field.key] = $event"
-                />
-              </div>
-
-              <template v-else-if="field.type === 'select'">
-                <label class="text-label-medium text-on-surface-variant">
+                </div><Switch :model-value="Boolean(settingsDraft[field.key])" @update:model-value="settingsDraft[field.key] = $event" />
+              </div><template v-else-if="field.type === 'select'">
+                <label class="text-xs font-medium text-muted-foreground">
                   {{ field.label }}
-                </label>
-                <MdSelect
-                  :model-value="String(settingsDraft[field.key] ?? '')"
-                  :options="selectOptionsFor(field)"
-                  size="sm"
-                  @update:model-value="settingsDraft[field.key] = $event"
-                />
-                <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                </label><SimpleSelect size="sm" :model-value="String(settingsDraft[field.key] ?? '')" :options="selectOptionsFor(field)" @update:model-value="settingsDraft[field.key] = $event" /><p v-if="field.description" class="text-xs text-muted-foreground">
                   {{ field.description }}
                 </p>
-              </template>
-
-              <template v-else>
-                <label class="text-label-medium text-on-surface-variant">
+              </template><template v-else>
+                <label class="text-xs font-medium text-muted-foreground">
                   {{ field.label }}
-                </label>
-                <input
+                </label><input
                   :value="String(settingsDraft[field.key] ?? '')"
                   :type="field.type === 'password' ? 'password' : 'text'"
                   :autocomplete="field.type === 'password' ? 'off' : undefined"
                   :placeholder="field.placeholder || ''"
-                  class="md-input h-9 w-full text-xs"
+                  class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 w-full text-xs"
                   @input="settingsDraft[field.key] = ($event.target as HTMLInputElement).value"
-                />
-                <p v-if="field.description" class="text-body-small text-on-surface-variant">
+                /><p v-if="field.description" class="text-xs text-muted-foreground">
                   {{ field.description }}
                 </p>
               </template>
             </div>
           </template>
-        </div>
-
-        <div class="flex justify-end pt-1">
+        </div><div class="flex justify-end pt-1">
           <button
             type="button"
             :disabled="savingSettings"
-            class="md-btn md-btn-filled md-state"
+            class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50"
             @click="handleSaveSettings"
           >
-            <LuLoader2 v-if="savingSettings" class="h-4 w-4 animate-spin" />
-            <span>
+            <LuLoader2 v-if="savingSettings" class="h-4 w-4 animate-spin" /><span>
               {{
                 savingSettings
                   ? t('onlineSources.login.savingVariableBtn')
@@ -1596,18 +1445,12 @@ watch(
           </button>
         </div>
       </div>
-    </div>
-
-    <template #footer>
-      <div class="flex w-full items-center justify-end gap-2">
+    </div><DialogFooter><div class="flex w-full items-center justify-end gap-2">
         <button
           type="button"
-          class="md-btn md-btn-tonal md-state"
+          class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50"
           @click="emit('close')"
         >
           {{ t('onlineSources.login.doneBtn') }}
         </button>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+      </div></DialogFooter></DialogContent></Dialog></template>

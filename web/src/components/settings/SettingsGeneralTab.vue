@@ -10,7 +10,9 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
-import { MdButton, MdIconButton } from '@/components/ui'
+import {
+  Button,
+} from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -131,10 +133,8 @@ onMounted(() => {
 })
 </script>
 
-<template>
-  <div class="flex flex-col gap-5">
-    <!-- Application Version, Enabled Domains & FFmpeg Engine (Compact Single-Line Rows) -->
-    <section class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+<template><div class="flex flex-col gap-5">
+    <!-- Application Version, Enabled Domains & FFmpeg Engine (Compact Single-Line Rows) --><section class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card">
       <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
         <div class="flex min-w-0 items-center gap-2.5">
           <img
@@ -142,124 +142,79 @@ onMounted(() => {
             alt=""
             aria-hidden="true"
             class="h-6 w-6 shrink-0 select-none"
-          />
-          <span class="text-body-medium truncate font-medium text-on-surface">
+          /><span class="text-sm truncate font-medium text-foreground">
             {{
               appClientStore.isStandaloneApp
                 ? t('settings.standaloneModeTitle')
                 : t('app.name')
             }}
-          </span>
-          <span class="text-label-small shrink-0 font-mono text-on-surface-variant">
+          </span><span class="text-[11px] font-medium shrink-0 font-mono text-muted-foreground">
             v{{ displayVersion }}
           </span>
-        </div>
-
-        <span
+        </div><span
           v-if="appClientStore.isStandaloneApp"
-          class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2.5 py-0.5 text-on-primary-container"
+          class="text-[11px] font-medium shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-primary-foreground"
         >
           {{ t('settings.standaloneModeBadge') }}
-        </span>
-        <span
+        </span><span
           v-else
-          class="text-label-small shrink-0 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+          class="text-[11px] font-medium shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
         >
           {{ t('settings.serverModeBadge') }}
         </span>
-      </div>
-
-      <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
-        <span class="text-body-medium shrink-0 text-on-surface">
+      </div><div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
+        <span class="text-sm shrink-0 text-foreground">
           {{ t('settings.enabledDomainsLabel') }}
-        </span>
-        <div class="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto">
+        </span><div class="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto">
           <span
             v-for="kind in authStore.enabledModules"
             :key="kind"
-            class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-surface-container px-2 py-0.5 text-on-surface-variant"
+            class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
           >
-            <component :is="DOMAIN_ICONS[kind]" class="h-3 w-3" />
-            <span>{{ t(`app.domains.${kind}`) }}</span>
+            <component :is="DOMAIN_ICONS[kind]" class="h-3 w-3" /><span>{{ t(`app.domains.${kind}`) }}</span>
           </span>
         </div>
-      </div>
-
-      <div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
+      </div><div class="flex h-12 items-center justify-between gap-3 px-4 sm:px-5">
         <span
-          class="text-body-medium truncate text-on-surface"
+          class="text-sm truncate text-foreground"
           :title="authStore.capabilities?.ffmpeg.ffmpeg_version || undefined"
         >
           {{ t('settings.ffmpegStatusTitle') }}
-        </span>
-
-        <span
+        </span><span
           v-if="authStore.capabilities?.ffmpeg.ffmpeg_available"
-          class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-success-container px-2.5 py-0.5 text-on-success-container"
+          class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 text-success"
         >
-          <LuCheckCircle2 class="h-3.5 w-3.5" />
-          <span>{{ t('settings.ffmpegAvailable') }}</span>
-        </span>
-        <span
+          <LuCheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('settings.ffmpegAvailable') }}</span>
+        </span><span
           v-else
-          class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full bg-warning-container px-2.5 py-0.5 text-on-warning-container"
+          class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-2.5 py-0.5 text-warning"
         >
-          <LuAlertCircle class="h-3.5 w-3.5" />
-          <span>{{ t('settings.ffmpegMissing') }}</span>
+          <LuAlertCircle class="h-3.5 w-3.5" /><span>{{ t('settings.ffmpegMissing') }}</span>
         </span>
       </div>
-    </section>
-
-    <!-- Admin Online SQLite Hot Backup & Safe Restore -->
-    <section
+    </section><!-- Admin Online SQLite Hot Backup & Safe Restore --><section
       v-if="authStore.isAdmin && backupStatus?.supported"
       class="space-y-2"
     >
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="flex min-w-0 items-center gap-1.5">
-          <LuDatabase class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <h2 class="text-label-large truncate text-primary">
+          <LuDatabase class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><h2 class="text-xs font-medium truncate text-primary">
             {{ t('settings.backupTitle') }}
           </h2>
-        </div>
-
-        <MdButton
-          size="sm"
-          variant="tonal"
-          :loading="creatingBackup"
-          :disabled="backupsLoading"
-          @click="handleCreateBackup"
-        >
-          {{ t('settings.backupCreateBtn') }}
-        </MdButton>
-      </div>
-
-      <div
+        </div><Button variant="secondary" size="sm" :loading="creatingBackup" :disabled="backupsLoading" @click="handleCreateBackup">{{ t('settings.backupCreateBtn') }}</Button>
+      </div><div
         v-if="backupStatus.pending_restore_from"
-        class="flex items-center justify-between gap-2 rounded-corner-lg bg-secondary-container px-3.5 py-2 text-on-secondary-container"
+        class="flex items-center justify-between gap-2 rounded-lg bg-secondary px-3.5 py-2 text-secondary-foreground"
       >
-        <p class="text-body-small min-w-0 truncate">
+        <p class="text-xs min-w-0 truncate">
           {{ t('settings.backupPendingBanner', { name: backupStatus.pending_restore_from }) }}
-        </p>
-        <MdButton
-          variant="tonal"
-          size="sm"
-          class="shrink-0"
-          :disabled="actionFilename !== null"
-          @click="handleCancelRestore"
-        >
-          {{ t('settings.backupCancelRestoreBtn') }}
-        </MdButton>
-      </div>
-
-      <p
+        </p><Button variant="secondary" size="sm" :disabled="actionFilename !== null" @click="handleCancelRestore" class="shrink-0">{{ t('settings.backupCancelRestoreBtn') }}</Button>
+      </div><p
         v-if="backupStatus.backups.length === 0"
-        class="text-body-small rounded-corner-xl bg-surface-container-low px-4 py-3 text-on-surface-variant"
+        class="text-xs rounded-lg bg-card px-4 py-3 text-muted-foreground"
       >
         {{ t('settings.backupEmpty') }}
-      </p>
-
-      <div v-else class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
+      </p><div v-else class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card">
         <div
           v-for="item in backupStatus.backups"
           :key="item.filename"
@@ -267,47 +222,25 @@ onMounted(() => {
         >
           <div class="flex min-w-0 flex-1 items-center gap-2">
             <span
-              class="text-body-medium min-w-0 truncate font-mono text-on-surface"
+              class="text-sm min-w-0 truncate font-mono text-foreground"
               :title="`${item.filename} · ${formatIsoTime(item.created_at)}`"
             >
               {{ item.filename }}
-            </span>
-            <span class="text-label-small shrink-0 tabular-nums text-on-surface-variant">
+            </span><span class="text-[11px] font-medium shrink-0 tabular-nums text-muted-foreground">
               {{ formatBytes(item.size_bytes) }}
             </span>
-          </div>
-
-          <div class="flex shrink-0 items-center gap-0.5">
+          </div><div class="flex shrink-0 items-center gap-0.5">
             <a
               :href="api.systemBackupDownloadUrl(item.filename)"
               :download="item.filename"
-              class="md-state inline-flex h-8 w-8 items-center justify-center rounded-corner-full text-on-surface-variant hover:text-on-surface"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
               :title="t('settings.backupDownloadBtn')"
               :aria-label="t('settings.backupDownloadBtn')"
             >
               <LuDownload class="h-4 w-4" aria-hidden="true" />
-            </a>
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuRotateCcw"
-              :disabled="actionFilename !== null"
-              :aria-label="t('settings.backupRestoreBtn')"
-              :tooltip="t('settings.backupRestoreBtn')"
-              @click="handleStageRestore(item.filename)"
-            />
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuTrash2"
-              :disabled="actionFilename !== null"
-              :aria-label="t('common.delete')"
-              :tooltip="t('common.delete')"
-              @click="handleDeleteBackup(item.filename)"
-            />
+            </a><Button variant="ghost" size="icon-sm" :title="t('settings.backupRestoreBtn')" :disabled="actionFilename !== null" :aria-label="t('settings.backupRestoreBtn')" @click="handleStageRestore(item.filename)"><component :is="LuRotateCcw" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('common.delete')" :disabled="actionFilename !== null" :aria-label="t('common.delete')" @click="handleDeleteBackup(item.filename)"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
           </div>
         </div>
       </div>
     </section>
-  </div>
-</template>
+  </div></template>
