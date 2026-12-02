@@ -25,7 +25,7 @@ const themeStore = useThemeStore()
 const snackbarStore = useSnackbarStore()
 
 const displayVersion = computed(
-  () => authStore.capabilities?.version || appClientStore.appVersion || '0.1.12',
+  () => authStore.capabilities?.version || appClientStore.appVersion || '0.1.13',
 )
 
 const backupStatus = ref<BackupStatusDto | null>(null)
