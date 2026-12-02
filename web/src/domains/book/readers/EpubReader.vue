@@ -86,6 +86,7 @@ let renderSeq = 0
 let fetchAbortController: AbortController | null = null
 let touchStartX = 0
 let touchStartY = 0
+let touchSwipeActive = false
 
 interface EpubLocationsWithCache {
   generate(chars?: number): Promise<string[]>
@@ -361,16 +362,27 @@ function handleRenditionClick(...args: unknown[]): void {
 
 function handleRenditionTouchStart(...args: unknown[]): void {
   const ev = args[0] as TouchEvent | undefined
-  const touch = ev?.changedTouches?.[0]
+  if (!ev || (ev.touches && ev.touches.length !== 1)) {
+    touchSwipeActive = false
+    return
+  }
+  const touch = ev.changedTouches?.[0] ?? ev.touches?.[0]
   if (!touch) return
   touchStartX = touch.screenX
   touchStartY = touch.screenY
+  touchSwipeActive = true
 }
 
 function handleRenditionTouchEnd(...args: unknown[]): void {
+  if (!touchSwipeActive) return
+  touchSwipeActive = false
   if (preferencesStore.reader.flow !== 'paginated') return
   const ev = args[0] as TouchEvent | undefined
-  const touch = ev?.changedTouches?.[0]
+  if (!ev || (ev.touches && ev.touches.length > 0)) return
+  const target = ev.target as HTMLElement | null
+  const sel = target?.ownerDocument?.getSelection?.()?.toString().trim()
+  if (sel && sel.length > 0) return
+  const touch = ev.changedTouches?.[0]
   if (!touch) return
   const dx = touch.screenX - touchStartX
   const dy = touch.screenY - touchStartY
@@ -1059,6 +1071,8 @@ onBeforeUnmount(() => {
     <!-- Subtle Desktop Edge Page-Turn Controls (hidden on mobile & when HUD is idle) -->
     <template v-if="preferencesStore.reader.flow === 'paginated' && !loading && !errorMsg">
       <div
+        :aria-hidden="!hudVisible"
+        :inert="!hudVisible"
         class="pointer-events-none fixed inset-y-0 left-3 hidden items-center transition-opacity duration-200 ease-standard sm:flex"
         :class="hudVisible ? 'opacity-100' : 'opacity-0'"
       >
@@ -1067,12 +1081,15 @@ onBeforeUnmount(() => {
           :icon="LuChevronLeft"
           :aria-label="t('reader.prevPage')"
           :tooltip="t('reader.prevPage')"
-          class="pointer-events-auto shadow-elevation-1"
+          class="shadow-elevation-1"
+          :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"
           @click.stop="prevPage"
         />
       </div>
 
       <div
+        :aria-hidden="!hudVisible"
+        :inert="!hudVisible"
         class="pointer-events-none fixed inset-y-0 right-3 hidden items-center transition-opacity duration-200 ease-standard sm:flex"
         :class="hudVisible ? 'opacity-100' : 'opacity-0'"
       >
@@ -1081,7 +1098,8 @@ onBeforeUnmount(() => {
           :icon="LuChevronRight"
           :aria-label="t('reader.nextPage')"
           :tooltip="t('reader.nextPage')"
-          class="pointer-events-auto shadow-elevation-1"
+          class="shadow-elevation-1"
+          :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"
           @click.stop="nextPage"
         />
       </div>

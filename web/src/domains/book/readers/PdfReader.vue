@@ -217,10 +217,16 @@ async function applyFitMode(mode: 'width' | 'page'): Promise<void> {
   await renderPage(currentPage.value)
 }
 
+let touchSwipeActive = false
+
 function handleTouchStart(ev: TouchEvent): void {
-  if (ev.touches.length > 1) return
-  const touch = ev.changedTouches[0]
+  if (ev.touches.length !== 1) {
+    touchSwipeActive = false
+    return
+  }
+  const touch = ev.changedTouches[0] ?? ev.touches[0]
   if (!touch) return
+  touchSwipeActive = true
   touchStartX = touch.clientX
   touchStartY = touch.clientY
   const container = scrollAreaEl.value
@@ -230,7 +236,14 @@ function handleTouchStart(ev: TouchEvent): void {
     : 0
 }
 
+function handleTouchCancel(): void {
+  touchSwipeActive = false
+}
+
 function handleTouchEnd(ev: TouchEvent): void {
+  if (!touchSwipeActive) return
+  touchSwipeActive = false
+  if (ev.touches.length > 0) return
   const touch = ev.changedTouches[0]
   if (!touch) return
   const dx = touch.clientX - touchStartX
@@ -352,6 +365,7 @@ onBeforeUnmount(() => {
     class="flex h-full w-full justify-center overflow-auto bg-surface-container pt-[calc(var(--safe-area-top)+4rem)] pb-[calc(var(--safe-area-bottom)+5rem)] pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]"
     @touchstart.passive="handleTouchStart"
     @touchend.passive="handleTouchEnd"
+    @touchcancel.passive="handleTouchCancel"
   >
     <div
       v-if="loading"

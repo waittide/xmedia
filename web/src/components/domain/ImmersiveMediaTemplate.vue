@@ -223,12 +223,17 @@ function showOsd(
   }, opts?.durationMs ?? 1200)
 }
 
-function handleHudPointerEnter(): void {
+function handleHudPointerEnter(ev: PointerEvent): void {
+  if (ev.pointerType !== 'mouse') {
+    scheduleAutoHide()
+    return
+  }
   pointerInHud.value = true
   clearHideTimer()
 }
 
-function handleHudPointerLeave(): void {
+function handleHudPointerLeave(ev: PointerEvent): void {
+  if (ev.pointerType !== 'mouse') return
   pointerInHud.value = false
   scheduleAutoHide()
 }

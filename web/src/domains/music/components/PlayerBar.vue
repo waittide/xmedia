@@ -54,14 +54,21 @@ let barTouchStartY = 0
 let barTouchActive = false
 
 function onMobileBarTouchStart(ev: TouchEvent): void {
-  if (typeof window === 'undefined' || window.innerWidth >= 600 || ev.touches.length !== 1) return
+  if (typeof window === 'undefined' || window.innerWidth >= 600 || ev.touches.length !== 1) {
+    barTouchActive = false
+    return
+  }
   const target = ev.target as HTMLElement | null
-  if (target?.closest('[role="slider"]')) return
+  if (target?.closest('[role="slider"], [data-bar-swipe-ignore]')) return
   const touch = ev.touches[0]
   if (!touch) return
   barTouchStartX = touch.clientX
   barTouchStartY = touch.clientY
   barTouchActive = true
+}
+
+function onMobileBarTouchCancel(): void {
+  barTouchActive = false
 }
 
 function onMobileBarTouchEnd(ev: TouchEvent): void {
@@ -274,6 +281,7 @@ onBeforeUnmount(() => {
       class="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6"
       @touchstart.passive="onMobileBarTouchStart"
       @touchend.passive="onMobileBarTouchEnd"
+      @touchcancel.passive="onMobileBarTouchCancel"
     >
       <!-- Left: Artwork, Title/Artist & Favorite -->
       <div
@@ -354,7 +362,10 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Center: Transport Controls + Desktop Seek Bar -->
-      <div class="flex shrink-0 flex-col items-center justify-center gap-0.5 sm:max-w-xl sm:flex-1">
+      <div
+        data-bar-swipe-ignore
+        class="flex shrink-0 flex-col items-center justify-center gap-0.5 sm:max-w-xl sm:flex-1"
+      >
         <div class="flex items-center gap-1 sm:gap-2">
           <div class="hidden items-center gap-1 sm:flex sm:gap-2">
             <MdIconButton
