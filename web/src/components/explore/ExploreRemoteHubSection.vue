@@ -19,8 +19,7 @@ import {
 import type { RemoteSourceSummaryDto } from '@/api/appHost'
 import {
   ActionBottomSheet,
-  MdButton,
-  MdIconButton,
+  Button,
   type ActionSheetItem,
 } from '@/components/ui'
 import { useLongPress } from '@/composables/useLongPress'
@@ -205,23 +204,23 @@ defineExpose({
         </span></Button>
 
         <template v-else>
-          <MdButton
+          <Button
             v-if="remoteSources.length > 1"
-            variant="text"
+            variant="ghost"
             size="sm"
-            :icon="LuArrowUpDown"
             @click="toggleReorderMode"
           >
-            {{ t('domainUi.exploreReorderBtn') }}
-          </MdButton>
-          <MdButton
+            <LuArrowUpDown class="size-3.5" aria-hidden="true" />
+            <span>{{ t('domainUi.exploreReorderBtn') }}</span>
+          </Button>
+          <Button
             v-if="isStandaloneApp && remoteProtocol"
-            variant="text"
+            variant="ghost"
             size="sm"
             @click="emit('manage-remote')"
           >
             {{ t('common.manage') }}
-          </MdButton>
+          </Button>
         </template>
       </div>
     </div>
@@ -346,14 +345,15 @@ defineExpose({
 
           <!-- Normal Mode Trailing Actions -->
           <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuMoreVertical"
+            <Button
+              size="icon-sm"
+              variant="ghost"
               :aria-label="t('common.moreActions')"
-              :tooltip="t('common.moreActions')"
+              :title="t('common.moreActions')"
               @click.stop="actionSheetSource = srv"
-            />
+            >
+              <LuMoreVertical class="size-4" aria-hidden="true" />
+            </Button>
           </div>
         </div>
       </div>

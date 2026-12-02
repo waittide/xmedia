@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
             type="button"
             :disabled="disabled || loading"
             :aria-current="token === currentPage ? 'page' : undefined"
-            class="md-touch-target text-xs font-medium inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 tabular-nums transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-38"
+            class="md-touch-target text-xs font-medium inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 tabular-nums transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-38"
             :class="
               token === currentPage
                 ? 'bg-primary text-primary-foreground'

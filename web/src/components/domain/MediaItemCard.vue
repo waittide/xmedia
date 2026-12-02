@@ -311,7 +311,7 @@ function onPrimaryClick(ev: MouseEvent): void {
     @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
     <div
-      class="relative overflow-hidden rounded-md ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200  group-hover:shadow-xs"
+      class="relative overflow-hidden rounded-md ring-1 ring-inset ring-border/70 transition-shadow duration-200 group-hover:shadow-xs"
       :class="coverEffectClass"
     >
       <MediaCoverImage
@@ -334,7 +334,7 @@ function onPrimaryClick(ev: MouseEvent): void {
           </span>
           <span
             v-else-if="durationLabel"
-            class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
+            class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 tabular-nums text-white"
           >
             {{ durationLabel }}
           </span>
@@ -345,9 +345,10 @@ function onPrimaryClick(ev: MouseEvent): void {
           v-if="progressPercent !== null"
           class="pointer-events-none absolute right-0 bottom-0 left-0"
         >
-          <MdLinearProgress
-            :value="progressPercent"
+          <Progress
+            :model-value="progressPercent"
             :aria-label="`${item.title} ${progressPercent}%`"
+            class="h-1 rounded-none bg-black/35"
           />
         </div>
       </MediaCoverImage>
@@ -359,27 +360,21 @@ function onPrimaryClick(ev: MouseEvent): void {
         class="absolute top-1.5 right-1.5 z-20 hidden items-center gap-1 sm:flex"
       >
         <slot name="actions" />
-        <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
-          <template #trigger="{ open, toggle, triggerAttrs }">
+        <DropdownMenu v-if="$slots.menu">
+          <DropdownMenuTrigger as-child>
             <button
               type="button"
-              v-bind="triggerAttrs"
               :aria-label="moreAriaLabel"
-              class="md-touch-target inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-scrim/55 text-white backdrop-blur-xs transition-opacity duration-150  hover:bg-scrim/75"
-              :class="
-                open
-                  ? 'opacity-100'
-                  : 'opacity-85 [@media(hover:hover)]:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
-              "
-              @click.stop="toggle"
+              class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition-opacity duration-150 hover:bg-black/75 opacity-85 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              @click.stop
             >
               <LuMoreVertical class="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          </template>
-          <template #default="{ close }">
-            <slot name="menu" :close="close" />
-          </template>
-        </MdMenu>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="bottom">
+            <slot name="menu" :close="() => {}" />
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
 

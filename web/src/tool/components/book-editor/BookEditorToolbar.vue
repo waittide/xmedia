@@ -225,14 +225,14 @@ const surfaceModeOptions = computed(
   width: 2rem;
   align-items: center;
   justify-content: center;
-  border-radius: var(--md-sys-shape-corner-small, 0.5rem);
-  color: var(--md-sys-color-on-surface-variant);
+  border-radius: var(--radius-sm, 0.375rem);
+  color: var(--muted-foreground);
   transition: background-color 150ms ease, color 150ms ease;
 }
 
 .tb-btn:hover {
-  background-color: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
+  background-color: var(--accent);
+  color: var(--accent-foreground);
 }
 
 @media (pointer: coarse) {

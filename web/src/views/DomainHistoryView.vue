@@ -512,7 +512,7 @@ watch(activityFlushRevision, () => {
         <!-- Legado-with-MD3 Compact Summary Banner (tapping opens Calendar Heatmap Sheet) -->
         <button
           type="button"
-          class="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg bg-card border border-border px-4 py-3.5 text-left transition-colors duration-150 ease-standard hover:bg-muted/60 sm:px-5 sm:py-4"
+          class="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg bg-card border border-border px-4 py-3.5 text-left transition-colors duration-150 hover:bg-muted/60 sm:px-5 sm:py-4"
           :aria-label="`${t('history.summaryTitle')} · ${t('history.heatmapTitle')}`"
           @click="calendarOpen = true"
         >
@@ -604,7 +604,7 @@ watch(activityFlushRevision, () => {
                 v-for="(item, idx) in group.items"
                 :key="`${group.key}-${idx}-${item.title}`"
                 type="button"
-                class="group flex h-12 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left transition-colors duration-150 ease-standard hover:bg-muted/60"
+                class="group flex h-12 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left transition-colors duration-150 hover:bg-muted/60"
                 @click="openRecentItem(item)"
               >
                 <div class="shrink-0 overflow-hidden rounded-sm" :class="itemAspectClass()">
@@ -710,12 +710,7 @@ watch(activityFlushRevision, () => {
           :peak-day="heatmap.summary.peak_day"
         />
 
-        <MdSkeleton
-          v-else-if="loading"
-          variant="rect"
-          height="13rem"
-          class="rounded-lg"
-        />
+        <Skeleton v-else-if="loading" class="h-52 w-full rounded-lg" />
       </div>
     </div></SheetContent></Sheet>
   </div>

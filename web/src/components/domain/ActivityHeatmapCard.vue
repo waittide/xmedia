@@ -253,26 +253,26 @@ function cellBackgroundStyle(level: 0 | 1 | 2 | 3 | 4): Record<string, string> {
     case 1:
       return {
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-primary) 26%, var(--md-sys-color-surface-container-high))',
+          'color-mix(in srgb, var(--primary) 26%, var(--muted))',
       }
     case 2:
       return {
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-primary) 50%, var(--md-sys-color-surface-container-high))',
+          'color-mix(in srgb, var(--primary) 50%, var(--muted))',
       }
     case 3:
       return {
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-primary) 75%, var(--md-sys-color-surface-container-high))',
+          'color-mix(in srgb, var(--primary) 75%, var(--muted))',
       }
     case 4:
       return {
-        backgroundColor: 'var(--md-sys-color-primary)',
+        backgroundColor: 'var(--primary)',
       }
     case 0:
     default:
       return {
-        backgroundColor: 'var(--md-sys-color-surface-container-high)',
+        backgroundColor: 'var(--muted)',
       }
   }
 }
@@ -454,7 +454,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
       <div
         v-if="selectedCell"
-        class="flex flex-wrap items-center gap-2 rounded-full bg-surface-container px-3 py-1"
+        class="flex flex-wrap items-center gap-2 rounded-full bg-muted px-3 py-1"
       >
         <span
           class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
@@ -534,7 +534,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
                     : undefined
                 "
                 :aria-selected="cell.inRange && selectedCell?.date === cell.date"
-                class="h-[13px] w-[13px] rounded-[4px] transition-transform duration-150 ease-standard focus-visible:z-20 focus-visible:scale-125 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary sm:h-[14px] sm:w-[14px]"
+                class="h-[13px] w-[13px] rounded-[4px] transition-transform duration-150 focus-visible:z-20 focus-visible:scale-125 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary sm:h-[14px] sm:w-[14px]"
                 :class="[
                   cell.inRange
                     ? 'cursor-pointer hover:z-20 hover:scale-[1.22]'
@@ -543,7 +543,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
                     ? 'ring-1 ring-primary ring-offset-1 ring-offset-background'
                     : '',
                   cell.inRange && selectedCell?.date === cell.date
-                    ? 'ring-2 ring-on-surface/75'
+                    ? 'ring-2 ring-foreground/75'
                     : '',
                 ]"
                 :style="cell.inRange ? cellBackgroundStyle(cell.level) : undefined"
@@ -611,7 +611,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
         <p class="text-[11px] opacity-80">
           {{ formatDateHeading(hoveredCell.date, hoveredCell.weekdayIndex) }}
         </p>
-        <p class="text-label-large mt-0.5 tabular-nums">
+        <p class="text-sm font-medium mt-0.5 tabular-nums">
           {{ formatCellDuration(hoveredCell.durationSecs) }}
           <span v-if="hoveredCell.sessions > 0" class="text-[11px] ml-1 opacity-75">
             · {{ t('history.sessionsCount', { count: hoveredCell.sessions }) }}

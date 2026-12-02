@@ -266,11 +266,11 @@ onBeforeUnmount(unbindGlobalListeners)
     :title="t('theme.pickColor')"
     :aria-label="`${t('theme.pickColor')} (${modelValue})`"
     :aria-expanded="open"
-    class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-surface p-0.5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+    class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-background p-0.5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
     @click="toggleOpen"
   >
     <span
-      class="h-full w-full rounded-[3px] ring-1 ring-inset ring-on-surface/12"
+      class="h-full w-full rounded-[3px] ring-1 ring-inset ring-border"
       :style="{ backgroundColor: modelValue }"
     />
   </button>
@@ -283,7 +283,7 @@ onBeforeUnmount(unbindGlobalListeners)
       aria-modal="true"
       :aria-label="t('theme.pickColor')"
       :style="panelStyle"
-      class="z-[var(--z-popover)] rounded-lg bg-surface-container p-3 text-foreground shadow-elevation-2"
+      class="z-[var(--z-popover)] rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md"
     >
       <!-- 2D Saturation / Value Canvas -->
       <div

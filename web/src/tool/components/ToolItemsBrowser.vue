@@ -291,7 +291,7 @@ function relativeDirBadge(relPath: string): string | null {
               <LuSparkles class="h-4 w-4" aria-hidden="true" /><span>{{ t('tool.browser.quickScrapeAll', { count: workspaceStore.filteredFiles.length }) }}</span>
             </button><button
               type="button"
-              class="inline-flex h-10 cursor-pointer items-center bg-on-secondary-container/8 px-3 text-xs font-medium"
+              class="inline-flex h-10 cursor-pointer items-center bg-accent px-3 text-xs font-medium"
               :title="t('tool.browser.configureScrapeTitle', { summary: scrapeStore.lastScrapeSummary })"
               :aria-label="t('tool.browser.configureScrapeTitle', { summary: scrapeStore.lastScrapeSummary })"
               @click="scrapeStore.configureScrapeSelection()"

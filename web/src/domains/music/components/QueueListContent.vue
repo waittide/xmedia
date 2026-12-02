@@ -171,7 +171,7 @@ async function handleDownloadItem(item: PlayerQueueItem): Promise<void> {
             </span><span
               v-if="itemSourceLabel(item)"
               class="text-[11px] font-medium max-w-24 shrink-0 truncate rounded-full px-1.5 py-0.5"
-              :class="idx === playerStore.currentIndex ? 'bg-on-secondary-container/12 text-secondary-foreground' : 'bg-muted text-muted-foreground'"
+              :class="idx === playerStore.currentIndex ? 'bg-accent text-accent-foreground' : 'bg-muted text-muted-foreground'"
               :title="itemSourceLabel(item) || undefined"
             >
               {{ itemSourceLabel(item) }}

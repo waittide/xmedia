@@ -24,7 +24,7 @@ import {
   MediaCoverImage,
   Progress,
   Skeleton,
-  type MdTabItem,
+  type TabItem,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import MediaErrorState from './MediaErrorState.vue'
@@ -79,7 +79,7 @@ const props = withDefaults(
     specs?: readonly MediaDetailSpec[]
     specsTitle?: string
     /** Rendered only when > 1 tab exists. */
-    tabs?: MdTabItem<string>[]
+    tabs?: TabItem<string>[]
     activeTab?: string
     loading?: boolean
     error?: string | null

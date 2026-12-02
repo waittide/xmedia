@@ -589,21 +589,21 @@ defineExpose({
     >
       <template #action>
         <div class="flex flex-wrap items-center justify-center gap-2">
-          <MdButton
+          <Button
             v-if="hasStoreSupport"
-            variant="filled"
-            :icon="LuStore"
+            variant="default"
             @click="emit('open-store')"
           >
-            {{ t('domainUi.exploreGoStoreBtn') }}
-          </MdButton>
-          <MdButton
-            variant="tonal"
-            :icon="LuPlus"
+            <LuStore class="size-4" aria-hidden="true" />
+            <span>{{ t('domainUi.exploreGoStoreBtn') }}</span>
+          </Button>
+          <Button
+            variant="secondary"
             @click="openImportBox('paste')"
           >
-            {{ t('onlineSources.toolbar.importJsonBtn') }}
-          </MdButton>
+            <LuPlus class="size-4" aria-hidden="true" />
+            <span>{{ t('onlineSources.toolbar.importJsonBtn') }}</span>
+          </Button>
         </div>
       </template>
     </MdEmptyState>

@@ -5,8 +5,6 @@
 
 /*
  * Standard shadcn/ui (Zinc/Neutral) theme tokens for Tailwind CSS v4.
- * Transitional MD3 token aliases below map cleanly onto shadcn variables so
- * unmigrated areas remain visually consistent until Phase 6 removes them.
  */
 @theme {
   /* Responsive breakpoints matching app shell & E2E layout boundaries */
@@ -17,58 +15,6 @@
 
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-  /* Transitional MD3 radius & typography scales (removed in Phase 6) */
-  --radius-corner-none: 0px;
-  --radius-corner-xs: calc(var(--radius) - 4px);
-  --radius-corner-sm: calc(var(--radius) - 2px);
-  --radius-corner-md: var(--radius);
-  --radius-corner-lg: calc(var(--radius) + 2px);
-  --radius-corner-lg-increased: calc(var(--radius) + 4px);
-  --radius-corner-xl: calc(var(--radius) + 6px);
-  --radius-corner-xl-increased: calc(var(--radius) + 8px);
-  --radius-corner-2xl: calc(var(--radius) + 12px);
-  --radius-corner-full: 9999px;
-
-  --text-display-large: 3rem;
-  --text-display-large--line-height: 3.5rem;
-  --text-display-large--font-weight: 600;
-  --text-headline-large: 1.875rem;
-  --text-headline-large--line-height: 2.25rem;
-  --text-headline-large--font-weight: 600;
-  --text-headline-medium: 1.5rem;
-  --text-headline-medium--line-height: 2rem;
-  --text-headline-medium--font-weight: 600;
-  --text-headline-small: 1.25rem;
-  --text-headline-small--line-height: 1.75rem;
-  --text-headline-small--font-weight: 600;
-  --text-title-large: 1.125rem;
-  --text-title-large--line-height: 1.625rem;
-  --text-title-large--font-weight: 600;
-  --text-title-medium: 1rem;
-  --text-title-medium--line-height: 1.5rem;
-  --text-title-medium--font-weight: 600;
-  --text-title-small: 0.875rem;
-  --text-title-small--line-height: 1.25rem;
-  --text-title-small--font-weight: 500;
-  --text-body-large: 1rem;
-  --text-body-large--line-height: 1.5rem;
-  --text-body-large--font-weight: 400;
-  --text-body-medium: 0.875rem;
-  --text-body-medium--line-height: 1.25rem;
-  --text-body-medium--font-weight: 400;
-  --text-body-small: 0.75rem;
-  --text-body-small--line-height: 1.125rem;
-  --text-body-small--font-weight: 400;
-  --text-label-large: 0.875rem;
-  --text-label-large--line-height: 1.25rem;
-  --text-label-large--font-weight: 500;
-  --text-label-medium: 0.75rem;
-  --text-label-medium--line-height: 1rem;
-  --text-label-medium--font-weight: 500;
-  --text-label-small: 0.6875rem;
-  --text-label-small--line-height: 1rem;
-  --text-label-small--font-weight: 500;
 }
 
 @theme inline {
@@ -112,53 +58,6 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-
-  /* Transitional MD3 color aliases -> mapped to shadcn Zinc tokens (removed in Phase 6) */
-  --color-on-primary: var(--primary-foreground);
-  --color-primary-container: var(--secondary);
-  --color-on-primary-container: var(--secondary-foreground);
-  --color-on-secondary: var(--secondary-foreground);
-  --color-secondary-container: var(--accent);
-  --color-on-secondary-container: var(--accent-foreground);
-  --color-tertiary: var(--muted-foreground);
-  --color-on-tertiary: var(--background);
-  --color-tertiary-container: var(--muted);
-  --color-on-tertiary-container: var(--foreground);
-  --color-error: var(--destructive);
-  --color-on-error: var(--destructive-foreground);
-  --color-error-container: color-mix(in srgb, var(--destructive) 12%, var(--background));
-  --color-on-error-container: var(--destructive);
-  --color-on-success: var(--success-foreground);
-  --color-success-container: color-mix(in srgb, var(--success) 14%, var(--background));
-  --color-on-success-container: var(--success);
-  --color-on-warning: var(--warning-foreground);
-  --color-warning-container: color-mix(in srgb, var(--warning) 15%, var(--background));
-  --color-on-warning-container: var(--warning);
-  --color-surface: var(--background);
-  --color-surface-dim: var(--muted);
-  --color-surface-bright: var(--background);
-  --color-surface-container-lowest: var(--card);
-  --color-surface-container-low: var(--card);
-  --color-surface-container: var(--muted);
-  --color-surface-container-high: var(--secondary);
-  --color-surface-container-highest: var(--accent);
-  --color-on-surface: var(--foreground);
-  --color-on-surface-variant: var(--muted-foreground);
-  --color-outline: var(--border);
-  --color-outline-variant: var(--border);
-  --color-inverse-surface: var(--foreground);
-  --color-inverse-on-surface: var(--background);
-  --color-inverse-primary: var(--primary-foreground);
-  --color-scrim: #000000;
-  --color-shadow: #000000;
-
-  --shadow-elevation-0: none;
-  --shadow-elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-elevation-2: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.06);
-  --shadow-elevation-3: 0 10px 15px -3px rgb(0 0 0 / 0.12), 0 4px 6px -4px rgb(0 0 0 / 0.08);
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
 }
 
 :root {
@@ -200,31 +99,6 @@
   --sidebar-border: #e4e4e7;
   --sidebar-ring: #18181b;
 
-  /* Transitional CSS variables for legacy inline var() usages */
-  --md-sys-color-primary: var(--primary);
-  --md-sys-color-on-primary: var(--primary-foreground);
-  --md-sys-color-secondary: var(--secondary-foreground);
-  --md-sys-color-surface: var(--background);
-  --md-sys-color-surface-container-lowest: var(--card);
-  --md-sys-color-surface-container-low: var(--card);
-  --md-sys-color-surface-container: var(--muted);
-  --md-sys-color-surface-container-high: var(--secondary);
-  --md-sys-color-on-surface: var(--foreground);
-  --md-sys-color-on-surface-variant: var(--muted-foreground);
-  --md-sys-color-outline: var(--border);
-  --md-sys-color-outline-variant: var(--border);
-  --md-sys-color-error: var(--destructive);
-  --md-sys-color-success: var(--success);
-  --md-sys-color-warning: var(--warning);
-  --md-sys-shape-corner-small: calc(var(--radius) - 2px);
-  --md-sys-shape-corner-md: var(--radius);
-  --md-sys-shape-corner-lg: calc(var(--radius) + 2px);
-  --md-sys-motion-duration-short: 150ms;
-  --md-sys-motion-duration-medium: 200ms;
-  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
-  --md-sys-motion-easing-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --md-sys-motion-easing-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
-
   /* Unified Overlay Z-Index Scale */
   --z-base-overlay: 40;
   --z-sheet: 60;
@@ -250,8 +124,7 @@
 }
 
 .dark,
-:root[data-theme="dark"],
-.md-scheme-dark {
+:root[data-theme="dark"] {
   color-scheme: dark;
 
   /* shadcn/ui Neutral/Zinc Dark */
@@ -356,15 +229,6 @@
 }
 
 @layer components {
-  /* Transitional shadcn-styled card helpers */
-  .md-card-filled,
-  .md-card-outlined {
-    background-color: var(--card);
-    color: var(--card-foreground);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-  }
-
   .md-touch-target {
     position: relative;
   }

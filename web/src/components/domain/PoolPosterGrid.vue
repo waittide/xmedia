@@ -57,7 +57,7 @@ function handleCornerAction(item: PoolPosterCardVM): void {
       class="group relative flex flex-col text-foreground"
     >
       <div
-        class="relative overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-xs"
+        class="relative overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-border/70 transition-shadow duration-200 group-hover:shadow-xs"
       >
         <MediaCoverImage
           :src="item.coverUrl"
@@ -70,7 +70,7 @@ function handleCornerAction(item: PoolPosterCardVM): void {
         >
           <span
             v-if="item.badgeText"
-            class="text-label-small pointer-events-none absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 uppercase text-white"
+            class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 uppercase text-white"
           >
             {{ item.badgeText }}
           </span>
@@ -84,11 +84,11 @@ function handleCornerAction(item: PoolPosterCardVM): void {
           :aria-label="
             `${item.title} · ${isTargetingSelf && item.bound ? t('pool.unbindBtn') : t('pool.bindBtn')}`
           "
-          class="md-state md-touch-target group/badge absolute top-1.5 right-1.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ease-standard disabled:cursor-not-allowed"
+          class="group/badge absolute top-1.5 right-1.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed"
           :class="
             isTargetingSelf && item.bound
-              ? 'bg-primary text-primary-foreground shadow-xs hover:bg-error hover:text-on-error'
-              : 'bg-scrim/60 text-white backdrop-blur-xs hover:bg-primary hover:text-primary-foreground'
+              ? 'bg-primary text-primary-foreground shadow-xs hover:bg-destructive hover:text-destructive-foreground'
+              : 'bg-black/60 text-white backdrop-blur-xs hover:bg-primary hover:text-primary-foreground'
           "
           @click.stop="handleCornerAction(item)"
         >

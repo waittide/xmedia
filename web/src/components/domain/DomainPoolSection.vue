@@ -503,10 +503,10 @@ onBeforeUnmount(() => {
     <!-- Video Sections (TV Shows + Movies) -->
     <div v-else class="space-y-6">
       <section v-if="poolResult.shows.length > 0" class="space-y-2.5">
-        <h2 class="text-label-large flex items-center gap-1.5 px-0.5 text-primary">
+        <h2 class="text-sm font-medium flex items-center gap-1.5 px-0.5 text-primary">
           <LuTv class="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{{ t('pool.showsHeading') }}</span>
-          <span class="text-label-medium tabular-nums text-on-surface-variant">
+          <span class="text-xs font-medium tabular-nums text-muted-foreground">
             {{ poolResult.shows.length }}
           </span>
         </h2>
@@ -524,10 +524,10 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-if="poolResult.movies.length > 0" class="space-y-2.5">
-        <h2 class="text-label-large flex items-center gap-1.5 px-0.5 text-primary">
+        <h2 class="text-sm font-medium flex items-center gap-1.5 px-0.5 text-primary">
           <LuFilm class="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{{ t('pool.moviesHeading') }}</span>
-          <span class="text-label-medium tabular-nums text-on-surface-variant">
+          <span class="text-xs font-medium tabular-nums text-muted-foreground">
             {{ poolResult.movies.length }}
           </span>
         </h2>

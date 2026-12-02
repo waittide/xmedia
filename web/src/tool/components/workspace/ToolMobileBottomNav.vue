@@ -40,7 +40,7 @@ const themeStore = useThemeStore()
         @click="emit('navigatePrimary', 'home')"
       >
         <span
-          class="md-state-target flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
+          class="flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
           :class="activeNav === 'home' && !tasksDrawerOpen ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground group-hover:text-foreground'"
         >
           <LuHome class="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -60,7 +60,7 @@ const themeStore = useThemeStore()
         @click="emit('navigatePrimary', 'items')"
       >
         <span
-          class="md-state-target flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
+          class="flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
           :class="activeNav === 'items' && !tasksDrawerOpen ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground group-hover:text-foreground'"
         >
           <LuLibrary class="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -80,7 +80,7 @@ const themeStore = useThemeStore()
         @click="emit('toggleTasks')"
       >
         <span
-          class="md-state-target relative flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
+          class="relative flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
           :class="tasksDrawerOpen ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground group-hover:text-foreground'"
         >
           <LuLoader2 v-if="hasActiveTask" class="h-5 w-5 shrink-0 animate-spin" aria-hidden="true" /><LuClock v-else class="h-5 w-5 shrink-0" aria-hidden="true" /><span v-if="unresolvedCount > 0" class="pointer-events-none absolute -top-0.5 right-1 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground ring-2 ring-background">{{ unresolvedCount > 99 ? '99+' : unresolvedCount }}</span>
@@ -100,7 +100,7 @@ const themeStore = useThemeStore()
         @click="emit('toggleSettings')"
       >
         <span
-          class="md-state-target flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
+          class="flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
           :class="activeNav === 'settings' && !tasksDrawerOpen ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground group-hover:text-foreground'"
         >
           <LuSettings class="h-5 w-5 shrink-0" aria-hidden="true" />

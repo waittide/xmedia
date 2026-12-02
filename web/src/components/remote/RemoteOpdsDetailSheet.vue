@@ -66,14 +66,9 @@ const { t, locale } = useI18n()
 
             <!-- Quick Primary Import Button when at least one format exists -->
             <div v-if="item.entry.downloads[0]" class="flex flex-wrap items-center gap-2 pt-1">
-              <MdButton
-                variant="filled"
+              <Button
+                variant="default"
                 size="sm"
-                :icon="
-                  importedKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
-                    ? LuCheck
-                    : LuDownload
-                "
                 :disabled="
                   Boolean(
                     importingKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)],
@@ -81,14 +76,23 @@ const { t, locale } = useI18n()
                 "
                 @click="emit('import', item.sourceId, item.entry, item.entry.downloads[0])"
               >
-                {{
+                <component
+                  :is="
+                    importedKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
+                      ? LuCheck
+                      : LuDownload
+                  "
+                  class="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{{
                   importingKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
                     ? t('remote.importingBtn')
                     : importedKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
                       ? t('remote.importedBtn')
                       : `${t('remote.importBtn')} (${(item.entry.downloads[0].format || 'FILE').toUpperCase()})`
-                }}
-              </MdButton>
+                }}</span>
+              </Button>
             </div>
           </div>
         </div>

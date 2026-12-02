@@ -78,7 +78,7 @@ function selectSection(section: SettingsSection): void {
     <div class="mx-auto w-full max-w-6xl">
       <!-- Standalone Fallback Header (when rendered outside WorkspaceLayout) -->
       <div v-if="!hasTopBarHost" class="mb-4">
-        <h1 class="text-headline-small text-foreground">
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">
           {{ t('settings.title') }}
         </h1>
       </div>
@@ -100,7 +100,7 @@ function selectSection(section: SettingsSection): void {
               class="flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left"
               :class="
                 activeSection === item.id && mobileShowDetail
-                  ? 'bg-secondary-container text-on-secondary-container'
+                  ? 'bg-accent text-accent-foreground'
                   : 'text-foreground hover:bg-accent'
               "
               @click="selectSection(item.id)"

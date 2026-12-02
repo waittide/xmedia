@@ -176,7 +176,7 @@ function providerStatusBadge(prov: ProviderStatusDto): { label: string; cls: str
   if (!prov.enabled) {
     return {
       label: t('tool.settings.scrapers.statusDisabled'),
-      cls: 'bg-surface-container-high text-on-surface-variant',
+      cls: 'bg-muted text-muted-foreground',
     }
   }
   if (!prov.credentials_ready) {
@@ -184,12 +184,12 @@ function providerStatusBadge(prov: ProviderStatusDto): { label: string; cls: str
       label: prov.requires_api_key
         ? t('tool.settings.scrapers.statusNeedKey')
         : t('tool.settings.scrapers.statusNotReady'),
-      cls: 'bg-warning-container text-on-warning-container',
+      cls: 'bg-warning/15 text-warning',
     }
   }
   return {
     label: t('tool.settings.scrapers.statusReady'),
-    cls: 'bg-success-container text-on-success-container',
+    cls: 'bg-success/15 text-success',
   }
 }
 

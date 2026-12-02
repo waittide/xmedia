@@ -170,15 +170,15 @@ onBeforeUnmount(clearAutoScrollPause)
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    var(--md-sys-color-scrim) 10%,
-    var(--md-sys-color-scrim) 90%,
+    #000 10%,
+    #000 90%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    var(--md-sys-color-scrim) 10%,
-    var(--md-sys-color-scrim) 90%,
+    #000 10%,
+    #000 90%,
     transparent 100%
   );
 }

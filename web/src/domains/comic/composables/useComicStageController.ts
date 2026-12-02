@@ -50,7 +50,7 @@ export function resolveComicCanvasBgClass(canvasTheme: ComicCanvasTheme): string
       return 'bg-[#f4ecd8] text-[#2c241b]'
     case 'theme':
     default:
-      return 'bg-surface-dim text-on-surface'
+      return 'bg-background text-foreground'
   }
 }
 

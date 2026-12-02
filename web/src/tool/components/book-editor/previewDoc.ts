@@ -27,11 +27,11 @@ export function buildLivePreviewSrcdoc(params: {
     params.sourceHref,
     params.epubAssetContext,
   )
-  const bg = sanitizeEpubCssForPreview(readRootCssToken('--md-sys-color-surface', 'Canvas'))
-  const fg = sanitizeEpubCssForPreview(readRootCssToken('--md-sys-color-on-surface', 'CanvasText'))
-  const primary = sanitizeEpubCssForPreview(readRootCssToken('--md-sys-color-primary', 'Highlight'))
+  const bg = sanitizeEpubCssForPreview(readRootCssToken('--background', 'Canvas'))
+  const fg = sanitizeEpubCssForPreview(readRootCssToken('--foreground', 'CanvasText'))
+  const primary = sanitizeEpubCssForPreview(readRootCssToken('--primary', 'Highlight'))
   const outline = sanitizeEpubCssForPreview(
-    readRootCssToken('--md-sys-color-outline-variant', 'GrayText'),
+    readRootCssToken('--border', 'GrayText'),
   )
   const epubCss = sanitizeEpubCssForPreview(params.stylesheets.join('\n'))
   const indentRule = params.indentParagraphs ? 'text-indent: 2em;' : 'text-indent: 0;'

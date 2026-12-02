@@ -439,7 +439,7 @@ async function handleSave(): Promise<void> {
                 <LuMaximize2 class="h-3 w-3" />
               </span><span
                 v-if="page.deleted"
-                class="text-xs font-medium absolute inset-0 flex items-center justify-center bg-black/65 text-error-container"
+                class="text-xs font-medium absolute inset-0 flex items-center justify-center bg-black/65 text-destructive-foreground"
               >
                 {{ t('tool.modals.comicPages.pendingDeleteBadge') }}
               </span>

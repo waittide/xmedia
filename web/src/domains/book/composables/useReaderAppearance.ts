@@ -18,8 +18,8 @@ export const READER_PAPER_PRESETS: readonly ReaderPaperPreset[] = [
     id: 'theme',
     bgColor: null,
     textColor: null,
-    previewBg: 'var(--md-sys-color-surface)',
-    previewFg: 'var(--md-sys-color-on-surface)',
+    previewBg: 'var(--background)',
+    previewFg: 'var(--foreground)',
   },
   {
     id: 'parchment',

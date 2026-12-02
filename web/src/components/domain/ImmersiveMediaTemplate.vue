@@ -379,7 +379,7 @@ defineExpose({
       ref="headerRef"
       :aria-hidden="!isHudVisible"
       :inert="!isHudVisible"
-      class="safe-pt safe-px fixed top-0 right-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200 ease-standard"
+      class="safe-pt safe-px fixed top-0 right-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
       :class="[
         hudBarClass,
         isHudVisible
@@ -406,7 +406,7 @@ defineExpose({
 
           <div v-if="title || subtitle || $slots['header-meta']" class="min-w-0">
             <div class="flex items-center gap-2">
-              <span v-if="title" class="text-title-small truncate text-foreground">
+              <span v-if="title" class="text-sm font-semibold truncate text-foreground">
                 {{ title }}
               </span>
               <slot name="header-meta" />
@@ -433,7 +433,7 @@ defineExpose({
       ref="footerRef"
       :aria-hidden="!isHudVisible"
       :inert="!isHudVisible"
-      class="safe-pb safe-px fixed right-0 bottom-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200 ease-standard"
+      class="safe-pb safe-px fixed right-0 bottom-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
       :class="[
         hudBarClass,
         isHudVisible

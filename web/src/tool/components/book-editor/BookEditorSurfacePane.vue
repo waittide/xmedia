@@ -82,7 +82,7 @@ defineExpose({
   font-family: "Noto Serif CJK SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
   font-size: 16px;
   line-height: 1.9;
-  color: var(--md-sys-color-on-surface);
+  color: var(--foreground);
   word-break: break-word;
 }
 
@@ -120,8 +120,8 @@ defineExpose({
 .epub-wysiwyg-surface :deep(blockquote) {
   margin: 1em 0;
   padding: 0.5em 1em;
-  border-left: 3px solid var(--md-sys-color-primary);
-  background: var(--md-sys-color-surface-container-low);
+  border-left: 3px solid var(--primary);
+  background: var(--muted);
   border-radius: 0 0.5rem 0.5rem 0;
 }
 
@@ -130,12 +130,12 @@ defineExpose({
   font-size: 0.88em;
   padding: 0.15em 0.4em;
   border-radius: 0.35rem;
-  background: var(--md-sys-color-surface-container-high);
+  background: var(--muted);
 }
 
 .epub-wysiwyg-surface :deep(hr) {
   border: none;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
+  border-top: 1px solid var(--border);
   margin: 1.5em 0;
 }
 
