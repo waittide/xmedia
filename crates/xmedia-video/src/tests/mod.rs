@@ -186,6 +186,61 @@ async fn video_upload_subtitles_range_show_scan_and_watch_progress_e2e() {
     assert!(vtt_text.starts_with("WEBVTT"));
     assert!(vtt_text.contains("00:00:01.250 --> 00:00:04.000"));
 
+    // Verify direct=true raw stream (for libmpv) and raw unconverted sidecar subtitle endpoint
+    let direct_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/video/videos/{}/stream?direct=true&token={}",
+                    movie.id, session.token
+                ))
+                .header(header::RANGE, "bytes=0-11")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(direct_res.status(), StatusCode::PARTIAL_CONTENT);
+    let direct_cd = direct_res
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(!direct_cd.starts_with("attachment"));
+    let direct_chunk = to_bytes(direct_res.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(&direct_chunk[4..12], b"ftypmp42");
+
+    let raw_sub_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/video/videos/{}/subtitles/ext-s0/raw?token={}",
+                    movie.id, session.token
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(raw_sub_res.status(), StatusCode::OK);
+    assert_eq!(
+        raw_sub_res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("application/x-subrip; charset=utf-8")
+    );
+    let raw_sub_text = String::from_utf8(
+        to_bytes(raw_sub_res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(raw_sub_text.contains("00:00:01,250 --> 00:00:04,000"));
+
     // 3. Verify TV Show mount scan (Season dir + ASS subtitle + NFO) & episode progression
     let show_dir = tmp
         .path()

@@ -185,6 +185,27 @@ impl VideoStreamingService {
         }
     }
 
+    /// Returns raw, unconverted bytes for an external sidecar subtitle file (e.g. `.ass`, `.ssa`,
+    /// `.srt`, `.vtt`) so native players such as `libmpv` preserve full styling, fonts, and tags.
+    pub async fn get_sidecar_subtitle_raw(
+        &self,
+        user_id: UserId,
+        video_id: VideoId,
+        sub_id: &str,
+    ) -> DomainResult<(String, Vec<u8>)> {
+        let (video, library) = self.load_bound_video_and_library(user_id, video_id).await?;
+        let trimmed = sub_id.trim();
+        if trimmed.starts_with("emb-") {
+            return Err(DomainError::Validation(
+                "embedded subtitles are already carried inside the raw video stream".into(),
+            ));
+        }
+        let ext_id = trimmed.strip_prefix("ext-").unwrap_or(trimmed);
+        self.storage
+            .read_sidecar_subtitle_bytes(&library, &video, ext_id)
+            .await
+    }
+
     pub async fn get_poster(
         &self,
         actor: Option<&User>,

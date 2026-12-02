@@ -60,6 +60,7 @@ pub fn router() -> Router<VideoHttpState> {
         .route("/videos/{id}/download", get(download_video))
         .route("/videos/{id}/subtitles", get(list_video_subtitles))
         .route("/videos/{id}/subtitles/{sub_id}", get(get_subtitle_vtt))
+        .route("/videos/{id}/subtitles/{sub_id}/raw", get(get_subtitle_raw))
         .route("/videos/{id}/progress", put(save_watch_progress))
         .route("/videos/{id}/watched", post(set_video_watched))
         .route("/shows", get(list_shows))
@@ -91,6 +92,7 @@ struct StreamQueryParams {
     quality: Option<String>,
     audio_stream: Option<u32>,
     start_secs: Option<u32>,
+    direct: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -315,6 +317,14 @@ async fn stream_video(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let spec = parse_http_range_spec(&headers);
+    if q.direct == Some(true) {
+        let resolved = state
+            .services
+            .streaming
+            .open_raw_download(user.id, VideoId(id), spec)
+            .await?;
+        return Ok(into_video_http_response(resolved, false));
+    }
     let quality = parse_quality_param(q.quality.as_deref());
     let resolved = state
         .services
@@ -377,6 +387,51 @@ async fn get_subtitle_vtt(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/vtt; charset=utf-8"),
     );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'"),
+    );
+    Ok(res)
+}
+
+async fn get_subtitle_raw(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Path((id, sub_id)): Path<(Uuid, String)>,
+) -> ApiResult<Response> {
+    let (fmt, bytes) = state
+        .services
+        .streaming
+        .get_sidecar_subtitle_raw(user.id, VideoId(id), &sub_id)
+        .await?;
+    let clean_ext = fmt
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>();
+    let ext = if clean_ext.is_empty() {
+        "srt".to_string()
+    } else {
+        clean_ext
+    };
+    let mime = match ext.as_str() {
+        "vtt" => "text/vtt; charset=utf-8",
+        "ass" | "ssa" => "text/x-ssa; charset=utf-8",
+        "srt" => "application/x-subrip; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+    let mut res = (StatusCode::OK, Body::from(bytes)).into_response();
+    let headers = res.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    if let Ok(cd) = HeaderValue::from_str(&format!("inline; filename=\"subtitle.{ext}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, cd);
+    }
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
