@@ -1,4 +1,5 @@
 import type { ComputedRef, Ref } from 'vue'
+import { probeMpvCapabilities } from '@/lib/mpvBridge'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildStreamUrl, canPlayFormatNatively } from '../api'
 import { onlineMusicApi } from '../onlineApi'
@@ -113,7 +114,10 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
     const seq = ++loadSeq
     const targetKey = item.key
     deps.lyricsCtrl.prepareForTrackSwitch(targetKey)
+    await probeMpvCapabilities()
+    if (seq !== loadSeq || deps.currentItem.value?.key !== targetKey) return
     const { audio } = deps.audioEngine
+    const nativeMpv = deps.audioEngine.isNativeMpv()
 
     if (item.kind === 'local') {
       deps.onlineResolving.value = false
@@ -127,11 +131,15 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
       const requestedProfile = overrideProfile ?? deps.transcodeProfile.value
       const formatKey = track.format.toLowerCase()
       const profile =
-        !overrideProfile && requestedProfile === 'raw' && deps.fallbackFormats.value.has(formatKey)
+        !nativeMpv &&
+        !overrideProfile &&
+        requestedProfile === 'raw' &&
+        deps.fallbackFormats.value.has(formatKey)
           ? 'mp3320'
           : requestedProfile
       deps.activeEffectiveProfile.value = profile
-      const needsTranscode = profile !== 'raw' || !canPlayFormatNatively(track.format)
+      const needsTranscode =
+        profile !== 'raw' || (!nativeMpv && !canPlayFormatNatively(track.format))
       deps.currentStreamIsTranscoded.value = needsTranscode
       const useServerOffset = needsTranscode && startAtSecs > 0
       deps.streamOffsetSecs.value = useServerOffset ? Math.floor(startAtSecs) : 0
@@ -140,14 +148,41 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
       deps.bufferedRatio.value = 0
 
       deps.audioEngine.clearPendingSeek()
-      audio.src = buildStreamUrl(track.id, profile, deps.streamOffsetSecs.value, track.format)
-      audio.load()
+      const streamUrl = buildStreamUrl(track.id, profile, deps.streamOffsetSecs.value, track.format)
 
       deps.refreshMediaSession(deps.currentTrack.value)
       deps.lyricsCtrl.clearForPendingTrack(targetKey)
       if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
         void deps.lyricsCtrl.fetchLyricsFor(item)
       }
+
+      if (nativeMpv) {
+        try {
+          const ok = await deps.audioEngine.loadMpvSource(
+            streamUrl,
+            useServerOffset ? 0 : startAtSecs,
+            autoPlay,
+          )
+          if (seq !== loadSeq) return
+          if (ok && autoPlay) {
+            void api.scrobble(track.id, false).catch(() => {})
+          }
+        } catch (err) {
+          if (seq !== loadSeq) return
+          const msg =
+            err instanceof Error && err.message ? err.message : deps.tMusic('player.playbackError')
+          deps.playbackError.value = msg
+          deps.isPlaying.value = false
+          useSnackbarStore().show({ message: msg, tone: 'error' })
+        }
+        if (seq === loadSeq) {
+          deps.cloudSync.scheduleQueueSync()
+        }
+        return
+      }
+
+      audio.src = streamUrl
+      audio.load()
 
       if (!useServerOffset && startAtSecs > 0) {
         if (autoPlay) {
@@ -211,16 +246,30 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
       deps.rawAudioDuration.value = 0
       deps.bufferedRatio.value = 0
       deps.audioEngine.clearPendingSeek()
-
-      audio.src =
+      const remoteUrl =
         item.song.stream_url || buildRemoteSubsonicStreamUrl(item.source_id, item.song.id)
-      audio.load()
 
       deps.refreshMediaSession(deps.currentTrack.value)
       deps.lyricsCtrl.clearForPendingTrack(targetKey)
       if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
         void deps.lyricsCtrl.fetchLyricsFor(item)
       }
+
+      if (nativeMpv) {
+        try {
+          await deps.audioEngine.loadMpvSource(remoteUrl, startAtSecs, autoPlay)
+        } catch (err) {
+          if (seq !== loadSeq) return
+          const msg = err instanceof Error ? err.message : String(err)
+          deps.playbackError.value = msg
+          deps.isPlaying.value = false
+          useSnackbarStore().show({ message: msg, tone: 'error' })
+        }
+        return
+      }
+
+      audio.src = remoteUrl
+      audio.load()
 
       if (startAtSecs > 0) {
         if (autoPlay) {
@@ -385,6 +434,19 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
       deps.playbackError.value = msg
       deps.isPlaying.value = false
       useSnackbarStore().show({ message: msg, tone: 'error' })
+      return
+    }
+
+    if (nativeMpv) {
+      deps.refreshMediaSession(deps.currentTrack.value)
+      try {
+        await deps.audioEngine.loadMpvSource(streamUrl, startAtSecs, autoPlay)
+      } catch (err) {
+        if (seq !== loadSeq) return
+        const msg = err instanceof Error ? err.message : String(err)
+        deps.playbackError.value = msg
+        deps.isPlaying.value = false
+      }
       return
     }
 

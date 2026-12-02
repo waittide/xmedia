@@ -88,6 +88,7 @@ const props = withDefaults(
     videoElement?: HTMLVideoElement | null
     videoBindings?: VideoElementBindings | null
     subtitleTrack?: VideoSubtitleTrackSpec | null
+    nativeMpvActive?: boolean
   }>(),
   {
     subtitle: '',
@@ -119,6 +120,7 @@ const props = withDefaults(
     videoElement: null,
     videoBindings: null,
     subtitleTrack: null,
+    nativeMpvActive: false,
   },
 )
 
@@ -376,13 +378,17 @@ defineExpose({
 })
 </script>
 
-<template><div ref="shellRootRef" class="md-scheme-dark h-dvh w-screen overflow-hidden bg-black">
+<template><div
+    ref="shellRootRef"
+    class="md-scheme-dark h-dvh w-screen overflow-hidden"
+    :class="nativeMpvActive ? 'bg-transparent' : 'bg-black'"
+  >
     <ImmersiveMediaTemplate
       ref="immersiveRef"
       :title="title"
       :subtitle="subtitle"
       dark-scheme
-      stage-bg-class="bg-black text-foreground"
+      :stage-bg-class="nativeMpvActive ? 'bg-transparent text-foreground' : 'bg-black text-foreground'"
       :auto-hide="true"
       :auto-hide-delay-ms="2800"
       :lock-hud="hudLocked"
@@ -399,14 +405,15 @@ defineExpose({
     >
       <template #default="{ hudVisible }">
         <div
-          class="relative flex h-full w-full items-center justify-center bg-black"
+          class="relative flex h-full w-full items-center justify-center"
+          :class="nativeMpvActive ? 'bg-transparent' : 'bg-black'"
           @pointerdown="handleStagePointerDown"
           @click="handleStageClick"
           @dblclick="handleStageDblClick"
         >
           <slot>
             <video
-              v-if="videoBindings"
+              v-if="videoBindings && !nativeMpvActive"
               :ref="bindInternalVideo"
               class="h-full w-full bg-black object-contain"
               crossorigin="use-credentials"
@@ -484,7 +491,7 @@ defineExpose({
                 </div>
               </div>
             </div><div class="flex items-center gap-1">
-              <Button variant="ghost" v-if="hasEpisodes" :aria-label="t('player.episodes')" @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"><component :is="LuListVideo" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('player.episodesBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('player.pip')" v-if="pipSupported" :aria-label="t('player.pip')" @click="togglePip"><component :is="LuPictureInPicture2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" :aria-label="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" @click="toggleFullscreen"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
+              <Button variant="ghost" v-if="hasEpisodes" :aria-label="t('player.episodes')" @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"><component :is="LuListVideo" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('player.episodesBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('player.pip')" v-if="pipSupported && !nativeMpvActive" :aria-label="t('player.pip')" @click="togglePip"><component :is="LuPictureInPicture2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" :aria-label="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" @click="toggleFullscreen"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
             </div>
           </div>
         </div>

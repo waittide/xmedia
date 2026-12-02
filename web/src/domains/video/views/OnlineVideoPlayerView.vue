@@ -7,6 +7,7 @@ import {
   type SelectOption,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
+import type { MpvSubtitleInput } from '@/lib/mpvBridge'
 import {
   libraryRoute,
   useOnlineItemState,
@@ -86,6 +87,9 @@ let playAbortController: AbortController | null = null
 
 const {
   videoEl,
+  mpvActive,
+  mpvTracks,
+  mpvSid,
   isPlaying,
   isBuffering,
   loadError,
@@ -95,6 +99,9 @@ const {
   currentTimeSecs,
   rawDurationSecs: durationSecs,
   videoBindings,
+  pausePlayback,
+  seekPlayback,
+  selectMpvSubtitleTrack,
   syncAudioGainToElement,
   stopAndClearVideoElement,
   toggleElementPlay,
@@ -226,13 +233,33 @@ const safeSubtitles = computed<ResolvedOnlineVideoSubtitle[]>(() =>
     .filter((s) => Boolean(s.resolvedUrl)),
 )
 
-const subtitleOptions = computed<SelectOption[]>(() => [
-  { value: 'off', label: t('player.subtitleOff') },
-  ...safeSubtitles.value.map((sub, idx) => ({
-    value: String(idx),
-    label: sub.label || sub.lang || `Sub #${idx + 1}`,
-  })),
-])
+const mpvSubTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'sub'))
+
+const subtitleOptions = computed<SelectOption[]>(() => {
+  if (mpvActive.value && mpvSubTracks.value.length > 0) {
+    return [
+      { value: 'off', label: t('player.subtitleOff') },
+      ...mpvSubTracks.value.map((tr, idx) => ({
+        value: `mpv-s-${tr.id}`,
+        label: tr.title || tr.lang?.toUpperCase() || `Sub #${idx + 1}`,
+      })),
+    ]
+  }
+  return [
+    { value: 'off', label: t('player.subtitleOff') },
+    ...safeSubtitles.value.map((sub, idx) => ({
+      value: String(idx),
+      label: sub.label || sub.lang || `Sub #${idx + 1}`,
+    })),
+  ]
+})
+
+const effectiveSubtitleValue = computed(() => {
+  if (mpvActive.value && mpvSubTracks.value.length > 0) {
+    return mpvSid.value != null ? `mpv-s-${mpvSid.value}` : 'off'
+  }
+  return selectedSubtitleIdx.value
+})
 
 const activeSubtitleTrack = computed<VideoSubtitleTrackSpec | null>(() => {
   if (selectedSubtitleIdx.value === 'off') return null
@@ -451,7 +478,7 @@ function syncMediaSession(): void {
     posterUrl:
       resolveOnlineVideoPosterUrl(proxyCoverUrl.value, coverUrl.value, sourceId.value) || null,
     onPlay: resumeFromMediaSession,
-    onPause: () => videoEl.value?.pause(),
+    onPause: pausePlayback,
     onSeekBy: (delta) => seekTo(currentTimeSecs.value + delta),
     onSeekTo: (target) => seekTo(target),
     onPrev: hasPrevEpisode.value ? () => goToPrevEpisode() : null,
@@ -508,12 +535,23 @@ async function loadPlay(options?: { preserveTimeSecs?: number }): Promise<void> 
     if (unmounted || controller.signal.aborted || seq !== playSeq) return
     playResult.value = res
 
+    const onlineSubs: MpvSubtitleInput[] = (res.subtitles ?? [])
+      .map((s, idx) => ({
+        id: `online-${idx}`,
+        url: resolveOnlineVideoSubtitleUrl(s.proxy_url, s.url, sourceId.value),
+        title: s.label || s.lang || `Sub #${idx + 1}`,
+        lang: s.lang ?? null,
+        select: idx === 0 && selectedSubtitleIdx.value !== 'off',
+      }))
+      .filter((s) => Boolean(s.url))
+
     const kind = await attachResolvedOnlineStream({
       streamType: res.stream_type,
       streamUrl: res.stream_url,
       proxyStreamUrl: res.proxy_stream_url,
       sourceId: sourceId.value,
       startSecs: requestedPreserve,
+      subtitles: onlineSubs,
       isStale: () => unmounted || controller.signal.aborted || seq !== playSeq,
       unsupportedHlsMessage: t('player.unsupportedHls'),
       defaultErrorMessage: t('online.streamLoadFailed'),
@@ -589,11 +627,28 @@ function onGroupChange(nextGroupName: string): void {
   selectEpisode(targetIdx, grp.name, { preserveTimeSecs: preserveSecs })
 }
 
+function onSubtitleChange(val: string): void {
+  if (mpvActive.value) {
+    if (val === 'off') {
+      selectedSubtitleIdx.value = 'off'
+      selectMpvSubtitleTrack(null)
+    } else if (val.startsWith('mpv-s-')) {
+      const id = Number.parseInt(val.slice(6), 10)
+      if (Number.isFinite(id)) {
+        selectMpvSubtitleTrack(id)
+        selectedSubtitleIdx.value = val
+      }
+    }
+    return
+  }
+  selectedSubtitleIdx.value = val
+}
+
 function handleHeaderSelectChange(val: string): void {
   if (headerSelectMode.value === 'line') {
     onGroupChange(val)
   } else if (headerSelectMode.value === 'subtitle') {
-    selectedSubtitleIdx.value = val
+    onSubtitleChange(val)
   }
 }
 
@@ -619,11 +674,15 @@ function togglePlay(): void {
 }
 
 function seekTo(targetSecs: number): void {
-  const el = videoEl.value
-  if (!el) return
   const maxDur =
     Number.isFinite(durationSecs.value) && durationSecs.value > 0 ? durationSecs.value : targetSecs
   const clamped = Math.max(0, Math.min(maxDur, targetSecs))
+  if (mpvActive.value) {
+    seekPlayback(clamped)
+    return
+  }
+  const el = videoEl.value
+  if (!el) return
   el.currentTime = clamped
   currentTimeSecs.value = clamped
 }
@@ -733,14 +792,15 @@ watch(
     :header-select-aria-label="headerSelectAriaLabel"
     :line-value="activeGroupName"
     :line-options="groupOptions"
-    :subtitle-value="selectedSubtitleIdx"
-    :subtitle-options="safeSubtitles.length > 0 ? subtitleOptions : []"
+    :subtitle-value="effectiveSubtitleValue"
+    :subtitle-options="subtitleOptions.length > 1 ? subtitleOptions : []"
     :episodes="episodeDrawerItems"
     :episode-group-value="activeGroupName"
     :episode-group-options="groupOptions"
     :video-element="videoEl"
     :video-bindings="videoBindings"
     :subtitle-track="activeSubtitleTrack"
+    :native-mpv-active="mpvActive"
     @back="goBack"
     @retry="loadPlay({ preserveTimeSecs: currentTimeSecs })"
     @toggle-play="togglePlay"
@@ -754,7 +814,7 @@ watch(
     @update:playback-rate="onPlaybackRateChange"
     @header-select-change="handleHeaderSelectChange"
     @update:line="onGroupChange"
-    @update:subtitle="selectedSubtitleIdx = $event"
+    @update:subtitle="onSubtitleChange"
     @select-episode="handleSelectEpisodeById"
   >
     <template v-if="sourceId && (videoId || detailUrl)" #header-actions>

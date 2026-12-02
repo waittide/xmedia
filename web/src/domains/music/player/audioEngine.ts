@@ -1,3 +1,9 @@
+import {
+  isMpvAudioAvailable,
+  mpvBridge,
+  probeMpvCapabilities,
+  type MpvAudioStateEvent,
+} from '@/lib/mpvBridge'
 import { buildCoverUrl } from '../api'
 import type { PlayerTrackDisplay } from './queueHelpers'
 
@@ -9,27 +15,291 @@ export interface MediaSessionActions {
   onSeekTo?: (seconds: number) => void
 }
 
+export interface PlayerAudioTimeRanges {
+  readonly length: number
+  start(index: number): number
+  end(index: number): number
+}
+
+export interface PlayerAudioTarget {
+  src: string
+  currentTime: number
+  readonly duration: number
+  readonly paused: boolean
+  readonly ended: boolean
+  readonly error: { message?: string } | null
+  playbackRate: number
+  readonly readyState: number
+  readonly buffered: PlayerAudioTimeRanges
+  play(): Promise<void>
+  pause(): void
+  load(): void
+  removeAttribute(qualifiedName: string): void
+}
+
 export interface PlayerAudioEngineCallbacks {
-  onTimeUpdate: (audio: HTMLAudioElement) => void
+  onTimeUpdate: (audio: PlayerAudioTarget) => void
   onDurationChange: (duration: number) => void
   onPlay: () => void
   onPause: () => void
   onEnded: () => void
-  onStalled?: (audio: HTMLAudioElement) => void
-  onError: (audio: HTMLAudioElement) => void
+  onStalled?: (audio: PlayerAudioTarget) => void
+  onError: (audio: PlayerAudioTarget) => void
 }
 
 export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
-  const audio = new Audio()
-  audio.preload = 'auto'
-  audio.setAttribute('aria-hidden', 'true')
-  audio.dataset.musicPlayerAudio = '1'
+  const htmlAudio = new Audio()
+  htmlAudio.preload = 'auto'
+  htmlAudio.setAttribute('aria-hidden', 'true')
+  htmlAudio.dataset.musicPlayerAudio = '1'
   // Keep visually offscreen without `display: none` so mobile WebViews do not
   // aggressively suspend the media element when backgrounded.
-  audio.style.cssText =
+  htmlAudio.style.cssText =
     'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;'
-  if (typeof document !== 'undefined' && document.body && !audio.parentElement) {
-    document.body.appendChild(audio)
+  if (typeof document !== 'undefined' && document.body && !htmlAudio.parentElement) {
+    document.body.appendChild(htmlAudio)
+  }
+
+  let mpvActive = false
+  let mpvSeq = 0
+  let mpvSrc = ''
+  let mpvCurrentTime = 0
+  let mpvDuration = 0
+  let mpvCacheEnd = 0
+  let mpvPaused = true
+  let mpvEnded = false
+  let mpvBuffering = false
+  let mpvError: { message?: string } | null = null
+  let mpvVolume = 1
+  let mpvMuted = false
+  let mpvSpeed = 1
+  let mpvUnlisten: (() => void) | null = null
+  let mpvListenerReady: Promise<void> | null = null
+  let mpvEndedHandledSeq = 0
+  let disposed = false
+
+  const mpvBuffered: PlayerAudioTimeRanges = {
+    get length() {
+      return mpvCacheEnd > 0 ? 1 : 0
+    },
+    start(_index: number) {
+      return 0
+    },
+    end(_index: number) {
+      return mpvCacheEnd
+    },
+  }
+
+  const audio: PlayerAudioTarget = {
+    get src() {
+      return mpvActive ? mpvSrc : htmlAudio.src
+    },
+    set src(val: string) {
+      if (mpvActive) {
+        mpvSrc = val
+        mpvError = null
+        mpvEnded = false
+      } else {
+        htmlAudio.src = val
+      }
+    },
+    get currentTime() {
+      return mpvActive ? mpvCurrentTime : htmlAudio.currentTime
+    },
+    set currentTime(val: number) {
+      const clamped = Math.max(0, Number.isFinite(val) ? val : 0)
+      if (mpvActive) {
+        mpvCurrentTime = clamped
+        void mpvBridge.seekAudio(clamped).catch(() => {})
+      } else {
+        htmlAudio.currentTime = clamped
+      }
+    },
+    get duration() {
+      return mpvActive ? mpvDuration : htmlAudio.duration
+    },
+    get paused() {
+      return mpvActive ? mpvPaused : htmlAudio.paused
+    },
+    get ended() {
+      return mpvActive ? mpvEnded : htmlAudio.ended
+    },
+    get error() {
+      return mpvActive ? mpvError : htmlAudio.error
+    },
+    get playbackRate() {
+      return mpvActive ? mpvSpeed : htmlAudio.playbackRate
+    },
+    set playbackRate(val: number) {
+      const clamped = Math.max(0.25, Math.min(4, Number.isFinite(val) ? val : 1))
+      mpvSpeed = clamped
+      if (mpvActive) {
+        void mpvBridge.setAudioSpeed(clamped).catch(() => {})
+      } else {
+        htmlAudio.playbackRate = clamped
+      }
+    },
+    get readyState() {
+      if (!mpvActive) return htmlAudio.readyState
+      if (!mpvSrc) return 0
+      return mpvBuffering ? 2 : 4
+    },
+    get buffered() {
+      return mpvActive ? mpvBuffered : htmlAudio.buffered
+    },
+    async play() {
+      if (!mpvActive) {
+        await htmlAudio.play()
+        return
+      }
+      if (!mpvSrc) return
+      mpvEnded = false
+      mpvError = null
+      await mpvBridge.setAudioPaused(false)
+    },
+    pause() {
+      if (!mpvActive) {
+        htmlAudio.pause()
+        return
+      }
+      void mpvBridge.setAudioPaused(true).catch(() => {})
+    },
+    load() {
+      if (!mpvActive) {
+        htmlAudio.load()
+      }
+    },
+    removeAttribute(qualifiedName: string) {
+      if (qualifiedName === 'src' && mpvActive) {
+        mpvSrc = ''
+        mpvSeq = 0
+        mpvCurrentTime = 0
+        mpvDuration = 0
+        mpvCacheEnd = 0
+        mpvPaused = true
+        mpvEnded = false
+        mpvBuffering = false
+        mpvError = null
+        void mpvBridge.stopAudio().catch(() => {})
+        return
+      }
+      htmlAudio.removeAttribute(qualifiedName)
+    },
+  }
+
+  function handleMpvAudioEvent(ev: MpvAudioStateEvent): void {
+    if (disposed || !mpvActive || ev.seq !== mpvSeq) return
+
+    if (Number.isFinite(ev.duration) && ev.duration > 0 && ev.duration !== mpvDuration) {
+      mpvDuration = ev.duration
+      callbacks.onDurationChange(mpvDuration)
+    }
+    if (Number.isFinite(ev.cacheEnd) && ev.cacheEnd >= 0) {
+      mpvCacheEnd = ev.cacheEnd
+    }
+    if (Number.isFinite(ev.timePos) && ev.timePos >= 0) {
+      mpvCurrentTime = ev.timePos
+    }
+    mpvBuffering = ev.buffering
+
+    if (ev.event === 'error' && ev.error) {
+      mpvPaused = true
+      mpvError = { message: ev.error }
+      setMediaSessionPlaybackState('paused')
+      callbacks.onError(audio)
+      return
+    }
+
+    if (ev.event === 'ended' || (ev.ended && mpvEndedHandledSeq !== ev.seq)) {
+      if (mpvEndedHandledSeq === ev.seq) return
+      mpvEndedHandledSeq = ev.seq
+      mpvEnded = true
+      mpvPaused = true
+      callbacks.onEnded()
+      return
+    }
+
+    if (ev.event === 'buffering' && ev.buffering && !mpvPaused) {
+      callbacks.onStalled?.(audio)
+    }
+
+    if (ev.event === 'time') {
+      callbacks.onTimeUpdate(audio)
+      return
+    }
+
+    const wasPaused = mpvPaused
+    mpvPaused = ev.paused
+    if (!ev.paused && wasPaused) {
+      setMediaSessionPlaybackState('playing')
+      callbacks.onPlay()
+    } else if (ev.paused && !wasPaused && !ev.ended) {
+      setMediaSessionPlaybackState('paused')
+      callbacks.onPause()
+    }
+  }
+
+  async function ensureMpvAudioListener(): Promise<void> {
+    if (mpvUnlisten || disposed) return
+    if (mpvListenerReady) return mpvListenerReady
+    mpvListenerReady = mpvBridge
+      .listenAudioState(handleMpvAudioEvent)
+      .then((unlisten) => {
+        if (disposed) {
+          unlisten()
+        } else {
+          mpvUnlisten = unlisten
+        }
+      })
+      .finally(() => {
+        mpvListenerReady = null
+      })
+    return mpvListenerReady
+  }
+
+  function isNativeMpv(): boolean {
+    return isMpvAudioAvailable()
+  }
+
+  async function loadMpvSource(url: string, startAtSecs = 0, autoPlay = true): Promise<boolean> {
+    const caps = await probeMpvCapabilities()
+    if (!caps.audioAvailable || disposed) return false
+
+    clearPendingSeek()
+    htmlAudio.pause()
+    htmlAudio.removeAttribute('src')
+    mpvActive = true
+    await ensureMpvAudioListener()
+    if (disposed) return false
+
+    mpvSrc = url
+    mpvCurrentTime = Math.max(0, startAtSecs)
+    mpvDuration = 0
+    mpvCacheEnd = 0
+    mpvPaused = !autoPlay
+    mpvEnded = false
+    mpvBuffering = true
+    mpvError = null
+    mpvEndedHandledSeq = 0
+
+    const seq = await mpvBridge.loadAudio({
+      url,
+      startSecs: Math.max(0, startAtSecs),
+      autoPlay,
+      speed: mpvSpeed,
+      volume: mpvVolume,
+      muted: mpvMuted,
+    })
+    if (disposed) {
+      void mpvBridge.stopAudio().catch(() => {})
+      return false
+    }
+    mpvSeq = seq
+    if (autoPlay) {
+      setMediaSessionPlaybackState('playing')
+      callbacks.onPlay()
+    }
+    return true
   }
 
   let pendingSeekHandler: (() => void) | null = null
@@ -37,7 +307,7 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
 
   function clearPendingSeek(): void {
     if (pendingSeekHandler) {
-      audio.removeEventListener('loadedmetadata', pendingSeekHandler)
+      htmlAudio.removeEventListener('loadedmetadata', pendingSeekHandler)
       pendingSeekHandler = null
     }
     if (pendingSeekCancel) {
@@ -48,15 +318,15 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
 
   function scheduleMetadataSeek(startAtSecs: number, shouldApply: () => boolean): void {
     clearPendingSeek()
-    if (startAtSecs <= 0) return
+    if (mpvActive || startAtSecs <= 0) return
     const handler = (): void => {
       clearPendingSeek()
       if (shouldApply()) {
-        audio.currentTime = startAtSecs
+        htmlAudio.currentTime = startAtSecs
       }
     }
     pendingSeekHandler = handler
-    audio.addEventListener('loadedmetadata', handler, { once: true })
+    htmlAudio.addEventListener('loadedmetadata', handler, { once: true })
   }
 
   function waitForMetadataAndSeek(
@@ -65,10 +335,10 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
     timeoutMs = 3000,
   ): Promise<void> {
     clearPendingSeek()
-    if (startAtSecs <= 0) return Promise.resolve()
-    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+    if (mpvActive || startAtSecs <= 0) return Promise.resolve()
+    if (htmlAudio.readyState >= HTMLMediaElement.HAVE_METADATA) {
       if (shouldApply()) {
-        audio.currentTime = startAtSecs
+        htmlAudio.currentTime = startAtSecs
       }
       return Promise.resolve()
     }
@@ -78,13 +348,13 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        audio.removeEventListener('loadedmetadata', onMeta)
-        audio.removeEventListener('error', onErr)
+        htmlAudio.removeEventListener('loadedmetadata', onMeta)
+        htmlAudio.removeEventListener('error', onErr)
         pendingSeekHandler = null
         pendingSeekCancel = null
         if (applySeek && shouldApply()) {
           try {
-            audio.currentTime = startAtSecs
+            htmlAudio.currentTime = startAtSecs
           } catch {
             // Ignore seek failure before seekable ranges are ready
           }
@@ -104,38 +374,45 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
       }, timeoutMs)
       pendingSeekHandler = onMeta
       pendingSeekCancel = () => finish(false)
-      audio.addEventListener('loadedmetadata', onMeta, { once: true })
-      audio.addEventListener('error', onErr, { once: true })
+      htmlAudio.addEventListener('loadedmetadata', onMeta, { once: true })
+      htmlAudio.addEventListener('error', onErr, { once: true })
     })
   }
 
   function attachAudioElement(host: HTMLElement | null): void {
     if (typeof document !== 'undefined' && document.body) {
-      if (audio.parentElement !== document.body) {
-        document.body.appendChild(audio)
+      if (htmlAudio.parentElement !== document.body) {
+        document.body.appendChild(htmlAudio)
       }
       return
     }
     if (!host) return
-    if (audio.parentElement !== host) {
-      host.appendChild(audio)
+    if (htmlAudio.parentElement !== host) {
+      host.appendChild(htmlAudio)
     }
   }
 
   function detachAudioElement(host?: HTMLElement | null): void {
     // Keep `<audio>` mounted on `document.body` across view/PlayerBar unmounts
     // so playback is never interrupted during route transitions.
-    if (typeof document !== 'undefined' && audio.parentElement === document.body) {
+    if (typeof document !== 'undefined' && htmlAudio.parentElement === document.body) {
       return
     }
-    if (!audio.parentElement) return
-    if (host && audio.parentElement !== host) return
-    audio.parentElement.removeChild(audio)
+    if (!htmlAudio.parentElement) return
+    if (host && htmlAudio.parentElement !== host) return
+    htmlAudio.parentElement.removeChild(htmlAudio)
   }
 
   function syncGain(volume: number, muted: boolean): void {
-    audio.volume = Math.max(0, Math.min(1, volume))
-    audio.muted = muted
+    const clamped = Math.max(0, Math.min(1, volume))
+    mpvVolume = clamped
+    mpvMuted = muted
+    htmlAudio.volume = clamped
+    htmlAudio.muted = muted
+    if (mpvActive) {
+      void mpvBridge.setAudioVolume(clamped).catch(() => {})
+      void mpvBridge.setAudioMute(muted).catch(() => {})
+    }
   }
 
   function setMediaSessionPlaybackState(state: MediaSessionPlaybackState): void {
@@ -173,11 +450,23 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
 
   function resetSource(reload = false): void {
     clearPendingSeek()
-    audio.pause()
-    audio.removeAttribute('src')
+    if (mpvActive) {
+      mpvSrc = ''
+      mpvSeq = 0
+      mpvCurrentTime = 0
+      mpvDuration = 0
+      mpvCacheEnd = 0
+      mpvPaused = true
+      mpvEnded = false
+      mpvBuffering = false
+      mpvError = null
+      void mpvBridge.stopAudio().catch(() => {})
+    }
+    htmlAudio.pause()
+    htmlAudio.removeAttribute('src')
     setMediaSessionPlaybackState('none')
-    if (reload) {
-      audio.load()
+    if (reload && !mpvActive) {
+      htmlAudio.load()
     }
   }
 
@@ -234,63 +523,79 @@ export function createPlayerAudioEngine(callbacks: PlayerAudioEngineCallbacks) {
   }
 
   const handleAudioTimeUpdate = (): void => {
+    if (mpvActive) return
     callbacks.onTimeUpdate(audio)
   }
 
   const handleAudioDurationChange = (): void => {
-    callbacks.onDurationChange(audio.duration || 0)
+    if (mpvActive) return
+    callbacks.onDurationChange(htmlAudio.duration || 0)
   }
 
   const handleAudioPlay = (): void => {
+    if (mpvActive) return
     setMediaSessionPlaybackState('playing')
     callbacks.onPlay()
   }
 
   const handleAudioPause = (): void => {
+    if (mpvActive) return
     setMediaSessionPlaybackState('paused')
     callbacks.onPause()
   }
 
   const handleAudioEnded = (): void => {
+    if (mpvActive) return
     callbacks.onEnded()
   }
 
   const handleAudioStalled = (): void => {
+    if (mpvActive) return
     callbacks.onStalled?.(audio)
   }
 
   const handleAudioError = (): void => {
+    if (mpvActive) return
     setMediaSessionPlaybackState('paused')
     callbacks.onError(audio)
   }
 
-  audio.addEventListener('timeupdate', handleAudioTimeUpdate)
-  audio.addEventListener('durationchange', handleAudioDurationChange)
-  audio.addEventListener('play', handleAudioPlay)
-  audio.addEventListener('pause', handleAudioPause)
-  audio.addEventListener('ended', handleAudioEnded)
-  audio.addEventListener('stalled', handleAudioStalled)
-  audio.addEventListener('error', handleAudioError)
+  htmlAudio.addEventListener('timeupdate', handleAudioTimeUpdate)
+  htmlAudio.addEventListener('durationchange', handleAudioDurationChange)
+  htmlAudio.addEventListener('play', handleAudioPlay)
+  htmlAudio.addEventListener('pause', handleAudioPause)
+  htmlAudio.addEventListener('ended', handleAudioEnded)
+  htmlAudio.addEventListener('stalled', handleAudioStalled)
+  htmlAudio.addEventListener('error', handleAudioError)
 
   function dispose(): void {
+    disposed = true
     clearPendingSeek()
-    audio.removeEventListener('timeupdate', handleAudioTimeUpdate)
-    audio.removeEventListener('durationchange', handleAudioDurationChange)
-    audio.removeEventListener('play', handleAudioPlay)
-    audio.removeEventListener('pause', handleAudioPause)
-    audio.removeEventListener('ended', handleAudioEnded)
-    audio.removeEventListener('stalled', handleAudioStalled)
-    audio.removeEventListener('error', handleAudioError)
-    audio.pause()
-    audio.removeAttribute('src')
+    mpvUnlisten?.()
+    mpvUnlisten = null
+    if (mpvActive) {
+      mpvActive = false
+      void mpvBridge.stopAudio().catch(() => {})
+    }
+    htmlAudio.removeEventListener('timeupdate', handleAudioTimeUpdate)
+    htmlAudio.removeEventListener('durationchange', handleAudioDurationChange)
+    htmlAudio.removeEventListener('play', handleAudioPlay)
+    htmlAudio.removeEventListener('pause', handleAudioPause)
+    htmlAudio.removeEventListener('ended', handleAudioEnded)
+    htmlAudio.removeEventListener('stalled', handleAudioStalled)
+    htmlAudio.removeEventListener('error', handleAudioError)
+    htmlAudio.pause()
+    htmlAudio.removeAttribute('src')
     setMediaSessionPlaybackState('none')
-    if (audio.parentElement) {
-      audio.parentElement.removeChild(audio)
+    if (htmlAudio.parentElement) {
+      htmlAudio.parentElement.removeChild(htmlAudio)
     }
   }
 
   return {
     audio,
+    isNativeMpv,
+    loadMpvSource,
     attachAudioElement,
     detachAudioElement,
     syncGain,

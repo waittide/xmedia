@@ -78,6 +78,10 @@ export function buildVideoDownloadUrl(videoId: string): string {
   return withAuthToken(`/api/v1/video/videos/${encodeURIComponent(videoId)}/download`)
 }
 
+export function buildVideoDirectStreamUrl(videoId: string): string {
+  return withAuthToken(`/api/v1/video/videos/${encodeURIComponent(videoId)}/stream?direct=true`)
+}
+
 export function buildSubtitleVttUrl(
   videoId: string,
   subId: string,
@@ -86,6 +90,12 @@ export function buildSubtitleVttUrl(
   const base = `/api/v1/video/videos/${encodeURIComponent(videoId)}/subtitles/${encodeURIComponent(subId)}`
   const query = offsetSecs > 0 ? `?offset_secs=${Math.floor(offsetSecs)}` : ''
   return withAuthToken(`${base}${query}`)
+}
+
+export function buildSubtitleRawUrl(videoId: string, subId: string): string {
+  return withAuthToken(
+    `/api/v1/video/videos/${encodeURIComponent(videoId)}/subtitles/${encodeURIComponent(subId)}/raw`,
+  )
 }
 
 export const api = {

@@ -216,6 +216,13 @@
     overscroll-behavior-y: none;
   }
 
+  html.mpv-video-surface-active,
+  html.mpv-video-surface-active body,
+  html.mpv-video-surface-active #app {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
   button,
   a,
   [role="button"],

@@ -15,7 +15,7 @@ import {
   remoteSongToItemMeta,
   remoteSongToTrackedRef,
 } from './onlineTrackRef'
-import { createPlayerAudioEngine } from './player/audioEngine'
+import { createPlayerAudioEngine, type PlayerAudioTarget } from './player/audioEngine'
 import { createPlayerCloudSync } from './player/cloudSync'
 import { createLyricsSyncController } from './player/lyricsSync'
 import {
@@ -267,13 +267,13 @@ export const usePlayerStore = defineStore('player', () => {
     })
   }
 
-  function syncPositionToMediaSession(el: HTMLAudioElement): void {
+  function syncPositionToMediaSession(el: PlayerAudioTarget): void {
     const pos = streamOffsetSecs.value + (el.currentTime || 0)
     lastKnownTimeSecs = pos
     audioEngine.setMediaSessionPositionState(pos, durationSecs.value, el.playbackRate || 1)
   }
 
-  function attemptStreamRecovery(el: HTMLAudioElement): boolean {
+  function attemptStreamRecovery(el: PlayerAudioTarget): boolean {
     const item = currentItem.value
     if (!item || onlineResolving.value) return false
     const now = Date.now()

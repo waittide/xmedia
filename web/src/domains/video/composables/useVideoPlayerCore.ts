@@ -1,7 +1,16 @@
-import { ref, watch, type Ref } from 'vue'
+import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type Hls from 'hls.js'
 import type { SelectOption } from '@/components/ui'
 import { claimMediaFocus, registerMediaFocus, releaseMediaFocus } from '@/composables/useMediaFocus'
+import {
+  mpvBridge,
+  probeMpvCapabilities,
+  setMpvVideoSurfaceCssActive,
+  type MpvLoadVideoRequest,
+  type MpvSubtitleInput,
+  type MpvTrack,
+  type MpvVideoStateEvent,
+} from '@/lib/mpvBridge'
 import { usePreferencesStore } from '@/stores/preferences'
 import { resolveOnlineVideoStreamUrl } from '../onlineApi'
 
@@ -420,16 +429,200 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
   const currentTimeSecs = ref(0)
   const rawDurationSecs = ref(0)
 
+  const mpvActive = ref(false)
+  const mpvTracks = ref<MpvTrack[]>([])
+  const mpvAid = ref<number | null>(null)
+  const mpvSid = ref<number | null>(null)
+  let mpvSurfaceCssHeld = false
+  let activeMpvSeq = 0
+  let mpvUnlisten: (() => void) | null = null
+  let mpvListenerReady: Promise<void> | null = null
+  let mpvDisposed = false
+  let mpvEndedHandledSeq = 0
+
   const mediaController = createVideoMediaController(videoEl)
 
-  registerMediaFocus('video', () => {
+  function setMpvOverlayActive(active: boolean): void {
+    mpvActive.value = active
+    if (active && !mpvSurfaceCssHeld) {
+      mpvSurfaceCssHeld = true
+      setMpvVideoSurfaceCssActive(true)
+    } else if (!active && mpvSurfaceCssHeld) {
+      mpvSurfaceCssHeld = false
+      setMpvVideoSurfaceCssActive(false)
+    }
+  }
+
+  function handleMpvStateEvent(ev: MpvVideoStateEvent): void {
+    if (mpvDisposed || !mpvActive.value || ev.seq !== activeMpvSeq) return
+
+    if (Number.isFinite(ev.duration) && ev.duration > 0) {
+      rawDurationSecs.value = ev.duration
+    }
+    if (Number.isFinite(ev.timePos) && ev.timePos >= 0) {
+      currentTimeSecs.value = ev.timePos
+    }
+    mpvTracks.value = ev.tracks
+    mpvAid.value = ev.aid
+    mpvSid.value = ev.sid
+    isBuffering.value = ev.buffering
+
+    if (ev.event === 'error' && ev.error) {
+      if (options.canReportError && !options.canReportError()) return
+      isPlaying.value = false
+      isBuffering.value = false
+      releaseMediaFocus('video')
+      setVideoMediaSessionState('paused')
+      loadError.value = options.getErrorMessage()
+      return
+    }
+
+    if (ev.event === 'eof' || (ev.eof && mpvEndedHandledSeq !== ev.seq)) {
+      if (mpvEndedHandledSeq === ev.seq) return
+      mpvEndedHandledSeq = ev.seq
+      isPlaying.value = false
+      isBuffering.value = false
+      releaseMediaFocus('video')
+      setVideoMediaSessionState('paused')
+      options.onEnded?.()
+      return
+    }
+
+    const wasPlaying = isPlaying.value
+    const nowPlaying = !ev.paused && !ev.eof
+    isPlaying.value = nowPlaying
+    if (nowPlaying && !wasPlaying) {
+      claimVideoAudioFocus()
+      setVideoMediaSessionState('playing')
+    } else if (!nowPlaying && wasPlaying) {
+      releaseMediaFocus('video')
+      setVideoMediaSessionState('paused')
+      options.onAfterPause?.()
+    }
+  }
+
+  async function ensureMpvVideoListener(): Promise<void> {
+    if (mpvUnlisten || mpvDisposed) return
+    if (mpvListenerReady) return mpvListenerReady
+    mpvListenerReady = mpvBridge
+      .listenVideoState(handleMpvStateEvent)
+      .then((unlisten) => {
+        if (mpvDisposed) {
+          unlisten()
+        } else {
+          mpvUnlisten = unlisten
+        }
+      })
+      .finally(() => {
+        mpvListenerReady = null
+      })
+    return mpvListenerReady
+  }
+
+  async function loadMpvVideo(
+    req: Omit<MpvLoadVideoRequest, 'volume' | 'muted' | 'speed'> & {
+      isStale?: () => boolean
+      errorMessage?: string
+    },
+  ): Promise<boolean> {
+    const caps = await probeMpvCapabilities()
+    if (!caps.videoAvailable || mpvDisposed || req.isStale?.()) return false
+    mediaController.stopAndClear()
+    await ensureMpvVideoListener()
+    if (mpvDisposed || req.isStale?.()) return false
+
+    claimVideoAudioFocus()
+    loadError.value = null
+    streamOffsetSecs.value = 0
+    currentTimeSecs.value = req.startSecs ?? 0
+    rawDurationSecs.value = 0
+    isBuffering.value = true
+    mpvTracks.value = []
+    mpvAid.value = null
+    mpvSid.value = null
+    mpvEndedHandledSeq = 0
+    setMpvOverlayActive(true)
+
+    try {
+      const seq = await mpvBridge.loadVideo({
+        url: req.url,
+        headers: req.headers,
+        startSecs: req.startSecs ?? 0,
+        autoPlay: req.autoPlay ?? true,
+        speed: playbackRate.value,
+        volume: volume.value,
+        muted: muted.value,
+        subtitles: req.subtitles,
+        initialAudioFfIndex: req.initialAudioFfIndex ?? null,
+        initialSubtitleFfIndex: req.initialSubtitleFfIndex ?? null,
+        disableSubtitles: req.disableSubtitles ?? false,
+      })
+      if (mpvDisposed || req.isStale?.()) {
+        void mpvBridge.stopVideo().catch(() => {})
+        return false
+      }
+      activeMpvSeq = seq
+      isPlaying.value = req.autoPlay ?? true
+      if (req.autoPlay ?? true) {
+        setVideoMediaSessionState('playing')
+      }
+      return true
+    } catch {
+      isPlaying.value = false
+      isBuffering.value = false
+      loadError.value = req.errorMessage || options.getErrorMessage()
+      return false
+    }
+  }
+
+  function pausePlayback(): void {
+    if (mpvActive.value) {
+      void mpvBridge.setVideoPaused(true).catch(() => {})
+      return
+    }
     const el = videoEl.value
     if (el && !el.paused) {
       el.pause()
     }
+  }
+
+  function seekPlayback(targetSecs: number): void {
+    const clamped = Math.max(0, targetSecs)
+    currentTimeSecs.value = clamped
+    if (mpvActive.value) {
+      void mpvBridge.seekVideo(clamped).catch(() => {})
+      return
+    }
+    const el = videoEl.value
+    if (el) {
+      streamOffsetSecs.value = 0
+      el.currentTime = clamped
+    }
+  }
+
+  function selectMpvAudioTrack(trackId: number | null): void {
+    if (!mpvActive.value) return
+    mpvAid.value = trackId
+    void mpvBridge.setVideoAudioTrack(trackId).catch(() => {})
+  }
+
+  function selectMpvSubtitleTrack(trackId: number | null): void {
+    if (!mpvActive.value) return
+    mpvSid.value = trackId
+    void mpvBridge.setVideoSubtitleTrack(trackId).catch(() => {})
+  }
+
+  registerMediaFocus('video', () => {
+    pausePlayback()
   })
 
   function syncAudioGainToElement(): void {
+    if (mpvActive.value) {
+      void mpvBridge.setVideoVolume(volume.value).catch(() => {})
+      void mpvBridge.setVideoMute(muted.value).catch(() => {})
+      void mpvBridge.setVideoSpeed(playbackRate.value).catch(() => {})
+      return
+    }
     const el = videoEl.value
     if (!el) return
     el.volume = volume.value
@@ -450,18 +643,39 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
       const resolved = next || 1.0
       if (resolved === playbackRate.value) return
       playbackRate.value = resolved
-      if (videoEl.value) videoEl.value.playbackRate = resolved
+      if (mpvActive.value) {
+        void mpvBridge.setVideoSpeed(resolved).catch(() => {})
+      } else if (videoEl.value) {
+        videoEl.value.playbackRate = resolved
+      }
     },
   )
 
   function stopAndClearVideoElement(): void {
     releaseMediaFocus('video')
+    if (mpvActive.value || mpvSurfaceCssHeld) {
+      activeMpvSeq = 0
+      mpvTracks.value = []
+      mpvAid.value = null
+      mpvSid.value = null
+      setMpvOverlayActive(false)
+      void mpvBridge.stopVideo().catch(() => {})
+    }
     mediaController.stopAndClear()
   }
 
   function toggleElementPlay(canPlay: boolean): void {
+    if (loadError.value || !canPlay) return
+    if (mpvActive.value) {
+      const nextPaused = isPlaying.value
+      if (!nextPaused) {
+        claimVideoAudioFocus()
+      }
+      void mpvBridge.setVideoPaused(nextPaused).catch(() => {})
+      return
+    }
     const el = videoEl.value
-    if (!el || loadError.value || !canPlay) return
+    if (!el) return
     if (el.paused) {
       claimVideoAudioFocus()
       void el.play().catch(() => {
@@ -473,6 +687,11 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
   }
 
   function resumeFromMediaSession(): void {
+    if (mpvActive.value) {
+      claimVideoAudioFocus()
+      void mpvBridge.setVideoPaused(false).catch(() => {})
+      return
+    }
     const el = videoEl.value
     if (el && el.paused) {
       claimVideoAudioFocus()
@@ -484,7 +703,11 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
 
   function onPlaybackRateChange(rate: number): void {
     playbackRate.value = rate
-    if (videoEl.value) videoEl.value.playbackRate = rate
+    if (mpvActive.value) {
+      void mpvBridge.setVideoSpeed(rate).catch(() => {})
+    } else if (videoEl.value) {
+      videoEl.value.playbackRate = rate
+    }
     preferencesStore.updateVideoPreferences({ playback_rate: rate })
   }
 
@@ -492,7 +715,10 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     const clamped = Math.max(0, Math.min(1, Math.round(val * 100) / 100))
     volume.value = clamped
     muted.value = clamped === 0
-    if (videoEl.value) {
+    if (mpvActive.value) {
+      void mpvBridge.setVideoVolume(clamped).catch(() => {})
+      void mpvBridge.setVideoMute(muted.value).catch(() => {})
+    } else if (videoEl.value) {
       videoEl.value.volume = clamped
       videoEl.value.muted = muted.value
     }
@@ -511,7 +737,10 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     } else {
       muted.value = !muted.value
     }
-    if (videoEl.value) {
+    if (mpvActive.value) {
+      void mpvBridge.setVideoVolume(volume.value).catch(() => {})
+      void mpvBridge.setVideoMute(muted.value).catch(() => {})
+    } else if (videoEl.value) {
       videoEl.value.volume = volume.value
       videoEl.value.muted = muted.value
     }
@@ -524,6 +753,7 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     proxyStreamUrl?: string | null
     sourceId?: string | null
     startSecs: number
+    subtitles?: MpvSubtitleInput[]
     isStale: () => boolean
     unsupportedHlsMessage: string
     defaultErrorMessage: string
@@ -546,6 +776,21 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     if (!playableUrl) {
       loadError.value = params.defaultErrorMessage
       return null
+    }
+
+    const caps = await probeMpvCapabilities()
+    if (params.isStale()) return null
+    if (caps.videoAvailable) {
+      const ok = await loadMpvVideo({
+        url: playableUrl,
+        startSecs: params.startSecs,
+        autoPlay: true,
+        subtitles: params.subtitles,
+        disableSubtitles: !params.subtitles?.some((s) => s.select),
+        isStale: params.isStale,
+        errorMessage: params.defaultErrorMessage,
+      })
+      return ok ? resolvedKind : null
     }
 
     const el = videoEl.value
@@ -632,8 +877,22 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     },
   }
 
+  onBeforeUnmount(() => {
+    mpvDisposed = true
+    mpvUnlisten?.()
+    mpvUnlisten = null
+    if (mpvActive.value || mpvSurfaceCssHeld) {
+      setMpvOverlayActive(false)
+      void mpvBridge.stopVideo().catch(() => {})
+    }
+  })
+
   return {
     videoEl,
+    mpvActive,
+    mpvTracks,
+    mpvAid,
+    mpvSid,
     isPlaying,
     isBuffering,
     loadError,
@@ -645,6 +904,11 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     rawDurationSecs,
     mediaController,
     videoBindings,
+    loadMpvVideo,
+    pausePlayback,
+    seekPlayback,
+    selectMpvAudioTrack,
+    selectMpvSubtitleTrack,
     syncAudioGainToElement,
     stopAndClearVideoElement,
     toggleElementPlay,
