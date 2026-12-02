@@ -17,7 +17,9 @@ import {
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -177,8 +179,7 @@ onMounted(loadAlbum)
 watch(() => route.params.id, loadAlbum)
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 lg:px-8">
+<template><div class="px-4 py-6 sm:px-6 lg:px-8">
     <MediaDetailTemplate
       :title="detail?.album.title ?? ''"
       :subtitle="albumSubtitle"
@@ -202,41 +203,10 @@ watch(() => route.params.id, loadAlbum)
       @secondary-action="detail && playerStore.shuffleAndPlay(detail.tracks)"
     >
       <template #overflow-menu>
-        <MdMenuItem
-          v-if="detail && detail.tracks.length > 0"
-          :icon="LuListPlus"
-          :label="t('common.addAlbumToQueue')"
-          @select="handleAddAlbumToQueue"
-        />
-        <MdMenuItem
-          v-if="detail?.album.album_artist_id"
-          :icon="LuMic"
-          :label="t('common.viewArtist')"
-          :to="{ path: '/music/library', query: { artist: detail.album.album_artist_id } }"
-        />
-        <MdMenuItem
-          v-if="detail?.album.genre"
-          :icon="LuTag"
-          :label="detail.album.genre"
-          :to="{ path: '/music/library', query: { view: 'items', genre: detail.album.genre } }"
-        />
-        <MdMenuItem
-          :icon="LuRefreshCw"
-          :label="$t('common.refresh')"
-          @select="loadAlbum"
-        />
-      </template>
-
-      <template v-if="detail && detail.tracks.length > 0" #overflow-danger="{ close }">
-        <MdMenuItem
-          :icon="LuTrash2"
-          :label="globalT('pool.unbindBtn')"
-          destructive
-          @select="handleUnbindAlbum(close)"
-        />
-      </template>
-
-      <TrackTable
+        <DropdownMenuItem v-if="detail && detail.tracks.length > 0" @select="handleAddAlbumToQueue"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addAlbumToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.album_artist_id"><component :is="LuMic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewArtist') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.genre"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ detail.album.genre }}</span></DropdownMenuItem><DropdownMenuItem @select="loadAlbum"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ $t('common.refresh') }}</span></DropdownMenuItem>
+      </template><template v-if="detail && detail.tracks.length > 0" #overflow-danger="{ close }">
+        <DropdownMenuItem variant="destructive" @select="handleUnbindAlbum(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
+      </template><TrackTable
         v-if="detail && detail.tracks.length > 0"
         :tracks="detail.tracks"
         :show-album="false"
@@ -245,5 +215,4 @@ watch(() => route.params.id, loadAlbum)
         @tags-updated="handleTagsUpdated"
       />
     </MediaDetailTemplate>
-  </div>
-</template>
+  </div></template>

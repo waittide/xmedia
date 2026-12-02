@@ -8,7 +8,9 @@ import {
   mediaListClass,
   useLibraryViewMode,
 } from '@/components/domain'
-import { MdButton, MdChip, MdIconButton } from '@/components/ui'
+import {
+  Button,
+} from '@/components/ui'
 import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
 import LibraryArtistPanel from '../components/LibraryArtistPanel.vue'
@@ -154,8 +156,7 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
 }
 </script>
 
-<template>
-  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
+<template><div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="music"
       :title="pageTitle"
@@ -190,67 +191,10 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
       @refresh="handleRefresh"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <MdChip
-          v-if="activeView !== 'items'"
-          class="shrink-0"
-          variant="input"
-          :label="viewChips.find((c) => c.value === activeView)?.label ?? activeView"
-          selected
-          removable
-          hide-check
-          @remove="handleViewChange('items')"
-        />
-        <MdChip
-          v-if="selectedLibrary && activeLibraryName"
-          class="shrink-0"
-          variant="input"
-          :label="activeLibraryName"
-          selected
-          removable
-          hide-check
-          @remove="updateQuery({ library: null }, true)"
-        />
-        <MdChip
-          v-if="selectedGenre"
-          class="shrink-0"
-          variant="input"
-          :label="selectedGenre"
-          selected
-          removable
-          hide-check
-          @remove="updateQuery({ genre: null }, true)"
-        />
-        <MdChip
-          v-if="selectedTag"
-          class="shrink-0"
-          variant="input"
-          :label="`#${selectedTag}`"
-          selected
-          removable
-          hide-check
-          @remove="updateQuery({ tag: null }, true)"
-        />
-        <template v-if="activeView === 'tracks' && tracks.length > 0">
-          <MdChip
-            class="ml-auto shrink-0"
-            variant="assist"
-            selected
-            :icon="LuPlay"
-            :label="t('common.playAllBtn')"
-            @click="playerStore.playQueue(tracks, 0)"
-          />
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuShuffle"
-            :aria-label="t('common.shufflePlay')"
-            :tooltip="t('common.shufflePlay')"
-            @click="playerStore.shuffleAndPlay(tracks)"
-          />
+        <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChips.find((c) => c.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><Button size="xs" variant="default" v-if="selectedLibrary && activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ library: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ genre: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ tag: null }, true)">×</span></Button><template v-if="activeView === 'tracks' && tracks.length > 0">
+          <Button size="xs" variant="default" @click="playerStore.playQueue(tracks, 0)" class="h-7 rounded-md text-xs ml-auto shrink-0"><component :is="LuPlay" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('common.playAllBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('common.shufflePlay')" :aria-label="t('common.shufflePlay')" @click="playerStore.shuffleAndPlay(tracks)"><component :is="LuShuffle" class="size-4" aria-hidden="true" /></Button>
         </template>
-      </template>
-
-      <template v-if="isLocalCatalogMode" #filter-sheet>
+      </template><template v-if="isLocalCatalogMode" #filter-sheet>
         <MusicCatalogFilterSheet
           :active-view="activeView"
           :view-chips="viewChips"
@@ -274,40 +218,18 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
           @update:album-sort="handleAlbumSortChange"
           @update:artist-role="handleArtistRoleChange"
         />
-      </template>
-
-      <template v-if="isLocalCatalogMode" #empty-actions>
-        <MdButton
-          v-if="activeFilterCount > 0 || committedQuery"
-          variant="tonal"
-          @click="resetAllFilters"
-        >
-          {{ globalT('common.clearFilters') }}
-        </MdButton>
-        <MdButton
-          v-else
-          variant="tonal"
-          :icon="LuCompass"
-          to="/music/explore"
-        >
-          {{ globalT('nav.explore') }}
-        </MdButton>
-      </template>
-
-      <LibraryArtistPanel
+      </template><template v-if="isLocalCatalogMode" #empty-actions>
+        <Button variant="secondary" v-if="activeFilterCount > 0 || committedQuery" @click="resetAllFilters">{{ globalT('common.clearFilters') }}</Button><Button variant="secondary" v-else to="/music/explore"><component :is="LuCompass" class="size-4 shrink-0" aria-hidden="true" />{{ globalT('nav.explore') }}</Button>
+      </template><LibraryArtistPanel
         v-if="activeArtistId"
         :artist-id="activeArtistId"
         @back="updateQuery({ artist: null, view: 'artists' }, true)"
-      />
-
-      <template v-else>
+      /><template v-else>
         <TrackTable
           v-if="activeView === 'tracks'"
           :tracks="tracks"
           @tags-updated="handleTagsUpdated"
-        />
-
-        <div
+        /><div
           v-else-if="activeView === 'items'"
           :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('square')"
         >
@@ -317,15 +239,9 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
             :album="al"
             :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           />
-        </div>
-
-        <div
+        </div><div
           v-else-if="activeView === 'artists'"
-          :class="
-            viewMode === 'list'
-              ? mediaListClass()
-              : 'grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6'
-          "
+          :class="viewMode === 'list' ? mediaListClass() : 'grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-6'"
         >
           <ArtistCard
             v-for="ar in artists"
@@ -333,30 +249,11 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
             :artist="ar"
             :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           />
-        </div>
-
-        <div v-else-if="activeView === 'genres'" class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="genre in filteredGenres"
-            :key="genre.name"
-            variant="assist"
-            :icon="LuRadio"
-            :label="`${genre.name} (${genre.song_count})`"
-            @click="updateQuery({ genre: genre.name, view: 'items' }, true)"
-          />
-        </div>
-
-        <div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="tg in filteredTags"
-            :key="tg.name"
-            variant="assist"
-            :icon="LuTag"
-            :label="`#${tg.name} (${tg.song_count})`"
-            @click="updateQuery({ tag: tg.name, view: 'tracks' }, true)"
-          />
+        </div><div v-else-if="activeView === 'genres'" class="flex flex-wrap gap-2">
+          <Button size="xs" variant="outline" v-for="genre in filteredGenres" :key="genre.name" @click="updateQuery({ genre: genre.name, view: 'items' }, true)" class="h-7 rounded-md text-xs"><component :is="LuRadio" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${genre.name} (${genre.song_count})` }}</span></Button>
+        </div><div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
+          <Button size="xs" variant="outline" v-for="tg in filteredTags" :key="tg.name" @click="updateQuery({ tag: tg.name, view: 'tracks' }, true)" class="h-7 rounded-md text-xs"><component :is="LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `#${tg.name} (${tg.song_count})` }}</span></Button>
         </div>
       </template>
     </DomainLibraryTemplate>
-  </div>
-</template>
+  </div></template>

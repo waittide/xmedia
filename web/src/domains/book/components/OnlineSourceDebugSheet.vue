@@ -14,7 +14,11 @@ import OnlineSourceDebugShell, {
   type DebugResultTabItem,
 } from '@/components/online-sources/OnlineSourceDebugShell.vue'
 import { useOnlineSourceDebug } from '@/components/online-sources/useOnlineSourceDebug'
-import { MdButton, MdChip, MdTextField, type SegmentedOption } from '@/components/ui'
+import {
+  Button,
+  FormField,
+  type SegmentedOption,
+} from '@/components/ui'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import SourceDebugFieldsCard from '@/domains/shared/source-debug/SourceDebugFieldsCard.vue'
 import {
@@ -394,8 +398,7 @@ async function copyContentText(): Promise<void> {
 }
 </script>
 
-<template>
-  <OnlineSourceDebugShell
+<template><OnlineSourceDebugShell
     :open="open"
     :title="t('onlineSources.debug.title', { name: source?.name ?? '' })"
     :subtitle="source?.source_url"
@@ -421,194 +424,114 @@ async function copyContentText(): Promise<void> {
     @copy-report="copyDebugReport"
   >
     <template #quick-hints>
-      <MdChip
-        v-if="source?.check_keyword && (mode === 'full' || mode === 'search')"
-        variant="suggestion"
-        :label="t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword })"
-        @click="queryInput = source.check_keyword!"
-      />
-      <MdChip
-        v-if="lastBookUrl && mode === 'book_info'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastDetailHint')"
-        @click="queryInput = lastBookUrl"
-      />
-      <MdChip
-        v-if="lastTocUrl && mode === 'toc'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastTocHint')"
-        @click="queryInput = lastTocUrl"
-      />
-      <MdChip
-        v-if="lastChapterUrl && mode === 'content'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastChapterHint')"
-        @click="queryInput = lastChapterUrl"
-      />
-    </template>
-
-    <template #tab-content>
-      <!-- TAB 2: Search Results -->
-      <div v-if="activeTab === 'search' && report" class="flex flex-col gap-3">
+      <Button size="xs" variant="outline" v-if="source?.check_keyword && (mode === 'full' || mode === 'search')" @click="queryInput = source.check_keyword!" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword }) }}</span></Button><Button size="xs" variant="outline" v-if="lastBookUrl && mode === 'book_info'" @click="queryInput = lastBookUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastDetailHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastTocUrl && mode === 'toc'" @click="queryInput = lastTocUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastTocHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastChapterUrl && mode === 'content'" @click="queryInput = lastChapterUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastChapterHint') }}</span></Button>
+    </template><template #tab-content>
+      <!-- TAB 2: Search Results --><div v-if="activeTab === 'search' && report" class="flex flex-col gap-3">
         <div
           v-if="report.search_items.length === 0"
-          class="rounded-corner-lg bg-surface-container py-10 text-center text-body-small text-on-surface-variant"
+          class="rounded-lg bg-muted py-10 text-center text-xs text-muted-foreground"
         >
           {{ bt('sourceEditor.debugNoSearch') }}
-        </div>
-
-        <template v-else>
-          <p class="text-body-small text-on-surface-variant">
+        </div><template v-else>
+          <p class="text-xs text-muted-foreground">
             {{
               bt('sourceEditor.debugSearchSummary', {
                 total: report.result_count,
                 shown: report.search_items.length,
               })
             }}
-          </p>
-          <div
+          </p><div
             v-for="(item, idx) in report.search_items"
             :key="`${item.book_url}-${idx}`"
-            class="flex items-start gap-3.5 rounded-corner-lg bg-surface-container p-3.5"
+            class="flex items-start gap-3.5 rounded-lg bg-muted p-3.5"
           >
             <div class="w-14 shrink-0">
               <MediaCoverImage
                 :src="item.cover_url ? buildOnlineCoverUrl(item.cover_url) : null"
                 :alt="item.name"
                 aspect-class="aspect-[2/3]"
-                rounded="rounded-corner-sm"
-                bg-class="bg-surface-container-high"
+                rounded="rounded-md"
+                bg-class="bg-muted"
               >
                 <template #fallback>
-                  <span class="text-label-small px-1 text-center text-on-surface-variant">
+                  <span class="text-[11px] font-medium px-1 text-center text-muted-foreground">
                     {{ bt('sourceEditor.debugNoCover') }}
                   </span>
                 </template>
               </MediaCoverImage>
-            </div>
-
-            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+            </div><div class="flex min-w-0 flex-1 flex-col gap-1.5">
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span class="font-mono text-label-small tabular-nums text-on-surface-variant">
+                  <span class="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                     #{{ idx + 1 }}
-                  </span>
-                  <span class="text-title-small text-on-surface">
+                  </span><span class="text-sm font-medium text-foreground">
                     {{ item.name }}
-                  </span>
-                  <span v-if="item.author" class="text-body-small text-on-surface-variant">
+                  </span><span v-if="item.author" class="text-xs text-muted-foreground">
                     · {{ item.author }}
                   </span>
-                </div>
-
-                <MdButton
-                  variant="tonal"
-                  :disabled="running"
-                  class="shrink-0"
-                  @click="handleDebugBookItem(item)"
-                >
-                  <span>{{ bt('sourceEditor.debugTestBookDetail') }}</span>
-                  <template #trailing>
+                </div><Button variant="secondary" :disabled="running" @click="handleDebugBookItem(item)" class="shrink-0"><span>{{ bt('sourceEditor.debugTestBookDetail') }}</span><template #trailing>
                     <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-                  </template>
-                </MdButton>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-1.5 text-label-small">
+                  </template></Button>
+              </div><div class="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
                 <span
                   v-if="item.kind"
-                  class="rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+                  class="rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
                 >
                   {{ item.kind }}
-                </span>
-                <span
+                </span><span
                   v-if="item.word_count"
-                  class="rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
+                  class="rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
                 >
                   {{ item.word_count }}
-                </span>
-                <span v-if="item.last_chapter" class="text-on-surface-variant">
+                </span><span v-if="item.last_chapter" class="text-muted-foreground">
                   {{ bt('sourceEditor.debugLatestPrefix', { chapter: item.last_chapter }) }}
                 </span>
-              </div>
-
-              <p
+              </div><p
                 v-if="item.intro"
-                class="text-body-small whitespace-pre-wrap text-on-surface-variant"
+                class="text-xs whitespace-pre-wrap text-muted-foreground"
               >
                 {{ item.intro }}
-              </p>
-
-              <p class="break-all font-mono text-label-small text-on-surface-variant">
+              </p><p class="break-all font-mono text-[11px] font-medium text-muted-foreground">
                 {{ item.book_url }}
               </p>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- TAB 3: Book Detail -->
-      <div v-else-if="activeTab === 'book_info' && report" class="flex flex-col gap-3">
+      </div><!-- TAB 3: Book Detail --><div v-else-if="activeTab === 'book_info' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.book_detail"
-          class="rounded-corner-lg bg-surface-container py-10 text-center text-body-small text-on-surface-variant"
+          class="rounded-lg bg-muted py-10 text-center text-xs text-muted-foreground"
         >
           {{ bt('sourceEditor.debugNoDetail') }}
-        </div>
-
-        <template v-else>
+        </div><template v-else>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-label-medium text-on-surface-variant">
+            <span class="text-xs font-medium text-muted-foreground">
               {{ bt('sourceEditor.debugDetailTitle') }}
-            </span>
-            <MdButton
-              variant="tonal"
-              :disabled="running || !report.book_detail.toc_url"
-              @click="handleDebugTocFromDetail"
-            >
-              <span>{{ bt('sourceEditor.debugTestTocFromDetail') }}</span>
-              <template #trailing>
+            </span><Button variant="secondary" :disabled="running || !report.book_detail.toc_url" @click="handleDebugTocFromDetail"><span>{{ bt('sourceEditor.debugTestTocFromDetail') }}</span><template #trailing>
                 <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-              </template>
-            </MdButton>
-          </div>
-
-          <SourceDebugFieldsCard
+              </template></Button>
+          </div><SourceDebugFieldsCard
             :fields="detailFields"
             :empty-label="bt('sourceEditor.debugEmptyValue')"
           />
         </template>
-      </div>
-
-      <!-- TAB 4: TOC Chapters -->
-      <div v-else-if="activeTab === 'toc' && report" class="flex flex-col gap-3">
+      </div><!-- TAB 4: TOC Chapters --><div v-else-if="activeTab === 'toc' && report" class="flex flex-col gap-3">
         <div
           v-if="report.toc_chapters.length === 0"
-          class="rounded-corner-lg bg-surface-container py-10 text-center text-body-small text-on-surface-variant"
+          class="rounded-lg bg-muted py-10 text-center text-xs text-muted-foreground"
         >
           {{ bt('sourceEditor.debugNoToc') }}
-        </div>
-
-        <template v-else>
+        </div><template v-else>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-body-small text-on-surface-variant">
+            <span class="text-xs text-muted-foreground">
               {{ bt('sourceEditor.debugTocCount', { total: report.toc_total_count }) }}
               <template v-if="report.toc_total_count > report.toc_chapters.length">
                 {{ bt('sourceEditor.debugTocShownHint', { shown: report.toc_chapters.length }) }}
               </template>
-            </span>
-            <div class="w-full sm:w-60">
-              <MdTextField
-                v-model="tocFilter"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="bt('sourceEditor.debugTocFilterPlaceholder')"
-              />
+            </span><div class="w-full sm:w-60">
+              <FormField size="sm" v-model="tocFilter" type="search" clearable :placeholder="bt('sourceEditor.debugTocFilterPlaceholder')" />
             </div>
-          </div>
-
-          <div class="divide-y divide-outline-variant/50 overflow-hidden rounded-corner-lg bg-surface-container">
+          </div><div class="divide-y divide-border/50 overflow-hidden rounded-lg bg-muted">
             <div
               v-for="ch in filteredToc"
               :key="`${ch.index}-${ch.url}`"
@@ -616,73 +539,42 @@ async function copyContentText(): Promise<void> {
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="w-10 shrink-0 font-mono text-label-small tabular-nums text-on-surface-variant">
+                  <span class="w-10 shrink-0 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                     #{{ ch.index + 1 }}
-                  </span>
-                  <span
+                  </span><span
                     v-if="ch.is_volume"
-                    class="rounded-corner-full bg-tertiary-container px-2 py-0.5 text-label-small text-on-tertiary-container"
+                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
                   >
                     {{ bt('sourceEditor.debugVolumeBadge') }}
-                  </span>
-                  <span class="truncate text-body-small text-on-surface">
+                  </span><span class="truncate text-xs text-foreground">
                     {{ ch.title }}
                   </span>
-                </div>
-                <p class="mt-0.5 truncate pl-12 font-mono text-label-small text-on-surface-variant">
+                </div><p class="mt-0.5 truncate pl-12 font-mono text-[11px] font-medium text-muted-foreground">
                   {{ ch.url || bt('sourceEditor.debugNoLink') }}
                 </p>
-              </div>
-
-              <MdButton
-                v-if="ch.url && !ch.is_volume"
-                variant="outlined"
-                size="sm"
-                :disabled="running"
-                class="shrink-0"
-                @click="handleDebugChapter(ch)"
-              >
-                {{ bt('sourceEditor.debugTestChapter') }}
-              </MdButton>
+              </div><Button variant="outline" size="sm" v-if="ch.url && !ch.is_volume" :disabled="running" @click="handleDebugChapter(ch)" class="shrink-0">{{ bt('sourceEditor.debugTestChapter') }}</Button>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- TAB 5: Full Chapter Content -->
-      <div v-else-if="activeTab === 'content' && report" class="flex flex-col gap-3">
+      </div><!-- TAB 5: Full Chapter Content --><div v-else-if="activeTab === 'content' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.content_text"
-          class="rounded-corner-lg bg-surface-container py-10 text-center text-body-small text-on-surface-variant"
+          class="rounded-lg bg-muted py-10 text-center text-xs text-muted-foreground"
         >
           {{ bt('sourceEditor.debugNoContent') }}
-        </div>
-
-        <template v-else>
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-corner-lg bg-surface-container px-4 py-3">
+        </div><template v-else>
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-4 py-3">
             <div class="min-w-0">
-              <div class="text-title-small text-on-surface">
+              <div class="text-sm font-medium text-foreground">
                 {{ report.content_chapter_title || bt('sourceEditor.debugContentTitleFallback') }}
-              </div>
-              <div class="mt-0.5 flex flex-wrap items-center gap-2 text-body-small text-on-surface-variant">
-                <span>{{ bt('sourceEditor.debugContentChars', { count: report.content_char_count }) }}</span>
-                <span v-if="report.content_chapter_url" class="break-all font-mono text-label-small">
+              </div><div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>{{ bt('sourceEditor.debugContentChars', { count: report.content_char_count }) }}</span><span v-if="report.content_chapter_url" class="break-all font-mono text-[11px] font-medium">
                   · {{ report.content_chapter_url }}
                 </span>
               </div>
-            </div>
-            <MdButton
-              variant="tonal"
-              :icon="LuCopy"
-              class="shrink-0"
-              @click="copyContentText"
-            >
-              {{ bt('sourceEditor.debugCopyContent') }}
-            </MdButton>
-          </div>
-
-          <article
-            class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-5 text-body-large leading-7 text-on-surface"
+            </div><Button variant="secondary" @click="copyContentText" class="shrink-0"><component :is="LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ bt('sourceEditor.debugCopyContent') }}</Button>
+          </div><article
+            class="flex flex-col gap-3 rounded-lg bg-muted p-5 text-sm font-medium leading-7 text-foreground"
           >
             <p
               v-for="(para, pIdx) in contentParagraphs"
@@ -695,5 +587,4 @@ async function copyContentText(): Promise<void> {
         </template>
       </div>
     </template>
-  </OnlineSourceDebugShell>
-</template>
+  </OnlineSourceDebugShell></template>

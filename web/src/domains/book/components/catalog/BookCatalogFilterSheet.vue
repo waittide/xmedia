@@ -3,12 +3,12 @@ import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuArrowDown, LuArrowUp } from 'vue-icons-plus/lu'
 import {
-  AppCheckbox,
   AppMultiSelect,
-  MdSegmentedButton,
-  MdSelect,
+  Checkbox,
+  SegmentedControl,
   type SegmentedOption,
   type SelectOption,
+  SimpleSelect,
 } from '@/components/ui'
 import { useBookI18n } from '@/domains/book/i18n'
 import { useCatalogStore } from '@/domains/book/store'
@@ -103,62 +103,29 @@ function onUpdateFormats(vals: string[]): void {
 }
 </script>
 
-<template>
-  <div class="space-y-4">
-    <!-- Browse Dimension Switcher -->
-    <div class="space-y-1.5">
-      <span class="text-label-medium block text-on-surface-variant">
+<template><div class="space-y-4">
+    <!-- Browse Dimension Switcher --><div class="space-y-1.5">
+      <span class="text-xs font-medium block text-muted-foreground">
         {{ globalT('domainUi.browseViewLabel') }}
-      </span>
-      <MdSegmentedButton
-        :model-value="activeView"
-        :options="viewOptions"
-        size="sm"
-        :show-check="false"
-        full-width
-        @update:model-value="emit('changeView', $event)"
-      />
-    </div>
-
-    <template v-if="activeView === 'items'">
-    <!-- Sort & View Layout (primary entry on <600px mobile; unified across viewports) -->
-    <div class="space-y-3.5 rounded-corner-md bg-surface-container-low p-3.5">
+      </span><SegmentedControl size="sm" :model-value="activeView" :options="viewOptions" full-width @update:model-value="emit('changeView', $event)" />
+    </div><template v-if="activeView === 'items'">
+    <!-- Sort & View Layout (primary entry on <600px mobile; unified across viewports) --><div class="space-y-3.5 rounded-md bg-card p-3.5">
       <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('catalog.sortLabel') }}
-        </span>
-        <MdSelect
-          :model-value="catalogStore.sortBy"
-          :options="sortOptions"
-          size="sm"
-          @update:model-value="onUpdateSortBy"
-        />
-      </div>
-
-      <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
+        </span><SimpleSelect size="sm" :model-value="catalogStore.sortBy" :options="sortOptions" @update:model-value="onUpdateSortBy" />
+      </div><div class="space-y-1.5">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('catalog.sortOrderLabel') }}
-        </span>
-        <MdSegmentedButton
-          :model-value="catalogStore.sortOrder"
-          :options="sortOrderOptions"
-          size="sm"
-          :show-check="false"
-          full-width
-          @update:model-value="onUpdateSortOrder"
-        />
+        </span><SegmentedControl size="sm" :model-value="catalogStore.sortOrder" :options="sortOrderOptions" full-width @update:model-value="onUpdateSortOrder" />
       </div>
-    </div>
-
-    <AppMultiSelect
+    </div><AppMultiSelect
       :model-value="catalogStore.filterFormats"
       :options="formatOptions"
       :label="t('search.format')"
       :all-placeholder="t('search.allFormats')"
       @update:model-value="onUpdateFormats"
-    />
-
-    <AppMultiSelect
+    /><AppMultiSelect
       :model-value="catalogStore.filterLibraryIds"
       :options="libraryOptions"
       :label="t('search.library')"
@@ -169,9 +136,7 @@ function onUpdateFormats(vals: string[]): void {
           emit('refetch')
         }
       "
-    />
-
-    <AppMultiSelect
+    /><AppMultiSelect
       :model-value="catalogStore.filterAuthors"
       :options="authorOptions"
       :label="t('search.author')"
@@ -182,9 +147,7 @@ function onUpdateFormats(vals: string[]): void {
           emit('refetch')
         }
       "
-    />
-
-    <AppMultiSelect
+    /><AppMultiSelect
       :model-value="catalogStore.filterTags"
       :options="tagOptions"
       :label="t('search.tag')"
@@ -197,29 +160,15 @@ function onUpdateFormats(vals: string[]): void {
       "
     >
       <template #header>
-        <MdSegmentedButton
-          :model-value="catalogStore.filterTagMode"
-          :options="tagModeOptions"
-          size="sm"
-          :show-check="false"
-          full-width
-          @update:model-value="
+        <SegmentedControl size="sm" :model-value="catalogStore.filterTagMode" :options="tagModeOptions" full-width @update:model-value="
             (v) => {
               catalogStore.filterTagMode = v
               emit('refetch')
             }
-          "
-        />
+          " />
       </template>
-    </AppMultiSelect>
-
-    <div class="rounded-corner-md bg-surface-container-low px-3.5 py-2.5">
-      <AppCheckbox
-        v-model="catalogStore.includeMissing"
-        :label="t('search.includeMissing')"
-        @change="emit('refetch')"
-      />
+    </AppMultiSelect><div class="rounded-md bg-card px-3.5 py-2.5">
+      <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="catalogStore.includeMissing" @change="emit('refetch')" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('search.includeMissing') }}</span></span></label>
     </div>
     </template>
-  </div>
-</template>
+  </div></template>

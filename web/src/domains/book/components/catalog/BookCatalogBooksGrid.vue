@@ -3,7 +3,9 @@ import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuBookOpen, LuTrash2, LuX } from 'vue-icons-plus/lu'
 import { MediaItemCard, mediaGridClassFor, mediaListClass, type LibraryViewMode } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
 import type { BookSummaryDto } from '@/domains/book/types'
@@ -84,8 +86,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
 }
 </script>
 
-<template>
-  <div :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')">
+<template><div :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')">
     <MediaItemCard
       v-for="entry in localBookVMs"
       :key="entry.book.id"
@@ -95,35 +96,11 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
       cover-style="book"
     >
       <template #menu>
-        <MdMenuItem
-          v-if="!entry.book.is_missing"
-          :icon="LuBookOpen"
-          :label="
+        <DropdownMenuItem v-if="!entry.book.is_missing" :to="playRoute({ scope: 'local', domain: 'book', id: entry.book.id })"><component :is="LuBookOpen" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
             hasBookProgress(entry.book.progress)
               ? t('catalog.continueReading')
               : t('catalog.startReading')
-          "
-          :to="playRoute({ scope: 'local', domain: 'book', id: entry.book.id })"
-        />
-        <MdMenuItem
-          :icon="LuBookOpen"
-          :label="t('catalog.openDetail')"
-          :to="itemRoute({ scope: 'local', domain: 'book', id: entry.book.id })"
-        />
-        <MdMenuItem
-          :icon="LuX"
-          :label="globalT('pool.unbindBtn')"
-          destructive
-          @select="handleUnbindBookFromCard(entry.book)"
-        />
-        <MdMenuItem
-          v-if="authStore.isAdmin"
-          :icon="LuTrash2"
-          :label="t('detail.deleteBook')"
-          destructive
-          @select="handleDeleteBookFromCard(entry.book)"
-        />
+           }}</span></DropdownMenuItem><DropdownMenuItem :to="itemRoute({ scope: 'local', domain: 'book', id: entry.book.id })"><component :is="LuBookOpen" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('catalog.openDetail') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" @select="handleUnbindBookFromCard(entry.book)"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" @select="handleDeleteBookFromCard(entry.book)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.deleteBook') }}</span></DropdownMenuItem>
       </template>
     </MediaItemCard>
-  </div>
-</template>
+  </div></template>

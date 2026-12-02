@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { LuRepeat } from 'vue-icons-plus/lu'
-import { AppCheckbox, MdCircularProgress, MdDialog, MdEmptyState } from '@/components/ui'
+import {
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  MdEmptyState,
+  Spinner,
+} from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { onlineBookApi, type AggregatedSearchItemDto } from '@/domains/book/onlineApi'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -95,76 +104,46 @@ function isCurrent(item: AggregatedSearchItemDto): boolean {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('online.switchSourceTitle', { title: bookTitle })"
-    :subtitle="t('online.switchSourceSubtitle')"
-    size="md"
-    @close="emit('close')"
-  >
-    <template #icon>
-      <LuRepeat class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div class="space-y-3 py-1">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuRepeat class="h-5 w-5" aria-hidden="true" /><span>{{ t('online.switchSourceTitle', { title: bookTitle }) }}</span></DialogTitle><DialogDescription>{{ t('online.switchSourceSubtitle') }}</DialogDescription></div></DialogHeader><div class="space-y-3 py-1">
       <div
         v-if="showClearCacheOption"
-        class="rounded-corner-md bg-surface-container px-3.5 py-2.5"
+        class="rounded-md bg-muted px-3.5 py-2.5"
       >
-        <AppCheckbox v-model="clearCache" :label="t('online.clearCacheOnSwitch')" />
-      </div>
-
-      <div
+        <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="clearCache" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('online.clearCacheOnSwitch') }}</span></span></label>
+      </div><div
         v-if="searching !== undefined ? searching : internalSearching"
-        class="flex flex-col items-center justify-center gap-2.5 py-10 text-on-surface-variant"
+        class="flex flex-col items-center justify-center gap-2.5 py-10 text-muted-foreground"
       >
-        <MdCircularProgress indeterminate :size="28" :stroke-width="3" />
-        <span class="text-body-small">{{ t('online.searchingSources') }}</span>
-      </div>
-
-      <MdEmptyState
+        <Spinner  /><span class="text-xs">{{ t('online.searchingSources') }}</span>
+      </div><MdEmptyState
         v-else-if="(candidates ?? internalCandidates).length === 0"
         compact
         :icon="LuRepeat"
         :title="t('online.noAltSources')"
-      />
-
-      <div v-else class="space-y-2">
+      /><div v-else class="space-y-2">
         <button
           v-for="(item, idx) in candidates ?? internalCandidates"
           :key="`alt-${item.source_id}-${idx}`"
           type="button"
           :disabled="switchingKey !== null"
-          class="md-state flex w-full cursor-pointer items-center justify-between gap-3 rounded-corner-md bg-surface-container px-3.5 py-3 text-left transition-colors duration-150 ease-standard hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-50"
+          class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md bg-muted px-3.5 py-3 text-left transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           :class="isCurrent(item) ? 'ring-1 ring-primary' : ''"
           @click="emit('select', item, clearCache)"
         >
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-title-small truncate text-on-surface">
+              <span class="text-sm font-medium truncate text-foreground">
                 {{ item.book.name }}
-              </span>
-              <span
-                class="text-label-small shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 text-on-primary-container"
+              </span><span
+                class="text-[11px] font-medium shrink-0 rounded-full bg-primary px-2 py-0.5 text-primary-foreground"
               >
                 {{ item.source_name }}
               </span>
-            </div>
-            <p class="text-body-small mt-0.5 truncate text-on-surface-variant">
+            </div><p class="text-xs mt-0.5 truncate text-muted-foreground">
               {{ item.book.author || t('catalog.unknownAuthor') }}
               <span v-if="item.book.last_chapter"> · {{ item.book.last_chapter }}</span>
             </p>
-          </div>
-
-          <MdCircularProgress
-            v-if="switchingKey === itemKey(item)"
-            indeterminate
-            :size="20"
-            :stroke-width="2.5"
-          />
+          </div><Spinner v-if="switchingKey === itemKey(item)" />
         </button>
       </div>
-    </div>
-  </MdDialog>
-</template>
+    </div></DialogContent></Dialog></template>

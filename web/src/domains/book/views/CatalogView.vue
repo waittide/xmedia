@@ -8,8 +8,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate, useLibraryViewMode } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
 } from '@/components/ui'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
@@ -70,8 +69,7 @@ const hasToolbarChips = computed(
 
 </script>
 
-<template>
-  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
+<template><div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="book"
       :title="t('catalog.title')"
@@ -105,126 +103,34 @@ const hasToolbarChips = computed(
       @reset-filters="handleResetFilters"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <MdChip
-          v-if="activeView !== 'items'"
-          class="shrink-0"
-          variant="input"
-          selected
-          :label="activeView === 'authors' ? t('catalog.viewAuthors') : t('catalog.viewTags')"
-          @remove="handleViewChange('items')"
-        />
-
-        <template v-if="isShowingBooksGrid">
-          <MdChip
-            v-for="fmt in catalogStore.filterFormats"
-            :key="`fmt-${fmt}`"
-            class="shrink-0"
-            variant="input"
-            selected
-            :label="fmt.toUpperCase()"
-            @remove="removeFormatChip(fmt)"
-          />
-          <MdChip
-            v-for="libId in catalogStore.filterLibraryIds"
-            :key="`lib-${libId}`"
-            class="shrink-0"
-            variant="input"
-            selected
-            :label="resolveLibraryName(libId)"
-            @remove="removeLibraryChip(libId)"
-          />
-          <MdChip
-            v-for="author in catalogStore.filterAuthors"
-            :key="`au-${author}`"
-            class="shrink-0"
-            variant="input"
-            selected
-            :label="author"
-            @remove="removeAuthorChip(author)"
-          />
-          <MdChip
-            v-if="catalogStore.filterTags.length > 1"
-            class="shrink-0"
-            variant="filter"
-            selected
-            hide-check
-            :label="
+        <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeView === 'authors' ? t('catalog.viewAuthors') : t('catalog.viewTags') }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><template v-if="isShowingBooksGrid">
+          <Button size="xs" variant="default" v-for="fmt in catalogStore.filterFormats" :key="`fmt-${fmt}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ fmt.toUpperCase() }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeFormatChip(fmt)">×</span></Button><Button size="xs" variant="default" v-for="libId in catalogStore.filterLibraryIds" :key="`lib-${libId}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ resolveLibraryName(libId) }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeLibraryChip(libId)">×</span></Button><Button size="xs" variant="default" v-for="author in catalogStore.filterAuthors" :key="`au-${author}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ author }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeAuthorChip(author)">×</span></Button><Button size="xs" variant="default" v-if="catalogStore.filterTags.length > 1" @click="
+              catalogStore.filterTagMode = catalogStore.filterTagMode === 'any' ? 'all' : 'any';
+              triggerRefetch()
+            " class="h-7 rounded-md text-xs shrink-0"><span>{{ 
               catalogStore.filterTagMode === 'all'
                 ? t('search.tagModeAll')
                 : t('search.tagModeAny')
-            "
-            @click="
-              catalogStore.filterTagMode = catalogStore.filterTagMode === 'any' ? 'all' : 'any';
-              triggerRefetch()
-            "
-          />
-          <MdChip
-            v-for="tg in catalogStore.filterTags"
-            :key="`tg-${tg}`"
-            class="shrink-0"
-            variant="input"
-            selected
-            :label="`#${tg}`"
-            @remove="removeTagChip(tg)"
-          />
+             }}</span></Button><Button size="xs" variant="default" v-for="tg in catalogStore.filterTags" :key="`tg-${tg}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${tg}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeTagChip(tg)">×</span></Button>
         </template>
-      </template>
-
-      <template #filter-sheet>
+      </template><template #filter-sheet>
         <BookCatalogFilterSheet
           :active-view="activeView"
           :view-options="viewModeOptions"
           @refetch="triggerRefetch"
           @change-view="handleViewChange"
         />
-      </template>
-
-      <template v-if="isShowingBooksGrid" #empty-actions>
-        <MdButton
-          v-if="activeFilterCount > 0 || searchInput.trim()"
-          variant="tonal"
-          @click="handleResetFilters"
-        >
-          {{ t('search.reset') }}
-        </MdButton>
-        <MdButton
-          v-else
-          variant="tonal"
-          :icon="LuCompass"
-          to="/book/explore"
-        >
-          {{ globalT('nav.explore') }}
-        </MdButton>
-      </template>
-
-      <div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
-        <MdChip
-          v-for="author in filteredAuthors"
-          :key="author.name"
-          variant="assist"
-          :icon="LuUser"
-          :label="`${author.name} (${author.count})`"
-          @click="selectDimensionAuthor(author.name)"
-        />
-      </div>
-
-      <div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
-        <MdChip
-          v-for="tag in filteredTags"
-          :key="tag.name"
-          variant="assist"
-          :icon="LuTag"
-          :label="`#${tag.name} (${tag.count})`"
-          @click="selectDimensionTag(tag.name)"
-        />
-      </div>
-
-      <BookCatalogBooksGrid
+      </template><template v-if="isShowingBooksGrid" #empty-actions>
+        <Button variant="secondary" v-if="activeFilterCount > 0 || searchInput.trim()" @click="handleResetFilters">{{ t('search.reset') }}</Button><Button variant="secondary" v-else to="/book/explore"><component :is="LuCompass" class="size-4 shrink-0" aria-hidden="true" />{{ globalT('nav.explore') }}</Button>
+      </template><div v-if="activeView === 'authors'" class="flex flex-wrap gap-2">
+        <Button size="xs" variant="outline" v-for="author in filteredAuthors" :key="author.name" @click="selectDimensionAuthor(author.name)" class="h-7 rounded-md text-xs"><component :is="LuUser" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${author.name} (${author.count})` }}</span></Button>
+      </div><div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
+        <Button size="xs" variant="outline" v-for="tag in filteredTags" :key="tag.name" @click="selectDimensionTag(tag.name)" class="h-7 rounded-md text-xs"><component :is="LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `#${tag.name} (${tag.count})` }}</span></Button>
+      </div><BookCatalogBooksGrid
         v-else
         :books="catalogStore.books"
         :view-mode="viewMode"
         @mutated="handleCardMutated"
       />
     </DomainLibraryTemplate>
-  </div>
-</template>
+  </div></template>

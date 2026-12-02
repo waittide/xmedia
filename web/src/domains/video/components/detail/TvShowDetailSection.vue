@@ -328,16 +328,12 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
             </div>
           </RouterLink><div class="shrink-0">
             <DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreVertical" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem v-if="ep.online_tracking && !ep.online_tracking.cached" :disabled="cachingVideoIds.has(ep.id)" @select="
-                    
                     emit('cache-video', ep)
                   "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheVideoBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="
-                    
                     emit('toggle-watched', ep)
                   "><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ ep.progress?.completed ? t('common.markUnwatched') : t('common.markWatched') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
-                    
                     emit('edit-video', ep)
                   "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem v-if="!ep.online_tracking || ep.online_tracking.cached" @select="
-                    
                     emit('download-video', ep.id)
                   "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div
                   v-if="isAdmin"
@@ -345,7 +341,6 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
                   role="separator"
                 >
                   <DropdownMenuItem variant="destructive" @select="
-                      
                       emit('delete-video', ep)
                     "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
                 </div></DropdownMenuContent></DropdownMenu>

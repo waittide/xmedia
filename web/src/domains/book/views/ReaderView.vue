@@ -22,13 +22,12 @@ import {
   type ImmersiveTapMode,
 } from '@/components/domain'
 import {
+  Button,
+  FormField,
   ImageLightbox,
-  MdButton,
-  MdCircularProgress,
-  MdIconButton,
-  MdSegmentedButton,
-  MdTextField,
+  SegmentedControl,
   type SegmentedOption,
+  Spinner,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import {
@@ -675,14 +674,13 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <ImmersiveMediaTemplate
+<template><ImmersiveMediaTemplate
     ref="immersiveRef"
     v-model:hud-visible="hudVisible"
     v-model:active-sheet="activeSheet"
     :title="book?.metadata.title || ''"
     :subtitle="progressSubtitle"
-    stage-bg-class="bg-surface text-on-surface"
+    stage-bg-class="bg-background text-foreground"
     :style="!isPdf ? readerAppearance.stageStyle.value : undefined"
     :auto-hide="true"
     :lock-hud="loading || Boolean(loadError) || switchSourceOpen"
@@ -696,69 +694,11 @@ onBeforeUnmount(() => {
     @tap-prev="handleTapPrev"
     @tap-next="handleTapNext"
   >
-    <!-- Top HUD Right Controls (<= 4 controls + built-in Back = <= 5 total) -->
-    <template #header-controls>
-      <MdIconButton
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'toc'"
-        :icon="LuList"
-        :aria-label="t('reader.toc')"
-        :tooltip="t('reader.toc')"
-        @click="toggleSheet('toc')"
-      />
-
-      <MdIconButton
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'bookmarks'"
-        :icon="LuBookmark"
-        :aria-label="t('reader.bookmarks')"
-        :tooltip="t('reader.bookmarks')"
-        @click="toggleSheet('bookmarks')"
-      />
-
-      <MdIconButton
-        v-if="isLocalEpub"
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'illustrations'"
-        :icon="LuImage"
-        :aria-label="t('reader.illustrations')"
-        :tooltip="t('reader.illustrations')"
-        @click="toggleSheet('illustrations')"
-      />
-
-      <MdIconButton
-        v-if="!isPdf && tts.isAvailable.value"
-        size="sm"
-        variant="standard"
-        :selected="tts.isActive.value"
-        :icon="tts.isActive.value ? LuVolumeX : LuVolume2"
-        :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
-        :tooltip="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')"
-        @click="toggleTts"
-      />
-
-      <MdIconButton
-        v-if="!isPdf"
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'typography'"
-        :icon="LuSlidersHorizontal"
-        :aria-label="t('reader.typography')"
-        :tooltip="t('reader.typography')"
-        @click="toggleSheet('typography')"
-      />
-    </template>
-
-    <!-- Main Reader Stage -->
-    <div v-if="loading" class="flex h-full flex-col items-center justify-center gap-3 text-on-surface-variant">
-      <MdCircularProgress indeterminate :size="32" :stroke-width="3" />
-      <span class="text-body-small">{{ t('reader.loadingBook') }}</span>
-    </div>
-
-    <div v-else-if="loadError" class="flex h-full items-center justify-center px-6">
+    <!-- Top HUD Right Controls (<= 4 controls + built-in Back = <= 5 total) --><template #header-controls>
+      <Button variant="ghost" size="icon-sm" :title="t('reader.toc')" :aria-label="t('reader.toc')" @click="toggleSheet('toc')" :class="(activeSheet === 'toc') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuList" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.bookmarks')" :aria-label="t('reader.bookmarks')" @click="toggleSheet('bookmarks')" :class="(activeSheet === 'bookmarks') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuBookmark" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.illustrations')" v-if="isLocalEpub" :aria-label="t('reader.illustrations')" @click="toggleSheet('illustrations')" :class="(activeSheet === 'illustrations') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuImage" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" v-if="!isPdf && tts.isAvailable.value" :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" @click="toggleTts" :class="(tts.isActive.value) ? 'bg-accent text-accent-foreground' : ''"><component :is="tts.isActive.value ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.typography')" v-if="!isPdf" :aria-label="t('reader.typography')" @click="toggleSheet('typography')" :class="(activeSheet === 'typography') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button>
+    </template><!-- Main Reader Stage --><div v-if="loading" class="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+      <Spinner  /><span class="text-xs">{{ t('reader.loadingBook') }}</span>
+    </div><div v-else-if="loadError" class="flex h-full items-center justify-center px-6">
       <MediaErrorState
         :title="t('reader.loadFailedTitle')"
         :message="loadError"
@@ -767,14 +707,10 @@ onBeforeUnmount(() => {
         @retry="loadBook(bookId)"
       >
         <template #action>
-          <MdButton variant="tonal" @click="exitReader">
-            {{ t('reader.backToBook') }}
-          </MdButton>
+          <Button variant="secondary" @click="exitReader">{{ t('reader.backToBook') }}</Button>
         </template>
       </MediaErrorState>
-    </div>
-
-    <template v-else-if="book">
+    </div><template v-else-if="book">
       <PdfReader
         v-if="isPdf"
         :key="`pdf-${bookId}`"
@@ -783,10 +719,8 @@ onBeforeUnmount(() => {
         :initial-location="initialLocation"
         @progress="handleProgressUpdate"
         @state-change="handlePdfStateChange"
-      />
-      <div v-else class="flex h-full w-full flex-col overflow-hidden">
-        <ReaderStatusToolbar position="top" :status="liveReaderStatus" />
-        <div class="relative min-h-0 flex-1 overflow-hidden">
+      /><div v-else class="flex h-full w-full flex-col overflow-hidden">
+        <ReaderStatusToolbar position="top" :status="liveReaderStatus" /><div class="relative min-h-0 flex-1 overflow-hidden">
           <TrackedOnlineReader
             v-if="book.online_tracking"
             :key="`tracked-${bookId}`"
@@ -798,8 +732,7 @@ onBeforeUnmount(() => {
             @toc-loaded="toc = $event"
             @switch-source="switchSourceOpen = true"
             @hide-hud="!activeSheet && !switchSourceOpen && immersiveRef?.hideHud()"
-          />
-          <EpubReader
+          /><EpubReader
             v-else-if="book.format === 'epub'"
             :key="`epub-${bookId}`"
             ref="epubRef"
@@ -811,8 +744,7 @@ onBeforeUnmount(() => {
             @toggle-hud="immersiveRef?.toggleHud()"
             @reclaim-focus="immersiveRef?.reclaimFocus('iframe-escape')"
             @open-image="openLightbox"
-          />
-          <TxtReader
+          /><TxtReader
             v-else-if="isTextChapterBookFormat(book.format)"
             :key="`txt-${bookId}`"
             ref="txtRef"
@@ -822,8 +754,7 @@ onBeforeUnmount(() => {
             @status="handleChildStatusUpdate"
             @hide-hud="!activeSheet && immersiveRef?.hideHud()"
           />
-        </div>
-        <div
+        </div><div
           v-if="tts.isActive.value"
           class="pointer-events-none px-3 pb-2"
         >
@@ -839,139 +770,66 @@ onBeforeUnmount(() => {
             @select-engine="tts.selectEngine($event)"
             @stop="tts.stop()"
           />
-        </div>
-        <ReaderStatusToolbar position="bottom" :status="liveReaderStatus" />
+        </div><ReaderStatusToolbar position="bottom" :status="liveReaderStatus" />
       </div>
-    </template>
-
-    <!-- Floating Auto-Hide Bottom Control Bar (PDF only) -->
-    <template v-if="isPdf" #footer>
+    </template><!-- Floating Auto-Hide Bottom Control Bar (PDF only) --><template v-if="isPdf" #footer>
       <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-1.5 sm:gap-2">
         <div class="flex items-center gap-0.5 sm:gap-1">
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuChevronLeft"
-            :disabled="pdfState.currentPage <= 1"
-            :aria-label="t('reader.prevPage')"
-            @click="pdfRef?.prevPage()"
-          />
-          <form class="flex items-center gap-1 sm:gap-1.5" @submit.prevent="handlePdfPageSubmit">
+          <Button variant="ghost" size="icon-sm" :disabled="pdfState.currentPage <= 1" :aria-label="t('reader.prevPage')" @click="pdfRef?.prevPage()"><component :is="LuChevronLeft" class="size-4" aria-hidden="true" /></Button><form class="flex items-center gap-1 sm:gap-1.5" @submit.prevent="handlePdfPageSubmit">
             <div class="w-13 sm:w-16">
-              <MdTextField
-                v-model="pdfPageInput"
-                type="number"
-                size="sm"
-                min="1"
-                :max="pdfState.totalPages"
-                :aria-label="t('reader.page')"
-              />
-            </div>
-            <span class="text-label-medium whitespace-nowrap tabular-nums text-on-surface-variant">
+              <FormField size="sm" v-model="pdfPageInput" type="number" min="1" :max="pdfState.totalPages" :aria-label="t('reader.page')" />
+            </div><span class="text-xs font-medium whitespace-nowrap tabular-nums text-muted-foreground">
               / {{ pdfState.totalPages }}
             </span>
-          </form>
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuChevronRight"
-            :disabled="pdfState.currentPage >= pdfState.totalPages"
-            :aria-label="t('reader.nextPage')"
-            @click="pdfRef?.nextPage()"
-          />
-        </div>
-
-        <div class="flex items-center gap-0.5 sm:gap-1">
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuZoomOut"
-            :aria-label="t('reader.zoomOut')"
-            @click="pdfRef?.zoomOut()"
-          />
-          <span class="text-label-medium hidden w-12 text-center font-mono tabular-nums text-on-surface sm:inline-block">
+          </form><Button variant="ghost" size="icon-sm" :disabled="pdfState.currentPage >= pdfState.totalPages" :aria-label="t('reader.nextPage')" @click="pdfRef?.nextPage()"><component :is="LuChevronRight" class="size-4" aria-hidden="true" /></Button>
+        </div><div class="flex items-center gap-0.5 sm:gap-1">
+          <Button variant="ghost" size="icon-sm" :aria-label="t('reader.zoomOut')" @click="pdfRef?.zoomOut()"><component :is="LuZoomOut" class="size-4" aria-hidden="true" /></Button><span class="text-xs font-medium hidden w-12 text-center font-mono tabular-nums text-foreground sm:inline-block">
             {{ Math.round(pdfState.scale * 100) }}%
-          </span>
-          <MdIconButton
-            size="sm"
-            variant="standard"
-            :icon="LuZoomIn"
-            :aria-label="t('reader.zoomIn')"
-            @click="pdfRef?.zoomIn()"
-          />
-        </div>
-
-        <MdSegmentedButton
-          :model-value="pdfState.fitMode === 'page' ? 'page' : 'width'"
-          :options="pdfFitOptions"
-          size="sm"
-          :show-check="false"
-          @update:model-value="handlePdfFitChange"
-        />
+          </span><Button variant="ghost" size="icon-sm" :aria-label="t('reader.zoomIn')" @click="pdfRef?.zoomIn()"><component :is="LuZoomIn" class="size-4" aria-hidden="true" /></Button>
+        </div><SegmentedControl size="sm" :model-value="pdfState.fitMode === 'page' ? 'page' : 'width'" :options="pdfFitOptions" @update:model-value="handlePdfFitChange" />
       </div>
-    </template>
-
-    <!-- Single Mutually-Exclusive Sheet (TOC / Bookmarks / Typography) -->
-    <template
+    </template><!-- Single Mutually-Exclusive Sheet (TOC / Bookmarks / Typography) --><template
       v-if="activeSheet === 'toc' && book?.online_tracking && authStore.isAdmin"
       #sheet-header-actions
     >
-      <MdButton
-        variant="tonal"
-        :icon="LuRepeat"
-        @click="
+      <Button variant="secondary" @click="
           activeSheet = null;
           switchSourceOpen = true
-        "
-      >
-        {{ t('online.switchSource') }}
-      </MdButton>
-    </template>
-
-    <template #sheet>
+        "><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.switchSource') }}</Button>
+    </template><template #sheet>
       <BookTocDrawer
         v-if="activeSheet === 'toc'"
         :items="toc"
         :active-href="currentLocation?.locator"
         searchable
         @select="jumpToTarget"
-      />
-
-      <BookBookmarksSheet
+      /><BookBookmarksSheet
         v-else-if="activeSheet === 'bookmarks'"
         :bookmarks="bookmarks"
         @add="handleAddBookmark"
         @select="jumpToTarget"
         @remove="handleRemoveBookmark"
-      />
-
-      <BookIllustrationsSheet
+      /><BookIllustrationsSheet
         v-else-if="activeSheet === 'illustrations'"
         :items="illustrations"
         :loading="illustrationsLoading"
         :max-unlocked-chapter-index="highestUnlockedChapterIndex"
         @select="jumpToTarget"
-      />
-
-      <BookTypographySheet
+      /><BookTypographySheet
         v-else-if="activeSheet === 'typography'"
         :show-flow-mode="Boolean(book && book.format === 'epub' && !book.online_tracking)"
       />
-    </template>
-
-    <template #overlay>
+    </template><template #overlay>
       <div
         v-if="book && !loading && !loadError && !hudVisible"
         aria-hidden="true"
-        class="pointer-events-none fixed right-0 bottom-0 left-0 z-10 h-0.5 bg-on-surface/8"
+        class="pointer-events-none fixed right-0 bottom-0 left-0 z-10 h-0.5 bg-foreground/8"
       >
         <div
-          class="h-full bg-primary/55 transition-[width] duration-300 ease-standard"
+          class="h-full bg-primary/55 transition-[width] duration-300"
           :style="{ width: ambientProgressWidth }"
         />
-      </div>
-
-      <BookSourceSwitchDialog
+      </div><BookSourceSwitchDialog
         v-if="book?.online_tracking"
         :open="switchSourceOpen"
         :book-title="book.metadata.title"
@@ -981,13 +839,10 @@ onBeforeUnmount(() => {
         show-clear-cache-option
         @close="switchSourceOpen = false"
         @select="handleSwitchTrackedSource"
-      />
-
-      <ImageLightbox
+      /><ImageLightbox
         :src="lightboxSrc"
         :alt="lightboxAlt"
         @close="closeLightbox"
       />
     </template>
-  </ImmersiveMediaTemplate>
-</template>
+  </ImmersiveMediaTemplate></template>

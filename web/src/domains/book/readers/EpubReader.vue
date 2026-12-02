@@ -4,7 +4,10 @@ import ePub, { type Book, type Rendition } from 'epubjs'
 import { LuChevronLeft, LuChevronRight } from 'vue-icons-plus/lu'
 import { getActiveAuthHeader } from '@/api/appHost'
 import { MediaErrorState } from '@/components/domain'
-import { MdCircularProgress, MdIconButton } from '@/components/ui'
+import {
+  Button,
+  Spinner,
+} from '@/components/ui'
 import {
   hasActiveOverlayFocus,
   isEditableInputElement,
@@ -1044,68 +1047,40 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <div
-    class="relative flex h-full w-full items-center justify-center overflow-hidden transition-colors duration-150 ease-standard"
+<template><div
+    class="relative flex h-full w-full items-center justify-center overflow-hidden transition-colors duration-150"
     :style="appearance.viewportFrameStyle.value"
   >
     <div
       v-if="loading"
-      class="flex flex-col items-center justify-center gap-3 text-on-surface-variant"
+      class="flex flex-col items-center justify-center gap-3 text-muted-foreground"
     >
-      <MdCircularProgress indeterminate :size="32" :stroke-width="3" />
-      <span class="text-body-small">{{ t('reader.loadingBook') }}</span>
-    </div>
-
-    <MediaErrorState
+      <Spinner  /><span class="text-xs">{{ t('reader.loadingBook') }}</span>
+    </div><MediaErrorState
       v-else-if="errorMsg"
       :title="t('reader.loadFailedTitle')"
       :message="errorMsg"
       :retry-label="t('reader.retry')"
       class="max-w-md"
       @retry="loadEpub"
-    />
-
-    <div ref="mountEl" class="h-full w-full max-w-5xl" />
-
-    <!-- Subtle Desktop Edge Page-Turn Controls (hidden on mobile & when HUD is idle) -->
-    <template v-if="preferencesStore.reader.flow === 'paginated' && !loading && !errorMsg">
+    /><div ref="mountEl" class="h-full w-full max-w-5xl" /><!-- Subtle Desktop Edge Page-Turn Controls (hidden on mobile & when HUD is idle) --><template v-if="preferencesStore.reader.flow === 'paginated' && !loading && !errorMsg">
       <div
         :aria-hidden="!hudVisible"
         :inert="!hudVisible"
-        class="pointer-events-none fixed inset-y-0 left-3 hidden items-center transition-opacity duration-200 ease-standard sm:flex"
+        class="pointer-events-none fixed inset-y-0 left-3 hidden items-center transition-opacity duration-200 sm:flex"
         :class="hudVisible ? 'opacity-100' : 'opacity-0'"
       >
-        <MdIconButton
-          variant="tonal"
-          :icon="LuChevronLeft"
-          :aria-label="t('reader.prevPage')"
-          :tooltip="t('reader.prevPage')"
-          class="shadow-elevation-1"
-          :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"
-          @click.stop="prevPage"
-        />
-      </div>
-
-      <div
+        <Button variant="secondary" size="icon" :title="t('reader.prevPage')" :aria-label="t('reader.prevPage')" @click.stop="prevPage" class="shadow-xs" :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"><component :is="LuChevronLeft" class="size-4" aria-hidden="true" /></Button>
+      </div><div
         :aria-hidden="!hudVisible"
         :inert="!hudVisible"
-        class="pointer-events-none fixed inset-y-0 right-3 hidden items-center transition-opacity duration-200 ease-standard sm:flex"
+        class="pointer-events-none fixed inset-y-0 right-3 hidden items-center transition-opacity duration-200 sm:flex"
         :class="hudVisible ? 'opacity-100' : 'opacity-0'"
       >
-        <MdIconButton
-          variant="tonal"
-          :icon="LuChevronRight"
-          :aria-label="t('reader.nextPage')"
-          :tooltip="t('reader.nextPage')"
-          class="shadow-elevation-1"
-          :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"
-          @click.stop="nextPage"
-        />
+        <Button variant="secondary" size="icon" :title="t('reader.nextPage')" :aria-label="t('reader.nextPage')" @click.stop="nextPage" class="shadow-xs" :class="hudVisible ? 'pointer-events-auto' : 'pointer-events-none'"><component :is="LuChevronRight" class="size-4" aria-hidden="true" /></Button>
       </div>
     </template>
-  </div>
-</template>
+  </div></template>
 
 <style scoped>
 :deep(.epub-container) {

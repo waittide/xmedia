@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { MdButton, MdTextField } from '@/components/ui'
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { TocItem } from '@/domains/book/types'
 import TocTreeItem from './TocTreeItem.vue'
@@ -187,43 +190,23 @@ function onVolumeRowClick(node: TocTreeNode): void {
 }
 </script>
 
-<template>
-  <div class="space-y-2.5">
-    <p v-if="items.length === 0" class="text-body-small py-6 text-center text-on-surface-variant">
+<template><div class="space-y-2.5">
+    <p v-if="items.length === 0" class="text-xs py-6 text-center text-muted-foreground">
       {{ t('reader.noToc') }}
-    </p>
-
-    <template v-else>
-      <MdTextField
-        v-if="searchable && items.length > 8"
-        v-model="filterQuery"
-        type="search"
-        size="sm"
-        clearable
-        :placeholder="t('reader.tocSearchPlaceholder')"
-      />
-
-      <!-- Expand / Collapse All Controls when Volumes exist -->
-      <div
+    </p><template v-else>
+      <FormField size="sm" v-if="searchable && items.length > 8" v-model="filterQuery" type="search" clearable :placeholder="t('reader.tocSearchPlaceholder')" /><!-- Expand / Collapse All Controls when Volumes exist --><div
         v-if="hasHierarchy && !normalizedFilter"
         class="flex items-center justify-between px-2"
       >
-        <span class="text-label-small text-on-surface-variant">
+        <span class="text-[11px] font-medium text-muted-foreground">
           {{ t('reader.volumeStructureHint', { volumes: parentKeys.length }) }}
-        </span>
-        <MdButton variant="text" @click="toggleExpandAll">
-          {{ allExpanded ? t('reader.collapseAll') : t('reader.expandAll') }}
-        </MdButton>
-      </div>
-
-      <p
+        </span><Button variant="ghost" @click="toggleExpandAll">{{ allExpanded ? t('reader.collapseAll') : t('reader.expandAll') }}</Button>
+      </div><p
         v-if="displayedRoots.length === 0"
-        class="text-body-small py-6 text-center text-on-surface-variant"
+        class="text-xs py-6 text-center text-muted-foreground"
       >
         {{ t('collections.emptyResult') }}
-      </p>
-
-      <div v-else class="space-y-0.5">
+      </p><div v-else class="space-y-0.5">
         <TocTreeItem
           v-for="root in displayedRoots"
           :key="root.key"
@@ -239,5 +222,4 @@ function onVolumeRowClick(node: TocTreeNode): void {
         />
       </div>
     </template>
-  </div>
-</template>
+  </div></template>

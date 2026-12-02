@@ -15,7 +15,14 @@ import {
   LuTrash2,
   LuVolume2,
 } from 'vue-icons-plus/lu'
-import { MdIconButton, MdMenu, MdMenuItem, MediaCoverImage } from '@/components/ui'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  MediaCoverImage,
+} from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useClientTransfersStore } from '@/stores/clientTransfers'
 import { useDialogStore } from '@/stores/dialog'
@@ -257,27 +264,23 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
 }
 </script>
 
-<template>
-  <div class="divide-y divide-outline-variant/20 overflow-hidden rounded-corner-xl bg-surface-container-low">
+<template><div class="divide-y divide-border/20 overflow-hidden rounded-lg bg-card">
     <template
       v-for="entry in tableEntries"
       :key="entry.kind === 'disc' ? `disc-${entry.disc}` : `${entry.track.id}-${entry.index}`"
     >
       <div
         v-if="entry.kind === 'disc'"
-        class="text-label-large bg-surface-container/60 px-4 py-2 text-primary"
+        class="text-xs font-medium bg-muted/60 px-4 py-2 text-primary"
       >
         {{ t('catalog.discHeader', { disc: entry.disc }) }}
-      </div>
-
-      <div
+      </div><div
         v-else
-        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 ease-standard hover:bg-surface-container"
-        :class="isCurrentTrack(entry.track) ? 'bg-secondary-container/45' : ''"
+        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-muted"
+        :class="isCurrentTrack(entry.track) ? 'bg-secondary/45' : ''"
         @click="handlePlayRow(entry.index)"
       >
-        <!-- Leading Cover with Overlay Play Indicator (or Track Number inside Album Detail) -->
-        <button
+        <!-- Leading Cover with Overlay Play Indicator (or Track Number inside Album Detail) --><button
           v-if="showCover"
           type="button"
           :aria-label="
@@ -285,41 +288,32 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               ? t('player.pause')
               : t('player.play')
           "
-          class="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-corner-sm bg-surface-container-high outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-primary"
           @click.stop="handlePlayRow(entry.index)"
         >
           <MediaCoverImage
             :src="entry.track.cover_key ? buildCoverUrl(entry.track.id, 96) : null"
             :alt="entry.track.title"
             aspect-class="h-full w-full"
-            rounded="rounded-corner-sm"
-            bg-class="bg-surface-container-high"
+            rounded="rounded-md"
+            bg-class="bg-muted"
             :fallback-icon="LuDisc3"
-            fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
-          />
-          <span
-            class="absolute inset-0 flex items-center justify-center rounded-corner-sm bg-scrim/45 text-white transition-opacity duration-150"
-            :class="
-              isCurrentTrack(entry.track)
-                ? 'opacity-100'
-                : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
-            "
+            fallback-icon-class="h-4 w-4 text-muted-foreground/60"
+          /><span
+            class="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 text-white transition-opacity duration-150"
+            :class="isCurrentTrack(entry.track) ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
           >
             <LuPause
               v-if="isCurrentTrack(entry.track) && playerStore.isPlaying"
               class="h-4 w-4"
               aria-hidden="true"
-            />
-            <LuVolume2
+            /><LuVolume2
               v-else-if="isCurrentTrack(entry.track)"
               class="h-4 w-4"
               aria-hidden="true"
-            />
-            <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+            /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
           </span>
-        </button>
-
-        <button
+        </button><button
           v-else
           type="button"
           :aria-label="
@@ -327,72 +321,58 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               ? t('player.pause')
               : t('player.play')
           "
-          class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-corner-full"
+          class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
           @click.stop="handlePlayRow(entry.index)"
         >
           <LuPause
             v-if="isCurrentTrack(entry.track) && playerStore.isPlaying"
             class="h-4 w-4 text-primary"
             aria-hidden="true"
-          />
-          <LuVolume2
+          /><LuVolume2
             v-else-if="isCurrentTrack(entry.track)"
             class="h-4 w-4 text-primary"
             aria-hidden="true"
-          />
-          <template v-else>
+          /><template v-else>
             <span
-              class="text-body-small tabular-nums text-on-surface-variant group-focus-within:hidden group-hover:hidden"
+              class="text-xs tabular-nums text-muted-foreground group-focus-within:hidden group-hover:hidden"
             >
               {{ entry.track.track_number ?? entry.index + 1 }}
-            </span>
-            <LuPlay
-              class="hidden h-4 w-4 fill-current text-on-surface group-focus-within:block group-hover:block"
+            </span><LuPlay
+              class="hidden h-4 w-4 fill-current text-foreground group-focus-within:block group-hover:block"
               aria-hidden="true"
             />
           </template>
-        </button>
-
-        <!-- Two-Line Song Title + Artist · Album Metadata -->
-        <div class="min-w-0 flex-1 overflow-hidden">
+        </button><!-- Two-Line Song Title + Artist · Album Metadata --><div class="min-w-0 flex-1 overflow-hidden">
           <div class="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
-              class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium transition-colors duration-150 hover:text-primary"
-              :class="isCurrentTrack(entry.track) ? 'text-primary' : 'text-on-surface'"
+              class="text-sm min-w-0 cursor-pointer truncate text-left font-medium transition-colors duration-150 hover:text-primary"
+              :class="isCurrentTrack(entry.track) ? 'text-primary' : 'text-foreground'"
               :title="entry.track.title"
               @click.stop="handlePlayRow(entry.index)"
             >
               {{ entry.track.title }}
-            </button>
-            <span
+            </button><span
               v-if="entry.track.has_lyrics"
-              class="text-label-small shrink-0 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+              class="text-[11px] font-medium shrink-0 rounded-sm bg-primary px-1.5 py-0.25 text-primary-foreground"
             >
               LRC
-            </span>
-            <span
+            </span><span
               v-if="cachingTrackIds.has(entry.track.id)"
-              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+              class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary px-1.5 py-0.25 text-primary-foreground"
             >
               <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
               {{ t('online.badgeCaching') }}
-            </span>
-            <span
+            </span><span
               v-else-if="downloadingTrackIds.has(entry.track.id)"
-              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+              class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary px-1.5 py-0.25 text-primary-foreground"
             >
               <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
               {{ t('online.badgeDownloading') }}
-            </span>
-            <span
+            </span><span
               v-else-if="entry.track.online_tracking"
-              class="text-label-small shrink-0 rounded-corner-xs px-1.5 py-0.25"
-              :class="
-                isTrackedCached(entry.track)
-                  ? 'bg-secondary-container text-on-secondary-container'
-                  : 'bg-tertiary-container text-on-tertiary-container'
-              "
+              class="text-[11px] font-medium shrink-0 rounded-sm px-1.5 py-0.25"
+              :class="isTrackedCached(entry.track) ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-foreground'"
             >
               {{
                 isTrackedCached(entry.track)
@@ -400,9 +380,7 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
                   : t('online.badgeTrackedOnline')
               }}
             </span>
-          </div>
-
-          <div class="text-label-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-on-surface-variant">
+          </div><div class="text-xs font-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground">
             <button
               type="button"
               class="min-w-0 shrink cursor-pointer truncate text-left hover:text-primary hover:underline"
@@ -411,10 +389,8 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               "
             >
               {{ entry.track.artist_name }}
-            </button>
-            <template v-if="showAlbum && entry.track.album_title">
-              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span>
-              <button
+            </button><template v-if="showAlbum && entry.track.album_title">
+              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span><button
                 type="button"
                 class="hidden min-w-0 max-w-48 cursor-pointer truncate text-left hover:text-primary hover:underline sm:inline"
                 :title="entry.track.album_title"
@@ -422,102 +398,35 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               >
                 {{ entry.track.album_title }}
               </button>
-            </template>
-            <button
+            </template><button
               v-for="tg in visibleTags(entry.track)"
               :key="tg"
               type="button"
-              class="text-label-small hidden shrink-0 cursor-pointer rounded-corner-xs bg-surface-container px-1.5 py-0.25 text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container md:inline-flex"
+              class="text-[11px] font-medium hidden shrink-0 cursor-pointer rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground transition-colors hover:bg-secondary hover:text-secondary-foreground md:inline-flex"
               @click.stop="
                 router.push({ path: '/music/library', query: { view: 'tracks', tag: tg } })
               "
             >
               #{{ tg }}
-            </button>
-            <span
+            </button><span
               v-if="overflowTagCount(entry.track) > 0"
-              class="text-label-small hidden shrink-0 text-on-surface-variant md:inline"
+              class="text-[11px] font-medium hidden shrink-0 text-muted-foreground md:inline"
             >
               +{{ overflowTagCount(entry.track) }}
             </span>
           </div>
-        </div>
-
-        <!-- Trailing Quality + Duration + Overflow Menu -->
-        <div class="flex shrink-0 items-center gap-2" @click.stop>
+        </div><!-- Trailing Quality + Duration + Overflow Menu --><div class="flex shrink-0 items-center gap-2" @click.stop>
           <span
-            class="text-label-small hidden items-center truncate rounded-corner-xs px-1.5 py-0.5 font-mono xl:inline-flex"
-            :class="
-              entry.track.is_lossless
-                ? 'bg-primary-container text-on-primary-container'
-                : 'bg-surface-container text-on-surface-variant'
-            "
+            class="text-[11px] font-medium hidden items-center truncate rounded-sm px-1.5 py-0.5 font-mono xl:inline-flex"
+            :class="entry.track.is_lossless ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'"
           >
             {{ formatQuality(entry.track) }}
-          </span>
-
-          <span class="text-label-medium hidden font-mono tabular-nums text-on-surface-variant sm:inline">
+          </span><span class="text-xs font-medium hidden font-mono tabular-nums text-muted-foreground sm:inline">
             {{ formatDuration(entry.track.duration_secs) }}
-          </span>
-
-          <MdMenu placement="bottom-end" :min-width="220" :aria-label="t('common.moreActions')">
-            <template #trigger="{ toggle, triggerAttrs }">
-              <MdIconButton
-                v-bind="triggerAttrs"
-                size="sm"
-                variant="standard"
-                :icon="LuMoreHorizontal"
-                :aria-label="t('common.moreActions')"
-                @click="toggle"
-              />
-            </template>
-
-            <MdMenuItem
-              :icon="LuListPlus"
-              :label="t('common.addToQueue')"
-              @select="handleEnqueueNext(entry.track)"
-            />
-
-            <MdMenuItem
-              v-if="authStore.isAdmin"
-              :icon="LuTag"
-              :label="globalT('musicTags.editTags')"
-              @select="editTrackTags(entry.track)"
-            />
-
-            <MdMenuItem
-              v-if="entry.track.online_tracking && !isTrackedCached(entry.track)"
-              :icon="LuCloud"
-              :label="t('online.cacheTrackBtn')"
-              :disabled="cachingTrackIds.has(entry.track.id)"
-              @select="handleCacheTrackedTrack(entry.track)"
-            />
-
-            <MdMenuItem
-              :icon="LuDownload"
-              :label="t('common.download')"
-              :disabled="downloadingTrackIds.has(entry.track.id)"
-              @select="handleDownloadLocalTrack(entry.track)"
-            />
-
-            <div class="my-1 border-t border-outline-variant/40 pt-1">
-              <MdMenuItem
-                :icon="LuTrash2"
-                :label="globalT('pool.unbindBtn')"
-                destructive
-                @select="confirmUnbindTrack(entry.track)"
-              />
-              <MdMenuItem
-                v-if="authStore.isAdmin"
-                :icon="LuTrash2"
-                :label="t('common.delete')"
-                destructive
-                @select="confirmDeleteTrack(entry.track)"
-              />
-            </div>
-          </MdMenu>
+          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem @select="handleEnqueueNext(entry.track)"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="editTrackTags(entry.track)"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('musicTags.editTags') }}</span></DropdownMenuItem><DropdownMenuItem v-if="entry.track.online_tracking && !isTrackedCached(entry.track)" :disabled="cachingTrackIds.has(entry.track.id)" @select="handleCacheTrackedTrack(entry.track)"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheTrackBtn') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="downloadingTrackIds.has(entry.track.id)" @select="handleDownloadLocalTrack(entry.track)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div class="my-1 border-t border-border/40 pt-1">
+              <DropdownMenuItem variant="destructive" @select="confirmUnbindTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" @select="confirmDeleteTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
+            </div></DropdownMenuContent></DropdownMenu>
         </div>
       </div>
     </template>
-  </div>
-</template>
+  </div></template>

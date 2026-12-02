@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LuDownload, LuTrash2 } from 'vue-icons-plus/lu'
-import { MdButton, MdSheet } from '@/components/ui'
+import {
+  Button,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui'
 import { useMusicI18n as useI18n } from '../i18n'
 import { usePlayerStore } from '../player'
 import QueueListContent from './QueueListContent.vue'
@@ -61,81 +68,27 @@ function requestRestoreCloudQueue(): void {
 }
 </script>
 
-<template>
-  <MdSheet
-    :open="playerStore.queueOpen"
-    :title="t('player.queueTitle')"
-    :subtitle="queueSubtitle"
-    size="md"
-    @close="playerStore.queueOpen = false"
-  >
-    <template #subheader>
-      <!-- Inline Confirm Clear (avoids closing/flickering sheet and preserves [role="dialog"] E2E flow) -->
-      <div
+<template><Sheet :open="playerStore.queueOpen" @update:open="(v: boolean) => { if (!v) { playerStore.queueOpen = false } }"><SheetContent side="responsive" class="p-0 sm:max-w-md"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ t('player.queueTitle') }}</SheetTitle><SheetDescription class="truncate">{{ queueSubtitle }}</SheetDescription></div></SheetHeader><div class="border-b border-border px-5 py-2.5 shrink-0"><!-- Inline Confirm Clear (avoids closing/flickering sheet and preserves [role="dialog"] E2E flow) --><div
         v-if="confirmingClear"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-corner-md bg-error-container px-3 py-2 text-on-error-container"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/15 px-3 py-2 text-destructive"
       >
-        <span class="text-body-small">
+        <span class="text-xs">
           {{ t('player.clearQueueConfirm', { count: playerStore.queue.length }) }}
-        </span>
-        <div class="flex shrink-0 items-center gap-1">
-          <MdButton variant="filled" tone="error" @click="confirmClearQueue">
-            {{ t('player.clearQueueConfirmAction') }}
-          </MdButton>
-          <MdButton variant="text" @click="confirmingClear = false">
-            {{ t('player.cancel') }}
-          </MdButton>
+        </span><div class="flex shrink-0 items-center gap-1">
+          <Button variant="destructive" @click="confirmClearQueue">{{ t('player.clearQueueConfirmAction') }}</Button><Button variant="ghost" @click="confirmingClear = false">{{ t('player.cancel') }}</Button>
         </div>
-      </div>
-
-      <!-- Inline Confirm Restore Cloud Queue -->
-      <div
+      </div><!-- Inline Confirm Restore Cloud Queue --><div
         v-else-if="confirmingRestore"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-corner-md bg-secondary-container px-3 py-2 text-on-secondary-container"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary px-3 py-2 text-secondary-foreground"
       >
-        <span class="text-body-small">
+        <span class="text-xs">
           {{ t('player.syncFromCloudConfirm', { count: playerStore.queue.length }) }}
-        </span>
-        <div class="flex shrink-0 items-center gap-1">
-          <MdButton
-            variant="filled"
-            :loading="restoring"
-            @click="runRestoreCloudQueue"
-          >
-            {{ t('player.syncFromCloudConfirmAction') }}
-          </MdButton>
-          <MdButton variant="text" @click="confirmingRestore = false">
-            {{ t('player.cancel') }}
-          </MdButton>
+        </span><div class="flex shrink-0 items-center gap-1">
+          <Button :loading="restoring" @click="runRestoreCloudQueue">{{ t('player.syncFromCloudConfirmAction') }}</Button><Button variant="ghost" @click="confirmingRestore = false">{{ t('player.cancel') }}</Button>
         </div>
-      </div>
-
-      <!-- Default Action Bar -->
-      <div
+      </div><!-- Default Action Bar --><div
         v-else
-        class="flex items-center justify-between gap-2 rounded-corner-md bg-surface-container-low px-3 py-2"
+        class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2"
       >
-        <MdButton
-          variant="text"
-          :icon="LuDownload"
-          :loading="restoring"
-          @click="requestRestoreCloudQueue"
-        >
-          {{ t('player.syncFromCloud') }}
-        </MdButton>
-
-        <MdButton
-          v-if="playerStore.queue.length > 0"
-          variant="tonal"
-          tone="error"
-          :icon="LuTrash2"
-          @click="requestClearQueue"
-        >
-          {{ t('player.clearQueue') }}
-        </MdButton>
-      </div>
-    </template>
-
-    <QueueListContent :active="playerStore.queueOpen" />
-  </MdSheet>
-</template>
+        <Button variant="ghost" :loading="restoring" @click="requestRestoreCloudQueue"><component :is="LuDownload" v-if="!(restoring)" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.syncFromCloud') }}</Button><Button variant="destructive" v-if="playerStore.queue.length > 0" @click="requestClearQueue"><component :is="LuTrash2" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.clearQueue') }}</Button>
+      </div></div><div class="flex-1 overflow-y-auto p-5"><QueueListContent :active="playerStore.queueOpen" /></div></SheetContent></Sheet></template>

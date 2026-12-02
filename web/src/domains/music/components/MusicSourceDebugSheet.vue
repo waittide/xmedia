@@ -17,10 +17,8 @@ import OnlineSourceDebugShell, {
 import { useOnlineSourceDebug } from '@/components/online-sources/useOnlineSourceDebug'
 import {
   AppSlider,
-  MdButton,
-  MdChip,
-  MdIconButton,
-  MdTextField,
+  Button,
+  FormField,
   type SegmentedOption,
 } from '@/components/ui'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
@@ -384,8 +382,7 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <OnlineSourceDebugShell
+<template><OnlineSourceDebugShell
     :open="open"
     :title="t('onlineSources.debug.title', { name: source?.name ?? '' })"
     :subtitle="source?.source_url"
@@ -412,147 +409,97 @@ onBeforeUnmount(() => {
   >
     <template v-if="showQualityControl" #extra-controls>
       <div class="w-full sm:w-64">
-        <MdTextField
-          v-model="qualityInput"
-          size="sm"
-          :label="t('onlineSources.debug.qualityLabel')"
-          placeholder="320 / 999 / flac"
-        />
+        <FormField size="sm" v-model="qualityInput" :label="t('onlineSources.debug.qualityLabel')" placeholder="320 / 999 / flac" />
       </div>
-    </template>
-
-    <template #quick-hints>
-      <MdChip
-        v-if="source?.check_keyword && (mode === 'full' || mode === 'search')"
-        variant="suggestion"
-        :label="t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword })"
-        @click="queryInput = source.check_keyword!"
-      />
-      <MdChip
-        v-if="lastExploreUrl && mode === 'explore'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastExploreHint')"
-        @click="queryInput = lastExploreUrl"
-      />
-    </template>
-
-    <template #tab-content>
-      <!-- Search Results -->
-      <div v-if="activeTab === 'search' && report" class="flex flex-col gap-2.5">
+    </template><template #quick-hints>
+      <Button size="xs" variant="outline" v-if="source?.check_keyword && (mode === 'full' || mode === 'search')" @click="queryInput = source.check_keyword!" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword }) }}</span></Button><Button size="xs" variant="outline" v-if="lastExploreUrl && mode === 'explore'" @click="queryInput = lastExploreUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastExploreHint') }}</span></Button>
+    </template><template #tab-content>
+      <!-- Search Results --><div v-if="activeTab === 'search' && report" class="flex flex-col gap-2.5">
         <div
           v-if="report.search_items.length === 0"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptySearch') }}
-        </div>
-        <template v-else>
-          <p class="text-body-small text-on-surface-variant">
+        </div><template v-else>
+          <p class="text-xs text-muted-foreground">
             {{
               t('onlineSources.debug.searchSummary', {
                 total: report.result_count,
                 shown: report.search_items.length,
               })
             }}
-          </p>
-          <div
+          </p><div
             v-for="(item, idx) in report.search_items"
             :key="`${item.track_id}-${idx}`"
-            class="flex items-start gap-3 rounded-corner-lg bg-surface-container p-3.5"
+            class="flex items-start gap-3 rounded-lg bg-muted p-3.5"
           >
             <MediaCoverImage
               :src="searchItemCoverUrl(item) || null"
               :alt="item.title"
               aspect-class="h-14 w-14 shrink-0"
-              rounded="rounded-corner-md"
+              rounded="rounded-md"
               :fallback-icon="LuDisc3"
-            />
-
-            <div class="min-w-0 flex-1 space-y-1">
+            /><div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="text-label-small font-mono text-on-surface-variant">
+                    <span class="text-[11px] font-medium font-mono text-muted-foreground">
                       #{{ idx + 1 }}
-                    </span>
-                    <span class="text-title-small text-on-surface">
+                    </span><span class="text-sm font-medium text-foreground">
                       {{ item.title }}
-                    </span>
-                    <span v-if="item.artist" class="text-body-small text-on-surface-variant">
+                    </span><span v-if="item.artist" class="text-xs text-muted-foreground">
                       · {{ item.artist }}
                     </span>
-                  </div>
-                  <p v-if="item.album" class="text-body-small text-on-surface-variant">
+                  </div><p v-if="item.album" class="text-xs text-muted-foreground">
                     {{ item.album }}
                   </p>
-                </div>
-                <MdButton
-                  variant="tonal"
-                  :disabled="running"
-                  class="shrink-0"
-                  @click="handleDebugTrack(item)"
-                >
-                  <span>{{ t('onlineSources.debug.debugTrackBtn') }}</span>
-                  <template #trailing>
+                </div><Button variant="secondary" :disabled="running" @click="handleDebugTrack(item)" class="shrink-0"><span>{{ t('onlineSources.debug.debugTrackBtn') }}</span><template #trailing>
                     <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-                  </template>
-                </MdButton>
+                  </template></Button>
               </div>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- Resolved Track Detail -->
-      <div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
+      </div><!-- Resolved Track Detail --><div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.resolved_track"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyDetail') }}
-        </div>
-        <div v-else class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-4">
+        </div><div v-else class="flex flex-col gap-3 rounded-lg bg-muted p-4">
           <div class="flex items-center gap-3.5">
             <MediaCoverImage
               :src="resolvedDetailCoverUrl || null"
               :alt="report.resolved_track.track.title"
               aspect-class="h-16 w-16 shrink-0"
-              rounded="rounded-corner-md"
+              rounded="rounded-md"
               :fallback-icon="LuDisc3"
-            />
-            <div class="min-w-0">
-              <div class="text-title-medium truncate text-on-surface">
+            /><div class="min-w-0">
+              <div class="text-base font-semibold truncate text-foreground">
                 {{ report.resolved_track.track.title }}
-              </div>
-              <div class="text-body-small text-on-surface-variant">
+              </div><div class="text-xs text-muted-foreground">
                 {{ report.resolved_track.track.artist }}
                 <template v-if="report.resolved_track.track.album">
                   · {{ report.resolved_track.track.album }}
                 </template>
-              </div>
-              <div class="text-label-small mt-1 flex flex-wrap gap-2 font-mono text-on-surface-variant">
-                <span v-if="report.resolved_track.format">{{ report.resolved_track.format }}</span>
-                <span v-if="report.resolved_track.bitrate">
+              </div><div class="text-[11px] font-medium mt-1 flex flex-wrap gap-2 font-mono text-muted-foreground">
+                <span v-if="report.resolved_track.format">{{ report.resolved_track.format }}</span><span v-if="report.resolved_track.bitrate">
                   {{ report.resolved_track.bitrate }} kbps
                 </span>
               </div>
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Stream Probe & Custom MD3 Audio Preview -->
-      <div v-else-if="activeTab === 'stream' && report" class="flex flex-col gap-3">
+      </div><!-- Stream Probe & Custom MD3 Audio Preview --><div v-else-if="activeTab === 'stream' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.stream_probe"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyStream') }}
-        </div>
-        <div v-else class="flex flex-col gap-4 rounded-corner-lg bg-surface-container p-4">
-          <!-- Custom MD3 Preview Player (auto-pauses global playerStore to avoid overlap) -->
-          <div
+        </div><div v-else class="flex flex-col gap-4 rounded-lg bg-muted p-4">
+          <!-- Custom MD3 Preview Player (auto-pauses global playerStore to avoid overlap) --><div
             v-if="previewAudioUrl"
-            class="flex flex-col gap-2 rounded-corner-md bg-surface-container-high p-3"
+            class="flex flex-col gap-2 rounded-md bg-muted p-3"
           >
             <audio
               ref="previewAudioRef"
@@ -565,33 +512,18 @@ onBeforeUnmount(() => {
               @timeupdate="onPreviewTimeUpdate"
               @loadedmetadata="onPreviewLoadedMetadata"
               @error="onPreviewError"
-            />
-
-            <div class="flex items-center gap-3">
-              <MdIconButton
-                variant="filled"
-                size="sm"
-                :aria-label="
+            /><div class="flex items-center gap-3">
+              <Button variant="default" size="icon-sm" :aria-label="
                   previewPlaying
                     ? tm('sourceEditor.debug.previewPause')
                     : tm('sourceEditor.debug.previewPlay')
-                "
-                :title="
+                " :title="
                   previewPlaying
                     ? tm('sourceEditor.debug.previewPause')
                     : tm('sourceEditor.debug.previewPlay')
-                "
-                @click="togglePreviewPlay"
-              >
-                <LuPause v-if="previewPlaying" class="h-4 w-4 fill-current" />
-                <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" />
-              </MdIconButton>
-
-              <span class="text-label-small w-10 text-right font-mono tabular-nums text-on-surface-variant">
+                " @click="togglePreviewPlay"><LuPause v-if="previewPlaying" class="h-4 w-4 fill-current" /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" /></Button><span class="text-[11px] font-medium w-10 text-right font-mono tabular-nums text-muted-foreground">
                 {{ formatTime(previewScrubSecs ?? previewCurrentSecs) }}
-              </span>
-
-              <div class="min-w-0 flex-1">
+              </span><div class="min-w-0 flex-1">
                 <AppSlider
                   :model-value="previewCurrentSecs"
                   :min="0"
@@ -604,52 +536,39 @@ onBeforeUnmount(() => {
                   @preview="previewScrubSecs = $event"
                   @commit="seekPreview"
                 />
-              </div>
-
-              <span class="text-label-small w-10 font-mono tabular-nums text-on-surface-variant">
+              </div><span class="text-[11px] font-medium w-10 font-mono tabular-nums text-muted-foreground">
                 {{ formatTime(previewDurationSecs) }}
               </span>
-            </div>
-
-            <p v-if="previewError" role="alert" class="text-body-small text-error">
+            </div><p v-if="previewError" role="alert" class="text-xs text-destructive">
               {{ previewError }}
             </p>
-          </div>
-
-          <div class="text-body-small grid grid-cols-1 gap-2 sm:grid-cols-2">
+          </div><div class="text-xs grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <span class="text-on-surface-variant">
+              <span class="text-muted-foreground">
                 {{ t('onlineSources.debug.formatLabel') }}:
-              </span>
-              <span class="ml-1 font-mono text-on-surface">
+              </span><span class="ml-1 font-mono text-foreground">
                 {{ report.stream_probe.format || '-' }}
               </span>
-            </div>
-            <div>
-              <span class="text-on-surface-variant">
+            </div><div>
+              <span class="text-muted-foreground">
                 {{ t('onlineSources.debug.bitrateLabel') }}:
-              </span>
-              <span class="ml-1 font-mono text-on-surface">
+              </span><span class="ml-1 font-mono text-foreground">
                 {{ report.stream_probe.bitrate ? `${report.stream_probe.bitrate} kbps` : '-' }}
               </span>
-            </div>
-            <div>
-              <span class="text-on-surface-variant">
+            </div><div>
+              <span class="text-muted-foreground">
                 {{ t('onlineSources.debug.expiresLabel') }}:
-              </span>
-              <span class="ml-1 font-mono text-on-surface">
+              </span><span class="ml-1 font-mono text-foreground">
                 {{
                   report.stream_probe.expires_in_secs != null
                     ? `${report.stream_probe.expires_in_secs}s`
                     : '-'
                 }}
               </span>
-            </div>
-            <div>
-              <span class="text-on-surface-variant">
+            </div><div>
+              <span class="text-muted-foreground">
                 {{ t('onlineSources.debug.headersAppliedLabel') }}:
-              </span>
-              <span class="ml-1 text-on-surface">
+              </span><span class="ml-1 text-foreground">
                 {{
                   report.stream_probe.headers_applied
                     ? t('onlineSources.debug.yes')
@@ -657,59 +576,47 @@ onBeforeUnmount(() => {
                 }}
               </span>
             </div>
-          </div>
-
-          <div class="text-label-small space-y-1 break-all font-mono text-on-surface-variant">
+          </div><div class="text-[11px] font-medium space-y-1 break-all font-mono text-muted-foreground">
             <div>
               {{ t('onlineSources.debug.streamUrlLabel') }}: {{ report.stream_probe.stream_url }}
-            </div>
-            <div>
+            </div><div>
               {{ t('onlineSources.debug.proxyStreamUrlLabel') }}:
               {{ report.stream_probe.proxy_stream_url }}
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Lyrics -->
-      <div v-else-if="activeTab === 'lyric' && report" class="flex flex-col gap-3">
+      </div><!-- Lyrics --><div v-else-if="activeTab === 'lyric' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.lyrics"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyLyric') }}
-        </div>
-        <div v-else class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-4">
+        </div><div v-else class="flex flex-col gap-3 rounded-lg bg-muted p-4">
           <div class="flex items-center gap-2">
             <span
-              class="text-label-small rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+              class="text-[11px] font-medium rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
             >
               {{
                 report.lyrics.synced
                   ? t('onlineSources.debug.syncedLyricsBadge')
                   : t('onlineSources.debug.plainLyricsBadge')
               }}
-            </span>
-            <span v-if="report.lyrics.display_title" class="text-body-small text-on-surface">
+            </span><span v-if="report.lyrics.display_title" class="text-xs text-foreground">
               {{ report.lyrics.display_title }}
             </span>
-          </div>
-          <div
+          </div><div
             v-if="report.lyrics.lines.length > 0"
-            class="text-body-small max-h-72 space-y-1 overflow-y-auto font-mono"
+            class="text-xs max-h-72 space-y-1 overflow-y-auto font-mono"
           >
             <div v-for="(line, lIdx) in report.lyrics.lines" :key="lIdx" class="flex gap-2">
-              <span class="shrink-0 tabular-nums text-on-surface-variant">
+              <span class="shrink-0 tabular-nums text-muted-foreground">
                 [{{ Math.floor(line.start_ms / 1000) }}s]
-              </span>
-              <span class="text-on-surface">{{ line.text }}</span>
+              </span><span class="text-foreground">{{ line.text }}</span>
             </div>
-          </div>
-          <pre v-else class="text-body-small max-h-72 overflow-y-auto whitespace-pre-wrap text-on-surface">
+          </div><pre v-else class="text-xs max-h-72 overflow-y-auto whitespace-pre-wrap text-foreground">
             {{ report.lyrics.plain_text }}
           </pre>
         </div>
       </div>
     </template>
-  </OnlineSourceDebugShell>
-</template>
+  </OnlineSourceDebugShell></template>

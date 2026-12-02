@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router'
 import { LuBookOpen, LuCheck, LuDownload, LuPlus } from 'vue-icons-plus/lu'
 import OnlineMediaSearchShell from '@/components/online-sources/OnlineMediaSearchShell.vue'
 import { useOnlineSearchBrowse } from '@/components/online-sources/useOnlineSearchBrowse'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { useOnlineDownloadsStore } from '@/domains/book/onlineDownloads'
 import {
@@ -421,8 +423,7 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div>
+<template><div>
     <OnlineMediaSearchShell
       domain="book"
       :keyword="searchState.keyword.value"
@@ -471,38 +472,21 @@ defineExpose({
       @apply-filters="searchState.applyFilters()"
     >
       <template #card-menu="{ item }">
-        <MdMenuItem
-          :icon="LuBookOpen"
-          :label="t('online.readNow')"
-          @select="handleOpenReader(item)"
-        />
-        <MdMenuItem
-          :icon="
+        <DropdownMenuItem @select="handleOpenReader(item)"><component :is="LuBookOpen" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.readNow') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleTrackToLibrary(item)"><component :is="
             item.ref.scope !== 'local' && resolveTrackedBookId(item.ref.sourceId, item.ref.ref)
               ? LuCheck
               : LuPlus
-          "
-          :label="
+          " class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
             item.ref.scope !== 'local' && resolveTrackedBookId(item.ref.sourceId, item.ref.ref)
               ? t('online.inLibrary')
               : t('online.addToLibrary')
-          "
-          @select="handleTrackToLibrary(item)"
-        />
-        <MdMenuItem
-          :icon="LuDownload"
-          :label="t('online.downloadPack')"
-          @select="handleOpenDownload(item)"
-        />
+           }}</span></DropdownMenuItem><DropdownMenuItem @select="handleOpenDownload(item)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.downloadPack') }}</span></DropdownMenuItem>
       </template>
-    </OnlineMediaSearchShell>
-
-    <OnlineDownloadModal
+    </OnlineMediaSearchShell><OnlineDownloadModal
       :open="downloadTarget !== null"
       :target="downloadTarget"
       :external-job="modalTrackedJob"
       @close="closeDownloadModal"
       @job-updated="handleJobUpdated"
     />
-  </div>
-</template>
+  </div></template>

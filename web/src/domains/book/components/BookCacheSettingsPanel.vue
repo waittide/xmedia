@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LuInfo, LuRotateCw } from 'vue-icons-plus/lu'
-import { MdButton, MdTextField } from '@/components/ui'
+import {
+  Button,
+  FormField,
+} from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import {
   DEFAULT_BOOK_PREFS,
@@ -76,84 +79,40 @@ function resetCacheDefaults(): void {
 }
 </script>
 
-<template>
-  <div class="flex flex-col gap-4">
-    <section class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low">
-      <!-- Concurrency Numeric Input -->
-      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+<template><div class="flex flex-col gap-4">
+    <section class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card">
+      <!-- Concurrency Numeric Input --><div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div class="min-w-0 flex-1">
-          <h3 class="text-title-small text-on-surface">
+          <h3 class="text-sm font-medium text-foreground">
             {{ t('reader.cache.concurrencyLabel') }}
-          </h3>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
+          </h3><p class="text-xs mt-0.5 text-muted-foreground">
             {{ t('reader.cache.concurrencyHint') }}
           </p>
-        </div>
-
-        <form class="flex shrink-0 items-center gap-2" @submit.prevent="commitConcurrencyInput">
+        </div><form class="flex shrink-0 items-center gap-2" @submit.prevent="commitConcurrencyInput">
           <div class="w-24">
-            <MdTextField
-              v-model="concurrencyInput"
-              type="number"
-              inputmode="numeric"
-              size="sm"
-              min="1"
-              max="16"
-              step="1"
-              :placeholder="String(DEFAULT_BOOK_PREFS.cache_concurrency)"
-              :aria-label="t('reader.cache.concurrencyLabel')"
-              @blur="commitConcurrencyInput"
-            />
-          </div>
-          <span class="text-label-medium text-on-surface-variant">
+            <FormField size="sm" v-model="concurrencyInput" type="number" inputmode="numeric" min="1" max="16" step="1" :placeholder="String(DEFAULT_BOOK_PREFS.cache_concurrency)" :aria-label="t('reader.cache.concurrencyLabel')" @blur="commitConcurrencyInput" />
+          </div><span class="text-xs font-medium text-muted-foreground">
             {{ t('reader.cache.threadsUnit') }}
           </span>
         </form>
-      </div>
-
-      <!-- Interval Numeric Input -->
-      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+      </div><!-- Interval Numeric Input --><div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div class="min-w-0 flex-1">
-          <h3 class="text-title-small text-on-surface">
+          <h3 class="text-sm font-medium text-foreground">
             {{ t('reader.cache.intervalLabel') }}
-          </h3>
-          <p class="text-body-small mt-0.5 text-on-surface-variant">
+          </h3><p class="text-xs mt-0.5 text-muted-foreground">
             {{ t('reader.cache.intervalHint') }}
           </p>
-        </div>
-
-        <form class="flex shrink-0 items-center gap-2" @submit.prevent="commitIntervalInput">
+        </div><form class="flex shrink-0 items-center gap-2" @submit.prevent="commitIntervalInput">
           <div class="w-28">
-            <MdTextField
-              v-model="intervalInput"
-              type="number"
-              inputmode="numeric"
-              size="sm"
-              min="0"
-              max="10000"
-              step="10"
-              :placeholder="String(DEFAULT_BOOK_PREFS.cache_interval_ms)"
-              :aria-label="t('reader.cache.intervalLabel')"
-              @blur="commitIntervalInput"
-            />
-          </div>
-          <span class="text-label-medium font-mono text-on-surface-variant">ms</span>
+            <FormField size="sm" v-model="intervalInput" type="number" inputmode="numeric" min="0" max="10000" step="10" :placeholder="String(DEFAULT_BOOK_PREFS.cache_interval_ms)" :aria-label="t('reader.cache.intervalLabel')" @blur="commitIntervalInput" />
+          </div><span class="text-xs font-medium font-mono text-muted-foreground">ms</span>
         </form>
       </div>
-    </section>
-
-    <!-- Precedence Note -->
-    <div
-      class="text-body-small flex items-start gap-2.5 rounded-corner-md bg-surface-container px-4 py-3 text-on-surface-variant"
+    </section><!-- Precedence Note --><div
+      class="text-xs flex items-start gap-2.5 rounded-md bg-muted px-4 py-3 text-muted-foreground"
     >
-      <LuInfo class="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-      <span>{{ t('reader.cache.precedenceNote') }}</span>
+      <LuInfo class="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span>{{ t('reader.cache.precedenceNote') }}</span>
+    </div><div v-if="isModified" class="flex justify-end">
+      <Button variant="ghost" @click="resetCacheDefaults"><component :is="LuRotateCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('reader.cache.resetDefaults') }}</Button>
     </div>
-
-    <div v-if="isModified" class="flex justify-end">
-      <MdButton variant="text" :icon="LuRotateCw" @click="resetCacheDefaults">
-        {{ t('reader.cache.resetDefaults') }}
-      </MdButton>
-    </div>
-  </div>
-</template>
+  </div></template>

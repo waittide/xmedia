@@ -15,15 +15,14 @@ import {
 } from 'vue-icons-plus/lu'
 import FontPickerField from '@/components/FontPickerField.vue'
 import {
-  AppCheckbox,
   AppColorPicker,
   AppSlider,
-  MdButton,
-  MdIconButton,
-  MdSegmentedButton,
-  MdSwitch,
-  MdTextField,
+  Button,
+  Checkbox,
+  FormField,
+  SegmentedControl,
   type SegmentedOption,
+  Switch,
 } from '@/components/ui'
 import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
 import {
@@ -345,69 +344,53 @@ function resetTypographyDefaults(): void {
 }
 </script>
 
-<template>
-  <div :class="compact ? 'space-y-4' : 'space-y-6'">
-    <!-- 1. Reading Schemes Bar (Shared in both Settings and Reader Sheet) -->
-    <section
+<template><div :class="compact ? 'space-y-4' : 'space-y-6'">
+    <!-- 1. Reading Schemes Bar (Shared in both Settings and Reader Sheet) --><section
       data-reader-schemes
-      class="space-y-3 rounded-corner-lg bg-surface-container p-3.5 sm:p-4"
+      class="space-y-3 rounded-lg bg-muted p-3.5 sm:p-4"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-title-small text-on-surface">
+        <span class="text-sm font-medium text-foreground">
           {{ t('reader.schemesSection') }}
-        </span>
-
-        <div class="flex flex-wrap items-center gap-1">
+        </span><div class="flex flex-wrap items-center gap-1">
           <button
             type="button"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full bg-secondary-container px-2.5 text-on-secondary-container"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-secondary px-2.5 text-secondary-foreground"
             @click="startCreateScheme"
           >
-            <LuPlus class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeNewBtn') }}</span>
-          </button>
-          <button
+            <LuPlus class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeNewBtn') }}</span>
+          </button><button
             type="button"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full px-2.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="handleDuplicateScheme"
           >
-            <LuCopy class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeCopyBtn') }}</span>
-          </button>
-          <button
+            <LuCopy class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeCopyBtn') }}</span>
+          </button><button
             type="button"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full px-2.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="startRenameScheme"
           >
-            <LuPencil class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeRenameBtn') }}</span>
-          </button>
-          <button
+            <LuPencil class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeRenameBtn') }}</span>
+          </button><button
             type="button"
             :disabled="schemes.length <= 1"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full px-2.5 text-on-surface-variant hover:bg-error-container hover:text-on-error-container disabled:pointer-events-none disabled:opacity-40"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-destructive/15 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
             @click="handleDeleteScheme"
           >
-            <LuTrash2 class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeDeleteBtn') }}</span>
-          </button>
-          <button
+            <LuTrash2 class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeDeleteBtn') }}</span>
+          </button><button
             type="button"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full px-2.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="importInputRef?.click()"
           >
-            <LuUpload class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeImportBtn') }}</span>
-          </button>
-          <button
+            <LuUpload class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeImportBtn') }}</span>
+          </button><button
             type="button"
-            class="md-state text-label-small inline-flex h-7 cursor-pointer items-center gap-1 rounded-corner-full px-2.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="handleExportSchemes"
           >
-            <LuDownload class="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{{ t('reader.schemeExportBtn') }}</span>
-          </button>
-          <input
+            <LuDownload class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeExportBtn') }}</span>
+          </button><input
             ref="importInputRef"
             type="file"
             accept=".json,application/json"
@@ -415,66 +398,35 @@ function resetTypographyDefaults(): void {
             @change="handleImportFileChange"
           />
         </div>
-      </div>
-
-      <!-- Inline Create / Rename Form -->
-      <form
+      </div><!-- Inline Create / Rename Form --><form
         v-if="schemeEditMode !== 'none'"
         class="flex items-center gap-2 pt-0.5"
         @submit.prevent="submitSchemeInput"
       >
         <div class="min-w-0 flex-1">
-          <MdTextField
-            v-model="schemeDraftName"
-            size="sm"
-            maxlength="64"
-            autofocus
-            :placeholder="t('reader.schemeNamePlaceholder')"
-            :aria-label="t('reader.schemeNamePlaceholder')"
-          />
-        </div>
-        <MdButton type="submit" variant="filled" size="sm" :disabled="!schemeDraftName.trim()">
-          {{ t('reader.schemeSaveBtn') }}
-        </MdButton>
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :icon="LuX"
-          :aria-label="t('detail.cancel')"
-          @click="cancelSchemeInput"
-        />
-      </form>
-
-      <!-- Scheme Pills -->
-      <div class="flex flex-wrap items-center gap-2">
+          <FormField size="sm" v-model="schemeDraftName" maxlength="64" autofocus :placeholder="t('reader.schemeNamePlaceholder')" :aria-label="t('reader.schemeNamePlaceholder')" />
+        </div><Button size="sm" type="submit" :disabled="!schemeDraftName.trim()">{{ t('reader.schemeSaveBtn') }}</Button><Button variant="ghost" size="icon-sm" :aria-label="t('detail.cancel')" @click="cancelSchemeInput"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
+      </form><!-- Scheme Pills --><div class="flex flex-wrap items-center gap-2">
         <button
           v-for="scheme in schemes"
           :key="scheme.id"
           type="button"
           :data-scheme-id="scheme.id"
           :aria-pressed="scheme.id === activeSchemeId"
-          class="md-state text-label-medium inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-corner-full border px-3.5 transition-colors"
-          :class="
-            scheme.id === activeSchemeId
-              ? 'border-primary bg-primary-container font-medium text-on-primary-container'
-              : 'border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-outline hover:text-on-surface'
-          "
+          class="text-xs font-medium inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 transition-colors"
+          :class="scheme.id === activeSchemeId ? 'border-primary bg-primary font-medium text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:border-input hover:text-foreground'"
           @click="preferencesStore.selectReaderScheme(scheme.id)"
         >
           <LuCheck
             v-if="scheme.id === activeSchemeId"
             class="h-3.5 w-3.5 shrink-0"
             aria-hidden="true"
-          />
-          <span class="max-w-44 truncate">{{ scheme.name }}</span>
+          /><span class="max-w-44 truncate">{{ scheme.name }}</span>
         </button>
       </div>
-    </section>
-
-    <!-- Full Settings Live Preview Card (Desktop / Book Settings Page) -->
-    <section
+    </section><!-- Full Settings Live Preview Card (Desktop / Book Settings Page) --><section
       v-if="!compact"
-      class="overflow-hidden rounded-corner-lg border border-outline-variant/45 shadow-xs"
+      class="overflow-hidden rounded-lg border border-border/45 shadow-xs"
       :style="{
         backgroundColor: appearance.resolvedBgColor.value,
         color: appearance.resolvedTextColor.value,
@@ -482,9 +434,7 @@ function resetTypographyDefaults(): void {
     >
       <div class="px-4 py-2">
         <ReaderStatusToolbar position="top" :status="previewStatus" preview-mode />
-      </div>
-
-      <div
+      </div><div
         class="border-y border-current/10 px-6 py-5"
         :style="{
           fontFamily: appearance.fontStack.value,
@@ -498,19 +448,16 @@ function resetTypographyDefaults(): void {
         >
           <span
             v-if="appearance.chapterShowVolume.value"
-            class="text-label-small mb-1.5 inline-block rounded-corner-full bg-current/10 px-2.5 py-0.5 opacity-80"
+            class="text-[11px] font-medium mb-1.5 inline-block rounded-full bg-current/10 px-2.5 py-0.5 opacity-80"
           >
             {{ previewStatus.volumeTitle }}
-          </span>
-          <h4
+          </span><h4
             class="leading-snug font-semibold"
             :style="{ fontSize: `${appearance.chapterFontSizePx.value}px` }"
           >
             {{ previewStatus.chapterTitle }}
           </h4>
-        </div>
-
-        <div
+        </div><div
           :style="{
             fontSize: `${appearance.fontSizePx.value}px`,
             fontWeight: appearance.fontWeight.value,
@@ -526,65 +473,30 @@ function resetTypographyDefaults(): void {
             }"
           >
             {{ t('reader.previewParagraph1') }}
-          </p>
-          <p :style="{ textIndent: `${appearance.paragraphIndentEm.value}em` }">
+          </p><p :style="{ textIndent: `${appearance.paragraphIndentEm.value}em` }">
             {{ t('reader.previewParagraph2') }}
           </p>
         </div>
-      </div>
-
-      <div class="px-4 py-2">
+      </div><div class="px-4 py-2">
         <ReaderStatusToolbar position="bottom" :status="previewStatus" preview-mode />
       </div>
-    </section>
-
-    <!-- Compact Mode Switcher (Reader Drawer Only) -->
-    <MdSegmentedButton
-      v-if="compact"
-      v-model="activeCompactTab"
-      :options="compactTabOptions"
-      size="sm"
-      full-width
-    />
-
-    <!-- 2. Typography, Theme & Chapter Heading Section -->
-    <div
+    </section><!-- Compact Mode Switcher (Reader Drawer Only) --><SegmentedControl size="sm" v-if="compact" v-model="activeCompactTab" :options="compactTabOptions" full-width /><!-- 2. Typography, Theme & Chapter Heading Section --><div
       v-if="!compact || activeCompactTab === 'typography'"
       :class="compact ? 'space-y-4' : 'space-y-6'"
     >
-      <!-- Flow Mode, Text Align & Font Family -->
-      <div :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'">
+      <!-- Flow Mode, Text Align & Font Family --><div :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'">
         <div v-if="showFlowMode" class="space-y-1.5">
-          <label class="text-label-medium block text-on-surface-variant">
+          <label class="text-xs font-medium block text-muted-foreground">
             {{ t('reader.flowMode') }}
-          </label>
-          <MdSegmentedButton
-            :model-value="preferencesStore.reader.flow"
-            :options="flowOptions"
-            :size="compact ? 'sm' : 'md'"
-            full-width
-            @update:model-value="(v) => updatePref({ flow: v }, true)"
-          />
-        </div>
-
-        <div class="space-y-1.5">
-          <label class="text-label-medium block text-on-surface-variant">
+          </label><SegmentedControl :size="(compact ? 'sm' : 'md') === 'sm' ? 'sm' : 'default'" :model-value="preferencesStore.reader.flow" :options="flowOptions" full-width @update:model-value="(v) => updatePref({ flow: v }, true)" />
+        </div><div class="space-y-1.5">
+          <label class="text-xs font-medium block text-muted-foreground">
             {{ t('reader.textAlign') }}
-          </label>
-          <MdSegmentedButton
-            :model-value="appearance.textAlign.value"
-            :options="textAlignOptions"
-            :size="compact ? 'sm' : 'md'"
-            full-width
-            @update:model-value="(v) => updatePref({ text_align: v }, true)"
-          />
-        </div>
-
-        <div class="space-y-1.5 sm:col-span-2">
-          <label class="text-label-medium block text-on-surface-variant">
+          </label><SegmentedControl :size="(compact ? 'sm' : 'md') === 'sm' ? 'sm' : 'default'" :model-value="appearance.textAlign.value" :options="textAlignOptions" full-width @update:model-value="(v) => updatePref({ text_align: v }, true)" />
+        </div><div class="space-y-1.5 sm:col-span-2">
+          <label class="text-xs font-medium block text-muted-foreground">
             {{ t('reader.fontFamily') }}
-          </label>
-          <FontPickerField
+          </label><FontPickerField
             :model-value="preferencesStore.reader.font_family"
             allow-inherit
             :compact="compact"
@@ -592,94 +504,69 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ font_family: v }, true)"
           />
         </div>
-      </div>
-
-      <!-- Colors: Paper Presets + Independent Text & Background Color Pickers -->
-      <div class="space-y-2.5 rounded-corner-md bg-surface-container p-3.5">
+      </div><!-- Colors: Paper Presets + Independent Text & Background Color Pickers --><div class="space-y-2.5 rounded-md bg-muted p-3.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-label-medium text-on-surface-variant">
+          <span class="text-xs font-medium text-muted-foreground">
             {{ t('reader.colorSchemeLabel') }}
-          </span>
-          <button
+          </span><button
             v-if="hasCustomColors"
             type="button"
-            class="md-state text-label-small inline-flex cursor-pointer items-center gap-1 rounded-corner-full px-2 py-0.5 text-primary"
+            class="text-[11px] font-medium inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-primary"
             @click="updatePref({ text_color: null, bg_color: null }, true)"
           >
-            <LuRotateCw class="h-3 w-3" aria-hidden="true" />
-            <span>{{ t('reader.resetColors') }}</span>
+            <LuRotateCw class="h-3 w-3" aria-hidden="true" /><span>{{ t('reader.resetColors') }}</span>
           </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
+        </div><div class="flex flex-wrap items-center gap-2">
           <button
             v-for="preset in READER_PAPER_PRESETS"
             :key="preset.id"
             type="button"
             :aria-pressed="isPresetActive(preset)"
-            class="md-state text-label-small inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-corner-full border px-3 transition-colors"
-            :class="
-              isPresetActive(preset)
-                ? 'border-primary ring-1 ring-primary'
-                : 'border-outline-variant hover:border-outline'
-            "
+            class="text-[11px] font-medium inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 transition-colors"
+            :class="isPresetActive(preset) ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-input'"
             :style="{
               backgroundColor: preset.previewBg,
               color: preset.previewFg,
             }"
             @click="applyPaperPreset(preset)"
           >
-            <LuCheck v-if="isPresetActive(preset)" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t(`reader.presets.${preset.id}`) }}</span>
+            <LuCheck v-if="isPresetActive(preset)" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>{{ t(`reader.presets.${preset.id}`) }}</span>
           </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3 pt-1">
-          <div class="flex items-center justify-between gap-2 rounded-corner-sm bg-surface-container-low px-3 py-2">
-            <span class="text-label-medium truncate text-on-surface-variant">
+        </div><div class="grid grid-cols-2 gap-3 pt-1">
+          <div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
+            <span class="text-xs font-medium truncate text-muted-foreground">
               {{ t('reader.textColor') }}
-            </span>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <span class="text-label-small hidden font-mono uppercase text-on-surface-variant sm:inline">
+            </span><div class="flex shrink-0 items-center gap-1.5">
+              <span class="text-[11px] font-medium hidden font-mono uppercase text-muted-foreground sm:inline">
                 {{ appearance.resolvedTextColor.value }}
-              </span>
-              <AppColorPicker
+              </span><AppColorPicker
                 :model-value="appearance.resolvedTextColor.value"
                 @update:model-value="(hex) => updatePref({ text_color: hex })"
               />
             </div>
-          </div>
-
-          <div class="flex items-center justify-between gap-2 rounded-corner-sm bg-surface-container-low px-3 py-2">
-            <span class="text-label-medium truncate text-on-surface-variant">
+          </div><div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
+            <span class="text-xs font-medium truncate text-muted-foreground">
               {{ t('reader.bgColor') }}
-            </span>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <span class="text-label-small hidden font-mono uppercase text-on-surface-variant sm:inline">
+            </span><div class="flex shrink-0 items-center gap-1.5">
+              <span class="text-[11px] font-medium hidden font-mono uppercase text-muted-foreground sm:inline">
                 {{ appearance.resolvedBgColor.value }}
-              </span>
-              <AppColorPicker
+              </span><AppColorPicker
                 :model-value="appearance.resolvedBgColor.value"
                 @update:model-value="(hex) => updatePref({ bg_color: hex })"
               />
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Typography Spacing: Font Size, Weight, Indent, Letter Spacing, Line Height, Paragraph & Chapter Spacing -->
-      <div
+      </div><!-- Typography Spacing: Font Size, Weight, Indent, Letter Spacing, Line Height, Paragraph & Chapter Spacing --><div
         v-if="showMetrics"
         :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'"
       >
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.fontSize') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.fontSize') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.fontSizePx.value }} px
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.fontSizePx.value"
             :min="12"
             :max="40"
@@ -688,16 +575,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ font_size: v })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.fontWeight') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.fontWeight') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.fontWeight.value }}
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.fontWeight.value"
             :min="300"
             :max="700"
@@ -706,16 +589,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ font_weight: v })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.paragraphIndent') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.paragraphIndent') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.paragraphIndentEm.value.toFixed(1) }} em
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.paragraphIndentEm.value"
             :min="0"
             :max="4"
@@ -724,16 +603,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ paragraph_indent_em: Number(v.toFixed(1)) })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.letterSpacing') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.letterSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.letterSpacingEm.value.toFixed(2) }} em
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.letterSpacingEm.value"
             :min="-0.05"
             :max="0.3"
@@ -742,16 +617,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ letter_spacing_em: Number(v.toFixed(2)) })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.lineHeight') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.lineHeight') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.lineHeight.value.toFixed(2) }}
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.lineHeight.value"
             :min="1.2"
             :max="2.6"
@@ -760,16 +631,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ line_height: Number(v.toFixed(2)) })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.paragraphSpacing') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.paragraphSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.paragraphSpacingPx.value }} px
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.paragraphSpacingPx.value"
             :min="0"
             :max="48"
@@ -778,16 +645,12 @@ function resetTypographyDefaults(): void {
             @update:model-value="(v) => updatePref({ paragraph_spacing_px: v })"
             @commit="flushSync"
           />
-        </div>
-
-        <div class="space-y-1">
+        </div><div class="space-y-1">
           <div class="flex items-center justify-between">
-            <span class="text-label-medium text-on-surface-variant">{{ t('reader.chapterSpacing') }}</span>
-            <span class="text-label-medium font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.chapterSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
               {{ appearance.chapterSpacingPx.value }} px
             </span>
-          </div>
-          <AppSlider
+          </div><AppSlider
             :model-value="appearance.chapterSpacingPx.value"
             :min="0"
             :max="96"
@@ -797,22 +660,16 @@ function resetTypographyDefaults(): void {
             @commit="flushSync"
           />
         </div>
-      </div>
-
-      <!-- 4-Side Page Margins: Top, Bottom, Left, Right -->
-      <div v-if="showMetrics" class="space-y-2.5">
-        <span class="text-label-medium block text-on-surface-variant">
+      </div><!-- 4-Side Page Margins: Top, Bottom, Left, Right --><div v-if="showMetrics" class="space-y-2.5">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('reader.marginsHeading') }}
-        </span>
-        <div class="grid grid-cols-2 gap-x-4 gap-y-3" :class="compact ? '' : 'lg:grid-cols-4'">
+        </span><div class="grid grid-cols-2 gap-x-4 gap-y-3" :class="compact ? '' : 'lg:grid-cols-4'">
           <div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-small text-on-surface-variant">{{ t('reader.marginTop') }}</span>
-              <span class="text-label-small font-mono tabular-nums text-on-surface">
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginTop') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
                 {{ appearance.marginTopPx.value }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="appearance.marginTopPx.value"
               :min="0"
               :max="120"
@@ -821,16 +678,12 @@ function resetTypographyDefaults(): void {
               @update:model-value="(v) => updatePref({ margin_top_px: v })"
               @commit="flushSync"
             />
-          </div>
-
-          <div class="space-y-1">
+          </div><div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-small text-on-surface-variant">{{ t('reader.marginBottom') }}</span>
-              <span class="text-label-small font-mono tabular-nums text-on-surface">
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginBottom') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
                 {{ appearance.marginBottomPx.value }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="appearance.marginBottomPx.value"
               :min="0"
               :max="120"
@@ -839,16 +692,12 @@ function resetTypographyDefaults(): void {
               @update:model-value="(v) => updatePref({ margin_bottom_px: v })"
               @commit="flushSync"
             />
-          </div>
-
-          <div class="space-y-1">
+          </div><div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-small text-on-surface-variant">{{ t('reader.marginLeft') }}</span>
-              <span class="text-label-small font-mono tabular-nums text-on-surface">
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginLeft') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
                 {{ appearance.marginLeftPx.value }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="appearance.marginLeftPx.value"
               :min="0"
               :max="120"
@@ -857,16 +706,12 @@ function resetTypographyDefaults(): void {
               @update:model-value="(v) => updatePref({ margin_left_px: v, margin_px: v })"
               @commit="flushSync"
             />
-          </div>
-
-          <div class="space-y-1">
+          </div><div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-small text-on-surface-variant">{{ t('reader.marginRight') }}</span>
-              <span class="text-label-small font-mono tabular-nums text-on-surface">
+              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginRight') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
                 {{ appearance.marginRightPx.value }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="appearance.marginRightPx.value"
               :min="0"
               :max="120"
@@ -877,38 +722,22 @@ function resetTypographyDefaults(): void {
             />
           </div>
         </div>
-      </div>
-
-      <!-- Chapter Heading Settings -->
-      <section class="space-y-3.5 rounded-corner-md bg-surface-container p-3.5">
-        <span class="text-title-small block text-on-surface">
+      </div><!-- Chapter Heading Settings --><section class="space-y-3.5 rounded-md bg-muted p-3.5">
+        <span class="text-sm font-medium block text-foreground">
           {{ t('reader.chapterHeadingSection') }}
-        </span>
-
-        <div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
+        </span><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
           <div class="space-y-1.5">
-            <label class="text-label-medium block text-on-surface-variant">
+            <label class="text-xs font-medium block text-muted-foreground">
               {{ t('reader.chapterAlign') }}
-            </label>
-            <MdSegmentedButton
-              :model-value="appearance.chapterAlign.value"
-              :options="chapterAlignOptions"
-              size="sm"
-              full-width
-              @update:model-value="(v) => updatePref({ chapter_align: v }, true)"
-            />
-          </div>
-
-          <div class="space-y-1">
+            </label><SegmentedControl size="sm" :model-value="appearance.chapterAlign.value" :options="chapterAlignOptions" full-width @update:model-value="(v) => updatePref({ chapter_align: v }, true)" />
+          </div><div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-medium text-on-surface-variant">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('reader.chapterFontSize') }}
-              </span>
-              <span class="text-label-medium font-mono tabular-nums text-on-surface">
+              </span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
                 {{ appearance.chapterFontSizePx.value }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="appearance.chapterFontSizePx.value"
               :min="14"
               :max="44"
@@ -918,60 +747,36 @@ function resetTypographyDefaults(): void {
               @commit="flushSync"
             />
           </div>
-        </div>
-
-        <AppCheckbox
-          :model-value="appearance.chapterShowVolume.value"
-          :label="t('reader.chapterShowVolume')"
-          @update:model-value="(v) => updatePref({ chapter_show_volume: v }, true)"
-        />
+        </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox :model-value="appearance.chapterShowVolume.value" @update:model-value="(v) => updatePref({ chapter_show_volume: v }, true)" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('reader.chapterShowVolume') }}</span></span></label>
       </section>
-    </div>
-
-    <!-- 3. 6-Slot Status Toolbar Configurator -->
-    <section
+    </div><!-- 3. 6-Slot Status Toolbar Configurator --><section
       v-if="!compact || activeCompactTab === 'toolbar'"
       data-reader-toolbar-settings
-      class="space-y-4 rounded-corner-lg bg-surface-container p-3.5 sm:p-4"
+      class="space-y-4 rounded-lg bg-muted p-3.5 sm:p-4"
     >
       <div class="flex items-center justify-between gap-3">
-        <span class="text-title-small text-on-surface">
+        <span class="text-sm font-medium text-foreground">
           {{ t('reader.toolbarSection') }}
-        </span>
-        <MdSwitch
-          :model-value="preferencesStore.reader.toolbar.enabled"
-          :aria-label="t('reader.toolbarEnabled')"
-          @update:model-value="(v) => updateToolbar({ enabled: v }, true)"
-        />
-      </div>
-
-      <!-- Compact Mini Preview -->
-      <div
+        </span><Switch :model-value="preferencesStore.reader.toolbar.enabled" :aria-label="t('reader.toolbarEnabled')" @update:model-value="(v) => updateToolbar({ enabled: v }, true)" />
+      </div><!-- Compact Mini Preview --><div
         v-if="compact && preferencesStore.reader.toolbar.enabled"
-        class="space-y-1.5 rounded-corner-md border border-outline-variant/40 px-3 py-2"
+        class="space-y-1.5 rounded-md border border-border/40 px-3 py-2"
         :style="{
           backgroundColor: appearance.resolvedBgColor.value,
           color: appearance.resolvedTextColor.value,
         }"
       >
-        <ReaderStatusToolbar position="top" :status="previewStatus" preview-mode />
-        <div class="border-t border-dashed border-current/15" />
-        <ReaderStatusToolbar position="bottom" :status="previewStatus" preview-mode />
-      </div>
-
-      <template v-if="preferencesStore.reader.toolbar.enabled">
-        <!-- Toolbar Font Size & Color -->
-        <div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
+        <ReaderStatusToolbar position="top" :status="previewStatus" preview-mode /><div class="border-t border-dashed border-current/15" /><ReaderStatusToolbar position="bottom" :status="previewStatus" preview-mode />
+      </div><template v-if="preferencesStore.reader.toolbar.enabled">
+        <!-- Toolbar Font Size & Color --><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
           <div class="space-y-1">
             <div class="flex items-center justify-between">
-              <span class="text-label-medium text-on-surface-variant">
+              <span class="text-xs font-medium text-muted-foreground">
                 {{ t('reader.toolbarFontSize') }}
-              </span>
-              <span class="text-label-medium font-mono tabular-nums text-on-surface">
+              </span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
                 {{ preferencesStore.reader.toolbar.font_size }} px
               </span>
-            </div>
-            <AppSlider
+            </div><AppSlider
               :model-value="preferencesStore.reader.toolbar.font_size"
               :min="9"
               :max="20"
@@ -980,65 +785,37 @@ function resetTypographyDefaults(): void {
               @update:model-value="(v) => updateToolbar({ font_size: v }, false)"
               @commit="flushSync"
             />
-          </div>
-
-          <div class="flex items-center justify-between gap-2 rounded-corner-sm bg-surface-container-low px-3 py-2">
-            <span class="text-label-medium truncate text-on-surface-variant">
+          </div><div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
+            <span class="text-xs font-medium truncate text-muted-foreground">
               {{ t('reader.toolbarColor') }}
-            </span>
-            <div class="flex shrink-0 items-center gap-2">
+            </span><div class="flex shrink-0 items-center gap-2">
               <button
                 v-if="preferencesStore.reader.toolbar.color"
                 type="button"
-                class="md-state text-label-small cursor-pointer rounded-corner-full px-2 py-0.5 text-primary"
+                class="text-[11px] font-medium cursor-pointer rounded-full px-2 py-0.5 text-primary"
                 @click="updateToolbar({ color: null }, true)"
               >
                 {{ t('reader.toolbarFollowText') }}
-              </button>
-              <AppColorPicker
+              </button><AppColorPicker
                 :model-value="appearance.resolvedToolbarColor.value"
                 @update:model-value="(hex) => updateToolbar({ color: hex }, false)"
               />
             </div>
           </div>
-        </div>
-
-        <!-- Progress Display Modes -->
-        <div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
+        </div><!-- Progress Display Modes --><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
           <div class="space-y-1.5">
-            <label class="text-label-medium block text-on-surface-variant">
+            <label class="text-xs font-medium block text-muted-foreground">
               {{ t('reader.chapterProgressFormat') }}
-            </label>
-            <MdSegmentedButton
-              :model-value="preferencesStore.reader.toolbar.chapter_progress_mode"
-              :options="chapterProgressOptions"
-              size="sm"
-              full-width
-              @update:model-value="(v) => updateToolbar({ chapter_progress_mode: v }, true)"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="text-label-medium block text-on-surface-variant">
+            </label><SegmentedControl size="sm" :model-value="preferencesStore.reader.toolbar.chapter_progress_mode" :options="chapterProgressOptions" full-width @update:model-value="(v) => updateToolbar({ chapter_progress_mode: v }, true)" />
+          </div><div class="space-y-1.5">
+            <label class="text-xs font-medium block text-muted-foreground">
               {{ t('reader.bookProgressFormat') }}
-            </label>
-            <MdSegmentedButton
-              :model-value="preferencesStore.reader.toolbar.book_progress_mode"
-              :options="bookProgressOptions"
-              size="sm"
-              full-width
-              @update:model-value="(v) => updateToolbar({ book_progress_mode: v }, true)"
-            />
+            </label><SegmentedControl size="sm" :model-value="preferencesStore.reader.toolbar.book_progress_mode" :options="bookProgressOptions" full-width @update:model-value="(v) => updateToolbar({ book_progress_mode: v }, true)" />
           </div>
-        </div>
-
-        <!-- 6 Simultaneous Slots Grid (Top/Bottom x Left/Center/Right) -->
-        <div class="space-y-2.5">
-          <span class="text-label-medium block text-on-surface-variant">
+        </div><!-- 6 Simultaneous Slots Grid (Top/Bottom x Left/Center/Right) --><div class="space-y-2.5">
+          <span class="text-xs font-medium block text-muted-foreground">
             {{ t('reader.toolbarSlotsLabel') }}
-          </span>
-
-          <div
+          </span><div
             class="grid grid-cols-1 gap-2.5"
             :class="compact ? '' : 'sm:grid-cols-3'"
           >
@@ -1046,95 +823,77 @@ function resetTypographyDefaults(): void {
               v-for="slotKey in ALL_READER_TOOLBAR_SLOTS"
               :key="slotKey"
               :data-toolbar-slot="slotKey"
-              class="flex flex-col gap-2 rounded-corner-md bg-surface-container-low p-3"
+              class="flex flex-col gap-2 rounded-md bg-card p-3"
             >
               <div class="flex items-center justify-between gap-2">
-                <span class="text-label-medium font-medium text-on-surface">
+                <span class="text-xs font-medium font-medium text-foreground">
                   {{ t(`reader.slots.${slotKey}`) }}
-                </span>
-
-                <button
+                </span><button
                   v-if="getAvailableWidgetsForSlot(slotKey).length > 0"
                   type="button"
-                  class="md-state text-label-small inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-corner-full bg-secondary-container px-2 text-on-secondary-container"
+                  class="text-[11px] font-medium inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-full bg-secondary px-2 text-secondary-foreground"
                   @click="openAddSlot = openAddSlot === slotKey ? null : slotKey"
                 >
-                  <LuPlus class="h-3 w-3" aria-hidden="true" />
-                  <span>{{ t('reader.toolbarAddWidget') }}</span>
+                  <LuPlus class="h-3 w-3" aria-hidden="true" /><span>{{ t('reader.toolbarAddWidget') }}</span>
                 </button>
-              </div>
-
-              <!-- Ordered Active Widgets in Slot -->
-              <div v-if="getSlotWidgets(slotKey).length > 0" class="flex flex-wrap gap-1.5">
+              </div><!-- Ordered Active Widgets in Slot --><div v-if="getSlotWidgets(slotKey).length > 0" class="flex flex-wrap gap-1.5">
                 <div
                   v-for="(w, wIdx) in getSlotWidgets(slotKey)"
                   :key="`${slotKey}-${w}`"
-                  class="text-label-small inline-flex items-center gap-0.5 rounded-corner-full border border-outline-variant bg-surface-container px-2 py-0.5 text-on-surface"
+                  class="text-[11px] font-medium inline-flex items-center gap-0.5 rounded-full border border-border bg-muted px-2 py-0.5 text-foreground"
                 >
                   <button
                     v-if="wIdx > 0"
                     type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-on-surface-variant hover:text-primary"
+                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-primary"
                     :aria-label="t('reader.toolbarMovePrev')"
                     @click="moveWidgetInSlot(slotKey, wIdx, -1)"
                   >
                     <LuChevronLeft class="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <span class="px-0.5">{{ t(`reader.widgets.${w}`) }}</span>
-                  <button
+                  </button><span class="px-0.5">{{ t(`reader.widgets.${w}`) }}</span><button
                     v-if="wIdx < getSlotWidgets(slotKey).length - 1"
                     type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-on-surface-variant hover:text-primary"
+                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-primary"
                     :aria-label="t('reader.toolbarMoveNext')"
                     @click="moveWidgetInSlot(slotKey, wIdx, 1)"
                   >
                     <LuChevronRight class="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <button
+                  </button><button
                     type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-on-surface-variant hover:text-error"
+                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-destructive"
                     :aria-label="t('reader.toolbarRemoveWidget')"
                     @click="removeWidgetFromSlot(slotKey, wIdx)"
                   >
                     <LuX class="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
-              </div>
-              <span v-else class="text-label-small text-on-surface-variant/70">
+              </div><span v-else class="text-[11px] font-medium text-muted-foreground/70">
                 {{ t('reader.toolbarEmptySlot') }}
-              </span>
-
-              <!-- Addable Widget Picker Pills -->
-              <div
+              </span><!-- Addable Widget Picker Pills --><div
                 v-if="openAddSlot === slotKey && getAvailableWidgetsForSlot(slotKey).length > 0"
-                class="flex flex-wrap gap-1 border-t border-outline-variant/40 pt-2"
+                class="flex flex-wrap gap-1 border-t border-border/40 pt-2"
               >
                 <button
                   v-for="cand in getAvailableWidgetsForSlot(slotKey)"
                   :key="`add-${slotKey}-${cand}`"
                   type="button"
-                  class="md-state text-label-small inline-flex h-6 cursor-pointer items-center gap-1 rounded-corner-full bg-surface-container-high px-2.5 text-on-surface hover:bg-primary-container hover:text-on-primary-container"
+                  class="text-[11px] font-medium inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-muted px-2.5 text-foreground hover:bg-primary hover:text-primary-foreground"
                   @click="addWidgetToSlot(slotKey, cand)"
                 >
-                  <LuPlus class="h-3 w-3" aria-hidden="true" />
-                  <span>{{ t(`reader.widgets.${cand}`) }}</span>
+                  <LuPlus class="h-3 w-3" aria-hidden="true" /><span>{{ t(`reader.widgets.${cand}`) }}</span>
                 </button>
               </div>
             </div>
           </div>
         </div>
       </template>
-    </section>
-
-    <div v-if="isModifiedFromDefaults" class="flex justify-end pt-1">
+    </section><div v-if="isModifiedFromDefaults" class="flex justify-end pt-1">
       <button
         type="button"
-        class="md-btn md-btn-text md-state"
+        class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50"
         @click="resetTypographyDefaults"
       >
-        <LuRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{{ t('reader.resetTypography') }}</span>
+        <LuRotateCw class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.resetTypography') }}</span>
       </button>
     </div>
-  </div>
-</template>
+  </div></template>

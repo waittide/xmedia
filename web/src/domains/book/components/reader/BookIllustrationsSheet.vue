@@ -2,12 +2,15 @@
 import { computed, reactive, ref } from 'vue'
 import { LuChevronLeft, LuChevronRight, LuEye, LuImage, LuLock } from 'vue-icons-plus/lu'
 import {
-  MdButton,
-  MdCircularProgress,
-  MdDialog,
-  MdIconButton,
-  MdSegmentedButton,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  SegmentedControl,
   type SegmentedOption,
+  Spinner,
 } from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { EpubIllustrationItem } from '@/domains/book/readers/EpubReader.vue'
@@ -127,139 +130,67 @@ function handleJumpToChapter(item: EpubIllustrationItem): void {
 }
 </script>
 
-<template>
-  <div class="space-y-4">
-    <MdSegmentedButton
-      v-if="items.length > 0 && hasLockedItems"
-      v-model="filterMode"
-      :options="filterOptions"
-      size="sm"
-      full-width
-      :show-check="false"
-    />
-
-    <div
+<template><div class="space-y-4">
+    <SegmentedControl size="sm" v-if="items.length > 0 && hasLockedItems" v-model="filterMode" :options="filterOptions" full-width /><div
       v-if="loading"
-      class="flex flex-col items-center justify-center gap-2.5 py-10 text-on-surface-variant"
+      class="flex flex-col items-center justify-center gap-2.5 py-10 text-muted-foreground"
     >
-      <MdCircularProgress indeterminate :size="28" :stroke-width="3" />
-      <span class="text-body-small">{{ t('reader.illustrationsLoading') }}</span>
-    </div>
-
-    <div
+      <Spinner  /><span class="text-xs">{{ t('reader.illustrationsLoading') }}</span>
+    </div><div
       v-else-if="items.length === 0 || visibleItems.length === 0"
-      class="flex flex-col items-center justify-center gap-2 py-10 text-center text-on-surface-variant"
+      class="flex flex-col items-center justify-center gap-2 py-10 text-center text-muted-foreground"
     >
-      <LuImage class="h-8 w-8 opacity-50" aria-hidden="true" />
-      <p class="text-body-small">{{ t('reader.illustrationsEmpty') }}</p>
-      <MdButton
-        v-if="items.length > 0 && filterMode === 'unlocked'"
-        variant="tonal"
-        @click="filterMode = 'all'"
-      >
-        {{ t('reader.illustrationsAllTab', { total: items.length }) }}
-      </MdButton>
-    </div>
-
-    <div v-else class="space-y-5">
+      <LuImage class="h-8 w-8 opacity-50" aria-hidden="true" /><p class="text-xs">{{ t('reader.illustrationsEmpty') }}</p><Button variant="secondary" v-if="items.length > 0 && filterMode === 'unlocked'" @click="filterMode = 'all'">{{ t('reader.illustrationsAllTab', { total: items.length }) }}</Button>
+    </div><div v-else class="space-y-5">
       <section
         v-for="group in groupedVisibleItems"
         :key="`chap-group-${group.chapterIndex}`"
         class="space-y-2"
       >
         <div class="flex items-center justify-between gap-2">
-          <h4 class="text-label-large truncate text-on-surface">
+          <h4 class="text-xs font-medium truncate text-foreground">
             {{ group.chapterTitle }}
-          </h4>
-          <span class="text-label-small shrink-0 tabular-nums text-on-surface-variant">
+          </h4><span class="text-[11px] font-medium shrink-0 tabular-nums text-muted-foreground">
             {{ group.items.length }}
           </span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
+        </div><div class="grid grid-cols-2 gap-2.5">
           <div
             v-for="item in group.items"
             :key="item.id"
-            class="relative overflow-hidden rounded-corner-md bg-surface-container"
+            class="relative overflow-hidden rounded-md bg-muted"
           >
             <button
               v-if="isUnlocked(item)"
               type="button"
-              class="md-state group block aspect-[3/4] w-full cursor-pointer overflow-hidden text-left"
+              class="group block aspect-[3/4] w-full cursor-pointer overflow-hidden text-left"
               @click="openPreview(item)"
             >
               <img
                 :src="item.src"
                 :alt="item.alt || group.chapterTitle"
                 loading="lazy"
-                class="h-full w-full object-cover transition-transform duration-200 ease-standard group-hover:scale-[1.03]"
+                class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
               />
-            </button>
-
-            <div
+            </button><div
               v-else
-              class="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 bg-surface-container-high px-3 text-center"
+              class="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 bg-muted px-3 text-center"
             >
-              <LuLock class="h-5 w-5 text-on-surface-variant" aria-hidden="true" />
-              <p class="text-label-small text-on-surface-variant">
+              <LuLock class="h-5 w-5 text-muted-foreground" aria-hidden="true" /><p class="text-[11px] font-medium text-muted-foreground">
                 {{ t('reader.illustrationLockedHint', { chapter: item.chapterIndex + 1 }) }}
-              </p>
-              <MdButton variant="tonal" :icon="LuEye" @click="revealSingle(item.id)">
-                {{ t('reader.illustrationRevealBtn') }}
-              </MdButton>
+              </p><Button variant="secondary" @click="revealSingle(item.id)"><component :is="LuEye" class="size-4 shrink-0" aria-hidden="true" />{{ t('reader.illustrationRevealBtn') }}</Button>
             </div>
           </div>
         </div>
       </section>
-    </div>
-
-    <MdDialog
-      :open="activePreviewItem !== null"
-      :title="activePreviewItem?.chapterTitle || t('reader.illustrations')"
-      size="lg"
-      show-close
-      footer-align="between"
-      @close="activePreviewId = null"
-    >
-      <div v-if="activePreviewItem" class="relative flex items-center justify-center">
+    </div><Dialog :open="activePreviewItem !== null" @update:open="(v: boolean) => { if (!v) { activePreviewId = null } }"><DialogContent class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ activePreviewItem?.chapterTitle || t('reader.illustrations') }}</span></DialogTitle></div></DialogHeader><div v-if="activePreviewItem" class="relative flex items-center justify-center">
         <img
           :src="activePreviewItem.src"
           :alt="activePreviewItem.alt || activePreviewItem.chapterTitle"
-          class="max-h-[72dvh] w-auto max-w-full rounded-corner-sm object-contain"
-        />
-
-        <MdIconButton
-          v-if="activePreviewIndex > 0"
-          variant="tonal"
-          :icon="LuChevronLeft"
-          :aria-label="t('reader.prevPage')"
-          class="absolute left-2 top-1/2 -translate-y-1/2 shadow-elevation-1"
-          @click="stepPreview(-1)"
-        />
-        <MdIconButton
-          v-if="activePreviewIndex >= 0 && activePreviewIndex + 1 < navigablePreviewItems.length"
-          variant="tonal"
-          :icon="LuChevronRight"
-          :aria-label="t('reader.nextPage')"
-          class="absolute right-2 top-1/2 -translate-y-1/2 shadow-elevation-1"
-          @click="stepPreview(1)"
-        />
-      </div>
-
-      <template #footer>
-        <span class="text-label-medium tabular-nums text-on-surface-variant">
+          class="max-h-[72dvh] w-auto max-w-full rounded-md object-contain"
+        /><Button variant="secondary" size="icon" v-if="activePreviewIndex > 0" :aria-label="t('reader.prevPage')" @click="stepPreview(-1)" class="absolute left-2 top-1/2 -translate-y-1/2 shadow-xs"><component :is="LuChevronLeft" class="size-4" aria-hidden="true" /></Button><Button variant="secondary" size="icon" v-if="activePreviewIndex >= 0 && activePreviewIndex + 1 < navigablePreviewItems.length" :aria-label="t('reader.nextPage')" @click="stepPreview(1)" class="absolute right-2 top-1/2 -translate-y-1/2 shadow-xs"><component :is="LuChevronRight" class="size-4" aria-hidden="true" /></Button>
+      </div><DialogFooter><span class="text-xs font-medium tabular-nums text-muted-foreground">
           {{ activePreviewIndex + 1 }} / {{ navigablePreviewItems.length }}
-        </span>
-        <div class="flex items-center gap-2">
-          <MdButton
-            v-if="activePreviewItem"
-            variant="tonal"
-            @click="handleJumpToChapter(activePreviewItem)"
-          >
-            {{ t('reader.illustrationJumpChapter') }}
-          </MdButton>
-        </div>
-      </template>
-    </MdDialog>
-  </div>
-</template>
+        </span><div class="flex items-center gap-2">
+          <Button variant="secondary" v-if="activePreviewItem" @click="handleJumpToChapter(activePreviewItem)">{{ t('reader.illustrationJumpChapter') }}</Button>
+        </div></DialogFooter></DialogContent></Dialog>
+  </div></template>

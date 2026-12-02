@@ -4,7 +4,9 @@ import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { getActiveAuthHeader } from '@/api/appHost'
 import { MediaErrorState } from '@/components/domain'
-import { MdCircularProgress } from '@/components/ui'
+import {
+  Spinner,
+} from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { ReadingLocation } from '@/domains/book/types'
@@ -359,35 +361,28 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <div
+<template><div
     ref="scrollAreaEl"
-    class="flex h-full w-full justify-center overflow-auto bg-surface-container pt-[calc(var(--safe-area-top)+4rem)] pb-[calc(var(--safe-area-bottom)+5rem)] pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]"
+    class="flex h-full w-full justify-center overflow-auto bg-muted pt-[calc(var(--safe-area-top)+4rem)] pb-[calc(var(--safe-area-bottom)+5rem)] pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)] sm:pl-[calc(var(--safe-area-left)+1.5rem)] sm:pr-[calc(var(--safe-area-right)+1.5rem)]"
     @touchstart.passive="handleTouchStart"
     @touchend.passive="handleTouchEnd"
     @touchcancel.passive="handleTouchCancel"
   >
     <div
       v-if="loading"
-      class="flex flex-col items-center justify-center gap-3 self-center text-on-surface-variant"
+      class="flex flex-col items-center justify-center gap-3 self-center text-muted-foreground"
     >
-      <MdCircularProgress indeterminate :size="32" :stroke-width="3" />
-      <span class="text-body-small">{{ t('reader.loadingBook') }}</span>
-    </div>
-
-    <MediaErrorState
+      <Spinner  /><span class="text-xs">{{ t('reader.loadingBook') }}</span>
+    </div><MediaErrorState
       v-else-if="errorMsg"
       :title="t('reader.loadFailedTitle')"
       :message="errorMsg"
       :retry-label="t('reader.retry')"
       class="max-w-md self-center"
       @retry="loadPdf"
-    />
-
-    <canvas
+    /><canvas
       v-show="!loading && !errorMsg"
       ref="canvasEl"
-      class="self-start rounded-corner-md bg-surface-container-lowest shadow-elevation-2"
+      class="self-start rounded-md bg-card shadow-md"
     />
-  </div>
-</template>
+  </div></template>

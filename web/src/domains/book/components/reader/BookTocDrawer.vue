@@ -19,11 +19,9 @@ const emit = defineEmits<{
 }>()
 </script>
 
-<template>
-  <TocTree
+<template><TocTree
     :items="items"
     :active-href="activeHref"
     :searchable="searchable"
     @select="emit('select', $event)"
-  />
-</template>
+  /></template>

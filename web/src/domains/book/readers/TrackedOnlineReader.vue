@@ -277,8 +277,7 @@ async function goNextChapter(): Promise<boolean> {
 defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
 </script>
 
-<template>
-  <ContinuousTextArticle
+<template><ContinuousTextArticle
     ref="articleRef"
     :chapters="reader.loadedChapters.value"
     :active-pos="reader.activePos.value"
@@ -304,5 +303,4 @@ defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
     "
     @refetch-chapter="reader.openChapter($event, { forceRefresh: true })"
     @switch-source="emit('switch-source')"
-  />
-</template>
+  /></template>

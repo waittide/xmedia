@@ -20,7 +20,14 @@ import {
   LuVolumeX,
   LuX,
 } from 'vue-icons-plus/lu'
-import { AppSlider, MdBadge, MdButton, MdIconButton, MdMenu } from '@/components/ui'
+import {
+  AppSlider,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  MdBadge,
+} from '@/components/ui'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import { useDialogStore } from '@/stores/dialog'
 import { formatTime } from '@/utils/format'
@@ -236,62 +243,41 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <footer
-    class="safe-px relative z-20 flex w-full shrink-0 flex-col bg-surface-container text-on-surface shadow-elevation-1"
+<template><footer
+    class="safe-px relative z-20 flex w-full shrink-0 flex-col bg-muted text-foreground shadow-xs"
   >
-    <div ref="audioHostRef" class="hidden" aria-hidden="true" />
-
-    <!-- Compact (< 600px) 2px Top-Edge Progress Line -->
-    <div
-      class="h-0.5 w-full overflow-hidden bg-surface-container-highest sm:hidden"
+    <div ref="audioHostRef" class="hidden" aria-hidden="true" /><!-- Compact (< 600px) 2px Top-Edge Progress Line --><div
+      class="h-0.5 w-full overflow-hidden bg-muted sm:hidden"
       aria-hidden="true"
     >
       <div
-        class="h-full bg-primary transition-[width] duration-150 ease-standard"
+        class="h-full bg-primary transition-[width] duration-150"
         :style="{ width: `${progressPercent}%` }"
       />
-    </div>
-
-    <!-- Playback Error Alert (Retry MUST remain the first <button> inside [role="alert"]) -->
-    <div
+    </div><!-- Playback Error Alert (Retry MUST remain the first <button> inside [role="alert"]) --><div
       v-if="playerStore.playbackError"
       role="alert"
-      class="text-body-small flex items-center justify-between gap-2 bg-error-container px-3 py-1.5 text-on-error-container sm:px-6"
+      class="text-xs flex items-center justify-between gap-2 bg-destructive/15 px-3 py-1.5 text-destructive sm:px-6"
     >
       <span class="min-w-0 flex-1 truncate" :title="playerStore.playbackError">
         {{ playerStore.playbackError }}
-      </span>
-      <div class="flex shrink-0 items-center gap-1">
-        <MdButton variant="tonal" @click="playerStore.retryCurrentPlayback()">
-          {{ t('player.retryPlayback') }}
-        </MdButton>
-        <MdIconButton
-          size="sm"
-          :icon="LuX"
-          :aria-label="t('player.dismissError')"
-          :title="t('player.dismissError')"
-          @click="playerStore.dismissPlaybackError()"
-        />
+      </span><div class="flex shrink-0 items-center gap-1">
+        <Button variant="secondary" @click="playerStore.retryCurrentPlayback()">{{ t('player.retryPlayback') }}</Button><Button variant="ghost" size="icon-sm" :aria-label="t('player.dismissError')" :title="t('player.dismissError')" @click="playerStore.dismissPlaybackError()"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
       </div>
-    </div>
-
-    <!-- Main Player Bar Row (56px compact single-row on < 600px, 80px on >= 600px) -->
-    <div
+    </div><!-- Main Player Bar Row (56px compact single-row on < 600px, 80px on >= 600px) --><div
       class="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6"
       @touchstart.passive="onMobileBarTouchStart"
       @touchend.passive="onMobileBarTouchEnd"
       @touchcancel.passive="onMobileBarTouchCancel"
     >
-      <!-- Left: Artwork, Title/Artist & Favorite -->
-      <div
+      <!-- Left: Artwork, Title/Artist & Favorite --><div
         v-if="playerStore.currentTrack"
         class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:cursor-default sm:gap-3 md:max-w-[30%]"
         @click="onMobileTrackInfoTap"
       >
         <button
           type="button"
-          class="md-touch-target group relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-corner-sm shadow-elevation-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary sm:h-12 sm:w-12"
+          class="md-touch-target group relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-md shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary sm:h-12 sm:w-12"
           :title="t('player.openLyrics')"
           :aria-label="t('player.openLyrics')"
           @click="playerStore.lyricsOpen = !playerStore.lyricsOpen"
@@ -299,143 +285,76 @@ onBeforeUnmount(() => {
           <MediaCoverImage
             :src="currentCoverSrc"
             :alt="playerStore.currentTrack.title"
-            rounded="rounded-corner-sm"
+            rounded="rounded-md"
             :fallback-icon="LuDisc3"
             class="h-full w-full"
-          />
-          <span
-            class="absolute inset-0 z-[2] flex items-center justify-center bg-scrim/45 text-white opacity-0 transition-opacity duration-150 ease-standard group-focus-visible:opacity-100 group-hover:opacity-100"
+          /><span
+            class="absolute inset-0 z-[2] flex items-center justify-center bg-black/45 text-white opacity-0 transition-opacity duration-150 group-focus-visible:opacity-100 group-hover:opacity-100"
           >
             <LuChevronUp
-              class="h-5 w-5 transition-transform duration-200 ease-standard"
+              class="h-5 w-5 transition-transform duration-200"
               :class="playerStore.lyricsOpen ? 'rotate-180' : ''"
               aria-hidden="true"
             />
           </span>
-        </button>
-
-        <div class="min-w-0 flex-1">
+        </button><div class="min-w-0 flex-1">
           <button
             type="button"
-            class="text-title-small block max-w-full cursor-pointer truncate text-left text-on-surface transition-colors hover:text-primary"
+            class="text-sm font-medium block max-w-full cursor-pointer truncate text-left text-foreground transition-colors hover:text-primary"
             @click="playerStore.lyricsOpen = true"
           >
             {{ playerStore.currentTrack.title }}
-          </button>
-          <button
+          </button><button
             v-if="playerStore.currentLocalTrack"
             type="button"
-            class="text-body-small block max-w-full cursor-pointer truncate text-left text-on-surface-variant transition-colors hover:text-primary hover:underline"
+            class="text-xs block max-w-full cursor-pointer truncate text-left text-muted-foreground transition-colors hover:text-primary hover:underline"
             @click="router.push(`/music/library?artist=${playerStore.currentLocalTrack.artist_id}`)"
           >
             {{ playerStore.currentLocalTrack.artist_name }}
-          </button>
-          <span
+          </button><span
             v-else
-            class="text-body-small block max-w-full truncate text-left text-on-surface-variant"
+            class="text-xs block max-w-full truncate text-left text-muted-foreground"
           >
             {{ playerStore.currentTrack.artist_name }}
           </span>
-        </div>
-
-        <div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
-          <MdIconButton
-            size="sm"
-            :selected="playerStore.isCurrentOnlineTracked"
-            :loading="playerStore.trackingCurrentOnline"
-            :aria-label="
+        </div><div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
+          <Button variant="ghost" size="icon-sm" :title="
               playerStore.isCurrentOnlineTracked
                 ? t('online.trackedInLibrary')
                 : t('online.trackToLibrary')
-            "
-            :tooltip="
+            " :loading="playerStore.trackingCurrentOnline" :aria-label="
               playerStore.isCurrentOnlineTracked
                 ? t('online.trackedInLibrary')
                 : t('online.trackToLibrary')
-            "
-            @click="playerStore.trackCurrentOnlineToLibrary()"
-          >
-            <LuCheck v-if="playerStore.isCurrentOnlineTracked" class="h-4 w-4 text-primary" />
-            <LuLibrary v-else class="h-4 w-4 text-on-surface-variant" />
-          </MdIconButton>
+            " @click="playerStore.trackCurrentOnlineToLibrary()" :class="(playerStore.isCurrentOnlineTracked) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isCurrentOnlineTracked" class="h-4 w-4 text-primary" /><LuLibrary v-else class="h-4 w-4 text-muted-foreground" /></Button>
         </div>
-      </div>
-
-      <!-- Center: Transport Controls + Desktop Seek Bar -->
-      <div
+      </div><!-- Center: Transport Controls + Desktop Seek Bar --><div
         data-bar-swipe-ignore
         class="flex shrink-0 flex-col items-center justify-center gap-0.5 sm:max-w-xl sm:flex-1"
       >
         <div class="flex items-center gap-1 sm:gap-2">
           <div class="hidden items-center gap-1 sm:flex sm:gap-2">
-            <MdIconButton
-              size="sm"
-              :variant="playerStore.playMode !== 'sequence' ? 'tonal' : 'standard'"
-              :selected="playerStore.playMode !== 'sequence'"
-              :aria-label="playModeTitle"
-              :title="playModeTitle"
-              @click="playerStore.cyclePlayMode()"
-            >
-              <LuRepeat1 v-if="playerStore.playMode === 'loop_one'" class="h-4 w-4" />
-              <LuShuffle v-else-if="playerStore.playMode === 'shuffle'" class="h-4 w-4" />
-              <LuRepeat v-else class="h-4 w-4" />
-            </MdIconButton>
-
-            <MdIconButton
-              size="sm"
-              :disabled="!playerStore.currentTrack"
-              :aria-label="t('player.prev')"
-              :title="t('player.prev')"
-              @click="playerStore.playPrev()"
-            >
-              <LuSkipBack class="h-4 w-4 fill-current text-on-surface" />
-            </MdIconButton>
-          </div>
-
-          <MdIconButton
-            variant="filled"
-            size="md"
-            :loading="playerStore.onlineResolving"
-            :disabled="!playerStore.currentTrack"
-            :title="
+            <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.playMode !== 'sequence' ? 'tonal' : 'standard')" size="icon-sm" :aria-label="playModeTitle" :title="playModeTitle" @click="playerStore.cyclePlayMode()" :class="(playerStore.playMode !== 'sequence') ? 'bg-accent text-accent-foreground' : ''"><LuRepeat1 v-if="playerStore.playMode === 'loop_one'" class="h-4 w-4" /><LuShuffle v-else-if="playerStore.playMode === 'shuffle'" class="h-4 w-4" /><LuRepeat v-else class="h-4 w-4" /></Button><Button variant="ghost" size="icon-sm" :disabled="!playerStore.currentTrack" :aria-label="t('player.prev')" :title="t('player.prev')" @click="playerStore.playPrev()"><LuSkipBack class="h-4 w-4 fill-current text-foreground" /></Button>
+          </div><Button variant="default" size="icon" :loading="playerStore.onlineResolving" :disabled="!playerStore.currentTrack" :title="
               playerStore.onlineResolving
                 ? t('player.resolvingStream')
                 : playerStore.isPlaying
                   ? t('player.pause')
                   : t('player.play')
-            "
-            :aria-label="
+            " :aria-label="
               playerStore.onlineResolving
                 ? t('player.resolvingStream')
                 : playerStore.isPlaying
                   ? t('player.pause')
                   : t('player.play')
-            "
-            @click="playerStore.togglePlay()"
-          >
-            <LuPause v-if="playerStore.isPlaying" class="h-4 w-4 fill-current" aria-hidden="true" />
-            <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
-          </MdIconButton>
-
-          <MdIconButton
-            size="sm"
-            :disabled="!playerStore.currentTrack"
-            :aria-label="t('player.next')"
-            :title="t('player.next')"
-            @click="playerStore.playNext()"
-          >
-            <LuSkipForward class="h-4 w-4 fill-current text-on-surface" />
-          </MdIconButton>
-        </div>
-
-        <div class="hidden w-full items-center gap-2.5 sm:flex">
+            " @click="playerStore.togglePlay()"><LuPause v-if="playerStore.isPlaying" class="h-4 w-4 fill-current" aria-hidden="true" /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :disabled="!playerStore.currentTrack" :aria-label="t('player.next')" :title="t('player.next')" @click="playerStore.playNext()"><LuSkipForward class="h-4 w-4 fill-current text-foreground" /></Button>
+        </div><div class="hidden w-full items-center gap-2.5 sm:flex">
           <span
-            class="text-label-small w-11 text-right font-mono tabular-nums"
-            :class="scrubPreviewSecs !== null ? 'text-primary' : 'text-on-surface-variant'"
+            class="text-[11px] font-medium w-11 text-right font-mono tabular-nums"
+            :class="scrubPreviewSecs !== null ? 'text-primary' : 'text-muted-foreground'"
           >
             {{ formatTime(displayTimeSecs) }}
-          </span>
-          <div class="min-w-0 flex-1">
+          </span><div class="min-w-0 flex-1">
             <AppSlider
               :model-value="playerStore.currentTimeSecs"
               :min="0"
@@ -450,55 +369,23 @@ onBeforeUnmount(() => {
               @preview="scrubPreviewSecs = $event"
               @commit="playerStore.seekTo($event)"
             />
-          </div>
-          <span class="text-label-small w-11 font-mono tabular-nums text-on-surface-variant">
+          </div><span class="text-[11px] font-medium w-11 font-mono tabular-nums text-muted-foreground">
             {{ formatTime(playerStore.durationSecs) }}
           </span>
         </div>
-      </div>
-
-      <!-- Right: Queue (always accessible), Lyrics, Volume (lg+) & Playback Options Menu (sm+) -->
-      <div class="flex shrink-0 items-center justify-end gap-0.5 md:max-w-[30%] md:flex-1 md:gap-1">
+      </div><!-- Right: Queue (always accessible), Lyrics, Volume (lg+) & Playback Options Menu (sm+) --><div class="flex shrink-0 items-center justify-end gap-0.5 md:max-w-[30%] md:flex-1 md:gap-1">
         <div class="hidden sm:inline-flex">
-          <MdIconButton
-            size="sm"
-            :variant="playerStore.lyricsOpen ? 'tonal' : 'standard'"
-            :selected="playerStore.lyricsOpen"
-            :icon="LuMic2"
-            :title="t('player.openLyrics')"
-            :aria-label="t('player.openLyrics')"
-            @click="playerStore.lyricsOpen = !playerStore.lyricsOpen"
-          />
-        </div>
-
-        <div class="relative inline-flex">
-          <MdIconButton
-            size="sm"
-            :variant="playerStore.queueOpen ? 'tonal' : 'standard'"
-            :selected="playerStore.queueOpen"
-            :icon="LuListMusic"
-            :title="t('player.queueTitle')"
-            :aria-label="t('player.queueTitle')"
-            @click="playerStore.queueOpen = !playerStore.queueOpen"
-          />
-          <MdBadge
+          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.lyricsOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.openLyrics')" :aria-label="t('player.openLyrics')" @click="playerStore.lyricsOpen = !playerStore.lyricsOpen" :class="(playerStore.lyricsOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuMic2" class="size-4" aria-hidden="true" /></Button>
+        </div><div class="relative inline-flex">
+          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.queueOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.queueTitle')" :aria-label="t('player.queueTitle')" @click="playerStore.queueOpen = !playerStore.queueOpen" :class="(playerStore.queueOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><MdBadge
             v-if="playerStore.queue.length > 0"
             :value="playerStore.queue.length"
             :max="999"
             tone="primary"
             class="pointer-events-none absolute -top-0.5 -right-0.5"
           />
-        </div>
-
-        <div class="hidden w-28 items-center gap-1 lg:flex">
-          <MdIconButton
-            size="sm"
-            :icon="playerStore.muted || playerStore.volume === 0 ? LuVolumeX : LuVolume2"
-            :title="playerStore.muted ? t('player.unmute') : t('player.mute')"
-            :aria-label="playerStore.muted ? t('player.unmute') : t('player.mute')"
-            @click="playerStore.toggleMute()"
-          />
-          <div class="min-w-0 flex-1">
+        </div><div class="hidden w-28 items-center gap-1 lg:flex">
+          <Button variant="ghost" size="icon-sm" :title="playerStore.muted ? t('player.unmute') : t('player.mute')" :aria-label="playerStore.muted ? t('player.unmute') : t('player.mute')" @click="playerStore.toggleMute()"><component :is="playerStore.muted || playerStore.volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><div class="min-w-0 flex-1">
             <AppSlider
               :model-value="playerStore.muted ? 0 : playerStore.volume"
               :min="0"
@@ -510,27 +397,8 @@ onBeforeUnmount(() => {
               @update:model-value="playerStore.setVolume($event)"
             />
           </div>
-        </div>
-
-        <div v-if="playerStore.currentTrack" class="hidden sm:inline-flex">
-          <MdMenu
-            placement="top-end"
-            :min-width="220"
-            :aria-label="t('player.optionsMenu')"
-          >
-            <template #trigger="{ toggle, open, triggerAttrs }">
-              <MdIconButton
-                v-bind="triggerAttrs"
-                size="sm"
-                :variant="open ? 'tonal' : 'standard'"
-                :icon="LuSlidersHorizontal"
-                :title="t('player.optionsMenu')"
-                :aria-label="t('player.optionsMenu')"
-                @click="toggle"
-              />
-            </template>
-
-            <PlayerOptionsMenuContent
+        </div><div v-if="playerStore.currentTrack" class="hidden sm:inline-flex">
+          <DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :title="t('player.optionsMenu')" :aria-label="t('player.optionsMenu')"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="top"><PlayerOptionsMenuContent
               :quality-options="qualityOptions"
               :online-quality-options="onlineQualityOptions"
               :has-quality-menu-items="hasQualityMenuItems"
@@ -538,10 +406,8 @@ onBeforeUnmount(() => {
               :downloading-current="downloadingCurrent"
               @download="handleDownloadCurrent"
               @bookmark="saveCurrentBookmark"
-            />
-          </MdMenu>
+            /></DropdownMenuContent></DropdownMenu>
         </div>
       </div>
     </div>
-  </footer>
-</template>
+  </footer></template>

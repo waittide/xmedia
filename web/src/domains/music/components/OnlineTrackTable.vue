@@ -13,7 +13,14 @@ import {
   LuPlay,
   LuVolume2,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdIconButton, MdMenu, MdMenuItem, MediaCoverImage } from '@/components/ui'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  MediaCoverImage,
+} from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { formatTime as formatDuration } from '@/utils/format'
 import { downloadOnlineTrack } from '../download'
@@ -197,35 +204,22 @@ async function handleTrackAllToLibrary(): Promise<void> {
 }
 </script>
 
-<template>
-  <div class="space-y-2.5">
+<template><div class="space-y-2.5">
     <div v-if="tracks.length > 1" class="flex items-center justify-end">
-      <MdButton
-        size="sm"
-        variant="tonal"
-        :icon="LuLibrary"
-        :loading="batchTracking"
-        :disabled="batchTracking"
-        @click="handleTrackAllToLibrary"
-      >
-        {{
+      <Button variant="secondary" size="sm" :loading="batchTracking" :disabled="batchTracking" @click="handleTrackAllToLibrary"><component :is="LuLibrary" v-if="!(batchTracking)" class="size-4 shrink-0" aria-hidden="true" />{{
           batchTracking
             ? t('online.trackingAllToLibrary')
             : t('online.trackAllToLibrary', { count: tracks.length })
-        }}
-      </MdButton>
-    </div>
-
-    <div class="divide-y divide-outline-variant/20 overflow-hidden rounded-corner-xl bg-surface-container-low">
+        }}</Button>
+    </div><div class="divide-y divide-border/20 overflow-hidden rounded-lg bg-card">
       <div
         v-for="(tr, idx) in tracks"
         :key="`${trackKey(tr)}-${idx}`"
-        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 ease-standard hover:bg-surface-container"
-        :class="isCurrentTrack(tr) ? 'bg-secondary-container/45' : ''"
+        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-muted"
+        :class="isCurrentTrack(tr) ? 'bg-secondary/45' : ''"
         @click="handlePlayRow(idx)"
       >
-        <!-- Leading Cover with Play State Overlay -->
-        <button
+        <!-- Leading Cover with Play State Overlay --><button
           type="button"
           :title="
             isCurrentTrack(tr) && playerStore.isPlaying ? t('player.pause') : t('player.play')
@@ -233,183 +227,98 @@ async function handleTrackAllToLibrary(): Promise<void> {
           :aria-label="
             isCurrentTrack(tr) && playerStore.isPlaying ? t('player.pause') : t('player.play')
           "
-          class="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-corner-sm bg-surface-container-high outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-primary"
           @click.stop="handlePlayRow(idx)"
         >
           <MediaCoverImage
             :src="resolveCoverSrc(tr)"
             :alt="tr.title"
             aspect-class="h-full w-full"
-            rounded="rounded-corner-sm"
-            bg-class="bg-surface-container-high"
+            rounded="rounded-md"
+            bg-class="bg-muted"
             :fallback-icon="LuDisc3"
-            fallback-icon-class="h-4 w-4 text-on-surface-variant/60"
-          />
-          <span
-            class="absolute inset-0 flex items-center justify-center rounded-corner-sm bg-scrim/45 text-white transition-opacity duration-150"
-            :class="
-              isCurrentTrack(tr)
-                ? 'opacity-100'
-                : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
-            "
+            fallback-icon-class="h-4 w-4 text-muted-foreground/60"
+          /><span
+            class="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 text-white transition-opacity duration-150"
+            :class="isCurrentTrack(tr) ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
           >
             <LuPause
               v-if="isCurrentTrack(tr) && playerStore.isPlaying"
               class="h-4 w-4"
               aria-hidden="true"
-            />
-            <LuVolume2
+            /><LuVolume2
               v-else-if="isCurrentTrack(tr)"
               class="h-4 w-4"
               aria-hidden="true"
-            />
-            <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+            /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
           </span>
-        </button>
-
-        <!-- Two-Line Song Title + Artist · Album · Source -->
-        <div class="min-w-0 flex-1 overflow-hidden">
+        </button><!-- Two-Line Song Title + Artist · Album · Source --><div class="min-w-0 flex-1 overflow-hidden">
           <div class="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
-              class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium transition-colors duration-150 hover:text-primary"
-              :class="isCurrentTrack(tr) ? 'text-primary' : 'text-on-surface'"
+              class="text-sm min-w-0 cursor-pointer truncate text-left font-medium transition-colors duration-150 hover:text-primary"
+              :class="isCurrentTrack(tr) ? 'text-primary' : 'text-foreground'"
               :title="tr.title"
               @click.stop="handlePlayRow(idx)"
             >
               {{ tr.title }}
-            </button>
-            <span
+            </button><span
               v-if="downloadingKeys[trackKey(tr)]"
-              class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+              class="text-[11px] font-medium inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary px-1.5 py-0.25 text-primary-foreground"
             >
               <LuLoader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
               {{ t('online.badgeDownloading') }}
-            </span>
-            <span
+            </span><span
               v-if="tr.lyric_id"
-              class="text-label-small shrink-0 rounded-corner-xs bg-primary-container px-1.5 py-0.25 text-on-primary-container"
+              class="text-[11px] font-medium shrink-0 rounded-sm bg-primary px-1.5 py-0.25 text-primary-foreground"
             >
               LRC
             </span>
-          </div>
-
-          <div class="text-label-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-on-surface-variant">
-            <span class="min-w-0 truncate">{{ tr.artist || t('online.unknownArtist') }}</span>
-            <template v-if="showAlbum && tr.album">
-              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span>
-              <span class="hidden max-w-44 truncate sm:inline" :title="tr.album">{{ tr.album }}</span>
-            </template>
-            <span
+          </div><div class="text-xs font-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            <span class="min-w-0 truncate">{{ tr.artist || t('online.unknownArtist') }}</span><template v-if="showAlbum && tr.album">
+              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span><span class="hidden max-w-44 truncate sm:inline" :title="tr.album">{{ tr.album }}</span>
+            </template><span
               v-if="showSource && tr.source_name"
-              class="text-label-small max-w-28 shrink-0 truncate rounded-corner-xs bg-surface-container px-1.5 py-0.25"
+              class="text-[11px] font-medium max-w-28 shrink-0 truncate rounded-sm bg-muted px-1.5 py-0.25"
               :title="tr.source_name"
             >
               {{ tr.source_name }}
             </span>
           </div>
-        </div>
-
-        <!-- Trailing Quality + Duration + Actions -->
-        <div class="flex shrink-0 items-center gap-1.5" @click.stop>
+        </div><!-- Trailing Quality + Duration + Actions --><div class="flex shrink-0 items-center gap-1.5" @click.stop>
           <span
-            class="text-label-small hidden items-center truncate rounded-corner-xs bg-surface-container px-1.5 py-0.5 font-mono text-on-surface-variant xl:inline-flex"
+            class="text-[11px] font-medium hidden items-center truncate rounded-sm bg-muted px-1.5 py-0.5 font-mono text-muted-foreground xl:inline-flex"
           >
             {{ formatOnlineQuality(tr) }}
-          </span>
-
-          <span
+          </span><span
             v-if="tr.duration_secs != null && tr.duration_secs > 0"
-            class="text-label-medium hidden font-mono tabular-nums text-on-surface-variant sm:inline"
+            class="text-xs font-medium hidden font-mono tabular-nums text-muted-foreground sm:inline"
           >
             {{ formatDuration(tr.duration_secs) }}
-          </span>
-
-          <span class="hidden sm:inline-flex">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :selected="Boolean(trackedKeys[trackKey(tr)])"
-              :loading="Boolean(trackingBusy[trackKey(tr)])"
-              :aria-label="
+          </span><span class="hidden sm:inline-flex">
+            <Button variant="ghost" size="icon-sm" :title="
                 trackedKeys[trackKey(tr)] ? t('online.trackedInLibrary') : t('online.trackToLibrary')
-              "
-              :tooltip="
+              " :loading="Boolean(trackingBusy[trackKey(tr)])" :aria-label="
                 trackedKeys[trackKey(tr)] ? t('online.trackedInLibrary') : t('online.trackToLibrary')
-              "
-              @click="handleTrackToLibrary(tr)"
-            >
-              <LuCheck v-if="trackedKeys[trackKey(tr)]" class="h-4 w-4 text-primary" />
-              <LuLibrary v-else class="h-4 w-4" />
-            </MdIconButton>
-          </span>
-
-          <span class="hidden sm:inline-flex">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :selected="playerStore.isOnlineTrackInQueue(tr)"
-              :aria-label="
+              " @click="handleTrackToLibrary(tr)" :class="(Boolean(trackedKeys[trackKey(tr)])) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="trackedKeys[trackKey(tr)]" class="h-4 w-4 text-primary" /><LuLibrary v-else class="h-4 w-4" /></Button>
+          </span><span class="hidden sm:inline-flex">
+            <Button variant="ghost" size="icon-sm" :title="
                 playerStore.isOnlineTrackInQueue(tr) ? t('online.enqueued') : t('online.enqueue')
-              "
-              :tooltip="
+              " :aria-label="
                 playerStore.isOnlineTrackInQueue(tr) ? t('online.enqueued') : t('online.enqueue')
-              "
-              @click="handleEnqueueTrack(tr)"
-            >
-              <LuCheck v-if="playerStore.isOnlineTrackInQueue(tr)" class="h-4 w-4" />
-              <LuListPlus v-else class="h-4 w-4" />
-            </MdIconButton>
-          </span>
-
-          <MdMenu placement="bottom-end" :min-width="208" :aria-label="t('common.moreActions')">
-            <template #trigger="{ toggle, triggerAttrs }">
-              <MdIconButton
-                v-bind="triggerAttrs"
-                size="sm"
-                variant="standard"
-                :icon="LuMoreHorizontal"
-                :aria-label="t('common.moreActions')"
-                @click="toggle"
-              />
-            </template>
-
-            <div class="sm:hidden">
-              <MdMenuItem
-                :icon="trackedKeys[trackKey(tr)] ? LuCheck : LuLibrary"
-                :label="
+              " @click="handleEnqueueTrack(tr)" :class="(playerStore.isOnlineTrackInQueue(tr)) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isOnlineTrackInQueue(tr)" class="h-4 w-4" /><LuListPlus v-else class="h-4 w-4" /></Button>
+          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><div class="sm:hidden">
+              <DropdownMenuItem :disabled="Boolean(trackingBusy[trackKey(tr)])" @select="handleTrackToLibrary(tr)"><component :is="trackedKeys[trackKey(tr)] ? LuCheck : LuLibrary" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
                   trackedKeys[trackKey(tr)]
                     ? t('online.trackedInLibrary')
                     : t('online.trackToLibrary')
-                "
-                :disabled="Boolean(trackingBusy[trackKey(tr)])"
-                @select="handleTrackToLibrary(tr)"
-              />
-              <MdMenuItem
-                :icon="playerStore.isOnlineTrackInQueue(tr) ? LuCheck : LuListPlus"
-                :label="
+                 }}</span></DropdownMenuItem><DropdownMenuItem :disabled="playerStore.isOnlineTrackInQueue(tr)" @select="handleEnqueueTrack(tr)"><component :is="playerStore.isOnlineTrackInQueue(tr) ? LuCheck : LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
                   playerStore.isOnlineTrackInQueue(tr)
                     ? t('online.enqueued')
                     : t('online.enqueue')
-                "
-                :disabled="playerStore.isOnlineTrackInQueue(tr)"
-                @select="handleEnqueueTrack(tr)"
-              />
-            </div>
-            <MdMenuItem
-              :icon="LuPlay"
-              :label="t('online.playNext')"
-              @select="handlePlayNext(tr)"
-            />
-            <MdMenuItem
-              :icon="LuDownload"
-              :label="t('common.download')"
-              :disabled="Boolean(downloadingKeys[trackKey(tr)])"
-              @select="handleDownloadTrack(tr)"
-            />
-          </MdMenu>
+                 }}</span></DropdownMenuItem>
+            </div><DropdownMenuItem @select="handlePlayNext(tr)"><component :is="LuPlay" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.playNext') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="Boolean(downloadingKeys[trackKey(tr)])" @select="handleDownloadTrack(tr)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem></DropdownMenuContent></DropdownMenu>
         </div>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

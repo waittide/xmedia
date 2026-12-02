@@ -8,7 +8,10 @@ import {
   LuRepeat,
 } from 'vue-icons-plus/lu'
 import { MediaErrorState } from '@/components/domain'
-import { MdButton, MdIconButton, MdSkeleton } from '@/components/ui'
+import {
+  Button,
+  Skeleton,
+} from '@/components/ui'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { ContinuousChapterSection } from './useContinuousChapterReader'
@@ -125,9 +128,8 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div
-    class="h-full w-full overflow-hidden transition-colors duration-150 ease-standard"
+<template><div
+    class="h-full w-full overflow-hidden transition-colors duration-150"
     :style="outerMarginStyle"
   >
     <div
@@ -137,26 +139,17 @@ defineExpose({
       @scroll.passive="onContainerScroll"
     >
       <div class="mx-auto w-full max-w-4xl" :style="articleStyle">
-      <!-- Primary Loading -->
-      <div
+      <!-- Primary Loading --><div
         v-if="loading"
         class="mx-auto flex max-w-2xl flex-col gap-4 py-12"
         aria-busy="true"
       >
-        <MdSkeleton variant="text" width="42%" height="26px" />
-        <div class="space-y-3 pt-2">
-          <MdSkeleton variant="text" width="100%" height="16px" />
-          <MdSkeleton variant="text" width="96%" height="16px" />
-          <MdSkeleton variant="text" width="92%" height="16px" />
-          <MdSkeleton variant="text" width="84%" height="16px" />
-        </div>
-        <span class="text-body-small pt-2 text-center text-on-surface-variant">
+        <Skeleton :style="{ width: '42%', height: '26px' }" /><div class="space-y-3 pt-2">
+          <Skeleton :style="{ width: '100%', height: '16px' }" /><Skeleton :style="{ width: '96%', height: '16px' }" /><Skeleton :style="{ width: '92%', height: '16px' }" /><Skeleton :style="{ width: '84%', height: '16px' }" />
+        </div><span class="text-xs pt-2 text-center text-muted-foreground">
           {{ loadingLabel || t('reader.loadingBook') }}
         </span>
-      </div>
-
-      <!-- Primary Error -->
-      <MediaErrorState
+      </div><!-- Primary Error --><MediaErrorState
         v-else-if="errorMsg"
         :title="t('reader.loadFailedTitle')"
         :message="errorMsg"
@@ -165,14 +158,9 @@ defineExpose({
         @retry="emit('retry')"
       >
         <template v-if="showSwitchSourceOnError" #action>
-          <MdButton variant="tonal" :icon="LuRepeat" @click="emit('switch-source')">
-            {{ t('reader.trySwitchSource') }}
-          </MdButton>
+          <Button variant="secondary" @click="emit('switch-source')"><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('reader.trySwitchSource') }}</Button>
         </template>
-      </MediaErrorState>
-
-      <!-- Continuous Chapter Sections -->
-      <article v-else-if="chapters.length > 0" class="pb-12">
+      </MediaErrorState><!-- Continuous Chapter Sections --><article v-else-if="chapters.length > 0" class="pb-12">
         <section
           v-for="(item, itemIdx) in chapters"
           :key="`ch-${item.pos}-${item.chapterIndex}`"
@@ -189,33 +177,17 @@ defineExpose({
           >
             <span
               v-if="item.volumeTitle && appearance.chapterShowVolume.value"
-              class="text-label-small mb-1.5 inline-block rounded-corner-full bg-current/10 px-2.5 py-0.5 opacity-80"
+              class="text-[11px] font-medium mb-1.5 inline-block rounded-full bg-current/10 px-2.5 py-0.5 opacity-80"
             >
               {{ item.volumeTitle }}
-            </span>
-
-            <h1
+            </span><h1
               class="leading-snug font-semibold tracking-tight"
               :class="chapterTitlePadClass"
               :style="chapterTitleStyle"
             >
               {{ item.title }}
-            </h1>
-
-            <MdIconButton
-              v-if="showChapterRefetch"
-              variant="standard"
-              size="sm"
-              :icon="LuRefreshCw"
-              :aria-label="t('reader.refetchChapter')"
-              :tooltip="t('reader.refetchChapter')"
-              class="absolute top-1.5 opacity-35 transition-opacity hover:opacity-100 group-hover/ch:opacity-80"
-              :class="appearance.chapterAlign.value === 'right' ? 'left-0' : 'right-0'"
-              @click="emit('refetch-chapter', item.pos)"
-            />
-          </header>
-
-          <div
+            </h1><Button variant="ghost" size="icon-sm" :title="t('reader.refetchChapter')" v-if="showChapterRefetch" :aria-label="t('reader.refetchChapter')" @click="emit('refetch-chapter', item.pos)" class="absolute top-1.5 opacity-35 transition-opacity hover:opacity-100 group-hover/ch:opacity-80" :class="appearance.chapterAlign.value === 'right' ? 'left-0' : 'right-0'"><component :is="LuRefreshCw" class="size-4" aria-hidden="true" /></Button>
+          </header><div
             v-if="item.paragraphs.length > 0"
             class="select-text"
             :style="paragraphContainerStyle"
@@ -228,94 +200,62 @@ defineExpose({
             >
               {{ para }}
             </p>
-          </div>
-
-          <p
+          </div><p
             v-else
-            class="text-body-small py-12 text-center text-on-surface-variant"
+            class="text-xs py-12 text-center text-muted-foreground"
           >
             {{ t('reader.emptyChapterContent') }}
           </p>
-        </section>
-
-        <!-- Continuous Scroll Auto-Append Status -->
-        <div class="mt-10 flex flex-col items-center gap-3 text-body-small text-on-surface-variant">
-          <div v-if="appendingNext" class="py-2 text-on-surface-variant">
+        </section><!-- Continuous Scroll Auto-Append Status --><div class="mt-10 flex flex-col items-center gap-3 text-xs text-muted-foreground">
+          <div v-if="appendingNext" class="py-2 text-muted-foreground">
             <span>{{ t('reader.loadingNextChapter') }}</span>
-          </div>
-
-          <div
+          </div><div
             v-else-if="appendError"
             role="alert"
-            class="flex flex-wrap items-center justify-center gap-2 rounded-corner-md bg-error-container px-4 py-2.5 text-on-error-container"
+            class="flex flex-wrap items-center justify-center gap-2 rounded-md bg-destructive/15 px-4 py-2.5 text-destructive"
           >
-            <span>{{ t('reader.appendErrorPrefix', { error: appendError }) }}</span>
-            <MdButton variant="filled" @click="emit('retry-append')">
-              {{ t('reader.retry') }}
-            </MdButton>
-          </div>
-
-          <span v-else-if="!hasNext" class="py-1 opacity-75">
+            <span>{{ t('reader.appendErrorPrefix', { error: appendError }) }}</span><Button @click="emit('retry-append')">{{ t('reader.retry') }}</Button>
+          </div><span v-else-if="!hasNext" class="py-1 opacity-75">
             {{ t('reader.endOfBook') }}
           </span>
-        </div>
-
-        <!-- Chapter Navigation Footer (Two-Column Tonal Cards) -->
-        <div class="mt-8 border-t border-outline-variant/25 pt-6 select-none">
+        </div><!-- Chapter Navigation Footer (Two-Column Tonal Cards) --><div class="mt-8 border-t border-border/25 pt-6 select-none">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
               :disabled="!hasPrev"
-              class="md-state flex min-h-16 flex-col justify-center gap-1 rounded-corner-lg-increased border border-outline-variant/25 bg-on-surface/[0.04] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="flex min-h-16 flex-col justify-center gap-1 rounded-xl border border-border/25 bg-foreground/[0.04] px-4 py-3 text-left transition-colors hover:bg-foreground/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="emit('prev-chapter')"
             >
-              <span class="text-label-small inline-flex items-center gap-1 font-medium text-primary">
-                <LuChevronLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{{ t('reader.prevChapter') }}</span>
-              </span>
-              <span
+              <span class="text-[11px] font-medium inline-flex items-center gap-1 font-medium text-primary">
+                <LuChevronLeft class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>{{ t('reader.prevChapter') }}</span>
+              </span><span
                 v-if="prevChapterTitle"
-                class="text-title-small line-clamp-2 text-on-surface"
+                class="text-sm font-medium line-clamp-2 text-foreground"
               >
                 {{ prevChapterTitle }}
               </span>
-            </button>
-
-            <button
+            </button><button
               type="button"
               :disabled="!hasNext || appendingNext"
-              class="md-state flex min-h-16 flex-col justify-center gap-1 rounded-corner-lg-increased border border-outline-variant/25 bg-on-surface/[0.04] px-4 py-3 text-left sm:items-end sm:text-right transition-colors hover:bg-on-surface/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="flex min-h-16 flex-col justify-center gap-1 rounded-xl border border-border/25 bg-foreground/[0.04] px-4 py-3 text-left sm:items-end sm:text-right transition-colors hover:bg-foreground/[0.08] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="emit('next-chapter')"
             >
-              <span class="text-label-small inline-flex items-center gap-1 font-medium text-primary">
-                <span>{{ t('reader.nextChapter') }}</span>
-                <LuChevronRight class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              </span>
-              <span
+              <span class="text-[11px] font-medium inline-flex items-center gap-1 font-medium text-primary">
+                <span>{{ t('reader.nextChapter') }}</span><LuChevronRight class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </span><span
                 v-if="nextChapterTitle"
-                class="text-title-small line-clamp-2 text-on-surface"
+                class="text-sm font-medium line-clamp-2 text-foreground"
               >
                 {{ nextChapterTitle }}
               </span>
             </button>
-          </div>
-
-          <div
+          </div><div
             v-if="showTocButton || totalChapters > 0"
             class="mt-3 flex items-center justify-center gap-3"
           >
-            <MdButton
-              v-if="showTocButton"
-              variant="text"
-              size="sm"
-              :icon="LuList"
-              @click="emit('open-toc')"
-            >
-              {{ t('reader.toc') }}
-            </MdButton>
-            <span
+            <Button variant="ghost" size="sm" v-if="showTocButton" @click="emit('open-toc')"><component :is="LuList" class="size-4 shrink-0" aria-hidden="true" />{{ t('reader.toc') }}</Button><span
               v-if="totalChapters > 0"
-              class="text-label-small tabular-nums text-on-surface-variant"
+              class="text-[11px] font-medium tabular-nums text-muted-foreground"
             >
               {{ activePos + 1 }} / {{ totalChapters }}
             </span>
@@ -324,5 +264,4 @@ defineExpose({
       </article>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

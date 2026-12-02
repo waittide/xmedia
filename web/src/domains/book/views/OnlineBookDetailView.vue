@@ -16,12 +16,12 @@ import {
   type MediaDetailTag,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdCard,
+  Button,
+  Card,
+  DropdownMenuItem,
+  FormField,
   MdEmptyState,
-  MdMenuItem,
-  MdSkeleton,
-  MdTextField,
+  Skeleton,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import OnlineDownloadModal, {
@@ -449,8 +449,7 @@ watch(
 )
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 md:px-8">
+<template><div class="px-4 py-6 sm:px-6 md:px-8">
     <MediaDetailTemplate
       :title="displayTitle"
       :subtitle="heroSubtitle"
@@ -478,138 +477,83 @@ watch(
       @retry="loadDetailAndToc"
     >
       <template v-if="resolvedSourceId && resolvedBookUrl" #overflow-menu="{ close }">
-        <MdMenuItem
-          v-if="detail"
-          :label="t('online.startDownloadBtn')"
-          :icon="LuDownload"
-          @select="
+        <DropdownMenuItem v-if="detail" @select="
             close();
             handleOpenDownload()
-          "
-        />
-        <MdMenuItem
-          :label="globalT('common.refresh')"
-          :icon="LuRefreshCw"
-          @select="
+          "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.startDownloadBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="
             close();
             loadDetailAndToc()
-          "
-        />
-      </template>
-
-      <!-- Chapters / TOC Section -->
-      <section class="space-y-4">
+          "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('common.refresh') }}</span></DropdownMenuItem>
+      </template><!-- Chapters / TOC Section --><section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
-            <h2 class="text-title-large text-on-surface">
+            <h2 class="text-lg font-semibold text-foreground">
               {{ t('detail.tocTab') }}
-            </h2>
-            <span
+            </h2><span
               v-if="chapters.length > 0"
-              class="text-label-medium rounded-corner-full bg-surface-container-high px-2.5 py-0.5 tabular-nums text-on-surface-variant"
+              class="text-xs font-medium rounded-full bg-muted px-2.5 py-0.5 tabular-nums text-muted-foreground"
             >
               {{ t('detail.chapters', { count: chapters.length }) }}
             </span>
-          </div>
-
-          <div v-if="chapters.length > 0" class="flex flex-wrap items-center gap-2.5">
+          </div><div v-if="chapters.length > 0" class="flex flex-wrap items-center gap-2.5">
             <div v-if="chapters.length > 10" class="w-48">
-              <MdTextField
-                v-model="chapterQuery"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="globalT('common.search')"
-              />
-            </div>
-
-            <MdButton
-              variant="outlined"
-              :icon="LuArrowUpDown"
-              @click="orderAsc = !orderAsc"
-            >
-              {{ orderAsc ? t('online.orderAsc') : t('online.orderDesc') }}
-            </MdButton>
+              <FormField size="sm" v-model="chapterQuery" type="search" clearable :placeholder="globalT('common.search')" />
+            </div><Button variant="outline" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('online.orderAsc') : t('online.orderDesc') }}</Button>
           </div>
-        </div>
-
-        <div v-if="loadingToc" class="space-y-2">
-          <MdSkeleton v-for="idx in 8" :key="idx" variant="rect" class="h-11 w-full rounded-corner-md" />
-        </div>
-
-        <MdEmptyState
+        </div><div v-if="loadingToc" class="space-y-2">
+          <Skeleton v-for="idx in 8" :key="idx" class="h-4 w-full h-11 w-full rounded-md" />
+        </div><MdEmptyState
           v-else-if="tocError"
           compact
           :icon="LuBookOpen"
           :title="tocError"
         >
           <template #action>
-            <MdButton variant="tonal" @click="loadDetailAndToc">
-              {{ t('reader.retry') }}
-            </MdButton>
+            <Button variant="secondary" @click="loadDetailAndToc">{{ t('reader.retry') }}</Button>
           </template>
-        </MdEmptyState>
-
-        <MdEmptyState
+        </MdEmptyState><MdEmptyState
           v-else-if="chapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="t('reader.onlineEmptyToc')"
-        />
-
-        <MdEmptyState
+        /><MdEmptyState
           v-else-if="displayedChapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="globalT('common.noResults')"
-        />
-
-        <MdCard v-else variant="filled" padding="none" class="overflow-hidden">
-          <div class="divide-y divide-outline-variant/50">
+        /><Card v-else class="p-0 overflow-hidden"><div class="divide-y divide-border/50">
             <button
               v-for="ch in displayedChapters"
               :key="`${ch.index}-${ch.url}`"
               type="button"
               :disabled="ch.is_volume || !ch.url"
-              class="md-state flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-150 ease-standard hover:bg-surface-container-high disabled:cursor-default disabled:bg-surface-container-low disabled:opacity-70"
+              class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-muted disabled:cursor-default disabled:bg-card disabled:opacity-70"
               :class="{ 'bg-primary/8': savedChapterIndex === ch.index }"
               @click="openChapter(ch.index, ch.url)"
             >
               <span
-                class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.5 tabular-nums text-on-surface-variant"
+                class="text-[11px] font-medium shrink-0 rounded-sm bg-muted px-1.5 py-0.5 tabular-nums text-muted-foreground"
               >
                 {{ ch.is_volume ? t('online.volumeBadge') : `#${ch.index + 1}` }}
-              </span>
-              <span
-                class="text-body-medium min-w-0 flex-1 truncate"
-                :class="
-                  ch.is_volume
-                    ? 'font-semibold text-on-surface-variant'
-                    : savedChapterIndex === ch.index
-                      ? 'font-medium text-primary'
-                      : 'text-on-surface'
-                "
+              </span><span
+                class="text-sm min-w-0 flex-1 truncate"
+                :class="ch.is_volume ? 'font-semibold text-muted-foreground' : savedChapterIndex === ch.index ? 'font-medium text-primary' : 'text-foreground'"
               >
                 {{ ch.title }}
-              </span>
-              <span
+              </span><span
                 v-if="ch.update_time"
-                class="text-label-small shrink-0 text-on-surface-variant"
+                class="text-[11px] font-medium shrink-0 text-muted-foreground"
               >
                 {{ ch.update_time }}
               </span>
             </button>
-          </div>
-        </MdCard>
+          </div></Card>
       </section>
-    </MediaDetailTemplate>
-
-    <OnlineDownloadModal
+    </MediaDetailTemplate><OnlineDownloadModal
       :open="downloadTarget !== null"
       :target="downloadTarget"
       :external-job="modalTrackedJob"
       @close="closeDownloadModal"
       @job-updated="handleJobUpdated"
     />
-  </div>
-</template>
+  </div></template>

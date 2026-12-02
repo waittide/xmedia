@@ -217,8 +217,7 @@ const barStyle = computed(() => {
 })
 </script>
 
-<template>
-  <div
+<template><div
     v-if="isVisible"
     :data-reader-status-bar="position"
     aria-hidden="true"
@@ -227,44 +226,29 @@ const barStyle = computed(() => {
   >
     <div
       class="mx-auto grid w-full items-center gap-3"
-      :class="
-        centerTokens.length > 0
-          ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
-          : 'grid-cols-[minmax(0,1fr)_minmax(0,auto)]'
-      "
+      :class="centerTokens.length > 0 ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)_minmax(0,auto)]'"
     >
-      <!-- Left Slot -->
-      <div class="flex min-w-0 items-center justify-start gap-2 overflow-hidden">
+      <!-- Left Slot --><div class="flex min-w-0 items-center justify-start gap-2 overflow-hidden">
         <template v-for="(tok, idx) in leftTokens" :key="`l-${tok.widget}-${idx}`">
-          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span>
-          <span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
+          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span><span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
             {{ tok.text }}
           </span>
         </template>
-      </div>
-
-      <!-- Center Slot -->
-      <div
+      </div><!-- Center Slot --><div
         v-if="centerTokens.length > 0"
         class="flex max-w-[45vw] min-w-0 items-center justify-center gap-2 overflow-hidden text-center"
       >
         <template v-for="(tok, idx) in centerTokens" :key="`c-${tok.widget}-${idx}`">
-          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span>
-          <span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
+          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span><span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
             {{ tok.text }}
           </span>
         </template>
-      </div>
-
-      <!-- Right Slot -->
-      <div class="flex min-w-0 items-center justify-end gap-2 overflow-hidden text-right">
+      </div><!-- Right Slot --><div class="flex min-w-0 items-center justify-end gap-2 overflow-hidden text-right">
         <template v-for="(tok, idx) in rightTokens" :key="`r-${tok.widget}-${idx}`">
-          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span>
-          <span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
+          <span v-if="idx > 0" class="shrink-0 opacity-45">·</span><span :class="tok.shrinkable ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'">
             {{ tok.text }}
           </span>
         </template>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

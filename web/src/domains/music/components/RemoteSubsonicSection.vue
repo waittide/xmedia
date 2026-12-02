@@ -23,15 +23,17 @@ import {
 } from '@/api/appHost'
 import { MediaErrorState, PaginationBar } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
   MdEmptyState,
-  MdIconButton,
-  MdSegmentedButton,
-  MdSheet,
-  MdSkeleton,
   MediaCoverImage,
+  SegmentedControl,
   type SegmentedOption,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  Skeleton,
 } from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -365,192 +367,89 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="space-y-4">
-    <!-- Empty Remote Sources -->
-    <MdEmptyState
+<template><div class="space-y-4">
+    <!-- Empty Remote Sources --><MdEmptyState
       v-if="subsonicSources.length === 0"
       :icon="LuCloud"
       :title="globalT('remote.subsonicEmptySourcesTitle')"
       :description="globalT('remote.subsonicEmptySourcesHint')"
     >
       <template #action>
-        <MdButton
-          variant="tonal"
-          :icon="LuSettings2"
-          :to="{ path: '/music/settings/remote' }"
-        >
-          {{ t('common.manageSources') }}
-        </MdButton>
+        <Button variant="secondary" :to="{ path: '/music/settings/remote' }"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.manageSources') }}</Button>
       </template>
-    </MdEmptyState>
-
-    <template v-else>
-      <!-- Remote Source Chips + Sort Controls -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    </MdEmptyState><template v-else>
+      <!-- Remote Source Chips + Sort Controls --><div class="flex flex-wrap items-center justify-between gap-2">
         <div
           v-if="!hideSourceSelector && !isAggregateSearch"
           class="flex flex-wrap items-center gap-1.5"
         >
-          <MdChip
-            v-for="src in subsonicSources"
-            :key="src.id"
-            variant="filter"
-            :icon="LuCloud"
-            :label="src.name || globalT('remote.unnamed')"
-            :selected="activeSourceId === src.id"
-            @click="selectSource(src.id)"
-          />
+          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in subsonicSources" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ src.name || globalT('remote.unnamed') }}</span></Button>
+        </div><div class="flex items-center gap-2">
+          <SegmentedControl size="sm" v-if="!searchActive" v-model="albumSortType" :options="sortOptions" /><Button variant="ghost" size="icon-sm" v-if="!hideSourceSelector" :disabled="loading" :aria-label="globalT('common.refresh')" @click="reloadCurrent"><component :is="LuRefreshCw" class="size-4" aria-hidden="true" /></Button>
         </div>
-
-        <div class="flex items-center gap-2">
-          <MdSegmentedButton
-            v-if="!searchActive"
-            v-model="albumSortType"
-            :options="sortOptions"
-            size="sm"
-            :show-check="false"
-          />
-          <MdIconButton
-            v-if="!hideSourceSelector"
-            size="sm"
-            variant="standard"
-            :icon="LuRefreshCw"
-            :disabled="loading"
-            :aria-label="globalT('common.refresh')"
-            @click="reloadCurrent"
-          />
-        </div>
-      </div>
-
-      <!-- Error State -->
-      <MediaErrorState
+      </div><!-- Error State --><MediaErrorState
         v-if="error"
         :message="error"
         :retrying="loading"
         @retry="reloadCurrent"
-      />
-
-      <!-- Loading Skeleton -->
-      <div
+      /><!-- Loading Skeleton --><div
         v-else-if="loading"
         class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
         aria-busy="true"
       >
-        <MdSkeleton v-for="idx in 12" :key="`sub-sk-${idx}`" variant="card" aspect="square" />
-      </div>
-
-      <!-- Search Results -->
-      <template v-else-if="searchActive">
+        <div v-for="idx in 12" :key="`sub-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg aspect-square" /><Skeleton class="h-4 w-3/4" /></div>
+      </div><!-- Search Results --><template v-else-if="searchActive">
         <MdEmptyState
           v-if="searchSongs.length === 0 && searchAlbums.length === 0"
           compact
           :icon="LuDisc3"
           :title="t('common.noResults')"
-        />
-
-        <section v-if="searchSongs.length > 0" class="space-y-3">
+        /><section v-if="searchSongs.length > 0" class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-title-medium text-on-surface">
+            <h2 class="text-base font-semibold text-foreground">
               {{ globalT('remote.subsonicSearchSongs') }}
-            </h2>
-            <div v-if="!isAggregateSearch" class="flex items-center gap-1.5">
-              <MdButton
-                variant="tonal"
-                :icon="LuPlay"
-                @click="playAllSearchSongs(false)"
-              >
-                {{ t('common.playAllBtn') }}
-              </MdButton>
-              <MdButton
-                variant="text"
-                :icon="LuShuffle"
-                @click="playAllSearchSongs(true)"
-              >
-                {{ t('common.shufflePlayBtn') }}
-              </MdButton>
+            </h2><div v-if="!isAggregateSearch" class="flex items-center gap-1.5">
+              <Button variant="secondary" @click="playAllSearchSongs(false)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playAllSearchSongs(true)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
             </div>
-          </div>
-
-          <div class="space-y-1 overflow-hidden rounded-corner-lg bg-surface-container-low p-1.5">
+          </div><div class="space-y-1 overflow-hidden rounded-lg bg-card p-1.5">
             <div
               v-for="entry in searchSongs"
               :key="`${entry.sourceId}:${entry.song.id}`"
-              class="flex cursor-pointer items-center gap-3 rounded-corner-md px-3.5 py-2.5 transition-colors hover:bg-surface-container-high/60"
-              :class="isSongCurrent(entry.song, entry.sourceId) ? 'bg-secondary-container/50' : ''"
+              class="flex cursor-pointer items-center gap-3 rounded-md px-3.5 py-2.5 transition-colors hover:bg-muted/60"
+              :class="isSongCurrent(entry.song, entry.sourceId) ? 'bg-secondary/50' : ''"
               @click="playTaggedSearchSong(entry)"
             >
-              <MdIconButton
-                size="sm"
-                variant="standard"
-                :selected="isSongCurrent(entry.song, entry.sourceId)"
-                :aria-label="
+              <Button variant="ghost" size="icon-sm" :aria-label="
                   isSongCurrent(entry.song, entry.sourceId) && playerStore.isPlaying
                     ? t('player.pause')
                     : t('player.play')
-                "
-                @click.stop="playTaggedSearchSong(entry)"
-              >
-                <LuPause v-if="isSongCurrent(entry.song, entry.sourceId) && playerStore.isPlaying" class="h-4 w-4 text-primary" />
-                <LuVolume2 v-else-if="isSongCurrent(entry.song, entry.sourceId)" class="h-4 w-4 text-primary" />
-                <LuPlay v-else class="h-4 w-4 fill-current" />
-              </MdIconButton>
-
-              <div class="min-w-0 flex-1">
+                " @click.stop="playTaggedSearchSong(entry)" :class="(isSongCurrent(entry.song, entry.sourceId)) ? 'bg-accent text-accent-foreground' : ''"><LuPause v-if="isSongCurrent(entry.song, entry.sourceId) && playerStore.isPlaying" class="h-4 w-4 text-primary" /><LuVolume2 v-else-if="isSongCurrent(entry.song, entry.sourceId)" class="h-4 w-4 text-primary" /><LuPlay v-else class="h-4 w-4 fill-current" /></Button><div class="min-w-0 flex-1">
                 <p
-                  class="text-title-small truncate"
-                  :class="isSongCurrent(entry.song, entry.sourceId) ? 'text-primary' : 'text-on-surface'"
+                  class="text-sm font-medium truncate"
+                  :class="isSongCurrent(entry.song, entry.sourceId) ? 'text-primary' : 'text-foreground'"
                 >
                   {{ entry.song.title }}
+                </p><p class="text-xs truncate text-muted-foreground">
+                  {{ entry.song.artist }}<span v-if="entry.song.album"> · {{ entry.song.album }}</span><span v-if="isAggregateSearch && entry.sourceName"> · {{ entry.sourceName }}</span>
                 </p>
-                <p class="text-body-small truncate text-on-surface-variant">
-                  {{ entry.song.artist }}<span v-if="entry.song.album"> · {{ entry.song.album }}</span>
-                  <span v-if="isAggregateSearch && entry.sourceName"> · {{ entry.sourceName }}</span>
-                </p>
-              </div>
-
-              <span
+              </div><span
                 v-if="entry.song.duration"
-                class="text-body-small hidden shrink-0 font-mono tabular-nums text-on-surface-variant sm:inline"
+                class="text-xs hidden shrink-0 font-mono tabular-nums text-muted-foreground sm:inline"
               >
                 {{ formatDuration(entry.song.duration) }}
-              </span>
-
-              <div class="flex shrink-0 items-center gap-2" @click.stop>
-                <MdIconButton
-                  size="sm"
-                  variant="standard"
-                  :selected="playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)"
-                  :aria-label="t('online.enqueue')"
-                  @click="enqueueSong(entry.song, entry.sourceId)"
-                >
-                  <LuCheck v-if="playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)" class="h-4 w-4" />
-                  <LuListPlus v-else class="h-4 w-4" />
-                </MdIconButton>
-                <MdIconButton
-                  size="sm"
-                  variant="standard"
-                  :loading="Boolean(importingIds[importKey(entry.song.id, entry.sourceId)])"
-                  :aria-label="
+              </span><div class="flex shrink-0 items-center gap-2" @click.stop>
+                <Button variant="ghost" size="icon-sm" :aria-label="t('online.enqueue')" @click="enqueueSong(entry.song, entry.sourceId)" :class="(playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)" class="h-4 w-4" /><LuListPlus v-else class="h-4 w-4" /></Button><Button variant="ghost" size="icon-sm" :loading="Boolean(importingIds[importKey(entry.song.id, entry.sourceId)])" :aria-label="
                     importedIds[importKey(entry.song.id, entry.sourceId)]
                       ? globalT('remote.importedBtn')
                       : globalT('remote.importBtn')
-                  "
-                  @click="handleImportSong(entry.song, entry.sourceId)"
-                >
-                  <LuCheck v-if="importedIds[importKey(entry.song.id, entry.sourceId)]" class="h-4 w-4 text-success" />
-                  <LuDownload v-else class="h-4 w-4" />
-                </MdIconButton>
+                  " @click="handleImportSong(entry.song, entry.sourceId)"><LuCheck v-if="importedIds[importKey(entry.song.id, entry.sourceId)]" class="h-4 w-4 text-success" /><LuDownload v-else class="h-4 w-4" /></Button>
               </div>
             </div>
           </div>
-        </section>
-
-        <section v-if="searchAlbums.length > 0" class="space-y-3">
-          <h2 class="text-title-medium text-on-surface">
+        </section><section v-if="searchAlbums.length > 0" class="space-y-3">
+          <h2 class="text-base font-semibold text-foreground">
             {{ globalT('remote.subsonicSearchAlbums') }}
-          </h2>
-          <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          </h2><div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             <button
               v-for="entry in searchAlbums"
               :key="`${entry.sourceId}:${entry.album.id}`"
@@ -562,32 +461,25 @@ defineExpose({
                 :src="entry.album.cover_url"
                 :alt="entry.album.name"
                 aspect-class="aspect-square w-full"
-                rounded="rounded-corner-md"
-                bg-class="bg-surface-container-high"
+                rounded="rounded-md"
+                bg-class="bg-muted"
                 :fallback-icon="LuDisc3"
-                class="album-shadow transition-shadow duration-200 group-hover:shadow-elevation-1"
-              />
-              <p class="text-title-small mt-2 truncate text-on-surface group-hover:text-primary">
+                class="album-shadow transition-shadow duration-200 group-hover:shadow-xs"
+              /><p class="text-sm font-medium mt-2 truncate text-foreground group-hover:text-primary">
                 {{ entry.album.name }}
-              </p>
-              <p class="text-body-small truncate text-on-surface-variant">
+              </p><p class="text-xs truncate text-muted-foreground">
                 {{ entry.album.artist }}<span v-if="isAggregateSearch && entry.sourceName"> · {{ entry.sourceName }}</span>
               </p>
             </button>
           </div>
         </section>
-      </template>
-
-      <!-- Album Grid -->
-      <template v-else>
+      </template><!-- Album Grid --><template v-else>
         <MdEmptyState
           v-if="albums.length === 0"
           compact
           :icon="LuDisc3"
           :title="globalT('remote.subsonicAlbumsEmpty')"
-        />
-
-        <template v-else>
+        /><template v-else>
           <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             <button
               v-for="album in albums"
@@ -600,21 +492,17 @@ defineExpose({
                 :src="album.cover_url"
                 :alt="album.name"
                 aspect-class="aspect-square w-full"
-                rounded="rounded-corner-md"
-                bg-class="bg-surface-container-high"
+                rounded="rounded-md"
+                bg-class="bg-muted"
                 :fallback-icon="LuDisc3"
-                class="album-shadow transition-shadow duration-200 group-hover:shadow-elevation-1"
-              />
-              <p class="text-title-small mt-2 truncate text-on-surface group-hover:text-primary">
+                class="album-shadow transition-shadow duration-200 group-hover:shadow-xs"
+              /><p class="text-sm font-medium mt-2 truncate text-foreground group-hover:text-primary">
                 {{ album.name }}
-              </p>
-              <p class="text-body-small truncate text-on-surface-variant">
+              </p><p class="text-xs truncate text-muted-foreground">
                 {{ album.artist }}
               </p>
             </button>
-          </div>
-
-          <PaginationBar
+          </div><PaginationBar
             mode="load-more"
             :has-more="hasMore"
             :loading="loadingMore"
@@ -622,94 +510,47 @@ defineExpose({
           />
         </template>
       </template>
-    </template>
-
-    <!-- Subsonic Album Track Sheet -->
-    <MdSheet
-      :open="albumSheetOpen"
-      :title="activeAlbum?.name ?? ''"
-      :subtitle="activeAlbum?.artist ?? ''"
-      size="md"
-      @close="albumSheetOpen = false"
-    >
-      <template v-if="albumSongs.length > 0" #subheader>
-        <div class="flex items-center gap-2 rounded-corner-md bg-surface-container-low px-3 py-2">
-          <MdButton
-            variant="filled"
-            :icon="LuPlay"
-            @click="playerStore.playRemoteSongs(activeAlbumSourceId || activeSourceId, sourceNameFor(activeAlbumSourceId || activeSourceId), albumSongs, 0)"
-          >
-            {{ t('common.playAllBtn') }}
-          </MdButton>
-          <MdButton
-            variant="tonal"
-            :icon="LuShuffle"
-            @click="playerStore.shuffleAndPlayRemoteSongs(activeAlbumSourceId || activeSourceId, sourceNameFor(activeAlbumSourceId || activeSourceId), albumSongs)"
-          >
-            {{ t('common.shufflePlayBtn') }}
-          </MdButton>
-        </div>
-      </template>
-
-      <MediaErrorState
+    </template><!-- Subsonic Album Track Sheet --><Sheet :open="albumSheetOpen" @update:open="(v: boolean) => { if (!v) { albumSheetOpen = false } }"><SheetContent side="responsive" class="p-0 sm:max-w-md"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ activeAlbum?.name ?? '' }}</SheetTitle><SheetDescription class="truncate">{{ activeAlbum?.artist ?? '' }}</SheetDescription></div></SheetHeader><div class="border-b border-border px-5 py-2.5 shrink-0"><div class="flex items-center gap-2 rounded-md bg-card px-3 py-2">
+          <Button @click="playerStore.playRemoteSongs(activeAlbumSourceId || activeSourceId, sourceNameFor(activeAlbumSourceId || activeSourceId), albumSongs, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="secondary" @click="playerStore.shuffleAndPlayRemoteSongs(activeAlbumSourceId || activeSourceId, sourceNameFor(activeAlbumSourceId || activeSourceId), albumSongs)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
+        </div></div><div class="flex-1 overflow-y-auto p-5"><MediaErrorState
         v-if="albumDetailError"
         compact
         :message="albumDetailError"
         @retry="activeAlbum && openAlbum(activeAlbum, activeAlbumSourceId || activeSourceId)"
-      />
-
-      <div v-else-if="albumDetailLoading" class="space-y-2 py-2" aria-busy="true">
-        <MdSkeleton v-for="n in 6" :key="`sub-track-sk-${n}`" variant="rect" height="44px" />
-      </div>
-
-      <div v-else class="divide-y divide-outline-variant/35">
+      /><div v-else-if="albumDetailLoading" class="space-y-2 py-2" aria-busy="true">
+        <Skeleton :style="{ height: '44px' }" v-for="n in 6" :key="`sub-track-sk-${n}`" />
+      </div><div v-else class="divide-y divide-border/35">
         <div
           v-for="(song, idx) in albumSongs"
           :key="song.id"
-          class="flex items-center gap-2.5 py-2 transition-colors hover:bg-surface-container-high/50"
+          class="flex items-center gap-2.5 py-2 transition-colors hover:bg-muted/50"
           :class="isSongCurrent(song, activeAlbumSourceId || activeSourceId) ? 'text-primary' : ''"
         >
           <button
             type="button"
-            class="md-state flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-corner-sm px-1.5 py-1 text-left"
+            class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1 text-left"
             @click="playSong(song, albumSongs, activeAlbumSourceId || activeSourceId)"
           >
-            <span class="text-body-small flex w-6 shrink-0 items-center justify-center tabular-nums text-on-surface-variant">
-              <LuVolume2 v-if="isSongCurrent(song, activeAlbumSourceId || activeSourceId)" class="h-4 w-4 text-primary" aria-hidden="true" />
-              <template v-else>{{ song.track ?? idx + 1 }}</template>
-            </span>
-            <span class="min-w-0 flex-1">
+            <span class="text-xs flex w-6 shrink-0 items-center justify-center tabular-nums text-muted-foreground">
+              <LuVolume2 v-if="isSongCurrent(song, activeAlbumSourceId || activeSourceId)" class="h-4 w-4 text-primary" aria-hidden="true" /><template v-else>{{ song.track ?? idx + 1 }}</template>
+            </span><span class="min-w-0 flex-1">
               <span
-                class="text-title-small block truncate"
-                :class="isSongCurrent(song, activeAlbumSourceId || activeSourceId) ? 'text-primary' : 'text-on-surface'"
+                class="text-sm font-medium block truncate"
+                :class="isSongCurrent(song, activeAlbumSourceId || activeSourceId) ? 'text-primary' : 'text-foreground'"
               >
                 {{ song.title }}
-              </span>
-              <span class="text-body-small block truncate text-on-surface-variant">
+              </span><span class="text-xs block truncate text-muted-foreground">
                 {{ song.artist }}
               </span>
-            </span>
-            <span
+            </span><span
               v-if="song.duration"
-              class="text-body-small shrink-0 font-mono tabular-nums text-on-surface-variant"
+              class="text-xs shrink-0 font-mono tabular-nums text-muted-foreground"
             >
               {{ formatDuration(song.duration) }}
             </span>
-          </button>
-          <div class="flex shrink-0 items-center gap-2">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :loading="Boolean(importingIds[importKey(song.id, activeAlbumSourceId || activeSourceId)])"
-              :aria-label="globalT('remote.importBtn')"
-              @click="handleImportSong(song, activeAlbumSourceId || activeSourceId)"
-            >
-              <LuCheck v-if="importedIds[importKey(song.id, activeAlbumSourceId || activeSourceId)]" class="h-4 w-4 text-success" />
-              <LuDownload v-else class="h-4 w-4" />
-            </MdIconButton>
+          </button><div class="flex shrink-0 items-center gap-2">
+            <Button variant="ghost" size="icon-sm" :loading="Boolean(importingIds[importKey(song.id, activeAlbumSourceId || activeSourceId)])" :aria-label="globalT('remote.importBtn')" @click="handleImportSong(song, activeAlbumSourceId || activeSourceId)"><LuCheck v-if="importedIds[importKey(song.id, activeAlbumSourceId || activeSourceId)]" class="h-4 w-4 text-success" /><LuDownload v-else class="h-4 w-4" /></Button>
           </div>
         </div>
-      </div>
-    </MdSheet>
-  </div>
-</template>
+      </div></div></SheetContent></Sheet>
+  </div></template>

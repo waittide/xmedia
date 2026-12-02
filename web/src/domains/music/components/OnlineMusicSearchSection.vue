@@ -10,7 +10,12 @@ import {
   type OnlineBrowseCategory,
   type UseOnlineSearchBrowseReturn,
 } from '@/components/online-sources/useOnlineSearchBrowse'
-import { MdButton, MdEmptyState, MdSkeleton, MediaCoverImage } from '@/components/ui'
+import {
+  Button,
+  MdEmptyState,
+  MediaCoverImage,
+  Skeleton,
+} from '@/components/ui'
 import { type MediaItemVM } from '@/sources'
 import { useMusicI18n as useI18n } from '../i18n'
 import {
@@ -355,84 +360,50 @@ defineExpose({
 })
 </script>
 
-<template>
-  <!-- Active Online Playlist Drill-Down View -->
-  <div v-if="activePlaylist" class="space-y-4">
+<template><!-- Active Online Playlist Drill-Down View --><div v-if="activePlaylist" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <MdButton variant="text" :icon="LuArrowLeft" @click="closePlaylist">
-        {{ t('common.back') }}
-      </MdButton>
-      <div v-if="playlistTracks.length > 0" class="flex items-center gap-2">
-        <MdButton
-          variant="tonal"
-          :icon="LuPlay"
-          @click="playerStore.playOnlineTracks(playlistTracks, 0)"
-        >
-          {{ t('common.playAllBtn') }}
-        </MdButton>
-        <MdButton
-          variant="text"
-          :icon="LuShuffle"
-          @click="playerStore.shuffleAndPlayOnline(playlistTracks)"
-        >
-          {{ t('common.shufflePlayBtn') }}
-        </MdButton>
+      <Button variant="ghost" @click="closePlaylist"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.back') }}</Button><div v-if="playlistTracks.length > 0" class="flex items-center gap-2">
+        <Button variant="secondary" @click="playerStore.playOnlineTracks(playlistTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(playlistTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
       </div>
-    </div>
-
-    <div
-      class="flex flex-col gap-4 rounded-corner-lg bg-surface-container-low p-4 sm:flex-row sm:items-center"
+    </div><div
+      class="flex flex-col gap-4 rounded-lg bg-card p-4 sm:flex-row sm:items-center"
     >
       <MediaCoverImage
         :src="activePlaylistCover"
         :alt="activePlaylist.title"
         aspect-class="aspect-square h-24 w-24 shrink-0 sm:h-28 sm:w-28"
-        rounded="rounded-corner-md"
+        rounded="rounded-md"
         :fallback-icon="LuListMusic"
-      />
-      <div class="min-w-0 flex-1 space-y-1">
-        <h2 class="text-title-large font-semibold text-on-surface">
+      /><div class="min-w-0 flex-1 space-y-1">
+        <h2 class="text-lg font-semibold font-semibold text-foreground">
           {{ activePlaylist.title }}
-        </h2>
-        <p v-if="buildPlaylistSubtitle(activePlaylist)" class="text-body-medium text-on-surface-variant">
+        </h2><p v-if="buildPlaylistSubtitle(activePlaylist)" class="text-sm text-muted-foreground">
           {{ buildPlaylistSubtitle(activePlaylist) }}
-        </p>
-        <p
+        </p><p
           v-if="activePlaylist.description"
-          class="text-body-small line-clamp-2 text-on-surface-variant/80"
+          class="text-xs line-clamp-2 text-muted-foreground/80"
         >
           {{ activePlaylist.description }}
         </p>
       </div>
-    </div>
-
-    <div v-if="playlistLoading" class="space-y-2">
-      <MdSkeleton v-for="i in 6" :key="i" variant="rect" class="h-14 w-full rounded-corner-md" />
-    </div>
-
-    <MdEmptyState
+    </div><div v-if="playlistLoading" class="space-y-2">
+      <Skeleton v-for="i in 6" :key="i" class="h-4 w-full h-14 w-full rounded-md" />
+    </div><MdEmptyState
       v-else-if="playlistError"
       compact
       :icon="LuMusic"
       :title="playlistError"
     >
       <template #action>
-        <MdButton variant="tonal" @click="fetchPlaylistPage(activePlaylist, 1)">
-          {{ t('common.retry') }}
-        </MdButton>
+        <Button variant="secondary" @click="fetchPlaylistPage(activePlaylist, 1)">{{ t('common.retry') }}</Button>
       </template>
-    </MdEmptyState>
-
-    <MdEmptyState
+    </MdEmptyState><MdEmptyState
       v-else-if="playlistTracks.length === 0"
       compact
       :icon="LuListMusic"
       :title="t('common.noResults')"
-    />
-
-    <template v-else>
-      <OnlineTrackTable :tracks="playlistTracks" />
-      <PaginationBar
+    /><template v-else>
+      <OnlineTrackTable :tracks="playlistTracks" /><PaginationBar
         mode="load-more"
         :has-more="playlistHasMore"
         :loading="playlistLoadingMore"
@@ -440,9 +411,7 @@ defineExpose({
         @load-more="loadMorePlaylistTracks"
       />
     </template>
-  </div>
-
-  <OnlineMediaSearchShell
+  </div><OnlineMediaSearchShell
     v-else
     domain="music"
     :keyword="browse.keyword.value"
@@ -490,61 +459,26 @@ defineExpose({
     <template #idle>
       <MdEmptyState compact :icon="LuMusic" :title="t('online.promptToSearch')">
         <template v-if="exploreTargetSourceId" #action>
-          <MdButton
-            variant="tonal"
-            :icon="LuCompass"
-            :loading="browse.browsing.value"
-            @click="handleTriggerExplore"
-          >
-            {{ browse.browsing.value ? t('online.exploringBtn') : t('online.exploreBtn') }}
-          </MdButton>
+          <Button variant="secondary" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ browse.browsing.value ? t('online.exploringBtn') : t('online.exploreBtn') }}</Button>
         </template>
       </MdEmptyState>
-    </template>
-
-    <template #summary-actions>
-      <MdButton
-        v-if="exploreTargetSourceId && !browse.showBrowseView.value"
-        variant="text"
-        :icon="LuCompass"
-        :loading="browse.browsing.value"
-        @click="handleTriggerExplore"
-      >
-        {{ t('online.exploreBtn') }}
-      </MdButton>
-      <template v-if="displayTracks.length > 0">
-        <MdButton
-          variant="tonal"
-          :icon="LuPlay"
-          @click="playerStore.playOnlineTracks(displayTracks, 0)"
-        >
-          {{ t('common.playAllBtn') }}
-        </MdButton>
-        <MdButton
-          variant="text"
-          :icon="LuShuffle"
-          @click="playerStore.shuffleAndPlayOnline(displayTracks)"
-        >
-          {{ t('common.shufflePlayBtn') }}
-        </MdButton>
+    </template><template #summary-actions>
+      <Button variant="ghost" v-if="exploreTargetSourceId && !browse.showBrowseView.value" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.exploreBtn') }}</Button><template v-if="displayTracks.length > 0">
+        <Button variant="secondary" @click="playerStore.playOnlineTracks(displayTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(displayTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
       </template>
-    </template>
-
-    <template #results>
+    </template><template #results>
       <div class="space-y-6">
         <section v-if="displayPlaylistVMs.length > 0" class="space-y-2.5">
           <div
             v-if="displayTracks.length > 0"
             class="flex items-center gap-2"
           >
-            <h3 class="text-title-medium text-on-surface">
+            <h3 class="text-base font-semibold text-foreground">
               {{ t('online.playlistsSectionTitle') }}
-            </h3>
-            <span class="text-label-medium tabular-nums text-on-surface-variant">
+            </h3><span class="text-xs font-medium tabular-nums text-muted-foreground">
               {{ displayPlaylistVMs.length }}
             </span>
-          </div>
-          <div :class="mediaGridClassFor('square')">
+          </div><div :class="mediaGridClassFor('square')">
             <MediaItemCard
               v-for="entry in displayPlaylistVMs"
               :key="buildOnlineTrackKey(entry.raw)"
@@ -555,23 +489,18 @@ defineExpose({
               @select="openPlaylist(entry.raw)"
             />
           </div>
-        </section>
-
-        <section v-if="displayTracks.length > 0" class="space-y-2.5">
+        </section><section v-if="displayTracks.length > 0" class="space-y-2.5">
           <div
             v-if="displayPlaylistVMs.length > 0"
             class="flex items-center gap-2"
           >
-            <h3 class="text-title-medium text-on-surface">
+            <h3 class="text-base font-semibold text-foreground">
               {{ t('online.tracksSectionTitle') }}
-            </h3>
-            <span class="text-label-medium tabular-nums text-on-surface-variant">
+            </h3><span class="text-xs font-medium tabular-nums text-muted-foreground">
               {{ displayTracks.length }}
             </span>
-          </div>
-          <OnlineTrackTable :tracks="displayTracks" />
+          </div><OnlineTrackTable :tracks="displayTracks" />
         </section>
       </div>
     </template>
-  </OnlineMediaSearchShell>
-</template>
+  </OnlineMediaSearchShell></template>

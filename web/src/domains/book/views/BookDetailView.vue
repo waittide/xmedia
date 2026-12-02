@@ -19,7 +19,9 @@ import {
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { api } from '@/domains/book/api'
 import BookDetailSections from '@/domains/book/components/BookDetailSections.vue'
 import BookMetadataModal from '@/domains/book/components/BookMetadataModal.vue'
@@ -181,8 +183,7 @@ const bookCoverUrl = computed(() =>
 )
 </script>
 
-<template>
-  <div class="px-4 py-5 sm:px-6 sm:py-6">
+<template><div class="px-4 py-5 sm:px-6 sm:py-6">
     <MediaDetailTemplate
       :title="book?.metadata.title || ''"
       :cover="bookCoverUrl"
@@ -208,26 +209,20 @@ const bookCoverUrl = computed(() =>
     >
       <template #hero-meta>
         <div v-if="book" class="space-y-1">
-          <p class="text-body-medium text-on-surface-variant">
+          <p class="text-sm text-muted-foreground">
             <template v-if="book.metadata.authors.length > 0">
               <template v-for="(author, idx) in book.metadata.authors" :key="author">
                 <RouterLink
                   :to="libraryRoute('book', { author })"
-                  class="transition-colors duration-150 ease-standard hover:text-primary hover:underline"
+                  class="transition-colors duration-150 hover:text-primary hover:underline"
                 >
                   {{ author }}
-                </RouterLink>
-                <span v-if="idx < book.metadata.authors.length - 1">, </span>
+                </RouterLink><span v-if="idx < book.metadata.authors.length - 1">, </span>
               </template>
-            </template>
-            <span v-else>{{ t('catalog.unknownAuthor') }}</span>
-          </p>
-
-          <p class="text-label-medium flex flex-wrap items-center gap-x-2 gap-y-0.5 text-on-surface-variant">
-            <span class="font-mono uppercase">{{ book.format }}</span>
-            <template v-if="book.metadata.series">
-              <span>·</span>
-              <span>
+            </template><span v-else>{{ t('catalog.unknownAuthor') }}</span>
+          </p><p class="text-xs font-medium flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+            <span class="font-mono uppercase">{{ book.format }}</span><template v-if="book.metadata.series">
+              <span>·</span><span>
                 {{ book.metadata.series
                 }}<template
                   v-if="book.metadata.series_index !== null && book.metadata.series_index !== undefined"
@@ -235,101 +230,36 @@ const bookCoverUrl = computed(() =>
                   #{{ book.metadata.series_index }}
                 </template>
               </span>
-            </template>
-            <template v-if="book.metadata.rating !== null && book.metadata.rating !== undefined">
-              <span>·</span>
-              <span>★ {{ book.metadata.rating.toFixed(1) }}</span>
-            </template>
-            <template v-if="book.online_tracking">
-              <span>·</span>
-              <span>
+            </template><template v-if="book.metadata.rating !== null && book.metadata.rating !== undefined">
+              <span>·</span><span>★ {{ book.metadata.rating.toFixed(1) }}</span>
+            </template><template v-if="book.online_tracking">
+              <span>·</span><span>
                 {{
                   t('online.trackedBadgeStatus', {
                     cached: book.online_tracking.cached_chapters,
                     total: book.online_tracking.total_chapters || '?',
                   })
                 }}
-              </span>
-              <span
+              </span><span
                 v-if="book.online_tracking.epub_dirty"
-                class="rounded-corner-xs bg-tertiary-container px-1.5 py-0.5 text-label-small text-on-tertiary-container"
+                class="rounded-sm bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground"
               >
                 {{ t('online.epubDirtyBadge') }}
               </span>
             </template>
           </p>
         </div>
-      </template>
-
-      <template v-if="book" #overflow-menu>
-        <MdMenuItem
-          v-if="!book.is_missing"
-          :icon="LuDownload"
-          :label="book.online_tracking ? t('online.downloadEpub3') : t('catalog.download')"
-          @select="triggerFileDownload"
-        />
-
-        <template v-if="book.online_tracking">
-          <MdMenuItem
-            :icon="LuRefreshCw"
-            :label="t('online.refreshToc')"
-            :disabled="refreshingToc"
-            @select="handleRefreshTrackedToc"
-          />
-          <MdMenuItem
-            v-if="book.online_tracking.epub_dirty"
-            :icon="LuFileCheck"
-            :label="syncingEpub ? t('online.syncingEpub') : t('online.syncEpub')"
-            :disabled="syncingEpub"
-            @select="handleSyncTrackedEpub"
-          />
-          <template v-if="authStore.isAdmin">
-            <MdMenuItem
-              :icon="LuRepeat"
-              :label="t('online.switchSource')"
-              @select="switchSourceOpen = true"
-            />
-            <MdMenuItem
-              :icon="LuCloud"
-              :label="t('online.cacheChapters')"
-              @select="openTrackedBatchDownload"
-            />
+      </template><template v-if="book" #overflow-menu>
+        <DropdownMenuItem v-if="!book.is_missing" @select="triggerFileDownload"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ book.online_tracking ? t('online.downloadEpub3') : t('catalog.download') }}</span></DropdownMenuItem><template v-if="book.online_tracking">
+          <DropdownMenuItem :disabled="refreshingToc" @select="handleRefreshTrackedToc"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.refreshToc') }}</span></DropdownMenuItem><DropdownMenuItem v-if="book.online_tracking.epub_dirty" :disabled="syncingEpub" @select="handleSyncTrackedEpub"><component :is="LuFileCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ syncingEpub ? t('online.syncingEpub') : t('online.syncEpub') }}</span></DropdownMenuItem><template v-if="authStore.isAdmin">
+            <DropdownMenuItem @select="switchSourceOpen = true"><component :is="LuRepeat" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.switchSource') }}</span></DropdownMenuItem><DropdownMenuItem @select="openTrackedBatchDownload"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheChapters') }}</span></DropdownMenuItem>
           </template>
+        </template><template v-if="authStore.isAdmin">
+          <DropdownMenuItem @select="editModalOpen = true"><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="coverInputRef?.click()"><component :is="LuImage" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.replaceCover') }}</span></DropdownMenuItem>
         </template>
-
-        <template v-if="authStore.isAdmin">
-          <MdMenuItem
-            :icon="LuPencil"
-            :label="t('detail.editMetadata')"
-            @select="editModalOpen = true"
-          />
-          <MdMenuItem
-            :icon="LuImage"
-            :label="t('detail.replaceCover')"
-            @select="coverInputRef?.click()"
-          />
-        </template>
-      </template>
-
-      <template v-if="book" #overflow-danger>
-        <MdMenuItem
-          :icon="LuX"
-          :label="globalT('pool.unbindBtn')"
-          :disabled="unbindingBook"
-          destructive
-          @select="handleUnbindBook"
-        />
-        <MdMenuItem
-          v-if="authStore.isAdmin"
-          :icon="LuTrash2"
-          :label="t('detail.deleteBook')"
-          :disabled="deletingBook"
-          destructive
-          @select="handleDeleteBook"
-        />
-      </template>
-
-      <BookDetailSections
+      </template><template v-if="book" #overflow-danger>
+        <DropdownMenuItem variant="destructive" :disabled="unbindingBook" @select="handleUnbindBook"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" :disabled="deletingBook" @select="handleDeleteBook"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.deleteBook') }}</span></DropdownMenuItem>
+      </template><BookDetailSections
         v-if="book"
         :book-id="book.id"
         :toc="toc"
@@ -340,25 +270,19 @@ const bookCoverUrl = computed(() =>
         @open-bookmark="openBookmarkInReader"
         @delete-bookmark="deleteBookmark"
       />
-    </MediaDetailTemplate>
-
-    <input
+    </MediaDetailTemplate><input
       v-if="authStore.isAdmin"
       ref="coverInputRef"
       type="file"
       accept="image/*"
       class="hidden"
       @change="onCoverChange"
-    />
-
-    <BookMetadataModal
+    /><BookMetadataModal
       :open="editModalOpen"
       :book="book"
       @close="editModalOpen = false"
       @saved="handleMetadataSaved"
-    />
-
-    <BookSourceSwitchDialog
+    /><BookSourceSwitchDialog
       v-if="book?.online_tracking"
       :open="switchSourceOpen"
       :book-title="book.metadata.title"
@@ -368,9 +292,7 @@ const bookCoverUrl = computed(() =>
       show-clear-cache-option
       @close="switchSourceOpen = false"
       @select="handleSwitchTrackedSource"
-    />
-
-    <OnlineDownloadModal
+    /><OnlineDownloadModal
       :open="onlineDownloadTarget !== null"
       :target="onlineDownloadTarget"
       :external-job="trackedDownloadJob"
@@ -380,5 +302,4 @@ const bookCoverUrl = computed(() =>
         onlineDownloadsStore.trackJob($event)
       "
     />
-  </div>
-</template>
+  </div></template>

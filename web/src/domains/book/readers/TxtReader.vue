@@ -215,8 +215,7 @@ async function goNextChapter(): Promise<boolean> {
 defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
 </script>
 
-<template>
-  <ContinuousTextArticle
+<template><ContinuousTextArticle
     ref="articleRef"
     :chapters="reader.loadedChapters.value"
     :active-pos="reader.activePos.value"
@@ -238,5 +237,4 @@ defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
     @next-chapter="
       reader.nextAppendablePos.value !== null && openAt(reader.nextAppendablePos.value, 0)
     "
-  />
-</template>
+  /></template>

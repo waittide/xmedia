@@ -46,8 +46,7 @@ const {
 })
 </script>
 
-<template>
-  <OnlineSourceEditShell
+<template><OnlineSourceEditShell
     :open="open"
     :title="title"
     :subtitle="source?.source_url"
@@ -67,5 +66,4 @@ const {
     @update:enabled="enabled = $event"
     @copy-code="copyCode"
     @save="saveSource"
-  />
-</template>
+  /></template>

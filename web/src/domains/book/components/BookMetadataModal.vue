@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { LuPencil } from 'vue-icons-plus/lu'
-import { MdButton, MdDialog, MdTextField } from '@/components/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+} from '@/components/ui'
 import { api } from '@/domains/book/api'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import type { BookSummaryDto } from '@/domains/book/types'
@@ -97,91 +105,18 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open && book !== null"
-    :title="t('detail.editMetadata')"
-    size="md"
-    @close="emit('close')"
-  >
-    <template #icon>
-      <LuPencil class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div
+<template><Dialog :open="open && book !== null" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" aria-hidden="true" /><span>{{ t('detail.editMetadata') }}</span></DialogTitle></div></DialogHeader><div
       v-if="errorMsg"
       role="alert"
-      class="text-body-small mb-4 rounded-corner-md bg-error-container px-3.5 py-2.5 text-on-error-container"
+      class="text-xs mb-4 rounded-md bg-destructive/15 px-3.5 py-2.5 text-destructive"
     >
       {{ errorMsg }}
-    </div>
-
-    <form id="book-metadata-edit-form" class="space-y-4 py-1" @submit.prevent="handleSave">
-      <MdTextField v-model="formTitle" :label="t('detail.bookTitle')" required />
-
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <MdTextField v-model="formAuthors" :label="t('detail.authors')" />
-        <MdTextField v-model="formTags" :label="t('detail.tags')" />
-      </div>
-
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <MdTextField v-model="formSeries" size="sm" :label="t('detail.series')" />
-        <MdTextField
-          v-model="formSeriesIndex"
-          type="number"
-          step="any"
-          min="0"
-          size="sm"
-          :label="t('detail.seriesIndex')"
-        />
-        <MdTextField
-          v-model="formRating"
-          type="number"
-          step="0.1"
-          min="0"
-          max="10"
-          size="sm"
-          :label="t('detail.rating')"
-        />
-      </div>
-
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <MdTextField
-          v-model="formLanguage"
-          size="sm"
-          :label="t('detail.language')"
-          placeholder="zh-CN / en"
-        />
-        <MdTextField v-model="formIsbn" size="sm" :label="t('detail.isbn')" />
-        <MdTextField v-model="formPublisher" size="sm" :label="t('detail.publisher')" />
-        <MdTextField
-          v-model="formPublishedAt"
-          size="sm"
-          :label="t('detail.publishedAt')"
-          placeholder="2024"
-        />
-      </div>
-
-      <MdTextField
-        v-model="formDescription"
-        multiline
-        :rows="5"
-        :label="t('detail.description')"
-      />
-    </form>
-
-    <template #footer>
-      <MdButton variant="text" :disabled="saving" @click="emit('close')">
-        {{ t('detail.cancel') }}
-      </MdButton>
-      <MdButton
-        type="submit"
-        form="book-metadata-edit-form"
-        variant="filled"
-        :loading="saving"
-      >
-        {{ t('detail.saveChanges') }}
-      </MdButton>
-    </template>
-  </MdDialog>
-</template>
+    </div><form id="book-metadata-edit-form" class="space-y-4 py-1" @submit.prevent="handleSave">
+      <FormField v-model="formTitle" :label="t('detail.bookTitle')" required /><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormField v-model="formAuthors" :label="t('detail.authors')" /><FormField v-model="formTags" :label="t('detail.tags')" />
+      </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <FormField size="sm" v-model="formSeries" :label="t('detail.series')" /><FormField size="sm" v-model="formSeriesIndex" type="number" step="any" min="0" :label="t('detail.seriesIndex')" /><FormField size="sm" v-model="formRating" type="number" step="0.1" min="0" max="10" :label="t('detail.rating')" />
+      </div><div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <FormField size="sm" v-model="formLanguage" :label="t('detail.language')" placeholder="zh-CN / en" /><FormField size="sm" v-model="formIsbn" :label="t('detail.isbn')" /><FormField size="sm" v-model="formPublisher" :label="t('detail.publisher')" /><FormField size="sm" v-model="formPublishedAt" :label="t('detail.publishedAt')" placeholder="2024" />
+      </div><FormField v-model="formDescription" multiline :rows="5" :label="t('detail.description')" />
+    </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('detail.cancel') }}</Button><Button type="submit" form="book-metadata-edit-form" :loading="saving">{{ t('detail.saveChanges') }}</Button></DialogFooter></DialogContent></Dialog></template>

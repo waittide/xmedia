@@ -9,13 +9,17 @@ import {
   LuDownload,
 } from 'vue-icons-plus/lu'
 import {
-  AppCheckbox,
-  MdButton,
-  MdCircularProgress,
-  MdDialog,
-  MdLinearProgress,
-  MdRadio,
-  MdTextField,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  Progress,
+  Spinner,
 } from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { itemRoute } from '@/sources'
@@ -299,40 +303,25 @@ function openImportedBook(): void {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open && target !== null"
-    :title="target ? t('online.downloadTitle', { title: target.bookName }) : ''"
-    :subtitle="
+<template><Dialog :open="open && target !== null" @update:open="(v: boolean) => { if (!v) { handleCloseModal() } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuDownload class="h-5 w-5" aria-hidden="true" /><span>{{ target ? t('online.downloadTitle', { title: target.bookName }) : '' }}</span></DialogTitle><DialogDescription>{{ 
       target
         ? t('online.downloadSubtitle', {
             author: target.author || t('catalog.unknownAuthor'),
             source: target.sourceName,
           })
         : ''
-    "
-    size="sm"
-    @close="handleCloseModal"
-  >
-    <template #icon>
-      <LuDownload class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <div v-if="target" class="space-y-4 py-1">
+     }}</DialogDescription></div></DialogHeader><div v-if="target" class="space-y-4 py-1">
       <div
         v-if="errorMsg"
         role="alert"
-        class="text-body-small rounded-corner-md bg-error-container px-3.5 py-2.5 text-on-error-container"
+        class="text-xs rounded-md bg-destructive/15 px-3.5 py-2.5 text-destructive"
       >
         {{ errorMsg }}
-      </div>
-
-      <template v-if="!activeJob">
+      </div><template v-if="!activeJob">
         <div class="space-y-2">
-          <div class="text-label-medium text-on-surface-variant">
+          <div class="text-xs font-medium text-muted-foreground">
             {{ t('online.exportFormat') }}
-          </div>
-          <div
+          </div><div
             ref="formatGroupRef"
             role="radiogroup"
             :aria-label="t('online.exportFormat')"
@@ -341,83 +330,40 @@ function openImportedBook(): void {
             <div
               v-for="(opt, idx) in formatOptions"
               :key="opt.value"
-              class="flex cursor-pointer items-start gap-2.5 rounded-corner-md px-3.5 py-3 transition-colors duration-150 ease-standard"
-              :class="
-                format === opt.value
-                  ? 'bg-primary-container/50 text-on-surface'
-                  : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
-              "
+              class="flex cursor-pointer items-start gap-2.5 rounded-md px-3.5 py-3 transition-colors duration-150"
+              :class="format === opt.value ? 'bg-primary/50 text-foreground' : 'bg-muted text-foreground hover:bg-muted'"
               @click="format = opt.value"
             >
-              <MdRadio
-                :checked="format === opt.value"
-                :aria-label="opt.title"
-                :tabindex="format === opt.value ? 0 : -1"
-                class="mt-0.5"
-                @select="format = opt.value"
-                @keydown="handleFormatKeydown($event, idx)"
-              />
-              <div class="min-w-0 flex-1">
-                <div class="text-label-large text-on-surface">{{ opt.title }}</div>
-                <p class="text-body-small mt-1 text-on-surface-variant">
+              <button type="button" role="radio" :aria-checked="format === opt.value" @click="format = opt.value" :aria-label="opt.title" :tabindex="format === opt.value ? 0 : -1" @keydown="handleFormatKeydown($event, idx)" class="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground mt-0.5"><span class="flex size-4 shrink-0 items-center justify-center rounded-full border border-input" :class="(format === opt.value) ? 'border-primary' : ''"><span v-if="format === opt.value" class="size-2 rounded-full bg-primary" /></span></button><div class="min-w-0 flex-1">
+                <div class="text-xs font-medium text-foreground">{{ opt.title }}</div><p class="text-xs mt-1 text-muted-foreground">
                   {{ opt.desc }}
                 </p>
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="space-y-3 rounded-corner-md bg-surface-container p-3.5">
-          <AppCheckbox v-model="useRange" :label="t('online.rangeToggle')" />
-          <div v-if="useRange" class="grid grid-cols-2 gap-3 pt-1">
-            <MdTextField
-              v-model="startChapter"
-              type="number"
-              size="sm"
-              min="1"
-              :label="t('online.startChapter')"
-            />
-            <MdTextField
-              v-model="endChapter"
-              type="number"
-              size="sm"
-              min="1"
-              :label="t('online.endChapter')"
-            />
+        </div><div class="space-y-3 rounded-md bg-muted p-3.5">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="useRange" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('online.rangeToggle') }}</span></span></label><div v-if="useRange" class="grid grid-cols-2 gap-3 pt-1">
+            <FormField size="sm" v-model="startChapter" type="number" min="1" :label="t('online.startChapter')" /><FormField size="sm" v-model="endChapter" type="number" min="1" :label="t('online.endChapter')" />
           </div>
-        </div>
-
-        <div
+        </div><div
           v-if="authStore.isAdmin && !target.bookId"
-          class="rounded-corner-md bg-surface-container p-3.5"
+          class="rounded-md bg-muted p-3.5"
         >
-          <AppCheckbox v-model="importToLibrary" :label="t('online.autoImportToggle')" />
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="importToLibrary" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('online.autoImportToggle') }}</span></span></label>
         </div>
-      </template>
-
-      <!-- Live Job Progress -->
-      <div v-else class="space-y-3 rounded-corner-md bg-surface-container p-4">
+      </template><!-- Live Job Progress --><div v-else class="space-y-3 rounded-md bg-muted p-4">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-title-small flex items-center gap-2 text-on-surface">
-            <MdCircularProgress
-              v-if="activeJob.status === 'pending' || activeJob.status === 'running'"
-              indeterminate
-              :size="18"
-              :stroke-width="2.5"
-            />
-            <LuCheckCircle2
+          <span class="text-sm font-medium flex items-center gap-2 text-foreground">
+            <Spinner v-if="activeJob.status === 'pending' || activeJob.status === 'running'" /><LuCheckCircle2
               v-else-if="activeJob.status === 'completed'"
               class="h-4 w-4 text-success"
               aria-hidden="true"
-            />
-            <LuBan
+            /><LuBan
               v-else-if="activeJob.status === 'cancelled'"
-              class="h-4 w-4 text-on-surface-variant"
+              class="h-4 w-4 text-muted-foreground"
               aria-hidden="true"
-            />
-            <span>{{ statusLabel }}</span>
-          </span>
-          <span class="text-label-small font-mono tabular-nums text-on-surface-variant">
+            /><span>{{ statusLabel }}</span>
+          </span><span class="text-[11px] font-medium font-mono tabular-nums text-muted-foreground">
             {{
               t('online.chaptersProgress', {
                 processed: activeJob.processed_chapters,
@@ -428,97 +374,31 @@ function openImportedBook(): void {
               · {{ speedLabel }}
             </template>
           </span>
-        </div>
-
-        <MdLinearProgress
-          :value="
+        </div><Progress :model-value="
             activeJob.status === 'completed'
               ? 100
               : activeJob.total_chapters > 0
                 ? progressPct
                 : null
-          "
-          :indeterminate="isJobActive(activeJob.status) && activeJob.total_chapters <= 0"
-          :tone="
-            activeJob.status === 'cancelled'
-              ? 'neutral'
-              : activeJob.status === 'failed'
-                ? 'error'
-                : activeJob.status === 'completed'
-                  ? 'success'
-                  : 'primary'
-          "
-          :aria-label="target.bookName"
-        />
-
-        <p
+          " :indeterminate="isJobActive(activeJob.status) && activeJob.total_chapters <= 0" :aria-label="target.bookName" /><p
           v-if="activeJob.current_chapter_title"
-          class="text-body-small truncate text-on-surface-variant"
+          class="text-xs truncate text-muted-foreground"
         >
           {{ activeJob.current_chapter_title }}
-        </p>
-        <p v-if="activeJob.failed_chapters > 0" class="text-body-small text-warning">
+        </p><p v-if="activeJob.failed_chapters > 0" class="text-xs text-warning">
           {{ t('online.failedChaptersHint', { count: activeJob.failed_chapters }) }}
-        </p>
-        <p v-if="activeJob.error" class="text-body-small text-error">
+        </p><p v-if="activeJob.error" class="text-xs text-destructive">
           {{ activeJob.error }}
         </p>
       </div>
-    </div>
-
-    <template #footer>
-      <div class="flex w-full flex-wrap items-center justify-end gap-2">
-        <MdButton
-          v-if="activeJob && isJobActive(activeJob.status)"
-          variant="outlined"
-          tone="error"
-          :icon="LuBan"
-          :loading="cancelling"
-          class="mr-auto"
-          @click="handleCancelJob"
-        >
-          {{ cancelling ? t('online.cancellingJobBtn') : t('online.cancelJobBtn') }}
-        </MdButton>
-
-        <MdButton variant="text" @click="handleCloseModal">
-          {{
+    </div><DialogFooter><div class="flex w-full flex-wrap items-center justify-end gap-2">
+        <Button variant="outline" v-if="activeJob && isJobActive(activeJob.status)" :loading="cancelling" @click="handleCancelJob" class="text-destructive hover:text-destructive hover:bg-destructive/10 mr-auto"><component :is="LuBan" v-if="!(cancelling)" class="size-4 shrink-0" aria-hidden="true" />{{ cancelling ? t('online.cancellingJobBtn') : t('online.cancelJobBtn') }}</Button><Button variant="ghost" @click="handleCloseModal">{{
             activeJob && isJobActive(activeJob.status)
               ? t('online.closeBackgroundBtn')
               : activeJob
                 ? t('online.closeBtn')
                 : t('detail.cancel')
-          }}
-        </MdButton>
-
-        <template v-if="activeJob?.status === 'completed'">
-          <MdButton
-            v-if="activeJob.imported_book_id && activeJob.imported_book_id !== target?.bookId"
-            variant="tonal"
-            :icon="LuBookOpen"
-            @click="openImportedBook"
-          >
-            {{ t('online.openImportedBtn') }}
-          </MdButton>
-
-          <MdButton
-            variant="filled"
-            :icon="LuDownload"
-            @click="handleDownloadPackedFile"
-          >
-            {{ t('online.downloadFileBtn', { name: activeJob.output_file_name || '' }) }}
-          </MdButton>
-        </template>
-
-        <MdButton
-          v-else-if="!activeJob"
-          variant="filled"
-          :icon="LuDownload"
-          :loading="starting"
-          @click="handleStart"
-        >
-          {{ t('online.startDownloadBtn') }}
-        </MdButton>
-      </div>
-    </template>
-  </MdDialog>
-</template>
+          }}</Button><template v-if="activeJob?.status === 'completed'">
+          <Button variant="secondary" v-if="activeJob.imported_book_id && activeJob.imported_book_id !== target?.bookId" @click="openImportedBook"><component :is="LuBookOpen" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.openImportedBtn') }}</Button><Button @click="handleDownloadPackedFile"><component :is="LuDownload" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.downloadFileBtn', { name: activeJob.output_file_name || '' }) }}</Button>
+        </template><Button v-else-if="!activeJob" :loading="starting" @click="handleStart"><component :is="LuDownload" v-if="!(starting)" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.startDownloadBtn') }}</Button>
+      </div></DialogFooter></DialogContent></Dialog></template>
