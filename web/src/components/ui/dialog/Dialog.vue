@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { provide, ref, watch } from 'vue'
 import { DialogRoot } from 'reka-ui'
 import { useOverlayBack } from '@/composables/useOverlayBack'
+import { DIALOG_OPEN_KEY } from './context'
 
 const props = withDefaults(
   defineProps<{
@@ -9,17 +11,33 @@ const props = withDefaults(
     modal?: boolean
     disableClose?: boolean
   }>(),
-  { modal: true, disableClose: false },
+  { open: undefined, defaultOpen: false, modal: true, disableClose: false },
 )
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
 }>()
 
+const isOpen = ref<boolean>(props.open ?? props.defaultOpen)
+watch(
+  () => props.open,
+  (val) => {
+    if (val !== undefined) isOpen.value = val
+  },
+)
+provide(DIALOG_OPEN_KEY, isOpen)
+
+function handleUpdate(val: boolean): void {
+  if (!val && props.disableClose) return
+  isOpen.value = val
+  emit('update:open', val)
+}
+
 useOverlayBack(
-  () => Boolean(props.open),
+  () => isOpen.value,
   () => {
     if (!props.disableClose) {
+      isOpen.value = false
       emit('update:open', false)
     }
   },
@@ -29,10 +47,9 @@ useOverlayBack(
 <template>
   <DialogRoot
     data-slot="dialog"
-    :open="open"
-    :default-open="defaultOpen"
+    :open="isOpen"
     :modal="modal"
-    @update:open="(val) => { if (val || !disableClose) emit('update:open', val) }"
+    @update:open="handleUpdate"
   >
     <slot />
   </DialogRoot>

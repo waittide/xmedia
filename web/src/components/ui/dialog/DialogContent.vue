@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
+import { inject, ref, type HTMLAttributes } from 'vue'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
+import { DIALOG_OPEN_KEY } from './context'
 import { LuX } from 'vue-icons-plus/lu'
 import { cn } from '@/lib/utils'
 
@@ -13,6 +14,7 @@ const props = withDefaults(
   }>(),
   { showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-modal)]' },
 )
+const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
 </script>
 
 <template>
@@ -28,7 +30,7 @@ const props = withDefaults(
     />
     <DialogContent
       data-slot="dialog-content"
-      aria-modal="true"
+      :aria-modal="isOpen ? 'true' : undefined"
       :aria-describedby="undefined"
       :class="
         cn(
