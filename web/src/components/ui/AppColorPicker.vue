@@ -266,7 +266,7 @@ onBeforeUnmount(unbindGlobalListeners)
     :title="t('theme.pickColor')"
     :aria-label="`${t('theme.pickColor')} (${modelValue})`"
     :aria-expanded="open"
-    class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-corner-xs border border-outline bg-surface p-0.5 transition-colors hover:border-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+    class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-surface p-0.5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
     @click="toggleOpen"
   >
     <span
@@ -283,7 +283,7 @@ onBeforeUnmount(unbindGlobalListeners)
       aria-modal="true"
       :aria-label="t('theme.pickColor')"
       :style="panelStyle"
-      class="z-[var(--z-popover)] rounded-corner-md bg-surface-container p-3 text-on-surface shadow-elevation-2"
+      class="z-[var(--z-popover)] rounded-lg bg-surface-container p-3 text-foreground shadow-elevation-2"
     >
       <!-- 2D Saturation / Value Canvas -->
       <div
@@ -295,7 +295,7 @@ onBeforeUnmount(unbindGlobalListeners)
         aria-valuemax="100"
         :aria-valuenow="Math.round(sat * 100)"
         :aria-valuetext="`S ${Math.round(sat * 100)}%, V ${Math.round(val * 100)}%`"
-        class="relative h-32 w-full cursor-crosshair overflow-hidden rounded-corner-sm select-none touch-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+        class="relative h-32 w-full cursor-crosshair overflow-hidden rounded-md select-none touch-none focus-visible:ring-2 focus-visible:ring-ring"
         :style="{ backgroundColor: pureHueHex }"
         @pointerdown="onSvPointerDown"
         @pointermove="onSvPointerMove"
@@ -306,7 +306,7 @@ onBeforeUnmount(unbindGlobalListeners)
         <div class="absolute inset-0 bg-gradient-to-r from-white to-transparent" />
         <div class="absolute inset-0 bg-gradient-to-t from-black to-transparent" />
         <span
-          class="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-corner-full border-2 border-white shadow-elevation-1"
+          class="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-xs"
           :style="{ left: `${sat * 100}%`, top: `${(1 - val) * 100}%` }"
         />
       </div>
@@ -320,7 +320,7 @@ onBeforeUnmount(unbindGlobalListeners)
         aria-valuemin="0"
         aria-valuemax="360"
         :aria-valuenow="Math.round(hue)"
-        class="md-touch-target relative mt-2.5 h-3 w-full cursor-pointer rounded-corner-full select-none touch-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+        class="md-touch-target relative mt-2.5 h-3 w-full cursor-pointer rounded-full select-none touch-none focus-visible:ring-2 focus-visible:ring-ring"
         style="background: linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)"
         @pointerdown="onHuePointerDown"
         @pointermove="onHuePointerMove"
@@ -329,7 +329,7 @@ onBeforeUnmount(unbindGlobalListeners)
         @keydown="onHueKeydown"
       >
         <span
-          class="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-corner-full border-2 border-white shadow-elevation-1"
+          class="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-xs"
           :style="{ left: `${(hue / 360) * 100}%`, backgroundColor: pureHueHex }"
         />
       </div>
@@ -340,7 +340,7 @@ onBeforeUnmount(unbindGlobalListeners)
           v-for="sw in QUICK_SWATCHES"
           :key="sw"
           type="button"
-          class="h-6 w-6 cursor-pointer rounded-corner-full border border-outline/40 transition-transform hover:scale-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+          class="h-6 w-6 cursor-pointer rounded-full border border-border transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring"
           :aria-label="sw"
           :style="{ backgroundColor: sw }"
           @click="selectSwatch(sw)"
@@ -349,7 +349,7 @@ onBeforeUnmount(unbindGlobalListeners)
 
       <!-- Hex Input -->
       <div class="mt-2.5 flex items-center gap-2">
-        <span class="text-label-small text-on-surface-variant">
+        <span class="text-xs text-muted-foreground">
           {{ t('theme.hexInputLabel') }}
         </span>
         <input
@@ -357,7 +357,7 @@ onBeforeUnmount(unbindGlobalListeners)
           type="text"
           maxlength="7"
           :aria-label="t('theme.hexInputLabel')"
-          class="text-body-small h-8 min-w-0 flex-1 rounded-corner-xs border border-outline-variant bg-surface-container-lowest px-2 font-mono text-on-surface outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+          class="text-xs h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
           @change="commitHexDraft"
         />
       </div>

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuX } from 'vue-icons-plus/lu'
 import { useEscapeStack } from '@/composables/useEscapeStack'
+import { Button } from './button'
 
 const props = withDefaults(
   defineProps<{
@@ -26,33 +27,29 @@ useEscapeStack().register(isOpen, () => emit('close'))
 
 <template>
   <Teleport to="body">
-    <Transition
-      enter-active-class="transition-opacity duration-150 ease-standard"
-      leave-active-class="transition-opacity duration-120 ease-standard"
-      enter-from-class="opacity-0"
-      leave-to-class="opacity-0"
-    >
+    <Transition name="md-fade">
       <div
         v-if="src"
         role="dialog"
         aria-modal="true"
         :aria-label="alt || t('common.close')"
-        class="fixed inset-0 z-[var(--z-modal)] flex cursor-zoom-out items-center justify-center bg-black/88 p-4 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[var(--z-modal)] flex cursor-zoom-out items-center justify-center bg-black/88 p-4 backdrop-blur-xs"
         @click="emit('close')"
       >
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="icon"
           :aria-label="t('common.close')"
-          class="fixed top-[calc(var(--safe-area-top)+1rem)] right-4 flex h-11 w-11 cursor-pointer items-center justify-center rounded-corner-full bg-surface-container-highest/90 text-on-surface shadow-elevation-2 transition-colors hover:bg-surface-container-highest"
+          class="fixed top-[calc(var(--safe-area-top)+1rem)] right-4 rounded-full shadow-md"
           @click.stop="emit('close')"
         >
-          <LuX class="h-5 w-5" aria-hidden="true" />
-        </button>
+          <LuX class="size-4" aria-hidden="true" />
+        </Button>
 
         <img
           :src="src"
           :alt="alt"
-          class="max-h-full max-w-full rounded-corner-md object-contain shadow-elevation-3 select-none"
+          class="max-h-full max-w-full rounded-lg object-contain shadow-2xl select-none"
           @click.stop="emit('close')"
         />
       </div>

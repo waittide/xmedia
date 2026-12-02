@@ -1,0 +1,53 @@
+<script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
+import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
+import { LuX } from 'vue-icons-plus/lu'
+import { cn } from '@/lib/utils'
+
+const props = withDefaults(
+  defineProps<{
+    class?: HTMLAttributes['class']
+    showCloseButton?: boolean
+    disableClose?: boolean
+    zClass?: string
+  }>(),
+  { showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-modal)]' },
+)
+</script>
+
+<template>
+  <DialogPortal>
+    <DialogOverlay
+      data-slot="dialog-overlay"
+      :class="
+        cn(
+          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 bg-black/50 backdrop-blur-[1px]',
+          zClass,
+        )
+      "
+    />
+    <DialogContent
+      data-slot="dialog-content"
+      :aria-describedby="undefined"
+      :class="
+        cn(
+          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border p-6 shadow-lg duration-150 max-h-[90dvh] overflow-y-auto',
+          zClass,
+          props.class,
+        )
+      "
+      @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
+      @interact-outside="(e) => { if (disableClose) e.preventDefault() }"
+      @escape-key-down="(e) => { if (disableClose) e.preventDefault() }"
+    >
+      <slot />
+      <DialogClose
+        v-if="showCloseButton && !disableClose"
+        class="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none cursor-pointer"
+        aria-label="Close"
+      >
+        <LuX class="size-4" />
+      </DialogClose>
+    </DialogContent>
+  </DialogPortal>
+</template>

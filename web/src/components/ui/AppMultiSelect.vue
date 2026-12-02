@@ -286,13 +286,13 @@ onBeforeUnmount(unbindGlobalListeners)
     :aria-activedescendant="activeDescendantId"
     :aria-label="label"
     :disabled="disabled"
-    class="md-touch-target text-label-medium inline-flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-corner-xs border px-3 text-left transition outline-none select-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary disabled:cursor-not-allowed disabled:opacity-38"
+    class="inline-flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-3 text-left text-sm shadow-xs transition outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
     :class="[
       open
-        ? 'border-primary bg-surface-container-lowest text-on-surface ring-1 ring-inset ring-primary'
+        ? 'border-ring bg-background text-foreground ring-[3px] ring-ring/50'
         : modelValue.length > 0
-          ? 'border-primary/70 bg-secondary-container/70 text-on-secondary-container'
-          : 'border-outline bg-surface-container-lowest text-on-surface hover:border-on-surface',
+          ? 'border-input bg-secondary/60 text-foreground'
+          : 'border-input bg-background text-foreground hover:bg-accent/50',
     ]"
     @click="toggleMenu"
     @keydown="onTriggerKeydown"
@@ -301,13 +301,13 @@ onBeforeUnmount(unbindGlobalListeners)
     <span class="flex shrink-0 items-center gap-1">
       <span
         v-if="modelValue.length > 1"
-        class="text-label-small rounded-corner-full bg-primary px-1.5 py-0.5 tabular-nums text-on-primary"
+        class="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-primary-foreground"
       >
         {{ modelValue.length }}
       </span>
       <LuChevronDown
-        class="h-3.5 w-3.5 text-on-surface-variant transition-transform duration-150"
-        :class="open ? 'rotate-180 text-primary' : ''"
+        class="size-4 text-muted-foreground transition-transform duration-150"
+        :class="open ? 'rotate-180 text-foreground' : ''"
       />
     </span>
   </button>
@@ -317,41 +317,38 @@ onBeforeUnmount(unbindGlobalListeners)
       v-if="open"
       ref="menuRef"
       :style="menuStyle"
-      class="z-[var(--z-popover)] overflow-hidden rounded-corner-xs bg-surface-container py-2 text-on-surface shadow-elevation-2"
+      class="z-[var(--z-popover)] overflow-hidden rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
       @keydown="onMenuKeydown"
     >
-      <!-- Optional Header Controls Slot (e.g. Tag Match Any / Match All toggle) -->
       <div
         v-if="$slots.header"
-        class="mb-2 bg-surface-container-high px-3 py-2"
+        class="mb-1 border-b border-border px-2 py-1.5"
       >
         <slot name="header" />
       </div>
 
-      <!-- Instant Search Filter for Long Lists -->
-      <div v-if="showSearchBox" class="relative px-3 pb-2">
+      <div v-if="showSearchBox" class="relative px-1 pb-1.5">
         <LuSearch
-          class="pointer-events-none absolute top-1/2 left-5.5 -mt-1 h-4 w-4 -translate-y-1/2 text-on-surface-variant"
+          class="pointer-events-none absolute top-1/2 left-3.5 -mt-0.5 size-3.5 -translate-y-1/2 text-muted-foreground"
         />
         <input
           ref="searchInputRef"
           v-model="query"
           type="text"
           :placeholder="resolvedSearchPlaceholder"
-          class="md-input text-base sm:text-body-small h-9 w-full !pr-8 !pl-8"
+          class="flex h-8 w-full rounded-md border border-input bg-background pr-7 pl-8 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
         />
         <button
           v-if="query"
           type="button"
-          class="md-state md-touch-target absolute top-1/2 right-4 -mt-1 -translate-y-1/2 rounded-corner-full p-0.5 text-on-surface-variant hover:text-on-surface"
+          class="absolute top-1/2 right-2.5 -mt-0.5 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
           :aria-label="resolvedClearText"
           @click="query = ''"
         >
-          <LuX class="h-3.5 w-3.5" />
+          <LuX class="size-3.5" />
         </button>
       </div>
 
-      <!-- Scrollable Option List (Selected pinned at top) -->
       <div
         :id="listboxId"
         role="listbox"
@@ -361,7 +358,7 @@ onBeforeUnmount(unbindGlobalListeners)
       >
         <div
           v-if="renderedOptions.length === 0"
-          class="text-body-small py-6 text-center text-on-surface-variant"
+          class="py-6 text-center text-xs text-muted-foreground"
         >
           {{ resolvedNoMatchText }}
         </div>
@@ -373,34 +370,34 @@ onBeforeUnmount(unbindGlobalListeners)
           type="button"
           role="option"
           :aria-selected="selectedSet.has(opt.value)"
-          class="md-state text-body-medium flex h-12 w-full cursor-pointer items-center justify-between gap-3 px-3 text-left transition"
+          class="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-2 text-left text-sm transition-colors"
           :class="
             selectedSet.has(opt.value)
-              ? 'bg-secondary-container text-on-secondary-container'
+              ? 'bg-accent text-accent-foreground'
               : idx === highlightedIdx
-                ? 'bg-on-surface/8 text-on-surface'
-                : 'text-on-surface'
+                ? 'bg-accent/60 text-accent-foreground'
+                : 'text-popover-foreground hover:bg-accent/50'
           "
           @mouseenter="highlightedIdx = idx"
           @click="toggleValue(opt.value)"
         >
-          <span class="flex min-w-0 items-center gap-3">
+          <span class="flex min-w-0 items-center gap-2.5">
             <span
-              class="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[2px] border-2 transition"
+              class="flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors"
               :class="
                 selectedSet.has(opt.value)
-                  ? 'border-primary bg-primary text-on-primary'
-                  : 'border-on-surface-variant bg-transparent'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-input bg-transparent'
               "
             >
-              <LuCheck v-if="selectedSet.has(opt.value)" class="h-3.5 w-3.5 stroke-[3]" />
+              <LuCheck v-if="selectedSet.has(opt.value)" class="size-3" />
             </span>
             <span class="truncate">{{ opt.label }}</span>
           </span>
 
           <span
             v-if="opt.badge !== undefined"
-            class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.5 tabular-nums text-on-surface-variant"
+            class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground"
           >
             {{ opt.badge }}
           </span>
@@ -408,23 +405,22 @@ onBeforeUnmount(unbindGlobalListeners)
 
         <p
           v-if="matchedOptions.length > MAX_RENDERED_ITEMS"
-          class="text-label-small px-3 py-1.5 text-center text-on-surface-variant"
+          class="px-2 py-1.5 text-center text-[11px] text-muted-foreground"
         >
           {{ formatShowingTop(MAX_RENDERED_ITEMS, matchedOptions.length) }}
         </p>
       </div>
 
-      <!-- Footer Clear Action -->
       <div
         v-if="modelValue.length > 0"
-        class="mt-1 flex items-center justify-between bg-surface-container-high px-3 py-2"
+        class="mt-1 flex items-center justify-between border-t border-border px-2 pt-1.5 pb-0.5"
       >
-        <span class="text-label-small text-on-surface-variant">
+        <span class="text-xs text-muted-foreground">
           {{ formatSelectedCount(modelValue.length) }}
         </span>
         <button
           type="button"
-          class="md-state md-touch-target text-label-medium cursor-pointer rounded-corner-full px-2.5 py-1 text-primary"
+          class="cursor-pointer rounded-sm px-2 py-0.5 text-xs font-medium text-primary hover:bg-accent"
           @click="clearAll"
         >
           {{ resolvedClearText }}

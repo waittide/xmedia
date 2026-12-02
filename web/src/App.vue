@@ -7,6 +7,7 @@ import { useThemeStore } from '@/stores/theme'
 import { usePlayerStore } from '@/domains/music/player'
 import AppDialogHost from '@/components/ui/AppDialogHost.vue'
 import MdSnackbarHost from '@/components/ui/MdSnackbarHost.vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 
 useThemeStore()
 useActivityTracker()
@@ -53,7 +54,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <RouterView />
-  <AppDialogHost />
-  <MdSnackbarHost />
+  <TooltipProvider :delay-duration="250">
+    <RouterView />
+    <AppDialogHost />
+    <MdSnackbarHost />
+  </TooltipProvider>
 </template>

@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
+import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
+import { LuX } from 'vue-icons-plus/lu'
+import { cn } from '@/lib/utils'
+
+const props = withDefaults(
+  defineProps<{
+    side?: 'right' | 'left' | 'bottom' | 'top' | 'responsive'
+    showCloseButton?: boolean
+    disableClose?: boolean
+    zClass?: string
+    class?: HTMLAttributes['class']
+  }>(),
+  { side: 'right', showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]' },
+)
+
+const sideClasses: Record<string, string> = {
+  right:
+    'inset-y-0 right-0 h-full w-full sm:max-w-md border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right safe-pt safe-pb',
+  left:
+    'inset-y-0 left-0 h-full w-3/4 max-w-xs border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left safe-pt safe-pb',
+  bottom:
+    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom safe-pb',
+  top:
+    'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top safe-pt',
+  responsive:
+    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-full sm:max-h-none sm:w-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l safe-pb sm:safe-pt',
+}
+</script>
+
+<template>
+  <DialogPortal>
+    <DialogOverlay
+      data-slot="sheet-overlay"
+      :class="
+        cn(
+          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 bg-black/50 backdrop-blur-[1px]',
+          zClass,
+        )
+      "
+    />
+    <DialogContent
+      data-slot="sheet-content"
+      :aria-describedby="undefined"
+      :class="
+        cn(
+          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out fixed flex flex-col border-border shadow-lg transition ease-in-out data-[state=closed]:duration-150 data-[state=open]:duration-200 overflow-hidden',
+          zClass,
+          sideClasses[side],
+          props.class,
+        )
+      "
+      @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
+      @interact-outside="(e) => { if (disableClose) e.preventDefault() }"
+      @escape-key-down="(e) => { if (disableClose) e.preventDefault() }"
+    >
+      <slot />
+      <DialogClose
+        v-if="showCloseButton && !disableClose"
+        class="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer"
+        aria-label="Close"
+      >
+        <LuX class="size-4" />
+      </DialogClose>
+    </DialogContent>
+  </DialogPortal>
+</template>

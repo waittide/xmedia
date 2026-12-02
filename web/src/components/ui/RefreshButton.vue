@@ -3,22 +3,23 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuAlertCircle, LuCheck, LuRefreshCw } from 'vue-icons-plus/lu'
 import { useActionFeedback } from '@/composables/useActionFeedback'
+import { Button } from './button'
 
 const props = withDefaults(
   defineProps<{
-    action: () => Promise<unknown> | unknown
+    action: () => unknown | Promise<unknown>
     busy?: boolean
-    size?: 'sm' | 'md'
-    variant?: 'bordered' | 'ghost'
     title?: string
+    size?: 'sm' | 'md'
+    variant?: 'surface' | 'ghost'
     minSpinMs?: number
   }>(),
   {
     busy: false,
+    title: undefined,
     size: 'md',
-    variant: 'bordered',
-    title: '',
-    minSpinMs: 420,
+    variant: 'surface',
+    minSpinMs: 360,
   },
 )
 
@@ -34,23 +35,7 @@ const effectiveTitle = computed(() => {
   return props.title || t('common.refresh')
 })
 
-const sizeClasses = computed(() => (props.size === 'sm' ? 'h-8 w-8' : 'h-10 w-10'))
-const iconClasses = computed(() => (props.size === 'sm' ? 'h-3.5 w-3.5' : 'h-[18px] w-[18px]'))
-
-const stateClasses = computed(() => {
-  if (feedback.done.value) {
-    return 'bg-success-container text-on-success-container'
-  }
-  if (feedback.errored.value) {
-    return 'bg-error-container text-on-error-container'
-  }
-  if (isSpinning.value) {
-    return 'bg-primary-container text-on-primary-container'
-  }
-  return props.variant === 'ghost'
-    ? 'text-on-surface-variant hover:text-on-surface'
-    : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface'
-})
+const iconClasses = computed(() => (props.size === 'sm' ? 'size-3.5' : 'size-4'))
 
 function handleClick(): void {
   if (isSpinning.value) return
@@ -59,17 +44,20 @@ function handleClick(): void {
 </script>
 
 <template>
-  <button
-    type="button"
+  <Button
+    :variant="variant === 'ghost' ? 'ghost' : 'outline'"
+    :size="size === 'sm' ? 'icon-sm' : 'icon'"
     :disabled="isSpinning"
     :title="effectiveTitle"
     :aria-label="effectiveTitle"
-    class="md-state md-touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-corner-full disabled:cursor-wait"
-    :class="[sizeClasses, stateClasses]"
+    :class="[
+      feedback.done.value ? 'border-success/40 bg-success/10 text-success' : '',
+      feedback.errored.value ? 'border-destructive/40 bg-destructive/10 text-destructive' : '',
+    ]"
     @click="handleClick"
   >
     <LuCheck v-if="feedback.done.value && !isSpinning" :class="iconClasses" aria-hidden="true" />
     <LuAlertCircle v-else-if="feedback.errored.value && !isSpinning" :class="iconClasses" aria-hidden="true" />
     <LuRefreshCw v-else :class="[iconClasses, isSpinning ? 'animate-spin' : '']" aria-hidden="true" />
-  </button>
+  </Button>
 </template>

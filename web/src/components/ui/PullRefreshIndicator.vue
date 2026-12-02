@@ -12,7 +12,7 @@ defineProps<{
 <template>
   <div
     aria-hidden="true"
-    class="pointer-events-none flex justify-center overflow-hidden transition-[height,opacity] duration-150 ease-standard"
+    class="pointer-events-none flex justify-center overflow-hidden transition-[height,opacity] duration-150"
     :style="{
       height: pullDistance > 0 ? `${Math.min(44, Math.round(pullDistance))}px` : '0px',
       opacity: pullDistance > 0 ? Math.min(1, progress * 1.25) : 0,
@@ -21,15 +21,15 @@ defineProps<{
   >
     <div class="flex items-center justify-center py-1">
       <div
-        class="flex h-7 w-7 items-center justify-center rounded-corner-full transition-colors duration-150"
+        class="flex size-7 items-center justify-center rounded-full border transition-colors duration-150"
         :class="
           ready
-            ? 'bg-primary-container text-on-primary-container'
-            : 'bg-surface-container-high text-on-surface-variant'
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-border bg-muted text-muted-foreground'
         "
       >
         <LuArrowDown
-          class="h-3.5 w-3.5 transition-transform duration-150"
+          class="size-3.5 transition-transform duration-150"
           :class="ready ? 'rotate-180' : ''"
         />
       </div>

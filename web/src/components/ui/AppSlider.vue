@@ -246,7 +246,7 @@ function onKeydown(ev: KeyboardEvent): void {
     :aria-valuetext="ariaValueText"
     :aria-disabled="disabled ? 'true' : undefined"
     class="group md-touch-target relative flex h-8 w-full touch-pan-y items-center select-none focus-visible:outline-none"
-    :class="disabled ? 'pointer-events-none opacity-38' : 'cursor-pointer'"
+    :class="disabled ? 'pointer-events-none opacity-50' : 'cursor-pointer'"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="finishDrag($event, true)"
@@ -254,44 +254,32 @@ function onKeydown(ev: KeyboardEvent): void {
     @keydown="onKeydown"
   >
     <div
-      class="relative h-1 w-full overflow-hidden rounded-corner-full bg-surface-container-highest"
+      class="relative h-1.5 w-full overflow-hidden rounded-full bg-muted"
     >
       <div
         v-if="bufferedPercent > 0"
-        class="absolute inset-y-0 rounded-corner-full bg-outline-variant"
+        class="absolute inset-y-0 rounded-full bg-muted-foreground/30"
         :class="rtl ? 'right-0' : 'left-0'"
         :style="{ width: `${bufferedPercent}%` }"
       />
       <div
-        class="absolute inset-y-0 rounded-corner-full bg-primary"
+        class="absolute inset-y-0 rounded-full bg-primary"
         :class="rtl ? 'right-0' : 'left-0'"
         :style="{ width: `${fillPercent}%` }"
-      />
-      <span
-        aria-hidden="true"
-        class="pointer-events-none absolute top-1/2 h-1 w-1 -translate-y-1/2 rounded-corner-full bg-primary opacity-60"
-        :class="rtl ? 'left-0.5' : 'right-0.5'"
       />
     </div>
 
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-corner-full bg-primary shadow-elevation-1 transition-transform duration-150 ease-standard group-focus-visible:outline-3 group-focus-visible:outline-offset-2 group-focus-visible:outline-secondary"
+      class="pointer-events-none absolute flex size-4 -translate-x-1/2 items-center justify-center rounded-full border border-primary bg-background shadow-sm transition-transform duration-150 group-focus-visible:ring-4 group-focus-visible:ring-ring/40"
       :class="
         dragging
-          ? 'scale-115'
+          ? 'scale-110 ring-4 ring-ring/30'
           : alwaysShowThumb
             ? 'scale-100 group-hover:scale-105'
             : 'scale-0 group-hover:scale-100 group-focus-visible:scale-100'
       "
       :style="{ left: `${rtl ? 100 - fillPercent : fillPercent}%` }"
-    >
-      <span
-        v-if="!disabled"
-        aria-hidden="true"
-        class="pointer-events-none absolute -inset-2.5 rounded-corner-full bg-primary opacity-0 transition-opacity group-hover:opacity-[0.08] group-focus-visible:opacity-[0.10]"
-        :class="dragging ? 'opacity-[0.10]' : ''"
-      />
-    </span>
+    />
   </div>
 </template>

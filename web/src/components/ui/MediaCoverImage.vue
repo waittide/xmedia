@@ -17,13 +17,12 @@ const props = withDefaults(
     src: null,
     alt: '',
     aspectClass: 'aspect-square',
-    rounded: 'rounded-corner-lg',
-    bgClass:
-      'bg-gradient-to-br from-surface-container-high via-surface-container to-primary-container/45',
+    rounded: 'rounded-lg',
+    bgClass: 'bg-muted',
     imgClass: 'h-full w-full object-cover',
     loading: 'lazy',
     fallbackIcon: undefined,
-    fallbackIconClass: 'h-2/5 w-2/5 text-on-surface-variant/55',
+    fallbackIconClass: 'h-2/5 w-2/5 text-muted-foreground/45',
   },
 )
 
