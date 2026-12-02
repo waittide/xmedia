@@ -310,18 +310,21 @@ defineExpose({
 </script>
 
 <template>
-  <section class="space-y-2.5">
-    <div class="flex items-center justify-between gap-2 px-1">
-      <div class="min-w-0">
-        <h2 class="text-label-large text-primary">
+  <section class="flex flex-col gap-2.5">
+    <div class="flex min-h-9 items-center justify-between gap-2 px-1">
+      <div class="flex min-w-0 items-baseline gap-2">
+        <h2 class="text-label-large shrink-0 text-primary">
           {{ t('domainUi.explorePluginsSectionTitle') }}
           <span v-if="sources.length > 0" class="tabular-nums opacity-75">
             ({{ enabledSources.length }}/{{ sources.length }})
           </span>
         </h2>
-        <p v-if="reorderMode" class="text-body-small mt-0.5 text-on-surface-variant">
+        <span
+          v-if="reorderMode"
+          class="text-body-small hidden truncate text-on-surface-variant sm:inline"
+        >
           {{ t('domainUi.exploreReorderHint') }}
-        </p>
+        </span>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
@@ -626,8 +629,15 @@ defineExpose({
       </div>
     </div>
 
+    <p
+      v-if="reorderMode && orderedSources.length > 0"
+      class="text-body-small px-1 text-on-surface-variant sm:hidden"
+    >
+      {{ t('domainUi.exploreReorderHint') }}
+    </p>
+
     <MdEmptyState
-      v-else
+      v-if="orderedSources.length === 0"
       compact
       :icon="LuGlobe"
       :title="t('domainUi.exploreNoPluginsTitle')"

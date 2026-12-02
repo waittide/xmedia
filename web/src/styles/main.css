@@ -428,6 +428,10 @@
   [role="switch"] {
     touch-action: manipulation;
   }
+
+  main {
+    scrollbar-gutter: stable;
+  }
 }
 
 @layer components {
@@ -922,10 +926,6 @@
   .group:hover .book-shadow {
     transform: none !important;
   }
-}
-
-main {
-  scrollbar-gutter: stable;
 }
 
 /* Scoped scrollbar styling on fine-pointer viewports so touch devices keep native auto-hiding overlay scrollbars */

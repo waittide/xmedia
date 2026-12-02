@@ -299,7 +299,7 @@ defineExpose({
 <template>
   <div
     ref="rootRef"
-    class="mx-auto w-full space-y-3 sm:space-y-3.5"
+    class="mx-auto w-full"
     :class="maxWidthClass"
     @touchstart.passive="ptr.onTouchStart"
     @touchmove="ptr.onTouchMove"
@@ -313,6 +313,7 @@ defineExpose({
       :ready="ptr.readyToRelease.value"
       :refreshing="ptrRefreshing"
     />
+    <div class="flex flex-col gap-3 sm:gap-3.5">
     <!-- Unified TopAppBar Actions across all viewports (Search, Filter/Sort, Trailing, Upload) -->
     <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
       <MdIconButton
@@ -645,6 +646,8 @@ defineExpose({
         @load-more="emit('load-more')"
       />
     </template>
+
+    </div>
 
     <!-- Responsive MD3 Filter Sheet (Side sheet >=600px / Bottom sheet <600px) -->
     <MdSheet

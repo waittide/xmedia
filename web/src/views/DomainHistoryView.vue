@@ -539,7 +539,7 @@ watch(activityFlushRevision, () => {
 
           <div class="flex shrink-0 items-center gap-2.5">
             <!-- Stacked miniature covers of up to 3 recent items -->
-            <div v-if="summaryCoverItems.length > 0" class="hidden items-center -space-x-2.5 xs:flex sm:flex">
+            <div v-if="summaryCoverItems.length > 0" class="hidden items-center -space-x-2.5 sm:flex">
               <div
                 v-for="(item, cIdx) in summaryCoverItems"
                 :key="`sum-cov-${cIdx}-${item.title}`"
