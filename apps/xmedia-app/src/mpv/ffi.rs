@@ -266,7 +266,18 @@ fn candidate_library_paths() -> Vec<String> {
         out.push("libmpv.dylib".to_string());
     }
 
-    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+    #[cfg(target_os = "android")]
+    {
+        out.push("libmpv.so".to_string());
+        out.push("libmpv.so.2".to_string());
+    }
+
+    #[cfg(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    ))]
     {
         if let Some(dir) = &exe_dir {
             for rel in ["libmpv.so.2", "../lib/libmpv.so.2", "libmpv.so"] {

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -862,10 +863,15 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView{edge_import}
 import java.lang.ref.WeakReference
 
@@ -874,6 +880,11 @@ class MainActivity : TauriActivity() {{
   @Volatile private var mediaPlaybackActive: Boolean = false
   @Volatile private var mediaSessionAlive: Boolean = false
   @Volatile private var notificationPermissionRequested: Boolean = false
+  private var mpvSurfaceView: SurfaceView? = null
+
+  private external fun nativeOnMpvSurfaceCreated(surface: Surface)
+  private external fun nativeOnMpvSurfaceChanged(width: Int, height: Int)
+  private external fun nativeOnMpvSurfaceDestroyed()
 
   override fun onCreate(savedInstanceState: Bundle?) {{{edge_call}
     super.onCreate(savedInstanceState)
@@ -883,6 +894,72 @@ class MainActivity : TauriActivity() {{
   override fun onResume() {{
     super.onResume()
     activeRef = WeakReference(this)
+  }}
+
+  fun ensureMpvVideoSurface() {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing || mpvSurfaceView != null) return@runOnUiThread
+      val webView = findWebView(window.decorView) ?: return@runOnUiThread
+      val parent = webView.parent as? ViewGroup ?: return@runOnUiThread
+
+      val surfaceView = SurfaceView(this).apply {{
+        layoutParams = ViewGroup.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        visibility = View.GONE
+        setZOrderOnTop(false)
+        setZOrderMediaOverlay(false)
+      }}
+
+      surfaceView.holder.addCallback(object : SurfaceHolder.Callback {{
+        override fun surfaceCreated(holder: SurfaceHolder) {{
+          try {{
+            nativeOnMpvSurfaceCreated(holder.surface)
+          }} catch (_: UnsatisfiedLinkError) {{
+            // Ignore when native library does not expose mpv surface hooks.
+          }}
+        }}
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {{
+          try {{
+            nativeOnMpvSurfaceChanged(width, height)
+          }} catch (_: UnsatisfiedLinkError) {{
+            // Ignore when native library does not expose mpv surface hooks.
+          }}
+        }}
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {{
+          try {{
+            nativeOnMpvSurfaceDestroyed()
+          }} catch (_: UnsatisfiedLinkError) {{
+            // Ignore when native library does not expose mpv surface hooks.
+          }}
+        }}
+      }})
+
+      parent.addView(surfaceView, 0)
+      mpvSurfaceView = surfaceView
+    }}
+  }}
+
+  fun setMpvVideoSurfaceVisible(visible: Boolean) {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      if (visible && mpvSurfaceView == null) {{
+        ensureMpvVideoSurface()
+      }}
+      val surfaceView = mpvSurfaceView
+      val webView = findWebView(window.decorView)
+      if (visible) {{
+        webView?.setBackgroundColor(Color.TRANSPARENT)
+        surfaceView?.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }} else {{
+        surfaceView?.visibility = View.GONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }}
+    }}
   }}
 
   fun setMediaPlaybackState(
@@ -965,6 +1042,12 @@ class MainActivity : TauriActivity() {{
   }}
 
   override fun onDestroy() {{
+    try {{
+      nativeOnMpvSurfaceDestroyed()
+    }} catch (_: Throwable) {{
+      // Ignore shutdown detach errors.
+    }}
+    mpvSurfaceView = null
     if (mediaSessionAlive || mediaPlaybackActive) {{
       mediaSessionAlive = false
       mediaPlaybackActive = false
@@ -1152,6 +1235,11 @@ def write_proguard_rules(main_dir: pathlib.Path, pkg_name: str) -> None:
 -keep class {pkg_name}.MainActivity {{
     public void setLauncherIconVariant(java.lang.String);
     public void setMediaPlaybackState(boolean, boolean, java.lang.String, java.lang.String, java.lang.String, long, long, float, java.lang.String);
+    public void ensureMpvVideoSurface();
+    public void setMpvVideoSurfaceVisible(boolean);
+    private native void nativeOnMpvSurfaceCreated(android.view.Surface);
+    private native void nativeOnMpvSurfaceChanged(int, int);
+    private native void nativeOnMpvSurfaceDestroyed();
     public static void dispatchMediaControl(java.lang.String, long);
 }}
 -keep class {pkg_name}.MediaPlaybackService {{ *; }}
@@ -1193,9 +1281,25 @@ def patch_main_activity(main_dir: pathlib.Path) -> None:
     write_proguard_rules(main_dir, pkg_name)
 
 
+def install_mpv_jni_libs(main_dir: pathlib.Path, mpv_jni_dir: pathlib.Path | None) -> int:
+    if mpv_jni_dir is None or not mpv_jni_dir.is_dir():
+        return 0
+    abi_src = mpv_jni_dir / "arm64-v8a"
+    if not abi_src.is_dir():
+        abi_src = mpv_jni_dir
+    so_files = sorted(p for p in abi_src.glob("*.so") if p.is_file())
+    if not so_files:
+        return 0
+    dst_dir = main_dir / "jniLibs" / "arm64-v8a"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for so in so_files:
+        shutil.copyfile(so, dst_dir / so.name)
+    return len(so_files)
+
+
 def main() -> None:
     app_root = pathlib.Path(__file__).resolve().parent.parent
-    parser = argparse.ArgumentParser(description="Configure XMedia Android launcher icons and manifest")
+    parser = argparse.ArgumentParser(description="Configure XMedia Android launcher icons, libmpv SurfaceView, and manifest")
     parser.add_argument(
         "--android-main-dir",
         type=pathlib.Path,
@@ -1206,10 +1310,21 @@ def main() -> None:
         type=pathlib.Path,
         default=app_root / "icons",
     )
+    parser.add_argument(
+        "--mpv-jni-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional directory containing prebuilt arm64-v8a libmpv/FFmpeg .so libraries",
+    )
     args = parser.parse_args()
 
     main_dir: pathlib.Path = args.android_main_dir
     icons_dir: pathlib.Path = args.icons_dir
+    mpv_jni_dir = args.mpv_jni_dir
+    if mpv_jni_dir is None:
+        env_dir = os.environ.get("XMEDIA_ANDROID_MPV_JNI_DIR", "").strip()
+        if env_dir:
+            mpv_jni_dir = pathlib.Path(env_dir)
     manifest_path = main_dir / "AndroidManifest.xml"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"AndroidManifest.xml not found at {manifest_path}")
@@ -1217,6 +1332,9 @@ def main() -> None:
     write_icon_resources(main_dir, icons_dir)
     patch_android_manifest(manifest_path)
     patch_main_activity(main_dir)
+    copied = install_mpv_jni_libs(main_dir, mpv_jni_dir)
+    if copied:
+        print(f"Installed {copied} prebuilt Android libmpv JNI libraries into jniLibs/arm64-v8a")
 
 
 if __name__ == "__main__":

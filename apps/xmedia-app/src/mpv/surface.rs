@@ -25,7 +25,7 @@ pub fn platform_video_surface_mode() -> VideoSurfaceMode {
     {
         VideoSurfaceMode::OpenGlRenderApi
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "android"))]
     {
         VideoSurfaceMode::NativeWid
     }
@@ -36,7 +36,8 @@ pub fn platform_video_surface_mode() -> VideoSurfaceMode {
         target_os = "netbsd",
         target_os = "openbsd",
         windows,
-        target_os = "macos"
+        target_os = "macos",
+        target_os = "android"
     )))]
     {
         VideoSurfaceMode::Unsupported
@@ -710,6 +711,216 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "android")]
+mod platform {
+    use std::ffi::{c_int, c_void};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+    use jni::JNIEnv;
+    use jni::objects::{GlobalRef, JObject, JValue};
+    use jni::sys::jint;
+    use libloading::Library;
+    use tauri::WebviewWindow;
+
+    use super::VideoSurfaceController;
+    use crate::mpv::ffi::MpvHandle;
+
+    #[derive(Default)]
+    struct AndroidMpvBridgeState {
+        mpv: Option<Weak<MpvHandle>>,
+        surface_ref: Option<GlobalRef>,
+        surface_width: i32,
+        surface_height: i32,
+        visible: bool,
+    }
+
+    fn bridge_state() -> &'static Mutex<AndroidMpvBridgeState> {
+        static STATE: OnceLock<Mutex<AndroidMpvBridgeState>> = OnceLock::new();
+        STATE.get_or_init(|| Mutex::new(AndroidMpvBridgeState::default()))
+    }
+
+    fn clear_jni_exception(env: &mut JNIEnv<'_>) {
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+    }
+
+    fn register_ffmpeg_java_vm(env: &JNIEnv<'_>) {
+        static REGISTERED: OnceLock<()> = OnceLock::new();
+        REGISTERED.get_or_init(|| {
+            let Ok(vm) = env.get_java_vm() else {
+                return;
+            };
+            let vm_ptr = vm.get_java_vm_pointer().cast::<c_void>();
+            type FnSetJavaVm = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+            for lib_name in ["libmpv.so", "libavcodec.so"] {
+                if let Ok(lib) = unsafe { Library::new(lib_name) }
+                    && let Ok(sym) = unsafe { lib.get::<FnSetJavaVm>(b"av_jni_set_java_vm\0") }
+                {
+                    let rc = unsafe { sym(vm_ptr, std::ptr::null_mut()) };
+                    tracing::info!(
+                        library = lib_name,
+                        rc,
+                        "registered Android JavaVM with FFmpeg MediaCodec"
+                    );
+                    std::mem::forget(lib);
+                    break;
+                }
+            }
+        });
+    }
+
+    pub struct AndroidVideoSurface {
+        window: WebviewWindow,
+        visible: AtomicBool,
+    }
+
+    impl VideoSurfaceController for AndroidVideoSurface {
+        fn set_visible(&self, visible: bool) {
+            self.visible.store(visible, Ordering::Release);
+            if let Ok(mut guard) = bridge_state().lock() {
+                guard.visible = visible;
+                if let Some(mpv) = guard.mpv.as_ref().and_then(Weak::upgrade) {
+                    if !visible {
+                        let _ = mpv.set_property_string("vo", "null");
+                    } else if guard.surface_ref.is_some() {
+                        let _ = mpv.set_property_string("vo", "gpu");
+                    }
+                }
+            }
+            let _ = self.window.with_webview(move |platform_webview| {
+                platform_webview
+                    .jni_handle()
+                    .exec(move |env, activity, _webview| {
+                        let _ = env.call_method(
+                            activity,
+                            "setMpvVideoSurfaceVisible",
+                            "(Z)V",
+                            &[JValue::Bool(if visible { 1 } else { 0 })],
+                        );
+                        clear_jni_exception(env);
+                    });
+            });
+        }
+
+        fn shutdown(&self) {
+            self.set_visible(false);
+            if let Ok(mut guard) = bridge_state().lock() {
+                if let Some(mpv) = guard.mpv.as_ref().and_then(Weak::upgrade) {
+                    let _ = mpv.set_property_string("vo", "null");
+                    let _ = mpv.set_property_int64("wid", 0);
+                }
+                guard.surface_ref = None;
+                guard.mpv = None;
+            }
+        }
+    }
+
+    pub fn attach_video_surface(
+        window: &WebviewWindow,
+        mpv: Arc<MpvHandle>,
+    ) -> Result<Arc<dyn VideoSurfaceController>, String> {
+        let _ = mpv.set_option_string("vo", "null");
+        let _ = mpv.set_option_string("gpu-context", "android");
+        let _ = mpv.set_option_string("hwdec", "mediacodec-copy");
+        let _ = mpv.set_option_string("ao", "audiotrack,opensles");
+        let _ = mpv.set_option_string("force-window", "yes");
+
+        if let Ok(mut guard) = bridge_state().lock() {
+            guard.mpv = Some(Arc::downgrade(&mpv));
+        }
+
+        window
+            .with_webview(|platform_webview| {
+                platform_webview
+                    .jni_handle()
+                    .exec(|env, activity, _webview| {
+                        register_ffmpeg_java_vm(env);
+                        let _ = env.call_method(activity, "ensureMpvVideoSurface", "()V", &[]);
+                        clear_jni_exception(env);
+                    });
+            })
+            .map_err(|e| format!("failed scheduling Android mpv SurfaceView setup: {e}"))?;
+
+        Ok(Arc::new(AndroidVideoSurface {
+            window: window.clone(),
+            visible: AtomicBool::new(false),
+        }))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_xmedia_client_MainActivity_nativeOnMpvSurfaceCreated(
+        env: JNIEnv<'_>,
+        _this: JObject<'_>,
+        surface: JObject<'_>,
+    ) {
+        if surface.is_null() {
+            return;
+        }
+        register_ffmpeg_java_vm(&env);
+        let Ok(global_surface) = env.new_global_ref(surface) else {
+            return;
+        };
+        let raw_wid = global_surface.as_raw() as isize as i64;
+        let Ok(mut guard) = bridge_state().lock() else {
+            return;
+        };
+        let prev_surface = guard.surface_ref.replace(global_surface);
+        if let Some(mpv) = guard.mpv.as_ref().and_then(Weak::upgrade) {
+            let _ = mpv.set_property_int64("wid", raw_wid);
+            if guard.surface_width > 0 && guard.surface_height > 0 {
+                let size_str = format!("{}x{}", guard.surface_width, guard.surface_height);
+                let _ = mpv.set_property_string("android-surface-size", &size_str);
+            }
+            if guard.visible {
+                let _ = mpv.set_property_string("vo", "gpu");
+            }
+        }
+        drop(prev_surface);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_xmedia_client_MainActivity_nativeOnMpvSurfaceChanged(
+        _env: JNIEnv<'_>,
+        _this: JObject<'_>,
+        width: jint,
+        height: jint,
+    ) {
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let Ok(mut guard) = bridge_state().lock() else {
+            return;
+        };
+        guard.surface_width = width;
+        guard.surface_height = height;
+        if let Some(mpv) = guard.mpv.as_ref().and_then(Weak::upgrade) {
+            let size_str = format!("{width}x{height}");
+            let _ = mpv.set_property_string("android-surface-size", &size_str);
+            if guard.visible && guard.surface_ref.is_some() {
+                let _ = mpv.set_property_string("vo", "gpu");
+            }
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_xmedia_client_MainActivity_nativeOnMpvSurfaceDestroyed(
+        _env: JNIEnv<'_>,
+        _this: JObject<'_>,
+    ) {
+        let Ok(mut guard) = bridge_state().lock() else {
+            return;
+        };
+        if let Some(mpv) = guard.mpv.as_ref().and_then(Weak::upgrade) {
+            // Detach VO synchronously before Android destroys the native Surface to prevent EGL crash.
+            let _ = mpv.set_property_string("vo", "null");
+            let _ = mpv.set_property_int64("wid", 0);
+        }
+        guard.surface_ref = None;
+    }
+}
+
 #[cfg(not(any(
     target_os = "linux",
     target_os = "dragonfly",
@@ -717,7 +928,8 @@ mod platform {
     target_os = "netbsd",
     target_os = "openbsd",
     windows,
-    target_os = "macos"
+    target_os = "macos",
+    target_os = "android"
 )))]
 mod platform {
     use std::sync::Arc;

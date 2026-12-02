@@ -250,6 +250,10 @@ impl MpvManager {
         handle.set_option_string("vid", "no")?;
         let _ = handle.set_option_string("audio-display", "no");
         let _ = handle.set_option_string("keep-open", "no");
+        #[cfg(target_os = "android")]
+        {
+            let _ = handle.set_option_string("ao", "audiotrack,opensles");
+        }
         handle.initialize()?;
 
         handle.observe_property(1, "time-pos", MpvFormat::Double)?;
