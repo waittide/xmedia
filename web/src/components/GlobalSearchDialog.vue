@@ -76,23 +76,23 @@ function close(): void {
   emit('update:open', false)
 }
 
-function goDomain(kind: MediaKind): void {
+async function goDomain(kind: MediaKind): Promise<void> {
   domainStore.setActiveDomain(kind)
   themeStore.rememberActiveDomain(kind)
+  await router.push(`/${kind}/library`)
   close()
-  void router.push(`/${kind}/library`)
 }
 
-function goOnlineSearch(kind: MediaKind): void {
+async function goOnlineSearch(kind: MediaKind): Promise<void> {
   const q = trimmedQuery.value
   if (!q) return
   domainStore.setActiveDomain(kind)
   themeStore.rememberActiveDomain(kind)
-  close()
-  void router.push({
+  await router.push({
     path: `/${kind}/library`,
     query: { q, scope: 'online' },
   })
+  close()
 }
 
 function onSubmit(): void {
