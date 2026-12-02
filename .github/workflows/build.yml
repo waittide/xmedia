@@ -94,6 +94,7 @@ jobs:
   build-binaries-linux:
     name: Build CLI (${{ matrix.name }})
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -177,6 +178,7 @@ jobs:
   build-binaries-android:
     name: Build CLI (android-aarch64)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -269,38 +271,10 @@ jobs:
           if-no-files-found: error
 
   build-binaries:
-    name: Build CLI (${{ matrix.name }})
+    name: Build CLI (windows-x86_64)
     needs: build-web
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows-x86_64
-            target: x86_64-pc-windows-msvc
-            os: windows-latest
-            platform: windows
-            archive: zip
-            ext: ".exe"
-          - name: macos-aarch64
-            target: aarch64-apple-darwin
-            os: macos-latest
-            platform: macos
-            archive: tar.gz
-            ext: ""
-          - name: macos-x86_64
-            target: x86_64-apple-darwin
-            os: macos-latest
-            platform: macos
-            archive: tar.gz
-            ext: ""
-          - name: ios-aarch64
-            target: aarch64-apple-ios
-            os: macos-latest
-            platform: ios
-            archive: tar.gz
-            ext: ""
-
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -320,87 +294,50 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
 
       - name: Restore Cargo cache
         uses: Swatinem/rust-cache@v2
         with:
-          key: cli-${{ matrix.name }}
-
-      - name: Setup macOS deployment target
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
-
-      - name: Setup iOS SDK and libclang
-        if: matrix.platform == 'ios'
-        shell: bash
-        run: |
-          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          XCODE_LIBCLANG="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          XCODE_CLANG="$(xcrun --find clang)"
-          {
-            echo "IPHONEOS_DEPLOYMENT_TARGET=15.0"
-            echo "LIBCLANG_PATH=${XCODE_LIBCLANG}"
-            echo "CLANG_PATH=${XCODE_CLANG}"
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
-          } >> "$GITHUB_ENV"
+          key: cli-windows-x86_64
 
       - name: Build xmedia-server and xmedia-tool
         shell: bash
         run: |
           set -o pipefail
-          cargo build --release --target "${{ matrix.target }}" --bin xmedia-server --bin xmedia-tool 2>&1 | tee cargo-build.log || {
+          cargo build --release --target x86_64-pc-windows-msvc --bin xmedia-server --bin xmedia-tool 2>&1 | tee cargo-build.log || {
             echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
 
-      - name: Package binaries (Unix)
-        if: matrix.archive == 'tar.gz'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist-out
-          for bin in xmedia-server xmedia-tool; do
-            src="target/${{ matrix.target }}/release/${bin}${{ matrix.ext }}"
-            test -f "$src"
-            file "$src" || true
-            ls -lh "$src"
-            stage="dist-stage/${bin}-${{ matrix.name }}"
-            mkdir -p "$stage"
-            cp "$src" "$stage/"
-            cp LICENSE "$stage/"
-            tar -C "$stage" -czf "dist-out/${bin}-${{ matrix.name }}.tar.gz" .
-          done
-
       - name: Package binaries (Windows)
-        if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
           foreach ($bin in @("xmedia-server", "xmedia-tool")) {
-            $src = "target/${{ matrix.target }}/release/${bin}${{ matrix.ext }}"
+            $src = "target/x86_64-pc-windows-msvc/release/${bin}.exe"
             if (-not (Test-Path $src)) {
               throw "Expected binary not found: $src"
             }
-            $stage = "dist-stage/${bin}-${{ matrix.name }}"
+            $stage = "dist-stage/${bin}-windows-x86_64"
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             Copy-Item $src -Destination $stage
             Copy-Item "LICENSE" -Destination $stage
-            Compress-Archive -Path "$stage/*" -DestinationPath "dist-out/${bin}-${{ matrix.name }}.zip" -Force
+            Compress-Archive -Path "$stage/*" -DestinationPath "dist-out/${bin}-windows-x86_64.zip" -Force
           }
 
       - name: Upload packaged CLI binaries
         uses: actions/upload-artifact@v4
         with:
-          name: binaries-${{ matrix.name }}
+          name: binaries-windows-x86_64
           path: dist-out/*
           if-no-files-found: error
 
   build-tauri-desktop-linux:
     name: Build App (${{ matrix.name }})
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -488,29 +425,10 @@ jobs:
           if-no-files-found: error
 
   build-tauri-desktop:
-    name: Build App (${{ matrix.name }})
+    name: Build App (windows-x86_64)
     needs: build-web
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows-x86_64
-            target: x86_64-pc-windows-msvc
-            os: windows-latest
-            platform: windows
-            cli_asset: cargo-tauri-x86_64-pc-windows-msvc.zip
-          - name: macos-aarch64
-            target: aarch64-apple-darwin
-            os: macos-latest
-            platform: macos
-            cli_asset: cargo-tauri-aarch64-apple-darwin.zip
-          - name: macos-x86_64
-            target: x86_64-apple-darwin
-            os: macos-latest
-            platform: macos
-            cli_asset: cargo-tauri-aarch64-apple-darwin.zip
-
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -528,18 +446,13 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
 
       - name: Restore Cargo cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "apps/xmedia-app -> target"
-          key: tauri-${{ matrix.name }}
-
-      - name: Setup macOS deployment target
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+          key: tauri-windows-x86_64
 
       - name: Restore cached cargo-tauri CLI
         uses: actions/cache@v4
@@ -547,28 +460,7 @@ jobs:
           path: ~/.local/share/xmedia-tauri-cli
           key: cargo-tauri-${{ env.TAURI_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install prebuilt cargo-tauri (macOS)
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cache_dir="$HOME/.local/share/xmedia-tauri-cli"
-          mkdir -p "$cache_dir" "$HOME/.cargo/bin"
-          if [ ! -x "$cache_dir/cargo-tauri" ]; then
-            mkdir -p /tmp/tauri-cli
-            url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/${{ matrix.cli_asset }}"
-            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$url" -o "/tmp/tauri-cli/${{ matrix.cli_asset }}"
-            unzip -qo "/tmp/tauri-cli/${{ matrix.cli_asset }}" -d /tmp/tauri-cli
-            bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
-            test -n "$bin_path"
-            install -m 0755 "$bin_path" "$cache_dir/cargo-tauri"
-            rm -rf /tmp/tauri-cli
-          fi
-          install -m 0755 "$cache_dir/cargo-tauri" "$HOME/.cargo/bin/cargo-tauri"
-          cargo tauri --version
-
       - name: Install prebuilt cargo-tauri (Windows)
-        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -579,8 +471,8 @@ jobs:
           if (-not (Test-Path $cachedBin)) {
             $tmp = Join-Path $env:TEMP "tauri-cli"
             New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-            $zipPath = Join-Path $tmp "${{ matrix.cli_asset }}"
-            $url = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$($env:TAURI_CLI_VERSION)/${{ matrix.cli_asset }}"
+            $zipPath = Join-Path $tmp "cargo-tauri-x86_64-pc-windows-msvc.zip"
+            $url = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$($env:TAURI_CLI_VERSION)/cargo-tauri-x86_64-pc-windows-msvc.zip"
             for ($attempt = 1; $attempt -le 5; $attempt++) {
               try {
                 Invoke-WebRequest -Uri $url -OutFile $zipPath
@@ -609,15 +501,15 @@ jobs:
           fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
           '
 
-      - name: Cache prebuilt libmpv (${{ matrix.name }})
+      - name: Cache prebuilt libmpv (windows-x86_64)
         uses: actions/cache@v4
         with:
           path: apps/xmedia-app/mpv-bin
-          key: libmpv-${{ matrix.name }}-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          key: libmpv-windows-x86_64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
           restore-keys: |
-            libmpv-${{ matrix.name }}-
+            libmpv-windows-x86_64-
 
-      - name: Fetch and stage prebuilt LGPL libmpv (${{ matrix.name }})
+      - name: Fetch and stage prebuilt LGPL libmpv (windows-x86_64)
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -628,67 +520,43 @@ jobs:
             PY="python"
           fi
           "$PY" apps/xmedia-app/scripts/fetch_libmpv.py \
-            --platform "${{ matrix.name }}" \
+            --platform windows-x86_64 \
             --out apps/xmedia-app/mpv-bin \
             --patch-tauri-conf apps/xmedia-app/tauri.conf.json \
             --optional
 
-      - name: Build Tauri app (macOS)
-        if: matrix.platform == 'macos'
-        working-directory: apps/xmedia-app
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo tauri build --target "${{ matrix.target }}" --bundles dmg 2>&1 | tee tauri-build.log || {
-            echo "::error::$(grep -E 'error(\[|:)|Error|failed|panicked at' tauri-build.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
-            exit 1
-          }
-
       - name: Build Tauri app (Windows)
-        if: matrix.platform == 'windows'
         working-directory: apps/xmedia-app
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cargo tauri build --target "${{ matrix.target }}" --bundles msi,nsis
-
-      - name: Collect Tauri desktop bundles (macOS)
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist-out
-          bundle_root="apps/xmedia-app/target/${{ matrix.target }}/release/bundle"
-          dmg="$(find "$bundle_root/dmg" -maxdepth 2 -name '*.dmg' | head -n 1)"
-          test -n "$dmg"
-          cp "$dmg" "dist-out/xmedia-app-${{ matrix.name }}.dmg"
-          ls -lh dist-out/
+          cargo tauri build --target x86_64-pc-windows-msvc --bundles msi,nsis
 
       - name: Collect Tauri desktop bundles (Windows)
-        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
-          $bundleRoot = "apps\xmedia-app\target\${{ matrix.target }}\release\bundle"
+          $bundleRoot = "apps\xmedia-app\target\x86_64-pc-windows-msvc\release\bundle"
           $msi = Get-ChildItem -Path (Join-Path $bundleRoot "msi") -Filter "*.msi" | Select-Object -First 1
           $exe = Get-ChildItem -Path (Join-Path $bundleRoot "nsis") -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $msi) { throw "Expected MSI bundle not found" }
           if (-not $exe) { throw "Expected NSIS setup.exe bundle not found" }
-          Copy-Item $msi.FullName -Destination "dist-out\xmedia-app-${{ matrix.name }}.msi"
-          Copy-Item $exe.FullName -Destination "dist-out\xmedia-app-${{ matrix.name }}-setup.exe"
+          Copy-Item $msi.FullName -Destination "dist-out\xmedia-app-windows-x86_64.msi"
+          Copy-Item $exe.FullName -Destination "dist-out\xmedia-app-windows-x86_64-setup.exe"
           Get-ChildItem dist-out | Select-Object Name, Length
 
       - name: Upload Tauri desktop artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tauri-${{ matrix.name }}
+          name: tauri-windows-x86_64
           path: dist-out/*
           if-no-files-found: error
 
   build-tauri-android:
     name: Build App (android-aarch64)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -856,9 +724,10 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
-  build-tauri-ios:
-    name: Build App (ios-aarch64)
+  build-apple:
+    name: Build Apple (macOS & iOS CLI + Desktop + IPA)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -872,30 +741,34 @@ jobs:
 
       - name: Verify embedded frontend assets
         shell: bash
-        run: test -f web/dist/index.html
+        run: |
+          test -f web/dist/index.html
+          test -f web/dist-tool/tool.html
 
-      - name: Install Rust toolchain
+      - name: Install Rust toolchain (macOS aarch64/x86_64 + iOS aarch64)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
 
-      - name: Restore Cargo cache
+      - name: Restore Cargo cache (macOS + iOS)
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "apps/xmedia-app -> target"
-          key: tauri-ios-aarch64
+          workspaces: |
+            . -> target
+            apps/xmedia-app -> target
+          key: apple-all
 
       - name: Restore cached cargo-tauri and xcodegen
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/xmedia-ios-tools
-          key: ios-tools-tauri-${{ env.TAURI_CLI_VERSION }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.arch }}
+          path: ~/.local/share/xmedia-apple-tools
+          key: apple-tools-tauri-${{ env.TAURI_CLI_VERSION }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install prebuilt cargo-tauri and xcodegen (with cache)
         shell: bash
         run: |
           set -euo pipefail
-          cache_dir="$HOME/.local/share/xmedia-ios-tools"
+          cache_dir="$HOME/.local/share/xmedia-apple-tools"
           mkdir -p "$cache_dir" "$HOME/.cargo/bin"
 
           if [ ! -x "$cache_dir/cargo-tauri" ]; then
@@ -931,6 +804,106 @@ jobs:
           fi
           xcodegen --version
 
+      - name: Build & package CLI binaries (macOS aarch64 + x86_64)
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          set -euo pipefail
+          mkdir -p dist-cli-macos-out
+          for pair in "macos-aarch64:aarch64-apple-darwin" "macos-x86_64:x86_64-apple-darwin"; do
+            name="${pair%%:*}"
+            target="${pair##*:}"
+            echo "=== Building CLI ${name} (${target}) ==="
+            cargo build --release --target "$target" --bin xmedia-server --bin xmedia-tool 2>&1 | tee cargo-build.log || {
+              echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
+              exit 1
+            }
+            for bin in xmedia-server xmedia-tool; do
+              src="target/${target}/release/${bin}"
+              test -f "$src"
+              file "$src" || true
+              ls -lh "$src"
+              stage="dist-stage/${bin}-${name}"
+              rm -rf "$stage"
+              mkdir -p "$stage"
+              cp "$src" "$stage/"
+              cp LICENSE "$stage/"
+              tar -C "$stage" -czf "dist-cli-macos-out/${bin}-${name}.tar.gz" .
+            done
+          done
+          ls -lh dist-cli-macos-out/
+
+      - name: Upload macOS CLI binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-macos
+          path: dist-cli-macos-out/*
+          if-no-files-found: error
+
+      - name: Cache prebuilt libmpv (macos-aarch64)
+        uses: actions/cache@v4
+        with:
+          path: apps/xmedia-app/mpv-bin-macos-aarch64
+          key: libmpv-macos-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          restore-keys: |
+            libmpv-macos-aarch64-
+
+      - name: Cache prebuilt libmpv (macos-x86_64)
+        uses: actions/cache@v4
+        with:
+          path: apps/xmedia-app/mpv-bin-macos-x86_64
+          key: libmpv-macos-x86_64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          restore-keys: |
+            libmpv-macos-x86_64-
+
+      - name: Build & collect Tauri Desktop DMGs (macOS aarch64 + x86_64)
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-tauri-macos-out
+          for pair in "macos-aarch64:aarch64-apple-darwin" "macos-x86_64:x86_64-apple-darwin"; do
+            name="${pair%%:*}"
+            target="${pair##*:}"
+            echo "=== Building Tauri Desktop ${name} (${target}) ==="
+            git checkout -- apps/xmedia-app/tauri.conf.json
+            node -e '
+            const fs = require("fs");
+            const p = "apps/xmedia-app/tauri.conf.json";
+            const data = JSON.parse(fs.readFileSync(p, "utf8"));
+            data.build.beforeBuildCommand = "";
+            fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
+            '
+            python3 apps/xmedia-app/scripts/fetch_libmpv.py \
+              --platform "$name" \
+              --out "apps/xmedia-app/mpv-bin-${name}" \
+              --patch-tauri-conf apps/xmedia-app/tauri.conf.json \
+              --optional
+            (
+              cd apps/xmedia-app
+              set -o pipefail
+              cargo tauri build --target "$target" --bundles dmg 2>&1 | tee tauri-build.log || {
+                echo "::error::$(grep -E 'error(\[|:)|Error|failed|panicked at' tauri-build.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
+                exit 1
+              }
+            )
+            bundle_root="apps/xmedia-app/target/${target}/release/bundle"
+            dmg="$(find "$bundle_root/dmg" -maxdepth 2 -name '*.dmg' | head -n 1)"
+            test -n "$dmg"
+            cp "$dmg" "dist-tauri-macos-out/xmedia-app-${name}.dmg"
+          done
+          ls -lh dist-tauri-macos-out/
+
+      - name: Upload macOS Tauri desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-macos
+          path: dist-tauri-macos-out/*
+          if-no-files-found: error
+
       - name: Setup iOS SDK and libclang
         shell: bash
         run: |
@@ -944,6 +917,36 @@ jobs:
             echo "CLANG_PATH=${XCODE_CLANG}"
             echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
           } >> "$GITHUB_ENV"
+
+      - name: Build & package CLI binaries (ios-aarch64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-cli-ios-out
+          cargo build --release --target aarch64-apple-ios --bin xmedia-server --bin xmedia-tool 2>&1 | tee cargo-build-ios.log || {
+            echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build-ios.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+          for bin in xmedia-server xmedia-tool; do
+            src="target/aarch64-apple-ios/release/${bin}"
+            test -f "$src"
+            file "$src" || true
+            ls -lh "$src"
+            stage="dist-stage/${bin}-ios-aarch64"
+            rm -rf "$stage"
+            mkdir -p "$stage"
+            cp "$src" "$stage/"
+            cp LICENSE "$stage/"
+            tar -C "$stage" -czf "dist-cli-ios-out/${bin}-ios-aarch64.tar.gz" .
+          done
+          ls -lh dist-cli-ios-out/
+
+      - name: Upload iOS CLI binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-ios-aarch64
+          path: dist-cli-ios-out/*
+          if-no-files-found: error
 
       - name: Cache prebuilt iOS MPVKit Libmpv.xcframework
         uses: actions/cache@v4
@@ -969,6 +972,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git checkout -- tauri.conf.json
           python3 -c '
           import json, pathlib
           p = pathlib.Path("tauri.conf.json")
@@ -996,15 +1000,15 @@ jobs:
             find gen/apple/build -maxdepth 4 || true
             exit 1
           fi
-          mkdir -p ../../dist-out
-          cp "$ipa_file" ../../dist-out/xmedia-app-ios-aarch64-unsigned.ipa
-          ls -lh ../../dist-out/xmedia-app-ios-aarch64-unsigned.ipa
+          mkdir -p ../../dist-tauri-ios-out
+          cp "$ipa_file" ../../dist-tauri-ios-out/xmedia-app-ios-aarch64-unsigned.ipa
+          ls -lh ../../dist-tauri-ios-out/xmedia-app-ios-aarch64-unsigned.ipa
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: tauri-ios-aarch64
-          path: dist-out/*
+          path: dist-tauri-ios-out/*
           if-no-files-found: error
 
   release:
@@ -1018,8 +1022,8 @@ jobs:
       - build-binaries
       - build-tauri-desktop-linux
       - build-tauri-desktop
+      - build-apple
       - build-tauri-android
-      - build-tauri-ios
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
