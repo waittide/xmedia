@@ -4,6 +4,7 @@ pub mod gateway;
 pub mod jellyfin_client;
 pub mod local_engine;
 pub mod mobile_ui;
+pub mod mpv;
 pub mod opds_client;
 pub mod remote_common;
 pub mod remote_sources;
@@ -19,6 +20,8 @@ use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 use crate::gateway::RunningGateway;
+use crate::mpv::commands::MpvManagerState;
+use crate::mpv::manager::{LocalGatewayAuthContext, MpvManager};
 
 struct GatewayLifecycleState(Mutex<Option<RunningGateway>>);
 
@@ -92,6 +95,27 @@ pub fn run() {
     }
 
     let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            mpv::commands::mpv_capabilities,
+            mpv::commands::mpv_video_load,
+            mpv::commands::mpv_video_set_paused,
+            mpv::commands::mpv_video_seek,
+            mpv::commands::mpv_video_set_volume,
+            mpv::commands::mpv_video_set_mute,
+            mpv::commands::mpv_video_set_speed,
+            mpv::commands::mpv_video_set_audio_track,
+            mpv::commands::mpv_video_set_subtitle_track,
+            mpv::commands::mpv_video_add_subtitle,
+            mpv::commands::mpv_video_set_visible,
+            mpv::commands::mpv_video_stop,
+            mpv::commands::mpv_audio_load,
+            mpv::commands::mpv_audio_set_paused,
+            mpv::commands::mpv_audio_seek,
+            mpv::commands::mpv_audio_set_volume,
+            mpv::commands::mpv_audio_set_mute,
+            mpv::commands::mpv_audio_set_speed,
+            mpv::commands::mpv_audio_stop,
+        ])
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -120,6 +144,8 @@ pub fn run() {
                     Some(launch_token.clone()),
                 ))?;
             let gateway_url = gateway.url.clone();
+            let gateway_port = gateway.addr.port();
+            let local_engine_for_mpv = gateway.local_engine.clone();
             let boot_url = format!("{gateway_url}/#_app_boot={launch_token}");
             let mobile_ui = gateway.mobile_ui().clone();
             #[cfg(desktop)]
@@ -151,6 +177,23 @@ pub fn run() {
                 builder.build()?
             };
 
+            let gateway_auth = std::sync::Arc::new(LocalGatewayAuthContext::new(
+                gateway_port,
+                local_engine_for_mpv,
+            ));
+            let mpv_manager = std::sync::Arc::new(MpvManager::init(
+                app.handle().clone(),
+                &main_window,
+                gateway_auth,
+            ));
+            let mpv_for_resize = mpv_manager.clone();
+            main_window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Resized(_)) {
+                    mpv_for_resize.sync_video_surface_bounds();
+                }
+            });
+            app.manage(MpvManagerState(mpv_manager));
+
             mobile_ui.attach_window(&main_window);
 
             #[cfg(desktop)]
@@ -164,12 +207,16 @@ pub fn run() {
         .expect("error while building XMedia Tauri application");
 
     app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event
-            && let Some(lifecycle) = app_handle.try_state::<GatewayLifecycleState>()
-            && let Ok(mut guard) = lifecycle.0.lock()
-            && let Some(mut gateway) = guard.take()
-        {
-            tauri::async_runtime::block_on(gateway.shutdown_gracefully(Duration::from_secs(5)));
+        if let tauri::RunEvent::Exit = event {
+            if let Some(mpv_state) = app_handle.try_state::<MpvManagerState>() {
+                mpv_state.0.shutdown();
+            }
+            if let Some(lifecycle) = app_handle.try_state::<GatewayLifecycleState>()
+                && let Ok(mut guard) = lifecycle.0.lock()
+                && let Some(mut gateway) = guard.take()
+            {
+                tauri::async_runtime::block_on(gateway.shutdown_gracefully(Duration::from_secs(5)));
+            }
         }
     });
 }
