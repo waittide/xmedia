@@ -8,6 +8,7 @@ pub mod opds_client;
 pub mod remote_common;
 pub mod remote_sources;
 pub mod subsonic_client;
+pub mod sync_client;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;

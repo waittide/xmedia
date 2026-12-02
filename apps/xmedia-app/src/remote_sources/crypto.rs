@@ -84,6 +84,14 @@ impl SourceSecretCipher {
         ))
     }
 
+    pub fn decrypt(&self, source_id: &str, raw: &str) -> Option<String> {
+        match self.decrypt_or_migrate(source_id, raw) {
+            DecryptedSecret::Empty => Some(String::new()),
+            DecryptedSecret::Decrypted(v) | DecryptedSecret::MigratedPlaintext(v) => Some(v),
+            DecryptedSecret::Undecryptable => None,
+        }
+    }
+
     pub(super) fn decrypt_or_migrate(&self, source_id: &str, raw: &str) -> DecryptedSecret {
         if raw.is_empty() {
             return DecryptedSecret::Empty;

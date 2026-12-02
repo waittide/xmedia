@@ -227,6 +227,18 @@ impl LocalEngine {
         self.identity.derive_secret_encryption_key()
     }
 
+    pub fn sync_service(&self) -> Arc<xmedia::sync::SyncService> {
+        self.app.sync.clone()
+    }
+
+    pub async fn local_user_id(&self) -> anyhow::Result<xmedia_core::domain::user::UserId> {
+        let actor = self
+            .resolve_local_actor()
+            .await
+            .map_err(|e| anyhow::anyhow!("failed to resolve local actor: {e:?}"))?;
+        Ok(actor.id)
+    }
+
     pub async fn verify_local_admin_token(&self, token: &str) -> bool {
         matches!(
             self.auth
@@ -262,6 +274,9 @@ impl LocalMediaImporter for LocalEngine {
                 .import_local_media(&actor, kind, filename, data)
                 .await
                 .map_err(|err| map_import_error(kind.as_str(), err))?;
+            if let Err(err) = self.app.sync.reapply_deferred(actor.id).await {
+                tracing::warn!(error = %err, "failed to reapply deferred sync records after local import");
+            }
             Ok(LocalImportedMedia { id, title })
         })
     }

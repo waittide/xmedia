@@ -1,6 +1,7 @@
 mod dto;
 mod handlers_media;
 mod handlers_sources;
+mod handlers_sync;
 mod security;
 
 #[cfg(test)]
@@ -15,7 +16,7 @@ use axum::Router;
 use axum::middleware;
 use axum::routing::{any, get, post, put};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, Semaphore, oneshot};
+use tokio::sync::{Mutex, Semaphore, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
@@ -25,6 +26,7 @@ use crate::mobile_ui::MobileUiBridge;
 use crate::opds_client::OpdsClient;
 use crate::remote_sources::{RemoteSourceStore, SharedRemoteSourceStore};
 use crate::subsonic_client::SubsonicClient;
+use crate::sync_client::SyncClientManager;
 
 pub use dto::{
     AppAppearanceResponse, AppHealthResponse, AppIconResponse, MutatedRemoteSourceResponse,
@@ -48,6 +50,7 @@ pub struct StandaloneGatewayState {
     pub opds: OpdsClient,
     pub subsonic: SubsonicClient,
     pub jellyfin: JellyfinClient,
+    pub sync_client: Arc<SyncClientManager>,
     pub expected_port: u16,
     pub launch_token: Option<String>,
 }
@@ -108,7 +111,15 @@ impl StandaloneGatewayState {
             import_semaphore,
             local_engine.temp_dir.clone(),
         );
-        let jellyfin = JellyfinClient::new(secure, insecure);
+        let jellyfin = JellyfinClient::new(secure.clone(), insecure.clone());
+        let sync_config_path = local_engine.data_dir.join("sync_config.json");
+        let sync_client = SyncClientManager::open(
+            sync_config_path,
+            local_engine.secret_encryption_key(),
+            local_engine.clone(),
+            secure,
+            insecure,
+        )?;
         Ok(Self {
             local_engine,
             sources,
@@ -118,6 +129,7 @@ impl StandaloneGatewayState {
             opds,
             subsonic,
             jellyfin,
+            sync_client,
             expected_port,
             launch_token: launch_token.filter(|t| !t.trim().is_empty()),
         })
@@ -153,7 +165,9 @@ pub struct RunningGateway {
     app_icon: AppIconStore,
     mobile_ui: MobileUiBridge,
     shutdown_tx: Option<oneshot::Sender<()>>,
+    sync_shutdown_tx: Option<watch::Sender<bool>>,
     handle: Option<JoinHandle<()>>,
+    sync_handle: Option<JoinHandle<()>>,
 }
 
 impl RunningGateway {
@@ -170,6 +184,9 @@ impl RunningGateway {
     }
 
     pub async fn shutdown_gracefully(&mut self, timeout: Duration) {
+        if let Some(tx) = self.sync_shutdown_tx.take() {
+            let _ = tx.send(true);
+        }
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
         }
@@ -178,13 +195,22 @@ impl RunningGateway {
         {
             tracing::warn!("timed out waiting for standalone local gateway shutdown");
         }
+        if let Some(handle) = self.sync_handle.take() {
+            handle.abort();
+        }
     }
 }
 
 impl Drop for RunningGateway {
     fn drop(&mut self) {
+        if let Some(tx) = self.sync_shutdown_tx.take() {
+            let _ = tx.send(true);
+        }
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
+        }
+        if let Some(handle) = self.sync_handle.take() {
+            handle.abort();
         }
     }
 }
@@ -231,6 +257,13 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
             put(handlers_sources::update_remote_source)
                 .delete(handlers_sources::delete_remote_source),
         )
+        .route("/_app/sync/status", get(handlers_sync::get_sync_status))
+        .route(
+            "/_app/sync/config",
+            put(handlers_sync::update_sync_config).delete(handlers_sync::clear_sync_config),
+        )
+        .route("/_app/sync/test", post(handlers_sync::test_sync_config))
+        .route("/_app/sync/now", post(handlers_sync::trigger_sync_now))
         .route("/_app/opds/{id}/browse", get(handlers_media::opds_browse))
         .route(
             "/_app/opds/{id}/proxy-image",
@@ -285,7 +318,10 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
 
     public_app_router
         .merge(protected_app_router)
-        .merge(xmedia_router)
+        .merge(xmedia_router.layer(middleware::from_fn_with_state(
+            state.clone(),
+            handlers_sync::notify_local_sync_on_mutation,
+        )))
         .layer(middleware::from_fn_with_state(
             state,
             security::guard_app_loopback_request,
@@ -345,7 +381,11 @@ pub async fn start_gateway_with_options(
         addr.port(),
         launch_token,
     )?;
+    let sync_client = state.sync_client.clone();
     let router = build_gateway_router(state, xmedia_router);
+
+    let (sync_shutdown_tx, sync_shutdown_rx) = watch::channel(false);
+    let sync_handle = sync_client.spawn_background_loop(sync_shutdown_rx);
 
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let handle = tokio::spawn(async move {
@@ -364,7 +404,9 @@ pub async fn start_gateway_with_options(
         app_icon,
         mobile_ui,
         shutdown_tx: Some(shutdown_tx),
+        sync_shutdown_tx: Some(sync_shutdown_tx),
         handle: Some(handle),
+        sync_handle: Some(sync_handle),
     })
 }
 
@@ -410,7 +452,11 @@ pub async fn run_gateway_forever(
     let url = format_gateway_url(addr);
 
     let state = StandaloneGatewayState::new(local_engine, sources, app_icon, addr.port())?;
+    let sync_client = state.sync_client.clone();
     let router = build_gateway_router(state, xmedia_router);
+
+    let (sync_shutdown_tx, sync_shutdown_rx) = watch::channel(false);
+    let _sync_handle = sync_client.spawn_background_loop(sync_shutdown_rx);
 
     tracing::info!(%url, "XMedia standalone local loopback gateway listening");
     println!("XMEDIA_GATEWAY_URL={url}");
@@ -419,5 +465,6 @@ pub async fn run_gateway_forever(
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    let _ = sync_shutdown_tx.send(true);
     Ok(())
 }
