@@ -57,8 +57,14 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSColor", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3", features = ["NSColor", "NSGraphics", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }
+objc2-ui-kit = { version = "0.3", features = ["UIColor", "UIView", "UIViewController", "objc2-quartz-core"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["multipart"] }

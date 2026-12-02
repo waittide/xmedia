@@ -291,6 +291,9 @@ fn candidate_library_paths() -> Vec<String> {
     #[cfg(target_os = "ios")]
     {
         out.push("@rpath/Libmpv.framework/Libmpv".to_string());
+        out.push("@executable_path/Frameworks/Libmpv.framework/Libmpv".to_string());
+        out.push("Libmpv.framework/Libmpv".to_string());
+        out.push("libmpv.2.dylib".to_string());
     }
 
     out

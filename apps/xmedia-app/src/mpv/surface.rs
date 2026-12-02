@@ -25,7 +25,7 @@ pub fn platform_video_surface_mode() -> VideoSurfaceMode {
     {
         VideoSurfaceMode::OpenGlRenderApi
     }
-    #[cfg(any(windows, target_os = "macos", target_os = "android"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "android", target_os = "ios"))]
     {
         VideoSurfaceMode::NativeWid
     }
@@ -37,7 +37,8 @@ pub fn platform_video_surface_mode() -> VideoSurfaceMode {
         target_os = "openbsd",
         windows,
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_os = "ios"
     )))]
     {
         VideoSurfaceMode::Unsupported
@@ -607,6 +608,7 @@ mod platform {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use objc2::MainThreadOnly;
     use objc2::rc::Retained;
     use objc2_app_kit::{
         NSAutoresizingMaskOptions, NSColor, NSView, NSWindow, NSWindowOrderingMode,
@@ -921,6 +923,152 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "ios")]
+mod platform {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use objc2::MainThreadOnly;
+    use objc2::rc::Retained;
+    use objc2_foundation::MainThreadMarker;
+    use objc2_quartz_core::CAMetalLayer;
+    use objc2_ui_kit::{UIColor, UIView, UIViewAutoresizing, UIViewController};
+    use tauri::WebviewWindow;
+    use tauri::window::Color;
+
+    use super::VideoSurfaceController;
+    use crate::mpv::ffi::MpvHandle;
+
+    pub struct IosVideoSurface {
+        window: WebviewWindow,
+        host_view_ptr: usize,
+        metal_layer_ptr: usize,
+        wk_view_ptr: usize,
+        visible: AtomicBool,
+    }
+
+    impl VideoSurfaceController for IosVideoSurface {
+        fn set_visible(&self, visible: bool) {
+            self.visible.store(visible, Ordering::Release);
+            let host_ptr = self.host_view_ptr;
+            let layer_ptr = self.metal_layer_ptr;
+            let wk_ptr = self.wk_view_ptr;
+            let win = self.window.clone();
+            let _ = self.window.run_on_main_thread(move || {
+                if visible {
+                    let _ = win.set_background_color(Some(Color(0, 0, 0, 0)));
+                }
+                if wk_ptr != 0 && visible {
+                    unsafe {
+                        let wk_view: &UIView = &*(wk_ptr as *const UIView);
+                        wk_view.setOpaque(false);
+                        wk_view.setBackgroundColor(Some(&UIColor::clearColor()));
+                    }
+                }
+                if host_ptr != 0 {
+                    unsafe {
+                        let host_view: &UIView = &*(host_ptr as *const UIView);
+                        host_view.setHidden(!visible);
+                        if visible && layer_ptr != 0 {
+                            let layer: &CAMetalLayer = &*(layer_ptr as *const CAMetalLayer);
+                            layer.setFrame(host_view.bounds());
+                            layer.setContentsScale(host_view.contentScaleFactor());
+                        }
+                    }
+                }
+            });
+        }
+
+        fn sync_bounds(&self) {
+            let host_ptr = self.host_view_ptr;
+            let layer_ptr = self.metal_layer_ptr;
+            if host_ptr == 0 || layer_ptr == 0 {
+                return;
+            }
+            let _ = self.window.run_on_main_thread(move || unsafe {
+                let host_view: &UIView = &*(host_ptr as *const UIView);
+                let layer: &CAMetalLayer = &*(layer_ptr as *const CAMetalLayer);
+                layer.setFrame(host_view.bounds());
+                layer.setContentsScale(host_view.contentScaleFactor());
+            });
+        }
+
+        fn shutdown(&self) {
+            self.set_visible(false);
+        }
+    }
+
+    pub fn attach_video_surface(
+        window: &WebviewWindow,
+        mpv: Arc<MpvHandle>,
+    ) -> Result<Arc<dyn VideoSurfaceController>, String> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(usize, usize, usize), String>>(1);
+        let win_clone = window.clone();
+        window
+            .with_webview(move |platform_webview| {
+                let vc_ptr = platform_webview.view_controller() as *const UIViewController;
+                let wk_ptr = platform_webview.inner() as *const UIView;
+                if vc_ptr.is_null() || wk_ptr.is_null() {
+                    let _ = tx.send(Err(
+                        "missing UIViewController or WKWebView handle on iOS".to_string()
+                    ));
+                    return;
+                }
+                let Some(mtm) = MainThreadMarker::new() else {
+                    let _ = tx.send(Err("iOS video surface setup not on main thread".to_string()));
+                    return;
+                };
+                unsafe {
+                    let vc: &UIViewController = &*vc_ptr;
+                    let wk_view: &UIView = &*wk_ptr;
+                    let Some(root_view) = vc.view() else {
+                        let _ = tx.send(Err("UIViewController missing root view".to_string()));
+                        return;
+                    };
+                    let bounds = root_view.bounds();
+                    let host_view: Retained<UIView> =
+                        UIView::initWithFrame(UIView::alloc(mtm), bounds);
+                    host_view.setAutoresizingMask(
+                        UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight,
+                    );
+                    host_view.setBackgroundColor(Some(&UIColor::blackColor()));
+                    host_view.setUserInteractionEnabled(false);
+                    host_view.setHidden(true);
+
+                    let metal_layer: Retained<CAMetalLayer> = CAMetalLayer::layer();
+                    metal_layer.setFrame(bounds);
+                    metal_layer.setContentsScale(root_view.contentScaleFactor());
+                    host_view.layer().addSublayer(&metal_layer);
+
+                    root_view.insertSubview_belowSubview(&host_view, wk_view);
+
+                    let host_raw = Retained::as_ptr(&host_view) as usize;
+                    let layer_raw = Retained::as_ptr(&metal_layer) as usize;
+                    let _ = tx.send(Ok((host_raw, layer_raw, wk_ptr as usize)));
+                }
+            })
+            .map_err(|e| format!("failed scheduling iOS CAMetalLayer setup: {e}"))?;
+
+        let (host_view_ptr, metal_layer_ptr, wk_view_ptr) = rx
+            .recv()
+            .map_err(|_| "iOS video surface setup channel closed".to_string())??;
+
+        mpv.set_option_int64("wid", metal_layer_ptr as i64)?;
+        let _ = mpv.set_option_string("vo", "gpu-next");
+        let _ = mpv.set_option_string("gpu-api", "vulkan");
+        let _ = mpv.set_option_string("gpu-context", "moltenvk");
+        let _ = mpv.set_option_string("hwdec", "videotoolbox");
+
+        Ok(Arc::new(IosVideoSurface {
+            window: win_clone,
+            host_view_ptr,
+            metal_layer_ptr,
+            wk_view_ptr,
+            visible: AtomicBool::new(false),
+        }))
+    }
+}
+
 #[cfg(not(any(
     target_os = "linux",
     target_os = "dragonfly",
@@ -929,7 +1077,8 @@ mod platform {
     target_os = "openbsd",
     windows,
     target_os = "macos",
-    target_os = "android"
+    target_os = "android",
+    target_os = "ios"
 )))]
 mod platform {
     use std::sync::Arc;
