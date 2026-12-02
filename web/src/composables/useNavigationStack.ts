@@ -9,7 +9,7 @@ let programmaticPopInFlight = false
 let handlingPopstate = false
 
 const activeIds = new Map<string, number>()
-const knownClosedIds = new Set<string>()
+const knownClosedIds = new Map<string, string>()
 let popTopHandler: (() => boolean | void) | null = null
 
 function getOverlayStateInfo(): { id: string | null; seq: number | null } {
@@ -23,10 +23,10 @@ function getOverlayStateInfo(): { id: string | null; seq: number | null } {
   }
 }
 
-function recordClosedId(id: string): void {
-  knownClosedIds.add(id)
+function recordClosedId(id: string, pushedUrl: string): void {
+  knownClosedIds.set(id, pushedUrl)
   if (knownClosedIds.size > MAX_CLOSED_HISTORY_IDS) {
-    const oldest = knownClosedIds.values().next().value
+    const oldest = knownClosedIds.keys().next().value
     if (oldest !== undefined) {
       knownClosedIds.delete(oldest)
     }
@@ -45,6 +45,21 @@ function drainClosedOverlays(): void {
   if (programmaticPopInFlight || typeof window === 'undefined') return
   const { id } = getOverlayStateInfo()
   if (id !== null && !activeIds.has(id) && knownClosedIds.has(id)) {
+    const pushedUrl = knownClosedIds.get(id)
+    if (pushedUrl && window.location.href !== pushedUrl) {
+      try {
+        const prev =
+          window.history.state && typeof window.history.state === 'object'
+            ? { ...(window.history.state as Record<string, unknown>) }
+            : {}
+        delete prev[OVERLAY_STATE_KEY]
+        delete prev[OVERLAY_SEQ_KEY]
+        window.history.replaceState(prev, '', window.location.href)
+      } catch {
+        // ignore history errors
+      }
+      return
+    }
     programmaticPopInFlight = true
     window.history.back()
   }
@@ -86,7 +101,7 @@ function handlePopState(): void {
     const handled = popTopHandler?.()
     if (handled !== false) {
       activeIds.delete(topId)
-      recordClosedId(topId)
+      recordClosedId(topId, window.location.href)
     }
   } finally {
     handlingPopstate = false
@@ -119,6 +134,7 @@ export function pushNavigationOverlayLayer(): () => void {
   ensurePopstateListener()
   const seq = nextOverlaySeq++
   const id = `ov-${seq}`
+  const pushedUrl = window.location.href
   activeIds.set(id, seq)
 
   try {
@@ -131,7 +147,7 @@ export function pushNavigationOverlayLayer(): () => void {
       [OVERLAY_STATE_KEY]: id,
       [OVERLAY_SEQ_KEY]: seq,
     }
-    window.history.pushState(nextState, '', window.location.href)
+    window.history.pushState(nextState, '', pushedUrl)
   } catch {
     activeIds.delete(id)
     return () => {}
@@ -143,7 +159,7 @@ export function pushNavigationOverlayLayer(): () => void {
     released = true
 
     activeIds.delete(id)
-    recordClosedId(id)
+    recordClosedId(id, pushedUrl)
 
     if (handlingPopstate) return
 
