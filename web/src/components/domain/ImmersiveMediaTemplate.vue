@@ -334,7 +334,7 @@ onMounted(() => {
       return true
     }
     return false
-  })
+  }, { syncHistory: false })
 })
 
 onBeforeUnmount(() => {

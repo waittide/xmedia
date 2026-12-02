@@ -193,7 +193,7 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 5. UI Font -->
-      <div class="px-4 py-2.5 sm:px-5">
+      <div data-appearance-ui-font class="px-4 py-2.5 sm:px-5">
         <FontPickerField
           :model-value="themeStore.uiFont"
           compact

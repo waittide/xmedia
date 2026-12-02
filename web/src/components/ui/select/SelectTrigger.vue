@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import { inject } from 'vue'
 import { SelectIcon, SelectTrigger } from 'reka-ui'
+import { SELECT_CLICK_KEY } from './context'
 import { LuChevronDown } from 'vue-icons-plus/lu'
 import { cn } from '@/lib/utils'
 
@@ -12,11 +14,15 @@ const props = withDefaults(
   }>(),
   { size: 'default', disabled: false },
 )
+
+const selectClickCtx = inject(SELECT_CLICK_KEY, null)
 </script>
 
 <template>
   <SelectTrigger
     data-slot="select-trigger"
+    @pointerdown="() => { if (!disabled) selectClickCtx?.markPointerDown() }"
+    @click="() => { if (!disabled) selectClickCtx?.toggleFromClick() }"
     :data-size="size"
     :disabled="disabled"
     :class="

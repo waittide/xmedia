@@ -48,10 +48,13 @@ function maybeDetachListener(): void {
   listenerAttached = false
 }
 
-function pushEscapeHandler(handler: () => boolean | void): () => void {
+function pushEscapeHandler(
+  handler: () => boolean | void,
+  options?: { syncHistory?: boolean },
+): () => void {
   ensureListener()
   const id = Symbol('escape-layer')
-  const releaseHistory = pushNavigationOverlayLayer()
+  const releaseHistory = options?.syncHistory === false ? () => {} : pushNavigationOverlayLayer()
   stack.push({ id, handler, releaseHistory })
   return () => {
     const idx = stack.findIndex((item) => item.id === id)
@@ -73,8 +76,11 @@ export function useEscapeStack() {
   ensureListener()
   const cleanups = new Set<() => void>()
 
-  function push(handler: () => boolean | void): () => void {
-    const remove = pushEscapeHandler(handler)
+  function push(
+    handler: () => boolean | void,
+    options?: { syncHistory?: boolean },
+  ): () => void {
+    const remove = pushEscapeHandler(handler, options)
     const wrapped = () => {
       remove()
       cleanups.delete(wrapped)

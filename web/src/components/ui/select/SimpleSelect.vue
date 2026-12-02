@@ -119,7 +119,7 @@ function pickSearchable(val: string): void {
         <LuChevronDown class="size-4 shrink-0 opacity-50" aria-hidden="true" />
       </button>
     </PopoverTrigger>
-    <PopoverContent align="end" class="w-64 p-1.5">
+    <PopoverContent align="end" role="listbox" class="w-64 p-1.5">
       <div class="relative mb-1.5">
         <LuSearch class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
@@ -139,6 +139,8 @@ function pickSearchable(val: string): void {
           v-for="opt in filteredOptions"
           :key="opt.value"
           type="button"
+          role="option"
+          :aria-selected="opt.value === modelValue"
           :disabled="opt.disabled"
           class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
           :class="opt.value === modelValue ? 'bg-accent/70 font-medium text-accent-foreground' : ''"
@@ -151,6 +153,8 @@ function pickSearchable(val: string): void {
         <button
           v-if="customCandidate"
           type="button"
+          role="option"
+          aria-selected="false"
           class="mt-1 flex w-full cursor-pointer items-center gap-2 rounded-sm border-t border-border px-2 py-1.5 text-left text-xs font-medium text-primary hover:bg-accent"
           @click="pickSearchable(customCandidate.value)"
         >
