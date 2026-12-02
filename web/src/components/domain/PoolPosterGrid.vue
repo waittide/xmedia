@@ -54,19 +54,19 @@ function handleCornerAction(item: PoolPosterCardVM): void {
     <article
       v-for="item in items"
       :key="item.id"
-      class="group relative flex flex-col text-on-surface"
+      class="group relative flex flex-col text-foreground"
     >
       <div
-        class="relative overflow-hidden rounded-corner-md bg-surface-container-high ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
+        class="relative overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-xs"
       >
         <MediaCoverImage
           :src="item.coverUrl"
           :alt="item.title"
           :aspect-class="resolvedAspectClass"
-          rounded="rounded-corner-md"
-          bg-class="bg-surface-container-high"
+          rounded="rounded-lg"
+          bg-class="bg-muted"
           :fallback-icon="fallbackIcon"
-          fallback-icon-class="h-8 w-8 text-on-surface-variant/45 sm:h-10 sm:w-10"
+          fallback-icon-class="h-8 w-8 text-muted-foreground/45 sm:h-10 sm:w-10"
         >
           <span
             v-if="item.badgeText"
@@ -84,11 +84,11 @@ function handleCornerAction(item: PoolPosterCardVM): void {
           :aria-label="
             `${item.title} · ${isTargetingSelf && item.bound ? t('pool.unbindBtn') : t('pool.bindBtn')}`
           "
-          class="md-state md-touch-target group/badge absolute top-1.5 right-1.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-corner-full transition-colors duration-150 ease-standard disabled:cursor-not-allowed"
+          class="md-state md-touch-target group/badge absolute top-1.5 right-1.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ease-standard disabled:cursor-not-allowed"
           :class="
             isTargetingSelf && item.bound
-              ? 'bg-primary text-on-primary shadow-elevation-1 hover:bg-error hover:text-on-error'
-              : 'bg-scrim/60 text-white backdrop-blur-xs hover:bg-primary hover:text-on-primary'
+              ? 'bg-primary text-primary-foreground shadow-xs hover:bg-error hover:text-on-error'
+              : 'bg-scrim/60 text-white backdrop-blur-xs hover:bg-primary hover:text-primary-foreground'
           "
           @click.stop="handleCornerAction(item)"
         >
@@ -105,16 +105,16 @@ function handleCornerAction(item: PoolPosterCardVM): void {
         <button
           type="button"
           :disabled="busyIds.has(item.id)"
-          class="block w-full cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary disabled:cursor-wait"
+          class="block w-full cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary disabled:cursor-wait"
           @click="handlePrimaryClick(item)"
         >
           <h3
-            class="text-body-medium line-clamp-2 font-medium leading-snug text-on-surface transition-colors duration-150 group-hover:text-primary"
+            class="text-sm line-clamp-2 font-medium leading-snug text-foreground transition-colors duration-150 group-hover:text-primary"
             :title="item.title"
           >
             {{ item.title }}
           </h3>
-          <p v-if="item.subtitle" class="text-label-medium mt-0.5 truncate text-on-surface-variant">
+          <p v-if="item.subtitle" class="text-xs mt-0.5 truncate text-muted-foreground">
             {{ item.subtitle }}
           </p>
         </button>

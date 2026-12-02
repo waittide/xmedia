@@ -12,16 +12,24 @@ import {
   LuX,
 } from 'vue-icons-plus/lu'
 import {
-  MdBadge,
-  MdButton,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
   MdEmptyState,
-  MdIconButton,
-  MdMenu,
-  MdMenuItem,
-  MdSheet,
-  MdSkeleton,
-  MdTextField,
   PullRefreshIndicator,
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  Skeleton,
 } from '@/components/ui'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
@@ -224,7 +232,7 @@ const skeletonGridClass = computed(() => mediaGridClassFor(resolvedAspect.value)
 const rootRef = ref<HTMLElement | null>(null)
 const showSkeleton = useDelayedLoading(() => props.loading)
 const searchOpen = ref(false)
-const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
 
 const ptrEnabled = computed(() => props.showRefresh && resolvedScope.value !== 'online')
 const ptrRefreshing = computed(() => props.refreshing)
@@ -314,96 +322,97 @@ defineExpose({
       :refreshing="ptrRefreshing"
     />
     <div class="flex flex-col gap-3 sm:gap-3.5">
-    <!-- Unified TopAppBar Actions across all viewports (Search, Filter/Sort, Trailing, Upload) -->
+    <!-- Top Header Actions -->
     <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
-      <MdIconButton
+      <Button
         v-if="showSearch && resolvedScope !== 'online'"
-        size="sm"
-        :variant="isSearchExpanded ? 'tonal' : 'standard'"
-        :icon="LuSearch"
+        size="icon-sm"
+        :variant="isSearchExpanded ? 'secondary' : 'ghost'"
         :aria-label="resolvedSearchPlaceholder"
-        :tooltip="resolvedSearchPlaceholder"
+        :title="resolvedSearchPlaceholder"
         @click="toggleSearch"
-      />
-      <MdIconButton
+      >
+        <LuSearch class="size-4" />
+      </Button>
+      <Button
         v-else-if="showSearch"
         class="sm:hidden"
-        size="sm"
-        :variant="isSearchExpanded ? 'tonal' : 'standard'"
-        :icon="LuSearch"
+        size="icon-sm"
+        :variant="isSearchExpanded ? 'secondary' : 'ghost'"
         :aria-label="resolvedSearchPlaceholder"
         @click="toggleSearch"
-      />
+      >
+        <LuSearch class="size-4" />
+      </Button>
 
       <slot name="toolbar-trailing" />
 
-      <!-- Unified Actions Dropdown Menu (Filter, Refresh, Upload, View Mode) -->
       <span v-if="hasActionsMenu" class="relative inline-flex">
-        <MdMenu placement="bottom-end" :min-width="184" :aria-label="t('common.moreActions')">
-          <template #trigger="{ toggle, triggerAttrs }">
-            <MdIconButton
-              v-bind="triggerAttrs"
-              size="sm"
-              :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
-              :icon="LuMoreVertical"
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button
+              size="icon-sm"
+              :variant="activeFilterCount > 0 ? 'secondary' : 'ghost'"
               :loading="refreshing"
               :aria-label="t('common.moreActions')"
-              :tooltip="t('common.moreActions')"
-              @click="toggle"
-            />
-          </template>
+              :title="t('common.moreActions')"
+            >
+              <LuMoreVertical v-if="!refreshing" class="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-48">
+            <DropdownMenuItem
+              v-if="hasFilterSheet"
+              @select="emit('update:filterSheetOpen', !filterSheetOpen)"
+            >
+              <LuSlidersHorizontal class="size-4 text-muted-foreground" />
+              <span class="flex-1">{{ t('common.filter') }}</span>
+              <Badge v-if="activeFilterCount > 0" variant="secondary" class="px-1.5 py-0 text-[10px]">
+                {{ activeFilterCount }}
+              </Badge>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="showRefresh"
+              :disabled="refreshing"
+              @select="emit('refresh')"
+            >
+              <LuRefreshCw class="size-4 text-muted-foreground" />
+              <span>{{ t('common.refresh') }}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="showLocalUploadBtn"
+              @select="triggerUpload"
+            >
+              <LuUpload class="size-4 text-muted-foreground" />
+              <span>{{ t('common.upload') }}</span>
+            </DropdownMenuItem>
 
-          <MdMenuItem
-            v-if="hasFilterSheet"
-            :icon="LuSlidersHorizontal"
-            :label="t('common.filter')"
-            :trailing-text="activeFilterCount > 0 ? String(activeFilterCount) : ''"
-            @select="emit('update:filterSheetOpen', !filterSheetOpen)"
-          />
-          <MdMenuItem
-            v-if="showRefresh"
-            :icon="LuRefreshCw"
-            :label="t('common.refresh')"
-            :disabled="refreshing"
-            @select="emit('refresh')"
-          />
-          <MdMenuItem
-            v-if="showLocalUploadBtn"
-            :icon="LuUpload"
-            :label="t('common.upload')"
-            @select="triggerUpload"
-          />
-
-          <template v-if="showViewMode">
-            <div
-              v-if="hasFilterSheet || showRefresh || showLocalUploadBtn"
-              class="my-1 border-t border-outline-variant/60 pt-1"
-              role="separator"
-            />
-            <div class="text-label-small px-3 py-1 text-on-surface-variant">
-              {{ t('domainUi.viewMode') }}
-            </div>
-            <MdMenuItem
-              :icon="LuLayoutGrid"
-              :label="t('domainUi.viewGrid')"
-              :selected="effectiveViewMode === 'grid'"
-              @select="selectViewMode('grid')"
-            />
-            <MdMenuItem
-              :icon="LuList"
-              :label="t('domainUi.viewList')"
-              :selected="effectiveViewMode === 'list'"
-              @select="selectViewMode('list')"
-            />
-          </template>
-        </MdMenu>
-        <MdBadge
+            <template v-if="showViewMode">
+              <DropdownMenuSeparator v-if="hasFilterSheet || showRefresh || showLocalUploadBtn" />
+              <DropdownMenuLabel>{{ t('domainUi.viewMode') }}</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                :model-value="effectiveViewMode === 'grid'"
+                @update:model-value="selectViewMode('grid')"
+              >
+                <LuLayoutGrid class="size-4 text-muted-foreground" />
+                <span>{{ t('domainUi.viewGrid') }}</span>
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                :model-value="effectiveViewMode === 'list'"
+                @update:model-value="selectViewMode('list')"
+              >
+                <LuList class="size-4 text-muted-foreground" />
+                <span>{{ t('domainUi.viewList') }}</span>
+              </DropdownMenuCheckboxItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span
           v-if="activeFilterCount > 0"
-          :value="activeFilterCount"
-          :max="9"
-          tone="primary"
-          class="pointer-events-none absolute -top-0.5 -right-0.5"
-        />
+          class="pointer-events-none absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-medium text-primary-foreground"
+        >
+          {{ activeFilterCount > 9 ? '9+' : activeFilterCount }}
+        </span>
       </span>
     </Teleport>
 
@@ -413,100 +422,94 @@ defineExpose({
       class="flex flex-wrap items-center justify-between gap-2"
     >
       <div class="flex min-w-0 items-baseline gap-2">
-        <h1 class="text-title-large truncate text-on-surface">
+        <h1 class="truncate text-lg font-semibold text-foreground">
           {{ resolvedTitle }}
         </h1>
         <span
           v-if="count !== null && count !== undefined"
-          class="text-body-small shrink-0 tabular-nums text-on-surface-variant"
+          class="shrink-0 text-xs tabular-nums text-muted-foreground"
         >
           {{ count }}
         </span>
       </div>
       <div class="flex items-center gap-1.5">
         <slot name="header-leading" />
-        <MdIconButton
+        <Button
           v-if="showSearch"
-          size="sm"
-          :icon="LuSearch"
+          variant="ghost"
+          size="icon-sm"
           :aria-label="resolvedSearchPlaceholder"
           @click="toggleSearch"
-        />
+        >
+          <LuSearch class="size-4" />
+        </Button>
         <slot name="toolbar-trailing" />
         <span v-if="hasActionsMenu" class="relative inline-flex">
-          <MdMenu placement="bottom-end" :min-width="184" :aria-label="t('common.moreActions')">
-            <template #trigger="{ toggle, triggerAttrs }">
-              <MdIconButton
-                v-bind="triggerAttrs"
-                size="sm"
-                :variant="activeFilterCount > 0 ? 'tonal' : 'standard'"
-                :icon="LuMoreVertical"
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                size="icon-sm"
+                :variant="activeFilterCount > 0 ? 'secondary' : 'ghost'"
                 :loading="refreshing"
                 :aria-label="t('common.moreActions')"
-                @click="toggle"
-              />
-            </template>
-
-            <MdMenuItem
-              v-if="hasFilterSheet"
-              :icon="LuSlidersHorizontal"
-              :label="t('common.filter')"
-              :trailing-text="activeFilterCount > 0 ? String(activeFilterCount) : ''"
-              @select="emit('update:filterSheetOpen', !filterSheetOpen)"
-            />
-            <MdMenuItem
-              v-if="showRefresh"
-              :icon="LuRefreshCw"
-              :label="t('common.refresh')"
-              :disabled="refreshing"
-              @select="emit('refresh')"
-            />
-            <MdMenuItem
-              v-if="showLocalUploadBtn"
-              :icon="LuUpload"
-              :label="t('common.upload')"
-              @select="triggerUpload"
-            />
-
-            <template v-if="showViewMode">
-              <div
-                v-if="hasFilterSheet || showRefresh || showLocalUploadBtn"
-                class="my-1 border-t border-outline-variant/60 pt-1"
-                role="separator"
-              />
-              <div class="text-label-small px-3 py-1 text-on-surface-variant">
-                {{ t('domainUi.viewMode') }}
-              </div>
-              <MdMenuItem
-                :icon="LuLayoutGrid"
-                :label="t('domainUi.viewGrid')"
-                :selected="effectiveViewMode === 'grid'"
-                @select="selectViewMode('grid')"
-              />
-              <MdMenuItem
-                :icon="LuList"
-                :label="t('domainUi.viewList')"
-                :selected="effectiveViewMode === 'list'"
-                @select="selectViewMode('list')"
-              />
-            </template>
-          </MdMenu>
-          <MdBadge
+              >
+                <LuMoreVertical v-if="!refreshing" class="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-48">
+              <DropdownMenuItem
+                v-if="hasFilterSheet"
+                @select="emit('update:filterSheetOpen', !filterSheetOpen)"
+              >
+                <LuSlidersHorizontal class="size-4 text-muted-foreground" />
+                <span class="flex-1">{{ t('common.filter') }}</span>
+                <Badge v-if="activeFilterCount > 0" variant="secondary" class="px-1.5 py-0 text-[10px]">
+                  {{ activeFilterCount }}
+                </Badge>
+              </DropdownMenuItem>
+              <DropdownMenuItem v-if="showRefresh" :disabled="refreshing" @select="emit('refresh')">
+                <LuRefreshCw class="size-4 text-muted-foreground" />
+                <span>{{ t('common.refresh') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem v-if="showLocalUploadBtn" @select="triggerUpload">
+                <LuUpload class="size-4 text-muted-foreground" />
+                <span>{{ t('common.upload') }}</span>
+              </DropdownMenuItem>
+              <template v-if="showViewMode">
+                <DropdownMenuSeparator v-if="hasFilterSheet || showRefresh || showLocalUploadBtn" />
+                <DropdownMenuLabel>{{ t('domainUi.viewMode') }}</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  :model-value="effectiveViewMode === 'grid'"
+                  @update:model-value="selectViewMode('grid')"
+                >
+                  <LuLayoutGrid class="size-4 text-muted-foreground" />
+                  <span>{{ t('domainUi.viewGrid') }}</span>
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  :model-value="effectiveViewMode === 'list'"
+                  @update:model-value="selectViewMode('list')"
+                >
+                  <LuList class="size-4 text-muted-foreground" />
+                  <span>{{ t('domainUi.viewList') }}</span>
+                </DropdownMenuCheckboxItem>
+              </template>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span
             v-if="activeFilterCount > 0"
-            :value="activeFilterCount"
-            :max="9"
-            tone="primary"
-            class="pointer-events-none absolute -top-0.5 -right-0.5"
-          />
+            class="pointer-events-none absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-medium text-primary-foreground"
+          >
+            {{ activeFilterCount > 9 ? '9+' : activeFilterCount }}
+          </span>
         </span>
         <slot name="header-trailing" />
       </div>
     </header>
 
-    <!-- Optional Native Scope Tabs / Online Search -->
+    <!-- Primary Scope Tabs + Online Search -->
     <div
       v-if="showScopeBar || (showSearch && resolvedScope === 'online')"
-      class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-outline-variant/25"
+      class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-border"
     >
       <SourceScopeBar
         v-if="showScopeBar"
@@ -519,7 +522,6 @@ defineExpose({
         @update:model-value="handleScopeUpdate"
       />
 
-      <!-- Inline Capsule Search in Online Scope (>=600px always visible, <600px toggled via TopAppBar search icon) -->
       <form
         v-if="showSearch && resolvedScope === 'online'"
         class="items-center gap-1.5 sm:ml-auto sm:block sm:w-64 sm:pb-1.5 md:w-72 lg:w-80"
@@ -527,30 +529,39 @@ defineExpose({
         @submit.prevent="handleSearchSubmit"
         @keydown.esc="!searchQuery.trim() && isSearchExpanded ? closeSearch() : undefined"
       >
-        <div class="min-w-0 flex-1">
-          <MdTextField
+        <div class="relative min-w-0 flex-1">
+          <Input
             ref="searchFieldRef"
             :model-value="searchQuery"
             type="search"
-            size="sm"
-            clearable
+            class="h-8 pr-8"
             :placeholder="resolvedSearchPlaceholder"
             @update:model-value="emit('update:searchQuery', $event)"
-            @clear="handleSearchClear"
           />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+            :aria-label="t('common.clear')"
+            @click="handleSearchClear"
+          >
+            <LuX class="size-3.5" />
+          </button>
         </div>
-        <MdIconButton
+        <Button
           v-if="isSearchExpanded && !searchQuery.trim()"
+          variant="ghost"
+          size="icon-sm"
           class="shrink-0 sm:hidden"
-          size="sm"
-          :icon="LuX"
           :aria-label="t('common.close')"
           @click="closeSearch"
-        />
+        >
+          <LuX class="size-4" />
+        </Button>
       </form>
     </div>
 
-    <!-- Active Filter / Non-Default View Chips (auto-hidden via empty:hidden when zero chips are active) -->
+    <!-- Active Filter Chips -->
     <div
       v-if="$slots['toolbar-chips']"
       class="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden empty:hidden"
@@ -565,33 +576,40 @@ defineExpose({
       @submit.prevent="handleSearchSubmit"
       @keydown.esc="!searchQuery.trim() ? closeSearch() : undefined"
     >
-      <div class="min-w-0 flex-1">
-        <MdTextField
+      <div class="relative min-w-0 flex-1">
+        <Input
           ref="searchFieldRef"
           :model-value="searchQuery"
           type="search"
-          size="sm"
-          clearable
+          class="h-8 pr-8"
           :placeholder="resolvedSearchPlaceholder"
           @update:model-value="emit('update:searchQuery', $event)"
-          @clear="handleSearchClear"
         />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+          :aria-label="t('common.clear')"
+          @click="handleSearchClear"
+        >
+          <LuX class="size-3.5" />
+        </button>
       </div>
-      <MdIconButton
+      <Button
         v-if="!searchQuery.trim()"
+        variant="ghost"
+        size="icon-sm"
         class="shrink-0"
-        size="sm"
-        :icon="LuX"
         :aria-label="t('common.close')"
         @click="closeSearch"
-      />
+      >
+        <LuX class="size-4" />
+      </Button>
     </form>
 
-    <!-- Optional contextual selection bar / subheader (e.g. collection or artist header) -->
     <slot name="selection-bar" />
     <slot name="subheader" />
 
-    <!-- Primary content area (occupies >= 80% of above-the-fold height) -->
     <MediaErrorState
       v-if="error"
       :message="error"
@@ -601,21 +619,25 @@ defineExpose({
 
     <div v-else-if="loading" aria-busy="true">
       <template v-if="showSkeleton">
-        <div v-if="effectiveSkeletonMode === 'list'" class="space-y-2.5">
-          <MdSkeleton
+        <div v-if="effectiveSkeletonMode === 'list'" class="flex flex-col gap-2.5">
+          <Skeleton
             v-for="idx in Math.min(skeletonCount, 10)"
             :key="`list-sk-${idx}`"
-            variant="rect"
-            height="3.5rem"
+            class="h-14 w-full rounded-lg"
           />
         </div>
         <div v-else :class="skeletonGridClass">
-          <MdSkeleton
+          <div
             v-for="idx in skeletonCount"
             :key="`grid-sk-${idx}`"
-            variant="card"
-            :aspect="resolvedAspect"
-          />
+            class="flex flex-col gap-2"
+          >
+            <Skeleton
+              class="w-full rounded-lg"
+              :class="resolvedAspect === 'video' ? 'aspect-video' : resolvedAspect === 'square' ? 'aspect-square' : 'aspect-[2/3]'"
+            />
+            <Skeleton class="h-4 w-3/4" />
+          </div>
         </div>
       </template>
     </div>
@@ -649,34 +671,39 @@ defineExpose({
 
     </div>
 
-    <!-- Responsive MD3 Filter Sheet (Side sheet >=600px / Bottom sheet <600px) -->
-    <MdSheet
+    <!-- Responsive Filter Sheet -->
+    <Sheet
       v-if="hasFilterSheet"
       :open="filterSheetOpen"
-      :title="resolvedFilterSheetTitle"
-      size="sm"
-      @close="emit('update:filterSheetOpen', false)"
+      @update:open="(val) => emit('update:filterSheetOpen', val)"
     >
-      <slot name="filter-sheet" />
-
-      <template #footer>
-        <slot name="filter-sheet-footer">
-          <MdButton
-            v-if="activeFilterCount > 0"
-            variant="text"
-            @click="emit('reset-filters')"
-          >
-            {{ resetLabel }}
-          </MdButton>
-          <MdButton variant="filled" @click="emit('update:filterSheetOpen', false)">
-            {{ doneLabel }}
-          </MdButton>
-        </slot>
-      </template>
-    </MdSheet>
+      <SheetContent side="responsive" class="sm:max-w-sm p-0">
+        <SheetHeader>
+          <SheetTitle>{{ resolvedFilterSheetTitle }}</SheetTitle>
+        </SheetHeader>
+        <div class="flex-1 overflow-y-auto p-5">
+          <slot name="filter-sheet" />
+        </div>
+        <SheetFooter>
+          <slot name="filter-sheet-footer">
+            <Button
+              v-if="activeFilterCount > 0"
+              variant="ghost"
+              size="sm"
+              @click="emit('reset-filters')"
+            >
+              {{ resetLabel }}
+            </Button>
+            <Button size="sm" @click="emit('update:filterSheetOpen', false)">
+              {{ doneLabel }}
+            </Button>
+          </slot>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
 
     <input
-      v-if="resolvedCanUpload"
+      v-if="showLocalUploadBtn"
       ref="uploadInputRef"
       type="file"
       multiple

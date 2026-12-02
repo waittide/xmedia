@@ -27,12 +27,14 @@ import {
   type OnlineSourceSummaryDto,
 } from '@/components/online-sources/types'
 import {
-  MdButton,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Input,
   MdEmptyState,
-  MdIconButton,
-  MdMenu,
-  MdMenuItem,
-  MdTextField,
+  Textarea,
 } from '@/components/ui'
 import { useLongPress } from '@/composables/useLongPress'
 import { useSortableList } from '@/composables/useSortableList'
@@ -313,7 +315,7 @@ defineExpose({
   <section class="flex flex-col gap-2.5">
     <div class="flex min-h-9 items-center justify-between gap-2 px-1">
       <div class="flex min-w-0 items-baseline gap-2">
-        <h2 class="text-label-large shrink-0 text-primary">
+        <h2 class="text-xs font-medium shrink-0 text-primary">
           {{ t('domainUi.explorePluginsSectionTitle') }}
           <span v-if="sources.length > 0" class="tabular-nums opacity-75">
             ({{ enabledSources.length }}/{{ sources.length }})
@@ -321,33 +323,21 @@ defineExpose({
         </h2>
         <span
           v-if="reorderMode"
-          class="text-body-small hidden truncate text-on-surface-variant sm:inline"
+          class="text-xs hidden truncate text-muted-foreground sm:inline"
         >
           {{ t('domainUi.exploreReorderHint') }}
         </span>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
-        <MdButton
-          v-if="reorderMode"
-          variant="filled"
-          size="sm"
-          :icon="LuCheck"
-          @click="toggleReorderMode"
-        >
+        <Button v-if="reorderMode" size="sm" @click="toggleReorderMode"><LuCheck class="size-3.5" /><span>
           {{ t('common.done') }}
-        </MdButton>
+        </span></Button>
 
         <template v-else>
-          <MdButton
-            v-if="orderedSources.length > 1"
-            variant="text"
-            size="sm"
-            :icon="LuArrowUpDown"
-            @click="toggleReorderMode"
-          >
+          <Button v-if="orderedSources.length > 1" variant="ghost" size="sm" @click="toggleReorderMode"><LuArrowUpDown class="size-3.5" /><span>
             {{ t('domainUi.exploreReorderBtn') }}
-          </MdButton>
+          </span></Button>
 
           <input
             ref="fileInputRef"
@@ -357,38 +347,28 @@ defineExpose({
             class="hidden"
             @change="handleImportFileChange"
           />
-          <MdMenu
-            placement="bottom-end"
-            :min-width="180"
-            :aria-label="t('onlineSources.toolbar.importJsonBtn')"
-          >
-            <template #trigger="{ toggle, triggerAttrs }">
-              <MdButton
-                v-bind="triggerAttrs"
-                variant="tonal"
-                size="sm"
-                :icon="LuPlus"
-                @click="toggle"
-              >
-                {{ t('onlineSources.toolbar.importJsonBtn') }}
-              </MdButton>
-            </template>
-            <MdMenuItem
-              :icon="LuFileUp"
-              :label="t('onlineSources.toolbar.uploadFileOption')"
-              @select="triggerImportFile"
-            />
-            <MdMenuItem
-              :icon="LuCode2"
-              :label="t('onlineSources.toolbar.pasteJsonOption')"
-              @select="openImportBox('paste')"
-            />
-            <MdMenuItem
-              :icon="LuLink"
-              :label="t('onlineSources.toolbar.subscribeUrlOption')"
-              @select="openImportBox('url')"
-            />
-          </MdMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="secondary" size="sm">
+                <LuPlus class="size-3.5" />
+                <span>{{ t('onlineSources.toolbar.importJsonBtn') }}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-48">
+              <DropdownMenuItem @select="triggerImportFile">
+                <LuFileUp class="size-4 text-muted-foreground" />
+                <span>{{ t('onlineSources.toolbar.uploadFileOption') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem @select="openImportBox('paste')">
+                <LuCode2 class="size-4 text-muted-foreground" />
+                <span>{{ t('onlineSources.toolbar.pasteJsonOption') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem @select="openImportBox('url')">
+                <LuLink class="size-4 text-muted-foreground" />
+                <span>{{ t('onlineSources.toolbar.subscribeUrlOption') }}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </template>
       </div>
     </div>
@@ -397,88 +377,64 @@ defineExpose({
     <div
       v-if="showImportBox"
       data-plugin-import-box
-      class="space-y-3 rounded-corner-xl bg-surface-container-low p-4"
+      class="space-y-3 rounded-lg bg-card p-4"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="text-title-small text-on-surface">
+        <span class="text-sm font-medium text-foreground">
           {{
             importMode === 'url'
               ? t('onlineSources.toolbar.subscribeUrlOption')
               : t('onlineSources.toolbar.pasteJsonOption')
           }}
         </span>
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :icon="LuX"
-          :aria-label="t('common.close')"
-          @click="showImportBox = false"
-        />
+        <Button variant="ghost" size="icon-xs" :aria-label="t('common.close')" @click="showImportBox = false"><LuX class="size-3.5" /></Button>
       </div>
 
       <div
         v-if="importError"
         role="alert"
-        class="text-body-small rounded-corner-md bg-error-container px-3 py-2 text-on-error-container"
+        class="text-xs rounded-md bg-destructive/15 px-3 py-2 text-destructive"
       >
         {{ importError }}
       </div>
 
-      <MdTextField
-        v-if="importMode === 'url'"
-        v-model="subscriptionUrl"
-        type="url"
-        size="sm"
-        :placeholder="t('onlineSources.toolbar.subscribeUrlPlaceholder')"
-        @keydown.enter.prevent="handleImportSubmit"
-      />
+      <Input v-if="importMode === 'url'" v-model="subscriptionUrl" type="url" :placeholder="t('onlineSources.toolbar.subscribeUrlPlaceholder')" @keydown.enter.prevent="handleImportSubmit" />
 
-      <textarea
-        v-else
-        v-model="importScriptText"
-        rows="5"
-        class="md-input w-full resize-y font-mono text-xs"
-        :placeholder="t('onlineSources.toolbar.pasteJsonPlaceholder')"
-      />
+      <Textarea v-else v-model="importScriptText" rows="5" class="font-mono text-xs" :placeholder="t('onlineSources.toolbar.pasteJsonPlaceholder')" />
 
       <div class="flex justify-end gap-2">
-        <MdButton variant="text" size="sm" @click="showImportBox = false">
+        <Button variant="ghost" size="sm" @click="showImportBox = false">
           {{ t('common.cancel') }}
-        </MdButton>
-        <MdButton
-          variant="filled"
-          size="sm"
-          :disabled="importing"
-          @click="handleImportSubmit"
-        >
+        </Button>
+        <Button size="sm" :loading="importing" @click="handleImportSubmit">
           {{ t('onlineSources.toolbar.confirmImportBtn') }}
-        </MdButton>
+        </Button>
       </div>
     </div>
 
     <div
       v-if="orderedSources.length > 0"
-      class="overflow-visible rounded-corner-xl bg-surface-container-low"
+      class="overflow-visible rounded-lg bg-card"
     >
       <!-- FIRST ITEM: All Plugins Aggregate Explore (hidden while sorting) -->
       <button
         v-if="!reorderMode && enabledSources.length > 0"
         type="button"
-        class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+        class="flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-lg border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
         @click="emit('enter-plugin', null)"
       >
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-secondary-foreground">
           <LuGlobe class="h-4.5 w-4.5" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="text-body-large block truncate text-on-surface">
+          <span class="text-sm font-medium block truncate text-foreground">
             {{ t('onlineSearch.allSources', { count: enabledSources.length }) }}
           </span>
-          <span class="text-body-small block truncate text-on-surface-variant">
+          <span class="text-xs block truncate text-muted-foreground">
             {{ t('domainUi.exploreAggregateSearchHint') }}
           </span>
         </span>
-        <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+        <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
       <!-- Individual Installed Plugins (Long-press = More; Reorder Mode = Direct GPU Drag) -->
@@ -495,15 +451,15 @@ defineExpose({
           :class="[
             !src.enabled ? 'opacity-60' : '',
             idx === 0 && (reorderMode || enabledSources.length === 0)
-              ? 'rounded-t-corner-xl'
+              ? 'rounded-t-lg'
               : '',
-            idx === orderedSources.length - 1 ? 'rounded-b-corner-xl' : '',
+            idx === orderedSources.length - 1 ? 'rounded-b-lg' : '',
             sortable.isDragging(src.id)
-              ? 'rounded-corner-lg border-transparent bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
+              ? 'rounded-lg border-transparent bg-muted shadow-lg ring-1 ring-primary/35'
               : [
-                  'bg-surface-container-low transition-colors hover:bg-surface-container',
+                  'bg-card transition-colors hover:bg-muted',
                   idx < orderedSources.length - 1
-                    ? 'border-outline-variant/25'
+                    ? 'border-border'
                     : 'border-transparent',
                 ],
           ]"
@@ -526,20 +482,20 @@ defineExpose({
             @touchstart.stop
             @pointerdown.prevent="sortable.startDrag(src, $event)"
           >
-            <span class="flex h-9 w-7 shrink-0 items-center justify-center rounded-corner-sm text-on-surface-variant">
+            <span class="flex h-9 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground">
               <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
               <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-1.5">
-                <span class="text-body-large truncate text-on-surface">
+                <span class="text-sm font-medium truncate text-foreground">
                   {{ src.name }}
                 </span>
                 <span
                   v-if="!src.enabled"
-                  class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                  class="text-[11px] font-medium shrink-0 rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground"
                 >
                   {{ t('onlineSources.toolbar.disabledLabel') }}
                 </span>
@@ -554,17 +510,17 @@ defineExpose({
             class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-0.5 text-left"
             @click="handleRowClick(src, $event)"
           >
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
               <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-1.5">
-                <span class="text-body-large truncate text-on-surface">
+                <span class="text-sm font-medium truncate text-foreground">
                   {{ src.name }}
                 </span>
                 <span
                   v-if="!src.enabled"
-                  class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                  class="text-[11px] font-medium shrink-0 rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground"
                 >
                   {{ t('onlineSources.toolbar.disabledLabel') }}
                 </span>
@@ -576,7 +532,7 @@ defineExpose({
                 <span
                   v-for="grp in parseSourceGroups(src.group_name)"
                   :key="grp"
-                  class="text-label-small rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                  class="text-[11px] font-medium rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground"
                 >
                   {{ grp }}
                 </span>
@@ -586,44 +542,32 @@ defineExpose({
 
           <!-- Reorder Mode Trailing Up/Down Buttons -->
           <div v-if="reorderMode" class="flex shrink-0 items-center gap-0.5">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuArrowUp"
+            <Button variant="ghost" size="icon-xs"
               :disabled="idx === 0"
               :aria-label="t('onlineSources.menu.moveUp')"
               :tooltip="t('onlineSources.menu.moveUp')"
               @click.stop="moveSource(src, -1)"
-            />
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuArrowDown"
+            ><LuArrowUp class="size-3.5" /></Button>
+            <Button variant="ghost" size="icon-xs"
               :disabled="idx === orderedSources.length - 1"
               :aria-label="t('onlineSources.menu.moveDown')"
               :tooltip="t('onlineSources.menu.moveDown')"
               @click.stop="moveSource(src, 1)"
-            />
+            ><LuArrowDown class="size-3.5" /></Button>
           </div>
 
           <!-- Normal Mode Trailing Settings & More Actions -->
           <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuSlidersHorizontal"
+            <Button variant="ghost" size="icon-xs"
               :aria-label="t('onlineSources.menu.login')"
               :tooltip="t('onlineSources.menu.login')"
               @click.stop="emit('open-quick-settings', src)"
-            />
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuMoreVertical"
+            ><LuSlidersHorizontal class="size-3.5" /></Button>
+            <Button variant="ghost" size="icon-xs"
               :aria-label="t('common.moreActions')"
               :tooltip="t('common.moreActions')"
               @click.stop="emit('open-more', src)"
-            />
+            ><LuMoreVertical class="size-3.5" /></Button>
           </div>
         </div>
       </div>
@@ -631,7 +575,7 @@ defineExpose({
 
     <p
       v-if="reorderMode && orderedSources.length > 0"
-      class="text-body-small px-1 text-on-surface-variant sm:hidden"
+      class="text-xs px-1 text-muted-foreground sm:hidden"
     >
       {{ t('domainUi.exploreReorderHint') }}
     </p>

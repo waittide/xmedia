@@ -29,12 +29,10 @@ import {
   useLibraryViewMode,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
+  DropdownMenuItem,
   MdEmptyState,
-  MdIconButton,
-  MdMenuItem,
-  MdSkeleton,
+  Skeleton,
 } from '@/components/ui'
 import RemoteOpdsDetailSheet from './RemoteOpdsDetailSheet.vue'
 import {
@@ -612,9 +610,9 @@ defineExpose({
       :description="t('remote.opdsEmptySourcesHint')"
     >
       <template #action>
-        <MdButton variant="filled" size="sm" :icon="LuPlus" @click="emit('add-source')">
+        <Button size="sm" @click="emit('add-source')"><LuPlus class="size-3.5" /><span>
           {{ t('remote.opdsAddBtn') }}
-        </MdButton>
+        </span></Button>
       </template>
     </MdEmptyState>
 
@@ -624,16 +622,7 @@ defineExpose({
         v-if="showSourceChips"
         class="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
       >
-        <MdChip
-          v-for="src in appClientStore.opdsSources"
-          :key="src.id"
-          variant="filter"
-          hide-check
-          :icon="LuCloud"
-          :label="src.name || t('remote.unnamed')"
-          :selected="effectiveBrowseSourceId === src.id"
-          @click="selectBrowseSource(src.id)"
-        />
+        <Button v-for="src in appClientStore.opdsSources" :key="src.id" size="xs" :variant="effectiveBrowseSourceId === src.id ? 'default' : 'outline'" class="shrink-0" @click="selectBrowseSource(src.id)"><LuCloud class="size-3.5" /><span>{{ src.name || t('remote.unnamed') }}</span></Button>
       </div>
 
       <!-- Persistent Top Root Category Chips (single-line horizontal scroll, matching online plugins) -->
@@ -641,48 +630,22 @@ defineExpose({
         v-if="showRootChipBar"
         class="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5"
       >
-        <MdChip
-          v-if="rootHasEntries"
-          variant="filter"
-          hide-check
-          :label="t('remote.opdsRoot')"
-          :selected="activeRootHref === '__root__'"
-          @click="selectRootCategory(null)"
-        />
-        <MdChip
-          v-for="link in rootNavLinks"
-          :key="`${link.href}-${link.title}`"
-          variant="filter"
-          hide-check
-          :label="
-            link.count !== undefined && link.count !== null
-              ? `${formatOpdsNavTitle(link.title)} (${link.count})`
-              : formatOpdsNavTitle(link.title)
-          "
-          :selected="activeRootHref === link.href"
-          @click="selectRootCategory(link)"
-        />
+        <Button v-if="rootHasEntries" size="xs" :variant="activeRootHref === '__root__' ? 'default' : 'outline'" class="shrink-0" @click="selectRootCategory(null)">{{ t('remote.opdsRoot') }}</Button>
+        <Button v-for="link in rootNavLinks" :key="`${link.href}-${link.title}`" size="xs" :variant="activeRootHref === link.href ? 'default' : 'outline'" class="shrink-0" @click="selectRootCategory(link)">{{ link.count !== undefined && link.count !== null ? `${formatOpdsNavTitle(link.title)} (${link.count})` : formatOpdsNavTitle(link.title) }}</Button>
       </div>
 
       <!-- Lightweight Breadcrumb Bar (only when drilled into a nested sub-directory) -->
       <div
         v-if="subTrail.length > 0 && currentFeed"
-        class="flex items-center gap-1.5 rounded-corner-lg bg-surface-container-low px-2.5 py-1.5"
+        class="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5"
       >
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :icon="LuArrowLeft"
-          :aria-label="t('remote.opdsBack')"
-          :tooltip="t('remote.opdsBack')"
-          @click="handleSubBack"
-        />
-        <span class="text-label-large min-w-0 flex-1 truncate text-on-surface">
+        <Button variant="ghost" size="icon-xs" :aria-label="t('remote.opdsBack')" :title="t('remote.opdsBack')" @click="handleSubBack"><LuArrowLeft class="size-4" /></Button>
+        <span class="text-xs font-medium min-w-0 flex-1 truncate text-foreground">
           {{ formatOpdsNavTitle(currentFeed.title) }}
         </span>
         <span
           v-if="taggedEntries.length > 0"
-          class="text-label-small shrink-0 pr-1 tabular-nums text-on-surface-variant"
+          class="text-[11px] font-medium shrink-0 pr-1 tabular-nums text-muted-foreground"
         >
           {{ taggedEntries.length }}
         </span>
@@ -702,13 +665,7 @@ defineExpose({
         :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"
         aria-busy="true"
       >
-        <MdSkeleton
-          v-for="n in 10"
-          :key="`opds-sk-${n}`"
-          :variant="viewMode === 'list' ? 'rect' : 'card'"
-          :aspect="viewMode === 'list' ? undefined : 'poster'"
-          :height="viewMode === 'list' ? '88px' : undefined"
-        />
+        <div v-for="n in 10" :key="`opds-sk-${n}`" class="flex flex-col gap-2"><Skeleton :class="viewMode === 'list' ? 'h-[88px] w-full rounded-lg' : 'aspect-[2/3] w-full rounded-lg'" /><Skeleton v-if="viewMode !== 'list'" class="h-4 w-3/4" /></div>
       </div>
 
       <!-- Feed Content -->
@@ -719,18 +676,7 @@ defineExpose({
             v-if="taggedEntries.length > 0"
             class="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5"
           >
-            <MdChip
-              v-for="link in currentSubNavLinks"
-              :key="`sub-chip-${link.href}-${link.title}`"
-              variant="assist"
-              :icon="LuFolder"
-              :label="
-                link.count !== undefined && link.count !== null
-                  ? `${formatOpdsNavTitle(link.title)} (${link.count})`
-                  : formatOpdsNavTitle(link.title)
-              "
-              @click="openSubNavLink(link)"
-            />
+            <Button v-for="link in currentSubNavLinks" :key="`sub-chip-${link.href}-${link.title}`" size="xs" variant="outline" class="shrink-0" @click="openSubNavLink(link)"><LuFolder class="size-3.5" /><span>{{ link.count !== undefined && link.count !== null ? `${formatOpdsNavTitle(link.title)} (${link.count})` : formatOpdsNavTitle(link.title) }}</span></Button>
           </div>
 
           <div
@@ -741,22 +687,22 @@ defineExpose({
               v-for="link in currentSubNavLinks"
               :key="`sub-card-${link.href}-${link.title}`"
               type="button"
-              class="md-state flex min-h-13 cursor-pointer items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+              class="flex min-h-13 cursor-pointer items-center gap-3 rounded-lg bg-card px-4 py-2.5 text-left transition-colors hover:bg-muted"
               @click="openSubNavLink(link)"
             >
-              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
                 <LuFolder class="h-4 w-4" aria-hidden="true" />
               </span>
-              <span class="text-body-large min-w-0 flex-1 truncate text-on-surface">
+              <span class="text-sm font-medium min-w-0 flex-1 truncate text-foreground">
                 {{ formatOpdsNavTitle(link.title) }}
               </span>
               <span
                 v-if="link.count !== undefined && link.count !== null"
-                class="text-label-small shrink-0 rounded-corner-full bg-surface-container-highest px-2 py-0.5 tabular-nums text-on-surface-variant"
+                class="text-[11px] font-medium shrink-0 rounded-full bg-muted px-2 py-0.5 tabular-nums text-muted-foreground"
               >
                 {{ link.count }}
               </span>
-              <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           </div>
         </section>
@@ -776,28 +722,13 @@ defineExpose({
               @select="opdsDetailItem = card.tagged"
             >
               <template #menu="{ close }">
-                <MdMenuItem
-                  :icon="LuExternalLink"
-                  :label="t('common.viewDetails')"
-                  @select="
+                <DropdownMenuItem @select="
                     () => {
                       close()
                       opdsDetailItem = card.tagged
                     }
-                  "
-                />
-                <MdMenuItem
-                  v-if="card.primaryDownload"
-                  :icon="card.imported ? LuCheck : LuDownload"
-                  :label="
-                    card.importing
-                      ? t('remote.importingBtn')
-                      : card.imported
-                        ? t('remote.importedBtn')
-                        : t('remote.importBtn')
-                  "
-                  :disabled="card.importing"
-                  @select="
+                  "><LuExternalLink class="size-4 text-muted-foreground" /><span>{{ t('common.viewDetails') }}</span></DropdownMenuItem>
+                <DropdownMenuItem v-if="card.primaryDownload" :disabled="card.importing" @select="
                     () => {
                       close()
                       if (card.primaryDownload) {
@@ -808,8 +739,13 @@ defineExpose({
                         )
                       }
                     }
-                  "
-                />
+                  "><component :is="card.imported ? LuCheck : LuDownload" class="size-4 text-muted-foreground" /><span>{{ 
+                    card.importing
+                      ? t('remote.importingBtn')
+                      : card.imported
+                        ? t('remote.importedBtn')
+                        : t('remote.importBtn')
+                   }}</span></DropdownMenuItem>
               </template>
             </MediaItemCard>
           </div>

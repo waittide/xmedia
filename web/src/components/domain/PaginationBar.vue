@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuChevronDown, LuChevronLeft, LuChevronRight } from 'vue-icons-plus/lu'
-import { MdButton, MdIconButton } from '@/components/ui'
+import { Button } from '@/components/ui'
 
 export type PaginationMode = 'pages' | 'load-more'
 
@@ -304,22 +304,23 @@ onBeforeUnmount(() => {
   >
     <span
       v-if="loading"
-      class="text-body-small py-2 text-on-surface-variant"
+      class="text-xs py-2 text-muted-foreground"
     >
       {{ t('common.loading') }}
     </span>
-    <MdButton
+    <Button
       v-else
-      variant="tonal"
-      :icon="LuChevronDown"
+      variant="outline"
+      size="sm"
       :disabled="disabled || !hasMore"
       @click="
         autoFillCount = 0;
         emit('load-more')
       "
     >
-      {{ resolvedLoadMoreLabel }}
-    </MdButton>
+      <LuChevronDown class="size-4" />
+      <span>{{ resolvedLoadMoreLabel }}</span>
+    </Button>
   </div>
 
   <nav
@@ -330,24 +331,25 @@ onBeforeUnmount(() => {
   >
     <span
       v-if="showSummary && !compact"
-      class="text-body-small tabular-nums text-on-surface-variant"
+      class="text-xs tabular-nums text-muted-foreground"
     >
       {{ summaryText }}
     </span>
 
     <div class="flex items-center gap-1">
-      <MdIconButton
-        variant="standard"
-        size="sm"
-        :icon="LuChevronLeft"
+      <Button
+        variant="outline"
+        size="icon-sm"
         :aria-label="prevLabel"
         :disabled="!canPrev"
         @click="goToPage(currentPage - 1)"
-      />
+      >
+        <LuChevronLeft class="size-4" />
+      </Button>
 
       <!-- Compact / mobile numeric indicator -->
       <span
-        class="text-label-medium px-2 tabular-nums text-on-surface-variant"
+        class="text-xs font-medium px-2 tabular-nums text-muted-foreground"
         :class="compact || pageTokens.length === 0 ? 'inline-flex' : 'inline-flex sm:hidden'"
       >
         {{ computedTotalPages !== null ? `${currentPage} / ${computedTotalPages}` : currentPage }}
@@ -358,7 +360,7 @@ onBeforeUnmount(() => {
         <template v-for="token in pageTokens" :key="String(token)">
           <span
             v-if="typeof token !== 'number'"
-            class="text-label-medium inline-flex h-8 w-8 items-center justify-center text-on-surface-variant select-none"
+            class="text-xs font-medium inline-flex h-8 w-8 items-center justify-center text-muted-foreground select-none"
             aria-hidden="true"
           >
             …
@@ -368,11 +370,11 @@ onBeforeUnmount(() => {
             type="button"
             :disabled="disabled || loading"
             :aria-current="token === currentPage ? 'page' : undefined"
-            class="md-state md-touch-target text-label-medium inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-corner-full px-2 tabular-nums transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-38"
+            class="md-touch-target text-xs font-medium inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 tabular-nums transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-38"
             :class="
               token === currentPage
-                ? 'bg-secondary-container text-on-secondary-container'
-                : 'text-on-surface-variant hover:text-on-surface'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
             "
             @click="goToPage(token)"
           >
@@ -381,14 +383,15 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <MdIconButton
-        variant="standard"
-        size="sm"
-        :icon="LuChevronRight"
+      <Button
+        variant="outline"
+        size="icon-sm"
         :aria-label="nextLabel"
         :disabled="!canNext"
         @click="goToPage(currentPage + 1)"
-      />
+      >
+        <LuChevronRight class="size-4" />
+      </Button>
     </div>
   </nav>
 </template>

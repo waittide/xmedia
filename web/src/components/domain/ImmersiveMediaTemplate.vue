@@ -10,7 +10,8 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuArrowLeft } from 'vue-icons-plus/lu'
-import { MdButton, MdSheet, type MdSheetSize } from '@/components/ui'
+import { Button, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui'
+type MdSheetSize = 'sm' | 'md' | 'lg' | 'xl'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import {
   usePageFocusOwnership,
@@ -121,13 +122,13 @@ const resolvedBackLabel = computed(() => props.backLabel || t('common.back'))
 
 const resolvedStageBgClass = computed(() => {
   if (props.stageBgClass) return props.stageBgClass
-  return props.darkScheme ? 'bg-black text-on-surface' : 'bg-surface-dim text-on-surface'
+  return props.darkScheme ? 'bg-black text-white' : 'bg-muted text-foreground'
 })
 
 const hudBarClass = computed(() =>
   props.darkScheme
-    ? 'bg-scrim/70 text-on-surface backdrop-blur-md'
-    : 'bg-surface-container-high/90 text-on-surface shadow-elevation-2 backdrop-blur-md',
+    ? 'bg-black/75 text-white border-white/10 backdrop-blur-md'
+    : 'bg-background/95 text-foreground border-border shadow-xs backdrop-blur-md',
 )
 
 const activeOsdText = computed(() => props.osdText || internalOsdText.value)
@@ -391,25 +392,26 @@ defineExpose({
     >
       <div class="flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
         <div class="flex min-w-0 items-center gap-2">
-          <MdButton
+          <Button
             v-if="showBack"
-            variant="text"
-            :icon="LuArrowLeft"
+            variant="ghost"
+            size="sm"
             :aria-label="resolvedBackLabel"
             class="shrink-0 px-2 sm:px-3"
             @click="handleBackClick"
           >
+            <LuArrowLeft class="size-4" />
             <span class="hidden sm:inline">{{ resolvedBackLabel }}</span>
-          </MdButton>
+          </Button>
 
           <div v-if="title || subtitle || $slots['header-meta']" class="min-w-0">
             <div class="flex items-center gap-2">
-              <span v-if="title" class="text-title-small truncate text-on-surface">
+              <span v-if="title" class="text-title-small truncate text-foreground">
                 {{ title }}
               </span>
               <slot name="header-meta" />
             </div>
-            <p v-if="subtitle" class="text-body-small truncate text-on-surface-variant">
+            <p v-if="subtitle" class="text-xs truncate text-muted-foreground">
               {{ subtitle }}
             </p>
           </div>
@@ -453,10 +455,10 @@ defineExpose({
         v-if="activeOsdText"
         role="status"
         aria-live="polite"
-        class="pointer-events-none fixed top-1/2 left-1/2 z-[var(--z-base-overlay)] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-corner-full bg-inverse-surface/92 px-4 py-2 text-inverse-on-surface shadow-elevation-2"
+        class="pointer-events-none fixed top-1/2 left-1/2 z-[var(--z-base-overlay)] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-popover/95 border border-border px-4 py-2 text-popover-foreground shadow-md"
       >
         <component :is="activeOsdIcon" v-if="activeOsdIcon" class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span class="text-label-large whitespace-nowrap tabular-nums">{{ activeOsdText }}</span>
+        <span class="text-xs font-medium whitespace-nowrap tabular-nums">{{ activeOsdText }}</span>
       </div>
     </Transition>
 
@@ -464,28 +466,34 @@ defineExpose({
     <slot name="overlay" />
 
     <!-- Single Mutually-Exclusive Sheet (Side Sheet >=600px / Bottom Sheet <600px) -->
-    <MdSheet
-      v-if="$slots.sheet"
-      :open="isSheetOpen"
-      :title="sheetTitle"
-      :subtitle="sheetSubtitle"
-      :size="sheetSize"
-      :dark-scheme="darkScheme"
-      :teleport-to="sheetTeleportTo"
-      @close="closeSheet"
-    >
-      <template v-if="$slots['sheet-header-actions']" #headerActions>
-        <slot name="sheet-header-actions" :active-sheet="activeSheet" :close="closeSheet" />
-      </template>
-      <template v-if="$slots['sheet-subheader']" #subheader>
-        <slot name="sheet-subheader" :active-sheet="activeSheet" :close="closeSheet" />
-      </template>
-
-      <slot name="sheet" :active-sheet="activeSheet" :close="closeSheet" />
-
-      <template v-if="$slots['sheet-footer']" #footer>
-        <slot name="sheet-footer" :active-sheet="activeSheet" :close="closeSheet" />
-      </template>
-    </MdSheet>
+    <Sheet v-if="$slots.sheet" :open="isSheetOpen" @update:open="(v) => { if (!v) closeSheet() }">
+      <SheetContent
+        side="responsive"
+        class="p-0"
+        :class="[
+          darkScheme ? 'dark md-scheme-dark' : '',
+          sheetSize === 'sm' ? 'sm:max-w-sm' : sheetSize === 'lg' ? 'sm:max-w-xl' : sheetSize === 'xl' ? 'sm:max-w-2xl' : 'sm:max-w-md',
+        ]"
+      >
+        <SheetHeader v-if="sheetTitle || sheetSubtitle || $slots['sheet-header-actions']" class="flex-row items-center justify-between gap-2 pr-10">
+          <div class="min-w-0">
+            <SheetTitle v-if="sheetTitle" class="truncate">{{ sheetTitle }}</SheetTitle>
+            <SheetDescription v-if="sheetSubtitle" class="truncate">{{ sheetSubtitle }}</SheetDescription>
+          </div>
+          <div v-if="$slots['sheet-header-actions']" class="flex shrink-0 items-center gap-1">
+            <slot name="sheet-header-actions" :active-sheet="activeSheet" :close="closeSheet" />
+          </div>
+        </SheetHeader>
+        <div v-if="$slots['sheet-subheader']" class="border-b border-border px-5 py-2.5 shrink-0">
+          <slot name="sheet-subheader" :active-sheet="activeSheet" :close="closeSheet" />
+        </div>
+        <div class="flex-1 overflow-y-auto p-5">
+          <slot name="sheet" :active-sheet="activeSheet" :close="closeSheet" />
+        </div>
+        <SheetFooter v-if="$slots['sheet-footer']">
+          <slot name="sheet-footer" :active-sheet="activeSheet" :close="closeSheet" />
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   </div>
 </template>

@@ -11,15 +11,19 @@ import {
   LuMoreVertical,
   LuPlay,
 } from 'vue-icons-plus/lu'
+import { RouterLink, useRouter } from 'vue-router'
 import {
-  MdButton,
-  MdChip,
-  MdIconButton,
-  MdLinearProgress,
-  MdMenu,
-  MdSkeleton,
-  MdTabs,
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   MediaCoverImage,
+  Progress,
+  Skeleton,
   type MdTabItem,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
@@ -126,6 +130,9 @@ const emit = defineEmits<{
 }>()
 
 const slots = useSlots()
+const router = useRouter()
+const overflowOpen = ref(false)
+function closeOverflow(): void { overflowOpen.value = false }
 const { t } = useI18n()
 
 const descriptionExpanded = ref(false)
@@ -191,20 +198,19 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 </script>
 
 <template>
-  <div class="mx-auto w-full space-y-6" :class="maxWidthClass">
-    <!-- Minimal Back Bar -->
+  <div class="mx-auto flex w-full flex-col gap-6" :class="maxWidthClass">
     <div v-if="showBack" class="flex items-center">
-      <MdButton
-        variant="text"
-        :icon="LuArrowLeft"
-        :to="backTo"
-        @click="!backTo && emit('back')"
+      <Button
+        variant="ghost"
+        size="sm"
+        class="-ml-2 text-muted-foreground hover:text-foreground"
+        @click="backTo ? router.push(backTo) : emit('back')"
       >
-        {{ resolvedBackLabel }}
-      </MdButton>
+        <LuArrowLeft class="size-4" />
+        <span>{{ resolvedBackLabel }}</span>
+      </Button>
     </div>
 
-    <!-- Error State -->
     <MediaErrorState
       v-if="error"
       :message="error"
@@ -212,246 +218,245 @@ const showSkeleton = useDelayedLoading(() => props.loading)
       @retry="emit('retry')"
     />
 
-    <!-- Loading Skeleton (delayed to avoid flash on fast navigations) -->
-    <div v-else-if="loading" class="space-y-6" aria-busy="true">
+    <div v-else-if="loading" class="flex flex-col gap-6" aria-busy="true">
       <div v-if="showSkeleton" class="flex flex-col gap-5 sm:flex-row sm:items-start">
-        <MdSkeleton
-          variant="rect"
-          :aspect="aspect"
-          class="shrink-0 self-start rounded-corner-md"
-          :class="coverSizeClass"
+        <Skeleton
+          class="shrink-0 self-start rounded-lg"
+          :class="[coverSizeClass, aspectClass]"
         />
-        <div class="flex-1 space-y-3 pt-1">
-          <MdSkeleton variant="text" width="60%" height="2rem" />
-          <MdSkeleton variant="text" width="40%" height="1rem" />
+        <div class="flex flex-1 flex-col gap-3 pt-1">
+          <Skeleton class="h-7 w-3/5" />
+          <Skeleton class="h-4 w-2/5" />
           <div class="flex gap-2 pt-2">
-            <MdSkeleton variant="rect" width="8rem" height="2.5rem" class="rounded-corner-full" />
-            <MdSkeleton variant="circle" width="2.5rem" height="2.5rem" />
+            <Skeleton class="h-9 w-32 rounded-md" />
+            <Skeleton class="size-9 rounded-md" />
           </div>
-          <MdSkeleton variant="text" :lines="3" class="pt-2" />
+          <Skeleton class="mt-2 h-16 w-full" />
         </div>
       </div>
     </div>
 
-    <!-- Main Detail Content -->
     <template v-else>
-      <!-- Availability Warning (disabled/missing source for tracked online items) -->
-      <div
+      <Alert
         v-if="availabilityWarning"
-        role="alert"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-corner-md bg-warning-container px-4 py-3 text-on-warning-container"
+        variant="warning"
+        class="flex flex-wrap items-center justify-between gap-3"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
-          <LuAlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
-          <p class="text-body-medium min-w-0 flex-1">
-            {{ availabilityWarning }}
-          </p>
+          <LuAlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+          <AlertDescription class="text-warning">{{ availabilityWarning }}</AlertDescription>
         </div>
         <div v-if="$slots['warning-actions']" class="flex shrink-0 items-center gap-2">
           <slot name="warning-actions" />
         </div>
-      </div>
+      </Alert>
 
-      <!-- Frameless Hero: compact row on 390px mobile so primary CTA stays above the fold -->
       <section class="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
-        <!-- Mobile Poster/Square compact header row + Desktop left cover -->
         <div
           class="flex gap-4 sm:contents"
           :class="aspect === 'video' ? 'flex-col' : 'flex-row items-start'"
         >
           <div
-            class="shrink-0 self-start overflow-hidden rounded-corner-md"
+            class="shrink-0 self-start overflow-hidden rounded-lg border border-border"
             :class="[coverSizeClass, coverEffectClass]"
           >
             <MediaCoverImage
               :src="cover"
               :alt="coverAlt || title"
               :aspect-class="aspectClass"
-              rounded="rounded-corner-md"
-              bg-class="bg-surface-container-high"
+              rounded="rounded-lg"
+              bg-class="bg-muted"
               :fallback-icon="resolvedFallbackIcon"
-              fallback-icon-class="h-10 w-10 text-on-surface-variant/50"
+              fallback-icon-class="size-10 text-muted-foreground/45"
             />
           </div>
 
-          <!-- Mobile-only title beside compact cover -->
           <div class="min-w-0 flex-1 space-y-1 sm:hidden">
-            <h1 class="text-title-large line-clamp-3 text-on-surface">
+            <h1 class="line-clamp-3 text-lg font-semibold tracking-tight text-foreground">
               {{ title }}
             </h1>
-            <p v-if="subtitle" class="text-body-small line-clamp-2 text-on-surface-variant">
+            <p v-if="subtitle" class="line-clamp-2 text-xs text-muted-foreground">
               {{ subtitle }}
             </p>
             <slot name="hero-meta" />
           </div>
         </div>
 
-        <!-- Hero Right Info & Action Bar -->
         <div class="flex min-w-0 flex-1 flex-col justify-between gap-4">
-          <div class="space-y-3">
-            <!-- Desktop Title + 1-line Subtitle -->
+          <div class="flex flex-col gap-3">
             <div class="hidden space-y-1 sm:block">
-              <h1 class="text-headline-medium text-on-surface">
+              <h1 class="text-2xl font-semibold tracking-tight text-foreground">
                 {{ title }}
               </h1>
-              <p v-if="subtitle" class="text-body-medium text-on-surface-variant">
+              <p v-if="subtitle" class="text-sm text-muted-foreground">
                 {{ subtitle }}
               </p>
               <slot name="hero-meta" />
             </div>
 
-            <!-- Compact Progress Bar (ONLY shown when progress > 0) -->
-            <div v-if="normalizedProgress !== null" class="max-w-md space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-label-medium truncate text-on-surface-variant">
-                  {{ progressLabel || `${normalizedProgress}%` }}
-                </span>
-                <span
-                  v-if="progressLabel"
-                  class="text-label-small shrink-0 tabular-nums text-on-surface-variant"
-                >
-                  {{ normalizedProgress }}%
-                </span>
+            <div v-if="normalizedProgress !== null" class="max-w-md space-y-1.5">
+              <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>{{ progressLabel || t('common.progress') }}</span>
+                <span class="tabular-nums font-medium text-foreground">{{ normalizedProgress }}%</span>
               </div>
-              <MdLinearProgress
-                :value="normalizedProgress"
-                :aria-label="progressLabel || `${normalizedProgress}%`"
-              />
+              <Progress :model-value="normalizedProgress" />
             </div>
 
-            <!-- Action Row: 1 Primary CTA + optional 1 secondary + overflow menu -->
             <div class="flex flex-wrap items-center gap-2 pt-0.5">
-              <MdButton
+              <Button
                 v-if="primaryActionLabel"
-                variant="filled"
-                :icon="resolvedPrimaryIcon"
-                :to="primaryActionTo"
                 :disabled="primaryActionDisabled"
                 :loading="primaryActionLoading"
-                class="flex-1 sm:flex-none"
-                @click="!primaryActionTo && emit('primary-action')"
+                @click="primaryActionTo ? router.push(primaryActionTo) : emit('primary-action')"
               >
-                {{ primaryActionLabel }}
-              </MdButton>
+                <component :is="resolvedPrimaryIcon" v-if="!primaryActionLoading" class="size-4" />
+                <span>{{ primaryActionLabel }}</span>
+              </Button>
 
-              <MdButton
+              <Button
                 v-if="secondaryActionLabel"
-                variant="tonal"
-                :icon="secondaryActionIcon"
-                :to="secondaryActionTo"
+                variant="secondary"
                 :disabled="secondaryActionDisabled"
-                @click="!secondaryActionTo && emit('secondary-action')"
+                @click="secondaryActionTo ? router.push(secondaryActionTo) : emit('secondary-action')"
               >
-                {{ secondaryActionLabel }}
-              </MdButton>
+                <component :is="secondaryActionIcon" v-if="secondaryActionIcon" class="size-4" />
+                <span>{{ secondaryActionLabel }}</span>
+              </Button>
 
               <slot name="secondary-actions" />
 
-              <MdMenu v-if="hasOverflowMenu" placement="bottom-end" :aria-label="moreAriaLabel">
-                <template #trigger="{ toggle, triggerAttrs }">
-                  <MdIconButton
-                    v-bind="triggerAttrs"
-                    variant="standard"
-                    :icon="LuMoreVertical"
+              <DropdownMenu v-if="hasOverflowMenu" v-model:open="overflowOpen">
+                <DropdownMenuTrigger as-child>
+                  <Button
+                    variant="outline"
+                    size="icon"
                     :aria-label="moreAriaLabel"
-                    :tooltip="moreAriaLabel"
-                    @click="toggle"
-                  />
-                </template>
-                <template #default="{ close }">
-                  <slot name="overflow-menu" :close="close" />
+                    :title="moreAriaLabel"
+                  >
+                    <LuMoreVertical class="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="min-w-44">
+                  <slot name="overflow-menu" :close="closeOverflow" />
                   <template v-if="$slots['overflow-danger']">
-                    <hr class="my-1 border-outline-variant" />
-                    <slot name="overflow-danger" :close="close" />
+                    <DropdownMenuSeparator />
+                    <slot name="overflow-danger" :close="closeOverflow" />
                   </template>
-                </template>
-              </MdMenu>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
-          <!-- Collapsible Synopsis -->
           <div v-if="trimmedDescription" class="space-y-1">
             <p
-              class="text-body-medium whitespace-pre-line text-on-surface-variant"
+              class="text-sm leading-relaxed whitespace-pre-line text-muted-foreground"
               :class="descriptionExpanded ? '' : 'line-clamp-3'"
             >
               {{ trimmedDescription }}
             </p>
-            <MdButton
+            <Button
               v-if="canCollapseDescription"
-              variant="text"
-              class="-ml-3"
+              variant="link"
+              size="xs"
+              class="h-auto px-0 text-xs"
               @click="descriptionExpanded = !descriptionExpanded"
             >
               {{ descriptionExpanded ? collapseTextLabel : expandTextLabel }}
-            </MdButton>
+            </Button>
           </div>
 
-          <!-- Restrained Tag Chips (max 5 visible by default) -->
           <div v-if="tags.length > 0" class="flex flex-wrap items-center gap-1.5">
             <template v-for="tag in visibleTags" :key="tag.value ?? tag.label">
-              <MdChip
-                v-if="tag.to"
-                variant="assist"
-                :label="tag.label"
-                :to="tag.to"
-              />
-              <MdChip
+              <RouterLink v-if="tag.to" :to="tag.to">
+                <Badge variant="secondary" class="hover:bg-secondary/80 transition-colors">
+                  {{ tag.label }}
+                </Badge>
+              </RouterLink>
+              <button
                 v-else
-                variant="assist"
-                :label="tag.label"
+                type="button"
+                class="cursor-pointer"
                 @click="emit('tag-click', tag)"
-              />
+              >
+                <Badge variant="secondary" class="hover:bg-secondary/80 transition-colors">
+                  {{ tag.label }}
+                </Badge>
+              </button>
             </template>
-            <MdChip
+            <button
               v-if="hiddenTagsCount > 0"
-              variant="suggestion"
-              :label="tagsExpanded ? collapseTextLabel : `+${hiddenTagsCount}`"
+              type="button"
+              class="cursor-pointer"
               @click="tagsExpanded = !tagsExpanded"
-            />
+            >
+              <Badge variant="outline">
+                {{ tagsExpanded ? collapseTextLabel : `+${hiddenTagsCount}` }}
+              </Badge>
+            </button>
           </div>
         </div>
       </section>
 
       <slot name="after-hero" />
 
-      <!-- Optional Content Tabs (only shown when > 1 tab exists) -->
-      <MdTabs
+      <div
         v-if="tabs.length > 1"
-        :model-value="activeTab"
-        :tabs="tabs"
-        variant="primary"
-        @update:model-value="emit('update:activeTab', $event)"
-      />
+        role="tablist"
+        class="no-scrollbar flex items-stretch overflow-x-auto border-b border-border"
+      >
+        <button
+          v-for="tab in tabs"
+          :key="tab.value"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.value"
+          :disabled="tab.disabled"
+          class="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-4 text-sm whitespace-nowrap transition-colors"
+          :class="
+            activeTab === tab.value
+              ? 'font-medium text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="emit('update:activeTab', tab.value)"
+        >
+          <component :is="tab.icon" v-if="tab.icon" class="size-4" />
+          <span>{{ tab.label }}</span>
+          <Badge v-if="tab.badge !== undefined" variant="secondary" class="px-1.5 py-0 text-[10px]">
+            {{ tab.badge }}
+          </Badge>
+          <span
+            v-if="activeTab === tab.value"
+            aria-hidden="true"
+            class="pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 bg-primary"
+          />
+        </button>
+      </div>
 
-      <!-- Main Detail Body (Chapters / Episodes / Tracks / Tab Panels) -->
-      <div v-if="$slots.default" class="space-y-4">
+      <div v-if="$slots.default" class="flex flex-col gap-4">
         <slot />
       </div>
 
-      <!-- Collapsible Technical Specs (collapsed by default) -->
       <section v-if="specs.length > 0" class="pt-2">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           :aria-expanded="specsExpanded"
-          class="md-state text-title-small inline-flex cursor-pointer items-center gap-2 rounded-corner-full px-3 py-2 text-on-surface-variant hover:text-on-surface"
+          class="-ml-2 text-muted-foreground hover:text-foreground"
           @click="specsExpanded = !specsExpanded"
         >
           <span>{{ resolvedSpecsTitle }}</span>
-          <LuChevronUp v-if="specsExpanded" class="h-4 w-4" aria-hidden="true" />
-          <LuChevronDown v-else class="h-4 w-4" aria-hidden="true" />
-        </button>
+          <LuChevronUp v-if="specsExpanded" class="size-4" aria-hidden="true" />
+          <LuChevronDown v-else class="size-4" aria-hidden="true" />
+        </Button>
 
         <dl
           v-if="specsExpanded"
-          class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 rounded-corner-md bg-surface-container-low p-4 sm:grid-cols-2"
+          class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2"
         >
           <div v-for="spec in specs" :key="spec.label" class="min-w-0">
-            <dt class="text-label-small text-on-surface-variant">
-              {{ spec.label }}
-            </dt>
+            <dt class="text-xs text-muted-foreground">{{ spec.label }}</dt>
             <dd
-              class="text-body-medium mt-0.5 break-words text-on-surface"
+              class="mt-0.5 text-sm break-words text-foreground"
               :class="spec.mono ? 'font-mono' : ''"
             >
               {{ spec.value }}

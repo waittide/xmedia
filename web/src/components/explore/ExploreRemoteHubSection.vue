@@ -185,7 +185,7 @@ defineExpose({
   <section class="flex flex-col gap-2.5">
     <div class="flex min-h-9 items-center justify-between gap-2 px-1">
       <div class="flex min-w-0 items-baseline gap-2">
-        <h2 class="text-label-large shrink-0 text-primary">
+        <h2 class="text-xs font-medium shrink-0 text-primary">
           {{ t('domainUi.exploreRemoteSectionTitle') }}
           <span v-if="remoteSources.length > 0" class="tabular-nums opacity-75">
             ({{ remoteSources.length }})
@@ -193,22 +193,16 @@ defineExpose({
         </h2>
         <span
           v-if="reorderMode"
-          class="text-body-small hidden truncate text-on-surface-variant sm:inline"
+          class="text-xs hidden truncate text-muted-foreground sm:inline"
         >
           {{ t('domainUi.exploreReorderHint') }}
         </span>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
-        <MdButton
-          v-if="reorderMode"
-          variant="filled"
-          size="sm"
-          :icon="LuCheck"
-          @click="toggleReorderMode"
-        >
+        <Button v-if="reorderMode" size="sm" @click="toggleReorderMode"><LuCheck class="size-3.5" /><span>
           {{ t('common.done') }}
-        </MdButton>
+        </span></Button>
 
         <template v-else>
           <MdButton
@@ -232,26 +226,26 @@ defineExpose({
       </div>
     </div>
 
-    <div class="overflow-visible rounded-corner-xl bg-surface-container-low">
+    <div class="overflow-visible rounded-lg bg-card">
       <!-- FIRST ITEM: All Remote Sources Aggregate Browse & Search -->
       <button
         v-if="!reorderMode && remoteSources.length > 0"
         type="button"
-        class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+        class="flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-lg border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
         @click="emit('enter-remote', null)"
       >
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-primary-container/70 text-on-primary-container">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/70 text-primary-foreground">
           <LuCloud class="h-4.5 w-4.5" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="text-body-large block truncate text-on-surface">
+          <span class="text-sm font-medium block truncate text-foreground">
             {{ t('domainUi.exploreAllRemoteSources', { count: remoteSources.length }) }}
           </span>
-          <span class="text-body-small block truncate text-on-surface-variant">
+          <span class="text-xs block truncate text-muted-foreground">
             {{ t('domainUi.exploreAggregateRemoteHint') }}
           </span>
         </span>
-        <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+        <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
       <!-- Standalone App Remote Protocol Servers (Long-press = More; Reorder Mode = Direct GPU Drag) -->
@@ -266,16 +260,16 @@ defineExpose({
           :data-sortable-id="srv.id"
           class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2 select-none [-webkit-touch-callout:none]"
           :class="[
-            idx === 0 && reorderMode ? 'rounded-t-corner-xl' : '',
+            idx === 0 && reorderMode ? 'rounded-t-lg' : '',
             idx === remoteSources.length - 1 && poolLibraries.length === 0
-              ? 'rounded-b-corner-xl'
+              ? 'rounded-b-lg'
               : '',
             sortable.isDragging(srv.id)
-              ? 'rounded-corner-lg border-transparent bg-surface-container-high shadow-elevation-3 ring-1 ring-primary/35'
+              ? 'rounded-lg border-transparent bg-muted shadow-lg ring-1 ring-primary/35'
               : [
-                  'bg-surface-container-low transition-colors hover:bg-surface-container',
+                  'bg-card transition-colors hover:bg-muted',
                   idx < remoteSources.length - 1 || poolLibraries.length > 0
-                    ? 'border-outline-variant/25'
+                    ? 'border-border'
                     : 'border-transparent',
                 ],
           ]"
@@ -298,17 +292,17 @@ defineExpose({
             @touchstart.stop
             @pointerdown.prevent="sortable.startDrag(srv, $event)"
           >
-            <span class="flex h-9 w-7 shrink-0 items-center justify-center rounded-corner-sm text-on-surface-variant">
+            <span class="flex h-9 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground">
               <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
               <LuCloud class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
             <span class="min-w-0 flex-1">
-              <span class="text-body-large block truncate text-on-surface">
+              <span class="text-sm font-medium block truncate text-foreground">
                 {{ srv.name }}
               </span>
-              <span class="text-body-small block truncate text-on-surface-variant">
+              <span class="text-xs block truncate text-muted-foreground">
                 {{ srv.protocol.toUpperCase() }} · {{ srv.url }}
               </span>
             </span>
@@ -321,14 +315,14 @@ defineExpose({
             class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-0.5 text-left"
             @click="handleRowClick(srv, $event)"
           >
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
               <LuCloud class="h-4.5 w-4.5" aria-hidden="true" />
             </span>
             <span class="min-w-0 flex-1">
-              <span class="text-body-large block truncate text-on-surface">
+              <span class="text-sm font-medium block truncate text-foreground">
                 {{ srv.name }}
               </span>
-              <span class="text-body-small block truncate text-on-surface-variant">
+              <span class="text-xs block truncate text-muted-foreground">
                 {{ srv.protocol.toUpperCase() }} · {{ srv.url }}
               </span>
             </span>
@@ -336,24 +330,18 @@ defineExpose({
 
           <!-- Reorder Mode Trailing Up/Down Buttons -->
           <div v-if="reorderMode" class="flex shrink-0 items-center gap-0.5">
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuArrowUp"
+            <Button variant="ghost" size="icon-xs"
               :disabled="idx === 0"
               :aria-label="t('onlineSources.menu.moveUp')"
               :tooltip="t('onlineSources.menu.moveUp')"
               @click.stop="handleMove(srv, -1)"
-            />
-            <MdIconButton
-              size="sm"
-              variant="standard"
-              :icon="LuArrowDown"
+            ><LuArrowUp class="size-3.5" /></Button>
+            <Button variant="ghost" size="icon-xs"
               :disabled="idx === remoteSources.length - 1"
               :aria-label="t('onlineSources.menu.moveDown')"
               :tooltip="t('onlineSources.menu.moveDown')"
               @click.stop="handleMove(srv, 1)"
-            />
+            ><LuArrowDown class="size-3.5" /></Button>
           </div>
 
           <!-- Normal Mode Trailing Actions -->
@@ -375,57 +363,57 @@ defineExpose({
         <button
           v-if="poolLibraries.length > 1 && remoteSources.length === 0"
           type="button"
-          class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-corner-xl border-b border-outline-variant/25 px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+          class="flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-t-lg border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
           @click="emit('enter-pool', null)"
         >
-          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-secondary-foreground">
             <LuDatabase class="h-4.5 w-4.5" aria-hidden="true" />
           </span>
           <span class="min-w-0 flex-1">
-            <span class="text-body-large block truncate text-on-surface">
+            <span class="text-sm font-medium block truncate text-foreground">
               {{ t('domainUi.exploreAllPools') }} ({{ poolLibraries.length }})
             </span>
-            <span class="text-body-small block truncate text-on-surface-variant">
+            <span class="text-xs block truncate text-muted-foreground">
               {{ t('domainUi.exploreAggregateRemoteHint') }}
             </span>
           </span>
-          <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+          <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
 
         <button
           v-for="(lib, libIdx) in poolLibraries"
           :key="`pool-${lib.id}`"
           type="button"
-          class="md-state flex min-h-13 w-full cursor-pointer items-center gap-3 border-b px-4 py-2.5 text-left transition-colors hover:bg-surface-container"
+          class="flex min-h-13 w-full cursor-pointer items-center gap-3 border-b px-4 py-2.5 text-left transition-colors hover:bg-muted"
           :class="[
             libIdx === 0 && remoteSources.length === 0 && poolLibraries.length === 1
-              ? 'rounded-t-corner-xl'
+              ? 'rounded-t-lg'
               : '',
             libIdx === poolLibraries.length - 1
-              ? 'rounded-b-corner-xl border-transparent'
-              : 'border-outline-variant/25',
+              ? 'rounded-b-lg border-transparent'
+              : 'border-border',
           ]"
           @click="emit('enter-pool', lib.id)"
         >
-          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-secondary-container/70 text-on-secondary-container">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-secondary-foreground">
             <LuLibrary class="h-4.5 w-4.5" aria-hidden="true" />
           </span>
           <span class="min-w-0 flex-1">
-            <span class="text-body-large block truncate text-on-surface">
+            <span class="text-sm font-medium block truncate text-foreground">
               {{ lib.name }}
             </span>
-            <span class="text-body-small block truncate text-on-surface-variant">
+            <span class="text-xs block truncate text-muted-foreground">
               {{ t('domainUi.explorePoolGroup') }} · {{ lib.item_count }}
             </span>
           </span>
-          <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+          <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </template>
     </div>
 
     <p
       v-if="reorderMode && remoteSources.length > 0"
-      class="text-body-small px-1 text-on-surface-variant sm:hidden"
+      class="text-xs px-1 text-muted-foreground sm:hidden"
     >
       {{ t('domainUi.exploreReorderHint') }}
     </p>

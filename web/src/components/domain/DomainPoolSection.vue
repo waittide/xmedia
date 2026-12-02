@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { LuFilm, LuTv } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
-import { MdEmptyState, MdSkeleton, type SelectOption } from '@/components/ui'
+import { MdEmptyState, Skeleton, type SelectOption } from '@/components/ui'
 import {
   getPoolBrowseSnapshot,
   savePoolBrowseSnapshot,
@@ -433,14 +433,20 @@ onBeforeUnmount(() => {
 
     <div v-else-if="loading" aria-busy="true">
       <template v-if="showSkeleton">
-        <div v-if="activePlugin.pool.skeletonMode === 'list'" class="space-y-2">
-          <MdSkeleton v-for="i in 8" :key="`mp-sk-${i}`" variant="rect" height="3.5rem" />
+        <div v-if="activePlugin.pool.skeletonMode === 'list'" class="flex flex-col gap-2">
+          <Skeleton v-for="i in 8" :key="`mp-sk-${i}`" class="h-14 w-full rounded-lg" />
         </div>
         <div v-else-if="domain === 'video'" :class="videoGridClass">
-          <MdSkeleton v-for="i in 8" :key="`vp-sk-${i}`" variant="card" aspect="video" />
+          <div v-for="i in 8" :key="`vp-sk-${i}`" class="flex flex-col gap-2">
+            <Skeleton class="aspect-video w-full rounded-lg" />
+            <Skeleton class="h-4 w-3/4" />
+          </div>
         </div>
         <div v-else :class="gridClass">
-          <MdSkeleton v-for="i in 12" :key="`gp-sk-${i}`" variant="card" aspect="poster" />
+          <div v-for="i in 12" :key="`gp-sk-${i}`" class="flex flex-col gap-2">
+            <Skeleton class="aspect-[2/3] w-full rounded-lg" />
+            <Skeleton class="h-4 w-3/4" />
+          </div>
         </div>
       </template>
     </div>

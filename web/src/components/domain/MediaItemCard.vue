@@ -11,10 +11,12 @@ import {
 } from 'vue-icons-plus/lu'
 import {
   ActionBottomSheet,
-  MdIconButton,
-  MdLinearProgress,
-  MdMenu,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
   MediaCoverImage,
+  Progress,
   type ActionSheetItem,
 } from '@/components/ui'
 import { useLongPress } from '@/composables/useLongPress'
@@ -68,6 +70,8 @@ const { t } = useI18n()
 const router = useRouter()
 const snackbarStore = useSnackbarStore()
 const contextSheetOpen = ref(false)
+const menuOpen = ref(false)
+function closeMenu(): void { menuOpen.value = false }
 
 const isBlocked = computed(
   () => Boolean(props.item.badge?.blocked) || isAvailabilityBlocked(props.item.badge?.availability),
@@ -205,7 +209,7 @@ function onPrimaryClick(ev: MouseEvent): void {
   <!-- Horizontal Continue / Compact Row Card -->
   <article
     v-if="layout === 'horizontal'"
-    class="md-state group relative flex items-center gap-3 rounded-corner-md bg-surface-container-highest p-2.5 text-on-surface select-none [-webkit-touch-callout:none]"
+    class="group relative flex items-center gap-3 rounded-md bg-muted p-2.5 text-foreground select-none [-webkit-touch-callout:none]"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
     @click.capture="longPress.onClickCapture"
     @touchstart.passive="longPress.onTouchStart(undefined, $event)"
@@ -214,15 +218,15 @@ function onPrimaryClick(ev: MouseEvent): void {
     @touchcancel="longPress.onTouchCancel()"
     @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
-    <div class="relative shrink-0 overflow-hidden rounded-corner-sm" :class="horizontalCoverClass">
+    <div class="relative shrink-0 overflow-hidden rounded-md" :class="horizontalCoverClass">
       <MediaCoverImage
         :src="item.cover"
         :alt="item.title"
         :aspect-class="aspectClass"
-        rounded="rounded-corner-sm"
-        bg-class="bg-surface-container-high"
+        rounded="rounded-md"
+        bg-class="bg-muted"
         :fallback-icon="resolvedFallbackIcon"
-        fallback-icon-class="h-5 w-5 text-on-surface-variant/60"
+        fallback-icon-class="h-5 w-5 text-muted-foreground/60"
         class="h-full w-full"
       />
     </div>
@@ -233,13 +237,13 @@ function onPrimaryClick(ev: MouseEvent): void {
         :to="resolvedTo"
         :type="resolvedTo ? undefined : 'button'"
         :disabled="!resolvedTo && disabled ? true : undefined"
-        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
         @click="onPrimaryClick"
       >
-        <h3 class="text-title-small truncate text-on-surface">
+        <h3 class="text-sm font-medium truncate text-foreground">
           {{ item.title }}
         </h3>
-        <p v-if="item.subtitle" class="text-body-small mt-0.5 truncate text-on-surface-variant">
+        <p v-if="item.subtitle" class="text-xs mt-0.5 truncate text-muted-foreground">
           {{ item.subtitle }}
         </p>
       </component>
@@ -250,57 +254,54 @@ function onPrimaryClick(ev: MouseEvent): void {
       >
         <span
           v-if="isBlocked"
-          class="text-label-small inline-flex items-center gap-1 rounded-corner-xs bg-error-container px-1.5 py-0.5 text-on-error-container"
+          class="text-[11px] font-medium inline-flex items-center gap-1 rounded-sm bg-destructive/15 px-1.5 py-0.5 text-destructive"
         >
           <LuAlertTriangle class="h-3 w-3 shrink-0" aria-hidden="true" />
           <span>{{ blockedLabel }}</span>
         </span>
         <span
           v-else-if="sourceBadgeText"
-          class="text-label-small max-w-full truncate rounded-corner-xs bg-surface-container-low px-1.5 py-0.5 text-on-surface-variant"
+          class="text-[11px] font-medium max-w-full truncate rounded-sm bg-card px-1.5 py-0.5 text-muted-foreground"
         >
           {{ sourceBadgeText }}
         </span>
         <span
           v-if="!isBlocked && item.badge?.status"
-          class="text-label-small truncate text-on-surface-variant"
+          class="text-[11px] font-medium truncate text-muted-foreground"
         >
           {{ item.badge.status }}
         </span>
       </div>
 
       <div v-if="progressPercent !== null" class="mt-2">
-        <MdLinearProgress
-          :value="progressPercent"
-          :aria-label="`${item.title} ${progressPercent}%`"
-        />
+        <Progress :model-value="progressPercent" :aria-label="`${item.title} ${progressPercent}%`" />
       </div>
     </div>
 
     <div v-if="$slots.menu || $slots.actions" data-longpress-ignore class="relative z-10 flex shrink-0 items-center gap-0.5">
       <slot name="actions" />
-      <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
-        <template #trigger="{ toggle, triggerAttrs }">
-          <MdIconButton
-            v-bind="triggerAttrs"
-            size="sm"
-            variant="standard"
-            :icon="LuMoreVertical"
+      <DropdownMenu v-if="$slots.menu" v-model:open="menuOpen">
+        <DropdownMenuTrigger as-child>
+          <Button
+            size="icon-xs"
+            variant="ghost"
             :aria-label="moreAriaLabel"
-            @click.stop="toggle"
-          />
-        </template>
-        <template #default="{ close }">
-          <slot name="menu" :close="close" />
-        </template>
-      </MdMenu>
+            @click.stop
+          >
+            <LuMoreVertical class="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <slot name="menu" :close="closeMenu" />
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   </article>
 
   <!-- Vertical Borderless MD3 Media Poster/Square/Landscape Card -->
   <article
     v-else
-    class="group relative flex flex-col text-on-surface select-none [-webkit-touch-callout:none]"
+    class="group relative flex flex-col text-foreground select-none [-webkit-touch-callout:none]"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
     @click.capture="longPress.onClickCapture"
     @touchstart.passive="longPress.onTouchStart(undefined, $event)"
@@ -310,30 +311,30 @@ function onPrimaryClick(ev: MouseEvent): void {
     @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
     <div
-      class="relative overflow-hidden rounded-corner-md ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200 ease-standard group-hover:shadow-elevation-1"
+      class="relative overflow-hidden rounded-md ring-1 ring-inset ring-on-surface/8 transition-shadow duration-200  group-hover:shadow-xs"
       :class="coverEffectClass"
     >
       <MediaCoverImage
         :src="item.cover"
         :alt="item.title"
         :aspect-class="aspectClass"
-        rounded="rounded-corner-md"
-        bg-class="bg-surface-container-high"
+        rounded="rounded-md"
+        bg-class="bg-muted"
         :fallback-icon="resolvedFallbackIcon"
-        fallback-icon-class="h-8 w-8 text-on-surface-variant/45 sm:h-10 sm:w-10"
+        fallback-icon-class="h-8 w-8 text-muted-foreground/45 sm:h-10 sm:w-10"
       >
         <!-- Single subtle overlay slot: blocked status OR duration pill -->
         <slot name="cover-badge">
           <span
             v-if="isBlocked"
-            class="text-label-small pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-corner-xs bg-error-container/95 px-1.5 py-0.5 text-on-error-container"
+            class="text-[11px] font-medium pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-sm bg-destructive/15/95 px-1.5 py-0.5 text-destructive"
           >
             <LuAlertTriangle class="h-3 w-3 shrink-0" aria-hidden="true" />
             <span class="truncate">{{ blockedLabel }}</span>
           </span>
           <span
             v-else-if="durationLabel"
-            class="text-label-small pointer-events-none absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
+            class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
           >
             {{ durationLabel }}
           </span>
@@ -364,7 +365,7 @@ function onPrimaryClick(ev: MouseEvent): void {
               type="button"
               v-bind="triggerAttrs"
               :aria-label="moreAriaLabel"
-              class="md-state md-touch-target inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-corner-full bg-scrim/55 text-white backdrop-blur-xs transition-opacity duration-150 ease-standard hover:bg-scrim/75"
+              class="md-touch-target inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-scrim/55 text-white backdrop-blur-xs transition-opacity duration-150  hover:bg-scrim/75"
               :class="
                 open
                   ? 'opacity-100'
@@ -388,13 +389,13 @@ function onPrimaryClick(ev: MouseEvent): void {
         :to="resolvedTo"
         :type="resolvedTo ? undefined : 'button'"
         :disabled="!resolvedTo && disabled ? true : undefined"
-        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-corner-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
         @click="onPrimaryClick"
       >
-        <h3 class="text-body-medium line-clamp-2 font-medium leading-snug text-on-surface transition-colors duration-150 group-hover:text-primary">
+        <h3 class="text-sm line-clamp-2 font-medium leading-snug text-foreground transition-colors duration-150 group-hover:text-primary">
           {{ item.title }}
         </h3>
-        <p v-if="item.subtitle" class="text-label-medium mt-0.5 truncate text-on-surface-variant">
+        <p v-if="item.subtitle" class="text-xs font-medium mt-0.5 truncate text-muted-foreground">
           {{ item.subtitle }}
         </p>
       </component>
@@ -405,13 +406,13 @@ function onPrimaryClick(ev: MouseEvent): void {
       >
         <span
           v-if="sourceBadgeText"
-          class="text-label-small max-w-full truncate rounded-corner-xs bg-surface-container px-1.5 py-0.25 text-on-surface-variant"
+          class="text-[11px] font-medium max-w-full truncate rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground"
         >
           {{ sourceBadgeText }}
         </span>
         <span
           v-if="!isBlocked && item.badge?.status"
-          class="text-label-small truncate text-on-surface-variant"
+          class="text-[11px] font-medium truncate text-muted-foreground"
         >
           {{ item.badge.status }}
         </span>

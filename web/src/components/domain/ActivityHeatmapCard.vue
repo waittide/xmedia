@@ -443,28 +443,28 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
 <template>
   <section
-    class="relative rounded-corner-lg bg-surface-container-low p-4"
+    class="relative rounded-lg bg-card border border-border p-4"
     :aria-label="t('history.heatmapTitle')"
   >
     <!-- Compact Date Range & Selected Day Bar (no SaaS icon badge) -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <p class="text-label-medium tabular-nums text-on-surface-variant">
+      <p class="text-xs font-medium tabular-nums text-muted-foreground">
         {{ startDate }} — {{ endDate }}
       </p>
 
       <div
         v-if="selectedCell"
-        class="flex flex-wrap items-center gap-2 rounded-corner-full bg-surface-container px-3 py-1"
+        class="flex flex-wrap items-center gap-2 rounded-full bg-surface-container px-3 py-1"
       >
         <span
           class="h-2.5 w-2.5 shrink-0 rounded-[3px]"
           :style="cellBackgroundStyle(selectedCell.level)"
           aria-hidden="true"
         />
-        <span class="text-label-small text-on-surface-variant">
+        <span class="text-[11px] text-muted-foreground">
           {{ formatDateHeading(selectedCell.date, selectedCell.weekdayIndex) }}
         </span>
-        <span class="text-label-small font-semibold tabular-nums text-primary">
+        <span class="text-[11px] font-semibold tabular-nums text-primary">
           {{ formatCellDuration(selectedCell.durationSecs) }}
         </span>
       </div>
@@ -479,14 +479,14 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
       <div class="inline-flex min-w-full items-start gap-2.5 pt-1">
         <!-- Left Weekday Labels Rail -->
         <div
-          class="sticky left-0 z-10 flex shrink-0 flex-col bg-surface-container-low pr-1 pt-6 select-none"
+          class="sticky left-0 z-10 flex shrink-0 flex-col bg-card border border-border pr-1 pt-6 select-none"
           aria-hidden="true"
         >
           <div class="grid grid-rows-7 gap-[4px]">
             <span
               v-for="rowIdx in 7"
               :key="`wd-${rowIdx}`"
-              class="text-label-small flex h-[13px] items-center justify-end text-on-surface-variant/80 sm:h-[14px]"
+              class="text-[11px] flex h-[13px] items-center justify-end text-muted-foreground/80 sm:h-[14px]"
             >
               {{ weekdayRailLabels.find((w) => w.row === rowIdx - 1)?.text ?? '' }}
             </span>
@@ -504,7 +504,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
             >
               <span
                 v-if="monthHeaderMap.has(colIdx)"
-                class="text-label-small absolute top-0 whitespace-nowrap text-on-surface-variant"
+                class="text-[11px] absolute top-0 whitespace-nowrap text-muted-foreground"
                 :class="colIdx >= calendarMatrix.weeks.length - 2 ? 'right-0' : 'left-0'"
               >
                 {{ monthHeaderMap.get(colIdx) }}
@@ -540,7 +540,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
                     ? 'cursor-pointer hover:z-20 hover:scale-[1.22]'
                     : 'pointer-events-none opacity-0',
                   cell.isToday
-                    ? 'ring-1 ring-primary ring-offset-1 ring-offset-surface-container-low'
+                    ? 'ring-1 ring-primary ring-offset-1 ring-offset-background'
                     : '',
                   cell.inRange && selectedCell?.date === cell.date
                     ? 'ring-2 ring-on-surface/75'
@@ -562,13 +562,13 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
     <!-- Footer: Peak Day Highlight + MD3 5-Level Intensity Legend -->
     <div
-      class="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 text-label-small text-on-surface-variant"
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted-foreground"
     >
       <div>
         <template v-if="effectivePeakDay">
           <span>
             {{ t('history.peakDayLabel') }}
-            <strong class="font-medium text-on-surface">
+            <strong class="font-medium text-foreground">
               {{ formatShortDate(effectivePeakDay.date) }}
             </strong>
             ·
@@ -601,25 +601,25 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
       <div
         v-if="hoveredCell"
         role="tooltip"
-        class="pointer-events-none fixed z-[var(--z-tooltip)] w-max max-w-60 rounded-corner-md bg-inverse-surface px-3 py-2 text-inverse-on-surface shadow-elevation-2"
+        class="pointer-events-none fixed z-[var(--z-tooltip)] w-max max-w-60 rounded-md bg-popover border border-border px-3 py-2 text-popover-foreground shadow-md"
         :class="tooltipTransformClass"
         :style="{
           left: `${Math.round(tooltipPos.x)}px`,
           top: `${Math.round(tooltipPos.y)}px`,
         }"
       >
-        <p class="text-label-small opacity-80">
+        <p class="text-[11px] opacity-80">
           {{ formatDateHeading(hoveredCell.date, hoveredCell.weekdayIndex) }}
         </p>
         <p class="text-label-large mt-0.5 tabular-nums">
           {{ formatCellDuration(hoveredCell.durationSecs) }}
-          <span v-if="hoveredCell.sessions > 0" class="text-label-small ml-1 opacity-75">
+          <span v-if="hoveredCell.sessions > 0" class="text-[11px] ml-1 opacity-75">
             · {{ t('history.sessionsCount', { count: hoveredCell.sessions }) }}
           </span>
         </p>
         <p
           v-if="hoveredCell.lastItemTitle"
-          class="text-label-small mt-0.5 truncate opacity-80"
+          class="text-[11px] mt-0.5 truncate opacity-80"
         >
           {{ hoveredCell.lastItemTitle }}
         </p>

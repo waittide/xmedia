@@ -8,16 +8,23 @@ import {
   LuClapperboard,
   LuCloud,
   LuDisc3,
-  LuLoader2,
 } from 'vue-icons-plus/lu'
 import type {
   RemoteProtocol,
   RemoteSourceSummaryDto,
   TestRemoteSourceResponse,
 } from '@/api/appHost'
-import MdSwitch from '@/components/ui/MdSwitch.vue'
-import MdDialog from '@/components/ui/MdDialog.vue'
-import MdSegmentedButton, { type SegmentedOption } from '@/components/ui/MdSegmentedButton.vue'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  SegmentedControl,
+  Switch,
+  type SegmentedOption,
+} from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useSnackbarStore } from '@/stores/snackbar'
 
@@ -235,32 +242,31 @@ async function handleSubmit(): Promise<void> {
 </script>
 
 <template>
-  <MdDialog
-    :open="open"
-    :title="isEditing ? t('remote.editSource') : t('remote.addSource')"
-    max-width="max-w-lg"
-    @close="!isBusy && emit('close')"
-  >
-    <template #icon>
-      <LuCloud class="h-5 w-5" />
-    </template>
+  <Dialog :open="open" :disable-close="isBusy" @update:open="(v: boolean) => { if (!v && !isBusy) emit('close') }">
+    <DialogContent :disable-close="isBusy" class="sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <LuCloud class="size-4 text-muted-foreground" />
+          <span>{{ isEditing ? t('remote.editSource') : t('remote.addSource') }}</span>
+        </DialogTitle>
+      </DialogHeader>
 
     <form id="remote-source-form" class="space-y-4 py-1" @submit.prevent="handleSubmit">
       <div
         v-if="errorMsg"
-        class="text-body-small flex items-start gap-2 rounded-corner-md bg-error-container px-3.5 py-2.5 font-medium text-on-error-container"
+        class="text-xs flex items-start gap-2 rounded-md bg-destructive/15 px-3.5 py-2.5 font-medium text-destructive"
       >
         <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
         <span class="break-all">{{ errorMsg }}</span>
       </div>
 
       <div>
-        <label class="text-label-medium mb-1.5 block text-on-surface-variant">
+        <label class="text-xs font-medium mb-1.5 block text-muted-foreground">
           {{ t('remote.protocolLabel') }}
         </label>
         <div
           v-if="lockedProtocol"
-          class="text-label-medium inline-flex h-9 items-center gap-1.5 rounded-corner-full bg-secondary-container px-3.5 text-on-secondary-container"
+          class="text-xs font-medium inline-flex h-9 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-secondary-foreground"
         >
           <LuBookOpen v-if="lockedProtocol === 'opds'" class="h-4 w-4 shrink-0" />
           <LuClapperboard v-else-if="lockedProtocol === 'jellyfin'" class="h-4 w-4 shrink-0" />
@@ -275,20 +281,13 @@ async function handleSubmit(): Promise<void> {
             }}
           </span>
         </div>
-        <MdSegmentedButton
-          v-else
-          v-model="protocol"
-          :options="protocolOptions"
-          size="sm"
-          full-width
-          :show-check="false"
-        />
+        <SegmentedControl v-else :model-value="protocol" :options="protocolOptions" size="sm" full-width @update:model-value="protocol = $event as RemoteProtocol" />
       </div>
 
       <div>
         <label
           for="remote-source-url"
-          class="text-label-medium mb-1.5 block text-on-surface-variant"
+          class="text-xs font-medium mb-1.5 block text-muted-foreground"
         >
           {{ t('remote.urlLabel') }}
         </label>
@@ -302,14 +301,14 @@ async function handleSubmit(): Promise<void> {
           required
           :disabled="isBusy"
           :placeholder="urlPlaceholder"
-          class="md-input h-10 w-full font-mono text-sm"
+          class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 font-mono text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
         />
       </div>
 
       <div>
         <label
           for="remote-source-name"
-          class="text-label-medium mb-1.5 block text-on-surface-variant"
+          class="text-xs font-medium mb-1.5 block text-muted-foreground"
         >
           {{ t('remote.nameLabel') }}
         </label>
@@ -319,7 +318,7 @@ async function handleSubmit(): Promise<void> {
           type="text"
           :disabled="isBusy"
           :placeholder="t('remote.namePlaceholder')"
-          class="md-input h-10 w-full text-sm"
+          class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
         />
       </div>
 
@@ -327,7 +326,7 @@ async function handleSubmit(): Promise<void> {
         <div>
           <label
             for="remote-source-username"
-            class="text-label-medium mb-1.5 block text-on-surface-variant"
+            class="text-xs font-medium mb-1.5 block text-muted-foreground"
           >
             {{ t('remote.usernameLabel') }}
           </label>
@@ -340,14 +339,14 @@ async function handleSubmit(): Promise<void> {
             spellcheck="false"
             :disabled="isBusy"
             :placeholder="t('remote.usernamePlaceholder')"
-            class="md-input h-10 w-full text-sm"
+            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
           />
         </div>
 
         <div>
           <label
             for="remote-source-password"
-            class="text-label-medium mb-1.5 block text-on-surface-variant"
+            class="text-xs font-medium mb-1.5 block text-muted-foreground"
           >
             {{ t('remote.passwordLabel') }}
           </label>
@@ -358,28 +357,27 @@ async function handleSubmit(): Promise<void> {
             autocomplete="new-password"
             :disabled="isBusy"
             :placeholder="passwordPlaceholder"
-            class="md-input h-10 w-full text-sm"
+            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
           />
         </div>
       </div>
 
       <div
-        class="flex items-center justify-between gap-3 rounded-corner-lg bg-surface-container px-4 py-3"
+        class="flex items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3"
       >
-        <MdSwitch
-          v-model="allowInsecureTls"
-          :disabled="isBusy"
-          :label="t('remote.allowInsecureTls')"
-        />
+        <label class="flex w-full cursor-pointer items-center justify-between gap-3 text-sm font-medium text-foreground">
+          <span>{{ t('remote.allowInsecureTls') }}</span>
+          <Switch v-model="allowInsecureTls" :disabled="isBusy" />
+        </label>
       </div>
 
       <div
         v-if="testResult"
-        class="text-body-small flex items-center gap-2 rounded-corner-md px-3.5 py-2.5 font-medium"
+        class="text-xs flex items-center gap-2 rounded-md px-3.5 py-2.5 font-medium"
         :class="
           testResult.ok
-            ? 'bg-success-container text-on-success-container'
-            : 'bg-error-container text-on-error-container'
+            ? 'bg-success/15 text-success'
+            : 'bg-destructive/15 text-destructive'
         "
       >
         <LuCheckCircle2 v-if="testResult.ok" class="h-4 w-4 shrink-0" />
@@ -398,36 +396,33 @@ async function handleSubmit(): Promise<void> {
       </div>
     </form>
 
-    <template #footer>
-      <button
-        type="button"
-        :disabled="isBusy || !url.trim()"
-        class="md-btn md-btn-tonal md-state"
-        @click="handleTest"
-      >
-        <LuLoader2 v-if="testing" class="h-4 w-4 animate-spin" />
-        <span>{{ testing ? t('remote.testingBtn') : t('remote.testBtn') }}</span>
-      </button>
-
-      <div class="flex items-center gap-2">
-        <button
+    <DialogFooter class="sm:justify-between">
+        <Button
           type="button"
-          :disabled="isBusy"
-          class="md-btn md-btn-text md-state"
-          @click="emit('close')"
-        >
-          {{ t('common.cancel') }}
-        </button>
-        <button
-          type="submit"
-          form="remote-source-form"
+          variant="outline"
+          size="sm"
           :disabled="isBusy || !url.trim()"
-          class="md-btn md-btn-filled md-state"
+          :loading="testing"
+          @click="handleTest"
         >
-          <LuLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
-          <span>{{ saving ? t('remote.savingBtn') : t('remote.saveBtn') }}</span>
-        </button>
-      </div>
-    </template>
-  </MdDialog>
+          <span>{{ testing ? t('remote.testingBtn') : t('remote.testBtn') }}</span>
+        </Button>
+
+        <div class="flex items-center justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" :disabled="isBusy" @click="emit('close')">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button
+            type="submit"
+            form="remote-source-form"
+            size="sm"
+            :disabled="isBusy || !url.trim()"
+            :loading="saving"
+          >
+            <span>{{ saving ? t('remote.savingBtn') : t('remote.saveBtn') }}</span>
+          </Button>
+        </div>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>

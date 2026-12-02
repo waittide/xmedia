@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { LuDatabase, LuFolderPlus, LuLibrary, LuUserCheck } from 'vue-icons-plus/lu'
-import { MdButton, MdChip, MdSelect, type SelectOption } from '@/components/ui'
+import { Button, SimpleSelect, type SelectOption } from '@/components/ui'
 import type { CoreLibraryDto } from '@/types/api'
 
 withDefaults(
@@ -41,57 +41,60 @@ const { t } = useI18n()
       :aria-label="t('pool.allLibraries')"
       class="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
     >
-      <MdChip
-        variant="filter"
-        :icon="LuDatabase"
-        :label="t('pool.allLibraries')"
-        :selected="selectedLibraryId === null"
-        hide-check
+      <Button
+        size="xs"
+        :variant="selectedLibraryId === null ? 'default' : 'outline'"
         @click="emit('select-library', null)"
-      />
-      <MdChip
+      >
+        <LuDatabase class="size-3.5" />
+        <span>{{ t('pool.allLibraries') }}</span>
+      </Button>
+      <Button
         v-for="lib in libraries"
         :key="lib.id"
-        variant="filter"
-        :icon="LuLibrary"
-        :label="`${lib.name} (${lib.item_count})`"
-        :selected="selectedLibraryId === lib.id"
-        hide-check
+        size="xs"
+        :variant="selectedLibraryId === lib.id ? 'default' : 'outline'"
         @click="emit('select-library', lib.id)"
-      />
+      >
+        <LuLibrary class="size-3.5" />
+        <span>{{ lib.name }} ({{ lib.item_count }})</span>
+      </Button>
     </div>
 
     <div class="flex shrink-0 flex-wrap items-center gap-2">
       <div v-if="isAdmin && userSelectOptions.length > 1" class="flex items-center gap-1.5">
-        <LuUserCheck class="h-4 w-4 text-on-surface-variant" aria-hidden="true" />
-        <MdSelect
+        <LuUserCheck class="size-4 text-muted-foreground" aria-hidden="true" />
+        <SimpleSelect
           :model-value="targetUserId"
           :options="userSelectOptions as SelectOption[]"
-          variant="compact"
+          size="sm"
           :placeholder="t('pool.assignTargetLabel')"
           :aria-label="t('pool.assignTargetLabel')"
+          class="w-36"
           @update:model-value="emit('update:targetUserId', $event)"
         />
       </div>
 
-      <MdButton
+      <Button
         v-if="selectedLibraryId"
-        variant="tonal"
-        :icon="LuFolderPlus"
+        variant="secondary"
+        size="sm"
         :loading="batchBusy"
         @click="emit('bind-library')"
       >
-        {{ t('pool.bindLibraryBtn') }}
-      </MdButton>
-      <MdButton
+        <LuFolderPlus v-if="!batchBusy" class="size-3.5" />
+        <span>{{ t('pool.bindLibraryBtn') }}</span>
+      </Button>
+      <Button
         v-else-if="visibleUnboundCount > 0"
-        variant="tonal"
-        :icon="LuFolderPlus"
+        variant="secondary"
+        size="sm"
         :loading="batchBusy"
         @click="emit('bind-visible')"
       >
-        {{ t('pool.bindAllVisibleBtn') }}
-      </MdButton>
+        <LuFolderPlus v-if="!batchBusy" class="size-3.5" />
+        <span>{{ t('pool.bindAllVisibleBtn') }}</span>
+      </Button>
     </div>
   </div>
 </template>
