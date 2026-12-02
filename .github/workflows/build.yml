@@ -609,6 +609,30 @@ jobs:
           fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
           '
 
+      - name: Cache prebuilt libmpv (${{ matrix.name }})
+        uses: actions/cache@v4
+        with:
+          path: apps/xmedia-app/mpv-bin
+          key: libmpv-${{ matrix.name }}-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          restore-keys: |
+            libmpv-${{ matrix.name }}-
+
+      - name: Fetch and stage prebuilt LGPL libmpv (${{ matrix.name }})
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PY="python3"
+          if ! "$PY" --version >/dev/null 2>&1; then
+            PY="python"
+          fi
+          "$PY" apps/xmedia-app/scripts/fetch_libmpv.py \
+            --platform "${{ matrix.name }}" \
+            --out apps/xmedia-app/mpv-bin \
+            --patch-tauri-conf apps/xmedia-app/tauri.conf.json \
+            --optional
+
       - name: Build Tauri app (macOS)
         if: matrix.platform == 'macos'
         working-directory: apps/xmedia-app
@@ -734,6 +758,24 @@ jobs:
             echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=${BINDGEN_ARGS}"
           } >> "$GITHUB_ENV"
 
+      - name: Cache prebuilt Android libmpv (arm64-v8a)
+        uses: actions/cache@v4
+        with:
+          path: /tmp/mpv-android
+          key: libmpv-android-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          restore-keys: |
+            libmpv-android-aarch64-
+
+      - name: Fetch prebuilt Android libmpv (arm64-v8a)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 apps/xmedia-app/scripts/fetch_libmpv.py \
+            --platform android-aarch64 \
+            --out /tmp/mpv-android \
+            --optional
+
       - name: Initialize Android project and enable loopback cleartext
         working-directory: apps/xmedia-app
         run: |
@@ -747,7 +789,7 @@ jobs:
           '
           cargo tauri android init --ci
           cargo tauri icon icons/icon.png
-          python3 scripts/configure_android.py
+          python3 scripts/configure_android.py --mpv-jni-dir /tmp/mpv-android
 
       - name: Build Android APK (aarch64)
         working-directory: apps/xmedia-app
@@ -903,6 +945,25 @@ jobs:
             echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
           } >> "$GITHUB_ENV"
 
+      - name: Cache prebuilt iOS MPVKit Libmpv.xcframework
+        uses: actions/cache@v4
+        with:
+          path: /tmp/mpv-ios
+          key: libmpv-ios-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
+          restore-keys: |
+            libmpv-ios-aarch64-
+
+      - name: Fetch prebuilt iOS MPVKit Libmpv.xcframework
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 apps/xmedia-app/scripts/fetch_libmpv.py \
+            --platform ios-aarch64 \
+            --out /tmp/mpv-ios \
+            --optional
+
       - name: Initialize iOS project and enable local networking
         working-directory: apps/xmedia-app
         shell: bash
@@ -917,12 +978,7 @@ jobs:
           '
           cargo tauri ios init --ci
           cargo tauri icon icons/icon-ios.png --ios-color "#1646B5"
-          for plist in gen/apple/*/Info.plist; do
-            test -f "$plist"
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$plist" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
-          done
+          python3 scripts/configure_ios.py --mpv-xcframework /tmp/mpv-ios
 
       - name: Build unsigned iOS IPA (aarch64)
         working-directory: apps/xmedia-app

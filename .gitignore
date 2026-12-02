@@ -16,5 +16,6 @@
 *.key
 /apps/xmedia-app/target
 /apps/xmedia-app/gen
+/apps/xmedia-app/mpv-bin
 /e2e/live_verification_report.*
 /.worktree
