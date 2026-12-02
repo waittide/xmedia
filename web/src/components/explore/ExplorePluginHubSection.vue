@@ -347,7 +347,7 @@ defineExpose({
             class="hidden"
             @change="handleImportFileChange"
           />
-          <DropdownMenu>
+          <DropdownMenu v-if="!showImportBox">
             <DropdownMenuTrigger as-child>
               <Button variant="secondary" size="sm">
                 <LuPlus class="size-3.5" />
