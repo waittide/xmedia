@@ -51,7 +51,7 @@ import type { MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainHistoryView' })
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     embedded?: boolean
   }>(),
@@ -381,7 +381,10 @@ watch(
 )
 
 const historyRootRef = ref<HTMLElement | null>(null)
-const ptr = usePullToRefresh(historyRootRef, manualRefreshing, () => handleManualRefresh())
+const ptrEnabled = computed(() => !props.embedded)
+const ptr = usePullToRefresh(historyRootRef, manualRefreshing, () => handleManualRefresh(), {
+  enabled: ptrEnabled,
+})
 
 watch(activityFlushRevision, () => {
   void fetchHeatmap(true)
@@ -399,6 +402,7 @@ watch(activityFlushRevision, () => {
   >
     <div :class="embedded ? 'w-full space-y-4 sm:space-y-5' : 'mx-auto w-full max-w-4xl space-y-4 sm:space-y-5'">
       <PullRefreshIndicator
+        v-if="ptrEnabled"
         :pull-distance="ptr.pullDistance.value"
         :progress="ptr.progress.value"
         :ready="ptr.readyToRelease.value"

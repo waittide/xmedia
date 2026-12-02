@@ -4,6 +4,7 @@ export interface LongPressOptions {
   delay?: number
   moveThreshold?: number
   disabled?: () => boolean
+  ignoreSelector?: string
 }
 
 /**
@@ -16,6 +17,8 @@ export function useLongPress<T = void>(
 ) {
   const delay = options.delay ?? 460
   const moveThreshold = options.moveThreshold ?? 10
+  const ignoreSelector =
+    options.ignoreSelector ?? '[data-longpress-ignore], input, textarea, select, [role="slider"]'
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let startX = 0
@@ -29,8 +32,14 @@ export function useLongPress<T = void>(
     }
   }
 
+  function shouldIgnoreTarget(target: EventTarget | null): boolean {
+    if (!ignoreSelector || !(target instanceof Element)) return false
+    return Boolean(target.closest(ignoreSelector))
+  }
+
   function onTouchStart(payload: T, ev: TouchEvent): void {
     if (options.disabled?.() || ev.touches.length !== 1) return
+    if (shouldIgnoreTarget(ev.target)) return
     clearTimer()
     suppressNextClick = false
     const touch = ev.touches[0]!
@@ -67,7 +76,7 @@ export function useLongPress<T = void>(
   }
 
   function onContextMenu(payload: T, ev: MouseEvent): void {
-    if (options.disabled?.()) return
+    if (options.disabled?.() || shouldIgnoreTarget(ev.target)) return
     clearTimer()
     ev.preventDefault()
     ev.stopPropagation()
@@ -82,6 +91,10 @@ export function useLongPress<T = void>(
     return true
   }
 
+  function onClickCapture(ev: MouseEvent): void {
+    consumeSuppressedClick(ev)
+  }
+
   onBeforeUnmount(() => {
     clearTimer()
   })
@@ -92,6 +105,7 @@ export function useLongPress<T = void>(
     onTouchEnd,
     onTouchCancel: onTouchEnd,
     onContextMenu,
+    onClickCapture,
     consumeSuppressedClick,
   }
 }

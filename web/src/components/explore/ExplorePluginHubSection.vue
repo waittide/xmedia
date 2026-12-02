@@ -488,7 +488,7 @@ defineExpose({
           :key="`plugin-${src.id}`"
           data-plugin-row
           :data-sortable-id="src.id"
-          class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
+          class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2 select-none [-webkit-touch-callout:none]"
           :class="[
             !src.enabled ? 'opacity-60' : '',
             idx === 0 && (reorderMode || enabledSources.length === 0)
@@ -504,6 +504,7 @@ defineExpose({
                     : 'border-transparent',
                 ],
           ]"
+          @click.capture="longPress.onClickCapture"
           @touchstart.passive="longPress.onTouchStart(src, $event)"
           @touchmove.passive="longPress.onTouchMove($event)"
           @touchend="longPress.onTouchEnd()"
@@ -603,7 +604,7 @@ defineExpose({
           </div>
 
           <!-- Normal Mode Trailing Settings & More Actions -->
-          <div v-else class="flex shrink-0 items-center gap-0.5">
+          <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
             <MdIconButton
               size="sm"
               variant="standard"

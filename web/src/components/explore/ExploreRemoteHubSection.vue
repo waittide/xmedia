@@ -261,7 +261,7 @@ defineExpose({
           v-for="(srv, idx) in remoteSources"
           :key="`remote-${srv.id}`"
           :data-sortable-id="srv.id"
-          class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2"
+          class="group relative flex min-h-13 items-center gap-2 border-b px-4 py-2 select-none [-webkit-touch-callout:none]"
           :class="[
             idx === 0 && reorderMode ? 'rounded-t-corner-xl' : '',
             idx === remoteSources.length - 1 && poolLibraries.length === 0
@@ -276,6 +276,7 @@ defineExpose({
                     : 'border-transparent',
                 ],
           ]"
+          @click.capture="longPress.onClickCapture"
           @touchstart.passive="longPress.onTouchStart(srv, $event)"
           @touchmove.passive="longPress.onTouchMove($event)"
           @touchend="longPress.onTouchEnd()"
@@ -353,7 +354,7 @@ defineExpose({
           </div>
 
           <!-- Normal Mode Trailing Actions -->
-          <div v-else class="flex shrink-0 items-center gap-0.5">
+          <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
             <MdIconButton
               size="sm"
               variant="standard"

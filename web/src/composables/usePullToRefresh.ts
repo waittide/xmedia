@@ -42,10 +42,32 @@ export function usePullToRefresh(
     return options?.enabled ? options.enabled.value : true
   }
 
+  function hasScrolledNestedAncestor(target: Element | null, boundary: HTMLElement | null): boolean {
+    let cur = target
+    while (cur && cur !== boundary && cur !== document.body) {
+      if (cur instanceof HTMLElement) {
+        const style = window.getComputedStyle(cur)
+        if (/(auto|scroll)/.test(style.overflowY) && cur.scrollHeight > cur.clientHeight + 1 && cur.scrollTop > 1) {
+          return true
+        }
+      }
+      cur = cur.parentElement
+    }
+    return false
+  }
+
   function onTouchStart(ev: TouchEvent): void {
     if (!isEnabled() || refreshing.value || ev.touches.length !== 1) return
+    if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return
     const target = ev.target instanceof Element ? ev.target : null
-    if (target?.closest('[data-sortable-handle], [data-sortable-active="true"]')) return
+    if (
+      target?.closest(
+        '[data-sortable-handle], [data-sortable-active="true"], [role="slider"], input, textarea, select, [contenteditable="true"]',
+      )
+    ) {
+      return
+    }
+    if (hasScrolledNestedAncestor(target, anchorEl.value)) return
     const scroller = findNearestScrollContainer(anchorEl.value)
     if (!scroller || scroller.scrollTop > 1) return
 

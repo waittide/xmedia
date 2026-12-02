@@ -205,8 +205,9 @@ function onPrimaryClick(ev: MouseEvent): void {
   <!-- Horizontal Continue / Compact Row Card -->
   <article
     v-if="layout === 'horizontal'"
-    class="md-state group relative flex items-center gap-3 rounded-corner-md bg-surface-container-highest p-2.5 text-on-surface"
+    class="md-state group relative flex items-center gap-3 rounded-corner-md bg-surface-container-highest p-2.5 text-on-surface select-none [-webkit-touch-callout:none]"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
+    @click.capture="longPress.onClickCapture"
     @touchstart.passive="longPress.onTouchStart(undefined, $event)"
     @touchmove.passive="longPress.onTouchMove($event)"
     @touchend="longPress.onTouchEnd()"
@@ -276,7 +277,7 @@ function onPrimaryClick(ev: MouseEvent): void {
       </div>
     </div>
 
-    <div v-if="$slots.menu || $slots.actions" class="relative z-10 flex shrink-0 items-center gap-0.5">
+    <div v-if="$slots.menu || $slots.actions" data-longpress-ignore class="relative z-10 flex shrink-0 items-center gap-0.5">
       <slot name="actions" />
       <MdMenu v-if="$slots.menu" placement="bottom-end" :aria-label="moreAriaLabel">
         <template #trigger="{ toggle, triggerAttrs }">
@@ -299,8 +300,9 @@ function onPrimaryClick(ev: MouseEvent): void {
   <!-- Vertical Borderless MD3 Media Poster/Square/Landscape Card -->
   <article
     v-else
-    class="group relative flex flex-col text-on-surface"
+    class="group relative flex flex-col text-on-surface select-none [-webkit-touch-callout:none]"
     :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
+    @click.capture="longPress.onClickCapture"
     @touchstart.passive="longPress.onTouchStart(undefined, $event)"
     @touchmove.passive="longPress.onTouchMove($event)"
     @touchend="longPress.onTouchEnd()"
@@ -349,9 +351,10 @@ function onPrimaryClick(ev: MouseEvent): void {
         </div>
       </MediaCoverImage>
 
-      <!-- Desktop Hover-Only Overflow Trigger (mobile taps open detail directly, keeping 3-col covers pure) -->
+      <!-- Desktop/Tablet Overflow Trigger (visible on touch tablets; hover-reveal on pointer:fine) -->
       <div
         v-if="$slots.menu || $slots.actions"
+        data-longpress-ignore
         class="absolute top-1.5 right-1.5 z-20 hidden items-center gap-1 sm:flex"
       >
         <slot name="actions" />
@@ -365,7 +368,7 @@ function onPrimaryClick(ev: MouseEvent): void {
               :class="
                 open
                   ? 'opacity-100'
-                  : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+                  : 'opacity-85 [@media(hover:hover)]:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
               "
               @click.stop="toggle"
             >
