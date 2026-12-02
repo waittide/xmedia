@@ -88,17 +88,39 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
   let settling = false
   let rafId: number | null = null
   let settleTimer: ReturnType<typeof setTimeout> | null = null
+  let activePointerId: number | null = null
+  let capturedEl: HTMLElement | null = null
+  let isTouchDrag = false
 
   function isEnabled(): boolean {
     if (!options.enabled) return true
     return typeof options.enabled === 'function' ? options.enabled() : options.enabled.value
   }
 
+  function onTouchMoveBlock(ev: TouchEvent): void {
+    if (ev.cancelable) {
+      ev.preventDefault()
+    }
+  }
+
   function clearListeners(): void {
+    if (capturedEl && activePointerId !== null) {
+      try {
+        if (capturedEl.hasPointerCapture?.(activePointerId)) {
+          capturedEl.releasePointerCapture(activePointerId)
+        }
+      } catch {
+        // Ignore if element was detached or capture already released
+      }
+    }
+    capturedEl = null
+    activePointerId = null
+    isTouchDrag = false
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerUp)
+      window.removeEventListener('touchmove', onTouchMoveBlock)
       window.removeEventListener('keydown', onKeyDown)
     }
     if (rafId !== null && typeof window !== 'undefined') {
@@ -221,6 +243,9 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
     if (nextTo !== toIndex) {
       toIndex = nextTo
       applySiblingDisplacements(toIndex)
+      if (isTouchDrag && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(5)
+      }
     }
   }
 
@@ -231,6 +256,7 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
 
   function onPointerMove(ev: PointerEvent): void {
     if (!activeId.value || settling) return
+    if (activePointerId !== null && ev.pointerId !== activePointerId) return
     lastClientY = ev.clientY
     scheduleTick()
   }
@@ -239,11 +265,17 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
     if (ev.key === 'Escape' && activeId.value && !settling) {
       toIndex = fromIndex
       applySiblingDisplacements(fromIndex)
-      onPointerUp()
+      finishDrag()
     }
   }
 
-  function onPointerUp(): void {
+  function onPointerUp(ev: PointerEvent): void {
+    if (!activeId.value || settling) return
+    if (activePointerId !== null && ev.pointerId !== activePointerId) return
+    finishDrag()
+  }
+
+  function finishDrag(): void {
     if (!activeId.value || settling) return
     clearListeners()
 
@@ -374,6 +406,21 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
     }
 
     activeId.value = id
+    activePointerId = ev.pointerId
+    isTouchDrag = ev.pointerType === 'touch'
+
+    if (ev.currentTarget instanceof HTMLElement) {
+      capturedEl = ev.currentTarget
+      try {
+        capturedEl.setPointerCapture?.(ev.pointerId)
+      } catch {
+        // Ignore capture failures on synthetic/unsupported pointers
+      }
+    }
+
+    if (isTouchDrag && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(8)
+    }
 
     if (typeof document !== 'undefined') {
       document.body.style.userSelect = 'none'
@@ -383,6 +430,7 @@ export function useSortableList<T>(options: UseSortableListOptions<T>) {
       window.addEventListener('pointermove', onPointerMove, { passive: true })
       window.addEventListener('pointerup', onPointerUp)
       window.addEventListener('pointercancel', onPointerUp)
+      window.addEventListener('touchmove', onTouchMoveBlock, { passive: false })
       window.addEventListener('keydown', onKeyDown)
     }
   }

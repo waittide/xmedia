@@ -407,25 +407,27 @@
     0 4px 4px color-mix(in srgb, var(--md-sys-color-shadow, #000000) 38%, transparent);
 }
 
-html,
-body,
-#app {
-  height: 100%;
-  margin: 0;
-  background-color: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
-}
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
+    background-color: var(--md-sys-color-surface-container);
+    color: var(--md-sys-color-on-surface);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
 
-button,
-a,
-[role="button"],
-[role="switch"] {
-  touch-action: manipulation;
+  button,
+  a,
+  [role="button"],
+  [role="switch"] {
+    touch-action: manipulation;
+  }
 }
 
 @layer components {

@@ -317,7 +317,7 @@ export default {
     exploreNoPluginsHint: 'Install plugins from the Store tab or import plugin scripts in Settings.',
     exploreGoStoreBtn: 'Open Store',
     exploreReorderBtn: 'Reorder',
-    exploreReorderHint: 'Drag handles or use arrows to adjust order',
+    exploreReorderHint: 'Drag items or use arrows to adjust order',
     exploreDragHandleLabel: 'Drag to reorder plugin',
     exploreAllRemoteSources: 'All Remote Sources ({count})',
     exploreAggregateRemoteHint: 'Browse and search across all remote sources',

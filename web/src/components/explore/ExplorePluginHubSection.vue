@@ -74,7 +74,7 @@ let reorderSeq = 0
 const orderedSources = computed(() => props.sources)
 const enabledSources = computed(() => props.sources.filter((s) => s.enabled))
 const canDragReorder = computed(
-  () => props.sources.length > 1 && props.busySourceId === null,
+  () => props.reorderMode && props.sources.length > 1 && props.busySourceId === null,
 )
 
 const longPress = useLongPress<OnlineSourceSummaryDto>(
@@ -478,8 +478,11 @@ defineExpose({
         <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
       </button>
 
-      <!-- Individual Installed Plugins (Direct-DOM GPU sortable + manual FLIP for buttons) -->
-      <div ref="pluginListRef">
+      <!-- Individual Installed Plugins (Long-press = More; Reorder Mode = Direct GPU Drag) -->
+      <div
+        ref="pluginListRef"
+        :data-sortable-active="reorderMode ? 'true' : undefined"
+      >
         <div
           v-for="(src, idx) in orderedSources"
           :key="`plugin-${src.id}`"
@@ -505,40 +508,47 @@ defineExpose({
           @touchmove.passive="longPress.onTouchMove($event)"
           @touchend="longPress.onTouchEnd()"
           @touchcancel="longPress.onTouchCancel()"
-          @contextmenu="longPress.onContextMenu(src, $event)"
+          @contextmenu="reorderMode ? $event.preventDefault() : longPress.onContextMenu(src, $event)"
         >
-          <!-- Reorder Mode: Touch & Pointer Drag Handle -->
+          <!-- Reorder Mode: Entire row body (grip + info) acts as a touch-safe drag handle -->
           <div
             v-if="reorderMode"
+            data-sortable-handle
             role="button"
             tabindex="0"
             :aria-label="t('domainUi.exploreDragHandleLabel')"
             :title="t('domainUi.exploreDragHandleLabel')"
-            class="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:cursor-grabbing select-none"
+            class="flex min-w-0 flex-1 touch-none cursor-grab items-center gap-2.5 py-0.5 text-left active:cursor-grabbing select-none"
+            @touchstart.stop
             @pointerdown.prevent="sortable.startDrag(src, $event)"
           >
-            <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
+            <span class="flex h-9 w-7 shrink-0 items-center justify-center rounded-corner-sm text-on-surface-variant">
+              <LuGripVertical class="h-4.5 w-4.5" aria-hidden="true" />
+            </span>
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
+              <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center gap-1.5">
+                <span class="text-body-large truncate text-on-surface">
+                  {{ src.name }}
+                </span>
+                <span
+                  v-if="!src.enabled"
+                  class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.25 text-on-surface-variant"
+                >
+                  {{ t('onlineSources.toolbar.disabledLabel') }}
+                </span>
+              </span>
+            </span>
           </div>
 
-          <!-- Normal Mode: Desktop Pointer Drag Grip -->
-          <div
-            v-else-if="canDragReorder"
-            role="button"
-            tabindex="-1"
-            :aria-label="t('domainUi.exploreDragHandleLabel')"
-            :title="t('domainUi.exploreDragHandleLabel')"
-            class="hidden h-8 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-corner-sm text-on-surface-variant/35 transition-colors group-hover:text-on-surface-variant hover:bg-surface-container-high sm:flex active:cursor-grabbing select-none"
-            @pointerdown.prevent="sortable.startDrag(src, $event)"
-          >
-            <LuGripVertical class="h-4 w-4" aria-hidden="true" />
-          </div>
-
-          <component
-            :is="reorderMode ? 'div' : 'button'"
-            :type="reorderMode ? undefined : 'button'"
-            class="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left"
-            :class="reorderMode ? 'select-none' : 'cursor-pointer'"
-            @click="!reorderMode ? handleRowClick(src, $event) : undefined"
+          <!-- Normal Mode: Tap to browse, long-press for More actions -->
+          <button
+            v-else
+            type="button"
+            class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-0.5 text-left"
+            @click="handleRowClick(src, $event)"
           >
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-corner-full bg-surface-container-high text-primary">
               <LuSparkles class="h-4.5 w-4.5" aria-hidden="true" />
@@ -556,7 +566,7 @@ defineExpose({
                 </span>
               </span>
               <span
-                v-if="!reorderMode && parseSourceGroups(src.group_name).length > 0"
+                v-if="parseSourceGroups(src.group_name).length > 0"
                 class="mt-0.5 flex flex-wrap items-center gap-1"
               >
                 <span
@@ -568,7 +578,7 @@ defineExpose({
                 </span>
               </span>
             </span>
-          </component>
+          </button>
 
           <!-- Reorder Mode Trailing Up/Down Buttons -->
           <div v-if="reorderMode" class="flex shrink-0 items-center gap-0.5">

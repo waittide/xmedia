@@ -743,7 +743,7 @@ onBeforeUnmount(() => {
     <!-- Main Scrollable Route Viewport -->
     <main
       ref="mainScrollRef"
-      class="col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto bg-surface sm:col-start-2"
+      class="col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-none bg-surface sm:col-start-2"
       @scroll.passive="onMainScroll"
     >
       <RouterView v-slot="{ Component }">

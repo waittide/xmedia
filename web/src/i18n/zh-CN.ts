@@ -317,7 +317,7 @@ export default {
     exploreNoPluginsHint: '可以从插件商店一键安装，或在设置中导入本地插件脚本。',
     exploreGoStoreBtn: '前往商店',
     exploreReorderBtn: '排序',
-    exploreReorderHint: '拖动左侧手柄或点击上下箭头调整顺序',
+    exploreReorderHint: '按住拖动项目或点击上下箭头调整顺序',
     exploreDragHandleLabel: '拖动调整插件顺序',
     exploreAllRemoteSources: '全部远程源 ({count})',
     exploreAggregateRemoteHint: '跨所有远程源浏览与搜索',

@@ -876,7 +876,16 @@ onBeforeUnmount(() => {
             <ExploreRemoteHubSection
               v-if="hasRemoteOrPoolSources"
               ref="remoteHubRef"
-              v-model:reorder-mode="remoteReorderMode"
+              :reorder-mode="remoteReorderMode"
+              @update:reorder-mode="
+                (v) => {
+                  remoteReorderMode = v
+                  if (v) {
+                    pluginHubRef?.cancelDrag()
+                    reorderMode = false
+                  }
+                }
+              "
               :remote-sources="remoteProtocolSources"
               :pool-libraries="poolLibraries"
               :remote-protocol="remoteProtocol"
@@ -889,7 +898,16 @@ onBeforeUnmount(() => {
             <!-- Section 2: Installed Plugins List & Direct Settings -->
             <ExplorePluginHubSection
               ref="pluginHubRef"
-              v-model:reorder-mode="reorderMode"
+              :reorder-mode="reorderMode"
+              @update:reorder-mode="
+                (v) => {
+                  reorderMode = v
+                  if (v) {
+                    remoteHubRef?.cancelDrag()
+                    remoteReorderMode = false
+                  }
+                }
+              "
               :sources="onlineSources"
               :adapter="activeOnlineAdapter"
               :busy-source-id="busySourceId"

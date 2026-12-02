@@ -44,6 +44,8 @@ export function usePullToRefresh(
 
   function onTouchStart(ev: TouchEvent): void {
     if (!isEnabled() || refreshing.value || ev.touches.length !== 1) return
+    const target = ev.target instanceof Element ? ev.target : null
+    if (target?.closest('[data-sortable-handle], [data-sortable-active="true"]')) return
     const scroller = findNearestScrollContainer(anchorEl.value)
     if (!scroller || scroller.scrollTop > 1) return
 
