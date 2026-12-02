@@ -157,7 +157,7 @@ async function onSubmit(): Promise<void> {
             </div>
 
             <Button type="submit" class="mt-1 w-full" :loading="submitting">
-              {{ submitting ? t('auth.signingIn') : t('auth.signIn') }}
+              {{ submitting ? t('common.loading') : t('auth.signInBtn') }}
             </Button>
           </form>
         </CardContent>

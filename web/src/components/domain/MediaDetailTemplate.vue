@@ -296,8 +296,8 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 
             <div v-if="normalizedProgress !== null" class="max-w-md space-y-1.5">
               <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{{ progressLabel || t('common.progress') }}</span>
-                <span class="tabular-nums font-medium text-foreground">{{ normalizedProgress }}%</span>
+                <span class="truncate">{{ progressLabel || `${normalizedProgress}%` }}</span>
+                <span v-if="progressLabel" class="shrink-0 tabular-nums font-medium text-foreground">{{ normalizedProgress }}%</span>
               </div>
               <Progress :model-value="normalizedProgress" />
             </div>

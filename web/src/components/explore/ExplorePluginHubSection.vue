@@ -354,7 +354,7 @@ defineExpose({
                 <span>{{ t('onlineSources.toolbar.importJsonBtn') }}</span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-48">
+            <DropdownMenuContent align="end" class="min-w-44">
               <DropdownMenuItem @select="triggerImportFile">
                 <LuFileUp class="size-4 text-muted-foreground" />
                 <span>{{ t('onlineSources.toolbar.uploadFileOption') }}</span>

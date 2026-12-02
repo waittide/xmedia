@@ -225,12 +225,12 @@ function onAppIconChange(val: string): void {
       <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
         <div class="min-w-0 flex-1">
           <span class="block truncate text-sm font-medium text-foreground">
-            {{ t('theme.showSidebarLabelsTitle') }}
+            {{ t('theme.showSidebarLabels') }}
           </span>
         </div>
         <Switch
           :model-value="themeStore.showSidebarLabels"
-          :aria-label="t('theme.showSidebarLabelsTitle')"
+          :aria-label="t('theme.showSidebarLabels')"
           @update:model-value="themeStore.setShowSidebarLabels($event)"
         />
       </div>
@@ -238,12 +238,12 @@ function onAppIconChange(val: string): void {
       <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
         <div class="min-w-0 flex-1">
           <span class="block truncate text-sm font-medium text-foreground">
-            {{ t('theme.showNavLabelsTitle') }}
+            {{ t('theme.showNavLabels') }}
           </span>
         </div>
         <Switch
           :model-value="themeStore.showNavLabels"
-          :aria-label="t('theme.showNavLabelsTitle')"
+          :aria-label="t('theme.showNavLabels')"
           @update:model-value="themeStore.setShowNavLabels($event)"
         />
       </div>

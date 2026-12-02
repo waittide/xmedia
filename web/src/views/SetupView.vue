@@ -435,7 +435,7 @@ const scanStatusSummary = computed(() => {
               </div>
 
               <Button type="submit" class="mt-1 w-full" :loading="creatingAdmin">
-                {{ creatingAdmin ? t('auth.creatingAdmin') : t('auth.createAdmin') }}
+                {{ creatingAdmin ? t('common.loading') : t('setup.createAdminNextBtn') }}
               </Button>
             </form>
           </template>
@@ -447,8 +447,8 @@ const scanStatusSummary = computed(() => {
                 <LuFolderOpen class="size-4" />
               </div>
               <div>
-                <h1 class="text-base font-semibold text-foreground">{{ t('setup.mountTitle') }}</h1>
-                <p class="mt-0.5 text-xs text-muted-foreground">{{ t('setup.mountSubtitle') }}</p>
+                <h1 class="text-base font-semibold text-foreground">{{ t('setup.addFolderTitle') }}</h1>
+                <p class="mt-0.5 text-xs text-muted-foreground">{{ t('setup.addFolderSubtitle') }}</p>
               </div>
             </div>
 
@@ -586,7 +586,7 @@ const scanStatusSummary = computed(() => {
 
             <div class="flex flex-col gap-2">
               <Button class="w-full" @click="enterDomainLibrary">
-                <span>{{ t('setup.enterLibraryBtn') }}</span>
+                <span>{{ t('setup.openDomainLibraryBtn') }}</span>
                 <LuArrowRight class="size-4" />
               </Button>
               <Button

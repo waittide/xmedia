@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inject, ref, type HTMLAttributes } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
 import { DIALOG_OPEN_KEY } from '../dialog/context'
 import { LuX } from 'vue-icons-plus/lu'
@@ -15,6 +16,7 @@ const props = withDefaults(
   }>(),
   { side: 'right', showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]' },
 )
+const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
 
 const sideClasses: Record<string, string> = {
@@ -62,7 +64,7 @@ const sideClasses: Record<string, string> = {
       <DialogClose
         v-if="showCloseButton && !disableClose"
         class="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer"
-        aria-label="Close"
+        :aria-label="t('common.close')"
       >
         <LuX class="size-4" />
       </DialogClose>

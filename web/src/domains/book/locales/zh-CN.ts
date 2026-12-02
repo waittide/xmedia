@@ -416,6 +416,7 @@ export default {
     cache: {
       concurrencyLabel: '并发线程数',
       concurrencyUnit: '{count} 线程',
+      threadsUnit: '线程',
       concurrencyHint: '批量缓存章节时的并发下载工作线程数（1–16）。',
       intervalLabel: '缓存请求间隔',
       intervalHint: '相邻章节请求之间的最小等待间隔（0–10000 ms），适度调大可降低源站风控概率。',

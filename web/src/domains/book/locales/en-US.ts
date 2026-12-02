@@ -416,6 +416,7 @@ export default {
     cache: {
       concurrencyLabel: 'Worker Concurrency',
       concurrencyUnit: '{count} threads',
+      threadsUnit: 'threads',
       concurrencyHint: 'Concurrent worker threads when batch caching chapters (1–16).',
       intervalLabel: 'Fetch Interval',
       intervalHint: 'Minimum delay between chapter requests (0–10000 ms) to reduce upstream rate-limiting.',
