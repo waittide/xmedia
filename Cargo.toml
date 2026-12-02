@@ -14,7 +14,7 @@ members = [
 exclude = ["apps/xmedia-app"]
 
 [workspace.package]
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 license = "MIT"
 
