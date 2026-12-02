@@ -452,7 +452,11 @@ export default {
     pickColor: '选择颜色',
     hexInputLabel: '十六进制色值',
     seeds: {
+      zinc: '极简灰',
       blue: '海蓝',
+      emerald: '翡翠',
+      rose: '玫瑰',
+      orange: '暖橙',
       violet: '紫罗兰',
       teal: '青碧',
       green: '苔绿',

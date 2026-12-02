@@ -10,7 +10,6 @@ import {
   LuCloud,
   LuDisc3,
   LuExternalLink,
-  LuLoader2,
   LuPencil,
   LuPlus,
   LuShieldAlert,
@@ -24,7 +23,7 @@ import {
   type TestRemoteSourceResponse,
 } from '@/api/appHost'
 import RemoteSourceFormDialog from '@/components/remote/RemoteSourceFormDialog.vue'
-import { MdButton, MdCard, MdEmptyState, MdIconButton } from '@/components/ui'
+import { Badge, Button, Card, MdEmptyState, Spinner } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { resolveLibraryRoute } from '@/components/settings/sections'
 import { useAppClientStore } from '@/stores/appServers'
@@ -228,36 +227,34 @@ onMounted(async () => {
 </script>
 
 <template>
-  <MdCard variant="tonal" padding="none" class="overflow-hidden">
-    <div class="flex h-12 items-center justify-between gap-2.5 border-b border-on-surface/6 px-4">
+  <Card class="overflow-hidden">
+    <div class="flex h-12 items-center justify-between gap-2.5 border-b border-border px-4">
       <div class="flex min-w-0 items-center gap-2">
-        <LuCloud class="h-4 w-4 shrink-0 text-primary" />
-        <h3 class="text-body-large truncate font-medium text-on-surface">
+        <LuCloud class="size-4 shrink-0 text-muted-foreground" />
+        <h3 class="truncate text-sm font-semibold text-foreground">
           {{ sectionTitle }}
         </h3>
-        <span
-          class="text-label-small shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 tabular-nums text-on-surface-variant"
-        >
+        <Badge variant="secondary" class="px-1.5 py-0 text-[11px] tabular-nums">
           {{ managedSources.length }}
-        </span>
+        </Badge>
       </div>
 
-      <MdButton
+      <Button
         size="sm"
-        variant="tonal"
-        :icon="LuPlus"
+        variant="outline"
         @click="openAddSourceDialog(embeddedProtocol ?? 'opds')"
       >
-        {{ t('remote.addSourceBtn') }}
-      </MdButton>
+        <LuPlus class="size-3.5" />
+        <span>{{ t('remote.addSourceBtn') }}</span>
+      </Button>
     </div>
 
     <div
       v-if="initLoading"
-      class="text-body-small flex items-center justify-center gap-2 py-12 text-on-surface-variant"
+      class="flex items-center justify-center gap-2 py-12 text-xs text-muted-foreground"
     >
       <template v-if="showInitSpinner">
-        <LuLoader2 class="h-4 w-4 animate-spin" />
+        <Spinner />
         <span>{{ t('common.loading') }}</span>
       </template>
     </div>
@@ -288,56 +285,57 @@ onMounted(async () => {
       "
     >
       <template #action>
-        <MdButton
+        <Button
           size="sm"
-          variant="filled"
-          :icon="
-            embeddedProtocol === 'subsonic'
-              ? LuDisc3
-              : embeddedProtocol === 'jellyfin'
-                ? LuClapperboard
-                : LuBookOpen
-          "
           @click="openAddSourceDialog(embeddedProtocol ?? 'opds')"
         >
-          {{
-            embeddedProtocol === 'subsonic'
-              ? t('remote.subsonicAddBtn')
-              : embeddedProtocol === 'jellyfin'
-                ? t('remote.jellyfinAddBtn')
-                : t('remote.opdsAddBtn')
-          }}
-        </MdButton>
+          <component
+            :is="
+              embeddedProtocol === 'subsonic'
+                ? LuDisc3
+                : embeddedProtocol === 'jellyfin'
+                  ? LuClapperboard
+                  : LuBookOpen
+            "
+            class="size-3.5"
+          />
+          <span>
+            {{
+              embeddedProtocol === 'subsonic'
+                ? t('remote.subsonicAddBtn')
+                : embeddedProtocol === 'jellyfin'
+                  ? t('remote.jellyfinAddBtn')
+                  : t('remote.opdsAddBtn')
+            }}
+          </span>
+        </Button>
       </template>
     </MdEmptyState>
 
-    <ul v-else class="divide-y divide-on-surface/6">
+    <ul v-else class="divide-y divide-border">
       <li
         v-for="source in managedSources"
         :key="source.id"
-        class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-surface-container"
+        class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-muted/50"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2">
-          <LuBookOpen v-if="source.protocol === 'opds'" class="h-4 w-4 shrink-0 text-primary" />
+          <LuBookOpen v-if="source.protocol === 'opds'" class="size-4 shrink-0 text-muted-foreground" />
           <LuClapperboard
             v-else-if="source.protocol === 'jellyfin'"
-            class="h-4 w-4 shrink-0 text-primary"
+            class="size-4 shrink-0 text-muted-foreground"
           />
-          <LuDisc3 v-else class="h-4 w-4 shrink-0 text-primary" />
+          <LuDisc3 v-else class="size-4 shrink-0 text-muted-foreground" />
 
           <button
             type="button"
             :title="source.url"
-            class="text-body-medium min-w-0 cursor-pointer truncate text-left font-medium text-on-surface transition-colors hover:text-primary"
+            class="min-w-0 cursor-pointer truncate text-left text-sm font-medium text-foreground transition-colors hover:underline"
             @click="openInLibrary(source)"
           >
             {{ source.name || source.url }}
           </button>
 
-          <span
-            v-if="!embeddedProtocol"
-            class="text-label-small shrink-0 rounded-corner-full bg-surface-container-high px-2 py-0.5 text-on-surface-variant"
-          >
+          <Badge v-if="!embeddedProtocol" variant="secondary" class="text-[10px]">
             {{
               source.protocol === 'opds'
                 ? 'OPDS'
@@ -345,75 +343,78 @@ onMounted(async () => {
                   ? 'Jellyfin'
                   : 'Subsonic'
             }}
-          </span>
+          </Badge>
 
           <span
             v-if="source.allow_insecure_tls"
-            class="inline-flex shrink-0 items-center text-on-surface-variant"
+            class="inline-flex shrink-0 items-center text-muted-foreground"
             :title="t('remote.insecureBadge')"
           >
-            <LuShieldAlert class="h-3.5 w-3.5" />
+            <LuShieldAlert class="size-3.5" />
           </span>
 
-          <!-- Compact single-line connection test badge -->
-          <span
+          <Badge
             v-if="cardTestResults[source.id]"
+            :variant="cardTestResults[source.id]!.ok ? 'success' : 'destructive'"
             :title="
               cardTestResults[source.id]!.ok
                 ? cardTestResults[source.id]!.detail ||
                   t('remote.testOk', { latency: cardTestResults[source.id]!.latency_ms })
                 : cardTestResults[source.id]!.error || t('remote.testFailed')
             "
-            class="text-label-small inline-flex shrink-0 items-center gap-1 rounded-corner-full px-2 py-0.5 tabular-nums"
-            :class="
-              cardTestResults[source.id]!.ok
-                ? 'bg-success-container text-on-success-container'
-                : 'bg-error-container text-on-error-container'
-            "
+            class="tabular-nums"
           >
-            <LuCheckCircle2 v-if="cardTestResults[source.id]!.ok" class="h-3 w-3 shrink-0" />
-            <LuAlertCircle v-else class="h-3 w-3 shrink-0" />
+            <LuCheckCircle2 v-if="cardTestResults[source.id]!.ok" class="size-3 shrink-0" />
+            <LuAlertCircle v-else class="size-3 shrink-0" />
             <span v-if="cardTestResults[source.id]!.ok">
               {{ cardTestResults[source.id]!.latency_ms }}ms
             </span>
-          </span>
+          </Badge>
         </div>
 
         <div class="flex shrink-0 items-center gap-0.5">
-          <MdIconButton
-            size="sm"
-            :icon="LuExternalLink"
-            :tooltip="t('settings.openInLibraryBtn')"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :title="t('settings.openInLibraryBtn')"
             :aria-label="t('settings.openInLibraryBtn')"
             @click="openInLibrary(source)"
-          />
+          >
+            <LuExternalLink class="size-3.5" />
+          </Button>
 
-          <MdIconButton
-            size="sm"
-            :icon="LuWifi"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             :loading="testingSourceId === source.id"
-            :tooltip="t('remote.testBtn')"
+            :title="t('remote.testBtn')"
             :aria-label="t('remote.testBtn')"
             @click="handleTestSavedSource(source)"
-          />
+          >
+            <LuWifi v-if="testingSourceId !== source.id" class="size-3.5" />
+          </Button>
 
-          <MdIconButton
-            size="sm"
-            :icon="LuPencil"
-            :tooltip="t('remote.editBtn')"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :title="t('remote.editBtn')"
             :aria-label="t('remote.editBtn')"
             @click="openEditSourceDialog(source)"
-          />
+          >
+            <LuPencil class="size-3.5" />
+          </Button>
 
-          <MdIconButton
-            size="sm"
-            :icon="LuTrash2"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             :loading="deletingSourceId === source.id"
-            :tooltip="t('common.delete')"
+            :title="t('common.delete')"
             :aria-label="t('common.delete')"
-            class="hover:text-error"
+            class="text-muted-foreground hover:text-destructive"
             @click="handleDeleteSource(source)"
-          />
+          >
+            <LuTrash2 v-if="deletingSourceId !== source.id" class="size-3.5" />
+          </Button>
         </div>
       </li>
     </ul>
@@ -426,5 +427,5 @@ onMounted(async () => {
       @close="formDialogOpen = false"
       @saved="handleSourceSaved"
     />
-  </MdCard>
+  </Card>
 </template>

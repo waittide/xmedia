@@ -10,5 +10,7 @@ export { default as SimpleSelect } from './SimpleSelect.vue'
 export interface SelectOption<T extends string = string> {
   value: T
   label: string
+  badge?: string | number
+  previewFont?: string
   disabled?: boolean
 }

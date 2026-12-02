@@ -452,7 +452,11 @@ export default {
     pickColor: 'Pick Color',
     hexInputLabel: 'Hex Color',
     seeds: {
+      zinc: 'Zinc',
       blue: 'Blue',
+      emerald: 'Emerald',
+      rose: 'Rose',
+      orange: 'Orange',
       violet: 'Violet',
       teal: 'Teal',
       green: 'Green',

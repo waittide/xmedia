@@ -20,12 +20,16 @@ import {
   LuX,
 } from 'vue-icons-plus/lu'
 import {
-  MdButton,
-  MdCard,
+  Badge,
+  Button,
+  Card,
   MdEmptyState,
-  MdIconButton,
-  MdLinearProgress,
-  MdSheet,
+  Progress,
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
 } from '@/components/ui'
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import { useAuthStore } from '@/stores/auth'
@@ -336,228 +340,239 @@ async function handleClearFinished(): Promise<void> {
 </script>
 
 <template>
-  <MdSheet
-    :open="open"
-    :title="t('transfers.drawerTitle')"
-    size="md"
-    @close="emit('close')"
-  >
-    <template #headerActions>
-      <MdIconButton
-        v-if="backgroundDownloads.hasProviders.value"
-        size="sm"
-        :icon="LuRefreshCw"
-        :loading="refreshing"
-        :tooltip="t('common.refresh')"
-        @click="handleRefresh"
-      />
-    </template>
-
-    <!-- Overall Empty State -->
-    <MdEmptyState
-      v-if="allTasks.length === 0"
-      :icon="LuInbox"
-      :title="t('transfers.emptyAll')"
-      compact
-    />
-
-    <div v-else class="space-y-4">
-      <!-- Active & Failed Tasks (always shown) -->
-      <section v-if="priorityTasks.length > 0" class="space-y-2.5">
-        <MdCard
-          v-for="item in priorityTasks"
-          :key="item.id"
-          variant="tonal"
-          padding="md"
-          class="space-y-2.5"
+  <Sheet :open="open" @update:open="(v) => { if (!v) emit('close') }">
+    <SheetContent side="responsive" class="sm:max-w-md p-0">
+      <SheetHeader class="flex-row items-center justify-between pr-10">
+        <SheetTitle>{{ t('transfers.drawerTitle') }}</SheetTitle>
+        <Button
+          v-if="backgroundDownloads.hasProviders.value"
+          variant="ghost"
+          size="icon-sm"
+          :loading="refreshing"
+          :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
+          @click="handleRefresh"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 items-start gap-3">
-              <div
-                class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-corner-sm"
-                :class="
-                  item.status === 'failed'
-                    ? 'bg-error-container text-on-error-container'
-                    : 'bg-primary-container text-on-primary-container'
-                "
-              >
-                <LuAlertCircle v-if="item.status === 'failed'" class="h-4 w-4" aria-hidden="true" />
-                <LuLoader2 v-else-if="item.kind === 'scan'" class="h-4 w-4 animate-spin" aria-hidden="true" />
-                <LuUpload v-else-if="item.kind === 'upload'" class="h-4 w-4" aria-hidden="true" />
-                <LuDownload v-else class="h-4 w-4" aria-hidden="true" />
-              </div>
+          <LuRefreshCw v-if="!refreshing" class="size-3.5" />
+        </Button>
+      </SheetHeader>
 
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <p class="text-title-small truncate text-on-surface">{{ item.title }}</p>
-                  <span
-                    class="text-label-small rounded-corner-xs bg-surface-container-highest px-1.5 py-0.5 text-on-surface-variant"
+      <div class="flex-1 overflow-y-auto p-4">
+        <MdEmptyState
+          v-if="allTasks.length === 0"
+          :icon="LuInbox"
+          :title="t('transfers.emptyAll')"
+          compact
+        />
+
+        <div v-else class="flex flex-col gap-4">
+          <section v-if="priorityTasks.length > 0" class="flex flex-col gap-2.5">
+            <Card
+              v-for="item in priorityTasks"
+              :key="item.id"
+              class="flex flex-col gap-2.5 p-3.5"
+            >
+              <div class="flex items-start justify-between gap-2.5">
+                <div class="flex min-w-0 items-start gap-2.5">
+                  <div
+                    class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border"
+                    :class="
+                      item.status === 'failed'
+                        ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                        : 'border-border bg-muted text-foreground'
+                    "
                   >
-                    {{ kindLabel(item.kind) }}
-                  </span>
-                  <span
-                    v-if="item.badge"
-                    class="text-label-small rounded-corner-xs bg-secondary-container px-1.5 py-0.5 text-on-secondary-container"
-                  >
-                    {{ item.badge }}
-                  </span>
+                    <LuAlertCircle v-if="item.status === 'failed'" class="size-4" aria-hidden="true" />
+                    <LuLoader2 v-else-if="item.kind === 'scan'" class="size-4 animate-spin" aria-hidden="true" />
+                    <LuUpload v-else-if="item.kind === 'upload'" class="size-4" aria-hidden="true" />
+                    <LuDownload v-else class="size-4" aria-hidden="true" />
+                  </div>
+
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <p class="truncate text-sm font-medium text-foreground">{{ item.title }}</p>
+                      <Badge variant="secondary" class="px-1.5 py-0 text-[10px]">
+                        {{ kindLabel(item.kind) }}
+                      </Badge>
+                      <Badge v-if="item.badge" variant="outline" class="px-1.5 py-0 text-[10px]">
+                        {{ item.badge }}
+                      </Badge>
+                    </div>
+                    <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                      {{ item.metaText }}
+                    </p>
+                    <p v-if="item.secondaryText" class="truncate text-xs text-muted-foreground">
+                      {{ item.secondaryText }}
+                    </p>
+                    <p v-if="item.warningText" class="text-xs text-warning">
+                      {{ item.warningText }}
+                    </p>
+                    <p v-if="item.errorText" class="text-xs text-destructive break-words">
+                      {{ item.errorText }}
+                    </p>
+                  </div>
                 </div>
-                <p class="text-body-small mt-0.5 text-on-surface-variant tabular-nums">
-                  {{ item.metaText }}
-                </p>
-                <p v-if="item.secondaryText" class="text-body-small truncate text-on-surface-variant">
-                  {{ item.secondaryText }}
-                </p>
-                <p v-if="item.warningText" class="text-body-small text-warning">
-                  {{ item.warningText }}
-                </p>
-                <p v-if="item.errorText" class="text-body-small text-error break-words">
-                  {{ item.errorText }}
-                </p>
+
+                <div class="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    v-if="item.canRetry"
+                    variant="ghost"
+                    size="icon-xs"
+                    :disabled="item.busy"
+                    :title="t('transfers.retry')"
+                    :aria-label="t('transfers.retry')"
+                    @click="handleRetry(item)"
+                  >
+                    <LuRotateCw class="size-3.5" />
+                  </Button>
+                  <Button
+                    v-if="item.canCancel"
+                    variant="ghost"
+                    size="icon-xs"
+                    :disabled="item.busy"
+                    :title="t('common.cancel')"
+                    :aria-label="t('common.cancel')"
+                    @click="handleCancel(item)"
+                  >
+                    <LuX class="size-3.5" />
+                  </Button>
+                  <Button
+                    v-if="item.canDelete"
+                    variant="ghost"
+                    size="icon-xs"
+                    :disabled="item.busy"
+                    :title="t('common.delete')"
+                    :aria-label="t('common.delete')"
+                    class="text-muted-foreground hover:text-destructive"
+                    @click="handleDelete(item)"
+                  >
+                    <LuTrash2 class="size-3.5" />
+                  </Button>
+                </div>
               </div>
-            </div>
 
-            <div class="flex shrink-0 items-center gap-1">
-              <MdIconButton
-                v-if="item.canRetry"
-                size="sm"
-                :icon="LuRotateCw"
-                :disabled="item.busy"
-                :tooltip="t('transfers.retry')"
-                @click="handleRetry(item)"
+              <Progress
+                v-if="item.isActive"
+                :model-value="item.progress ?? 0"
+                :indeterminate="item.progress === null"
               />
-              <MdIconButton
-                v-if="item.canCancel"
-                size="sm"
-                :icon="LuX"
-                :disabled="item.busy"
-                :tooltip="t('common.cancel')"
-                @click="handleCancel(item)"
-              />
-              <MdIconButton
-                v-if="item.canDelete"
-                size="sm"
-                :icon="LuTrash2"
-                :disabled="item.busy"
-                :tooltip="t('common.delete')"
-                @click="handleDelete(item)"
-              />
-            </div>
-          </div>
+            </Card>
+          </section>
 
-          <MdLinearProgress
-            v-if="item.isActive"
-            :value="item.progress"
-            :indeterminate="item.progress === null"
-            tone="primary"
+          <MdEmptyState
+            v-else-if="finishedTasks.length === 0"
+            :icon="LuCheckCircle2"
+            :title="t('transfers.emptyFiltered')"
+            compact
           />
-        </MdCard>
-      </section>
 
-      <MdEmptyState
-        v-else-if="finishedTasks.length === 0"
-        :icon="LuCheckCircle2"
-        :title="t('transfers.emptyFiltered')"
-        compact
-      />
+          <section v-if="finishedTasks.length > 0" class="rounded-lg border border-border bg-muted/30 p-2">
+            <button
+              type="button"
+              class="flex h-8 w-full cursor-pointer items-center justify-between rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              :aria-expanded="showCompleted"
+              @click="showCompleted = !showCompleted"
+            >
+              <span class="flex items-center gap-1.5">
+                <LuChevronDown v-if="showCompleted" class="size-3.5" aria-hidden="true" />
+                <LuChevronRight v-else class="size-3.5" aria-hidden="true" />
+                <span>{{ t('transfers.filterCompleted') }}</span>
+              </span>
+              <Badge variant="secondary" class="px-1.5 py-0 text-[10px] tabular-nums">
+                {{ finishedTasks.length }}
+              </Badge>
+            </button>
 
-      <!-- Collapsible Completed / Cancelled Tasks -->
-      <section v-if="finishedTasks.length > 0" class="rounded-corner-lg bg-surface-container p-2">
-        <button
-          type="button"
-          class="md-state text-label-large flex h-10 w-full cursor-pointer items-center justify-between rounded-corner-sm px-2 text-on-surface-variant hover:text-on-surface"
-          :aria-expanded="showCompleted"
-          @click="showCompleted = !showCompleted"
-        >
-          <span class="flex items-center gap-2">
-            <LuChevronDown v-if="showCompleted" class="h-4 w-4" aria-hidden="true" />
-            <LuChevronRight v-else class="h-4 w-4" aria-hidden="true" />
-            <span>{{ t('transfers.filterCompleted') }}</span>
-          </span>
-          <span class="text-label-small rounded-corner-full bg-surface-container-highest px-2 py-0.5 tabular-nums">
-            {{ finishedTasks.length }}
-          </span>
-        </button>
+            <div v-if="showCompleted" class="mt-2 flex flex-col gap-2">
+              <Card
+                v-for="item in finishedTasks"
+                :key="item.id"
+                class="p-3"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex min-w-0 items-start gap-2">
+                    <div
+                      class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md"
+                      :class="
+                        item.status === 'cancelled'
+                          ? 'bg-muted text-muted-foreground'
+                          : 'bg-success/15 text-success'
+                      "
+                    >
+                      <LuBan v-if="item.status === 'cancelled'" class="size-3.5" aria-hidden="true" />
+                      <LuCheckCircle2 v-else class="size-3.5" aria-hidden="true" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium text-foreground">{{ item.title }}</p>
+                      <p class="text-xs text-muted-foreground tabular-nums">
+                        {{ item.metaText }}
+                      </p>
+                    </div>
+                  </div>
 
-        <div v-if="showCompleted" class="mt-2 space-y-2">
-          <MdCard
-            v-for="item in finishedTasks"
-            :key="item.id"
-            variant="filled"
-            padding="sm"
-            class="space-y-2"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex min-w-0 items-start gap-2.5">
-                <div
-                  class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-corner-sm"
-                  :class="
-                    item.status === 'cancelled'
-                      ? 'bg-surface-container text-on-surface-variant'
-                      : 'bg-success-container text-on-success-container'
-                  "
-                >
-                  <LuBan v-if="item.status === 'cancelled'" class="h-4 w-4" aria-hidden="true" />
-                  <LuCheckCircle2 v-else class="h-4 w-4" aria-hidden="true" />
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Button
+                      v-if="item.downloadFileUrl"
+                      as="a"
+                      variant="ghost"
+                      size="xs"
+                      :href="item.downloadFileUrl"
+                      :download="item.downloadFileName"
+                    >
+                      <LuDownload class="size-3.5" />
+                      <span>{{ t('transfers.downloadFile') }}</span>
+                    </Button>
+                    <Button
+                      v-if="item.targetRoute"
+                      variant="ghost"
+                      size="xs"
+                      @click="handleNavigate(item.targetRoute)"
+                    >
+                      <component :is="item.kind === 'download' ? LuBookOpen : LuArrowUpRight" class="size-3.5" />
+                      <span>{{ item.kind === 'download' ? t('transfers.openImportedBook') : t('transfers.openTarget') }}</span>
+                    </Button>
+                    <Button
+                      v-if="item.canRetry"
+                      variant="ghost"
+                      size="icon-xs"
+                      :disabled="item.busy"
+                      :title="t('transfers.retry')"
+                      :aria-label="t('transfers.retry')"
+                      @click="handleRetry(item)"
+                    >
+                      <LuRotateCw class="size-3.5" />
+                    </Button>
+                    <Button
+                      v-if="item.canDelete"
+                      variant="ghost"
+                      size="icon-xs"
+                      :disabled="item.busy"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      class="text-muted-foreground hover:text-destructive"
+                      @click="handleDelete(item)"
+                    >
+                      <LuTrash2 class="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
-                <div class="min-w-0">
-                  <p class="text-body-medium truncate text-on-surface">{{ item.title }}</p>
-                  <p class="text-body-small text-on-surface-variant tabular-nums">
-                    {{ item.metaText }}
-                  </p>
-                </div>
-              </div>
-
-              <div class="flex shrink-0 items-center gap-1">
-                <MdButton
-                  v-if="item.downloadFileUrl"
-                  variant="text"
-                  :href="item.downloadFileUrl"
-                  :icon="LuDownload"
-                  :download="item.downloadFileName"
-                >
-                  {{ t('transfers.downloadFile') }}
-                </MdButton>
-                <MdButton
-                  v-if="item.targetRoute"
-                  variant="text"
-                  :icon="item.kind === 'download' ? LuBookOpen : LuArrowUpRight"
-                  @click="handleNavigate(item.targetRoute)"
-                >
-                  {{ item.kind === 'download' ? t('transfers.openImportedBook') : t('transfers.openTarget') }}
-                </MdButton>
-                <MdIconButton
-                  v-if="item.canRetry"
-                  size="sm"
-                  :icon="LuRotateCw"
-                  :disabled="item.busy"
-                  :tooltip="t('transfers.retry')"
-                  @click="handleRetry(item)"
-                />
-                <MdIconButton
-                  v-if="item.canDelete"
-                  size="sm"
-                  :icon="LuTrash2"
-                  :disabled="item.busy"
-                  :tooltip="t('common.delete')"
-                  @click="handleDelete(item)"
-                />
-              </div>
+              </Card>
             </div>
-          </MdCard>
+          </section>
         </div>
-      </section>
-    </div>
+      </div>
 
-    <template v-if="canClearFinished" #footer>
-      <MdButton
-        variant="text"
-        :icon="LuTrash2"
-        :loading="clearing"
-        @click="handleClearFinished"
-      >
-        {{ t('transfers.clearCompleted') }}
-      </MdButton>
-    </template>
-  </MdSheet>
+      <SheetFooter v-if="canClearFinished">
+        <Button
+          variant="ghost"
+          size="sm"
+          :loading="clearing"
+          @click="handleClearFinished"
+        >
+          <LuTrash2 v-if="!clearing" class="size-3.5" />
+          <span>{{ t('transfers.clearCompleted') }}</span>
+        </Button>
+      </SheetFooter>
+    </SheetContent>
+  </Sheet>
 </template>

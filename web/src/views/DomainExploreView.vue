@@ -48,10 +48,10 @@ import {
 } from '@/components/online-sources/types'
 import {
   ActionBottomSheet,
-  MdIconButton,
-  MdSkeleton,
-  MdTextField,
+  Button,
+  Input,
   PullRefreshIndicator,
+  Skeleton,
   type ActionSheetItem,
 } from '@/components/ui'
 import { clearOnlineBrowseSnapshot } from '@/composables/useBrowseSessionCache'
@@ -164,7 +164,7 @@ const searchInput = ref(readQueryStr('q'))
 const committedQuery = ref(readQueryStr('q'))
 const searchOpen = ref(false)
 const manualRefreshing = ref(false)
-const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
 const hubRootRef = ref<HTMLElement | null>(null)
 const storePanelRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 
@@ -799,25 +799,9 @@ onBeforeUnmount(() => {
 
       <!-- TopAppBar Actions (no spinning loading animation) -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
-        <MdIconButton
-          v-if="supportsTopSearch"
-          class="sm:hidden"
-          size="sm"
-          :variant="isSearchExpanded ? 'tonal' : 'standard'"
-          :icon="LuSearch"
-          :aria-label="searchPlaceholder"
-          @click="toggleSearch"
-        />
+        <Button v-if="supportsTopSearch" class="sm:hidden" size="icon-sm" :variant="isSearchExpanded ? 'secondary' : 'ghost'" :aria-label="searchPlaceholder" @click="toggleSearch"><LuSearch class="size-4" /></Button>
 
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuRefreshCw"
-          :disabled="manualRefreshing"
-          :aria-label="t('common.refresh')"
-          :tooltip="t('common.refresh')"
-          @click="handleRefresh"
-        />
+        <Button variant="ghost" size="icon-sm" :disabled="manualRefreshing" :aria-label="t('common.refresh')" :title="t('common.refresh')" @click="handleRefresh"><LuRefreshCw class="size-4" /></Button>
       </Teleport>
 
       <!-- =============================================================== -->
@@ -828,17 +812,17 @@ onBeforeUnmount(() => {
         <div
           role="tablist"
           :aria-label="t('nav.explore')"
-          class="grid w-full grid-cols-2 gap-1 rounded-corner-full bg-surface-container-low p-1 select-none"
+          class="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1 select-none"
         >
           <button
             type="button"
             role="tab"
             :aria-selected="activeHubTab === 'plugins'"
-            class="md-state text-label-large inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-corner-full transition-colors duration-150 ease-standard"
+            class="text-sm font-medium inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md transition-colors"
             :class="
               activeHubTab === 'plugins'
-                ? 'bg-secondary-container font-medium text-on-secondary-container'
-                : 'text-on-surface-variant hover:text-on-surface'
+                ? 'bg-background font-medium text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectHubTab('plugins')"
           >
@@ -851,11 +835,11 @@ onBeforeUnmount(() => {
             role="tab"
             :aria-selected="activeHubTab === 'store'"
             :disabled="!hasStoreSupport"
-            class="md-state text-label-large inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-corner-full transition-colors duration-150 ease-standard disabled:cursor-not-allowed disabled:opacity-40"
+            class="text-sm font-medium inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40"
             :class="
               activeHubTab === 'store'
-                ? 'bg-secondary-container font-medium text-on-secondary-container'
-                : 'text-on-surface-variant hover:text-on-surface'
+                ? 'bg-background font-medium text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectHubTab('store')"
           >
@@ -868,7 +852,7 @@ onBeforeUnmount(() => {
         <div v-if="activeHubTab === 'plugins'" class="space-y-5">
           <!-- Loading Skeleton -->
           <div v-if="showHubSkeleton && onlineSources.length === 0 && !hasRemoteOrPoolSources" class="space-y-2.5">
-            <MdSkeleton v-for="i in 4" :key="`hub-sk-${i}`" variant="rect" height="52px" />
+            <Skeleton v-for="i in 4" :key="`hub-sk-${i}`" class="h-[52px] w-full rounded-lg" />
           </div>
 
           <template v-else>
@@ -941,40 +925,17 @@ onBeforeUnmount(() => {
         <div class="flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2.5">
             <div class="flex min-w-0 flex-1 items-center gap-1.5">
-              <MdIconButton
-                size="sm"
-                variant="standard"
-                :icon="LuArrowLeft"
-                :aria-label="t('common.back')"
-                :tooltip="t('common.back')"
-                @click="backToHub"
-              />
+              <Button variant="ghost" size="icon-sm" :aria-label="t('common.back')" :title="t('common.back')" @click="backToHub"><LuArrowLeft class="size-4" /></Button>
               <component
                 :is="activeSourceIcon"
                 class="h-4.5 w-4.5 shrink-0 text-primary"
                 aria-hidden="true"
               />
-              <h2 class="text-title-medium min-w-0 truncate text-on-surface">
+              <h2 class="text-base font-semibold min-w-0 truncate text-foreground">
                 {{ activeSourceLabel }}
               </h2>
-              <MdIconButton
-                v-if="activeOnlineSource"
-                size="sm"
-                variant="standard"
-                :icon="LuSlidersHorizontal"
-                :aria-label="t('onlineSources.menu.login')"
-                :tooltip="t('onlineSources.menu.login')"
-                @click="openPluginQuickSettings(activeOnlineSource)"
-              />
-              <MdIconButton
-                v-if="activeOnlineSource"
-                size="sm"
-                variant="standard"
-                :icon="LuMoreVertical"
-                :aria-label="t('common.moreActions')"
-                :tooltip="t('common.moreActions')"
-                @click="actionSheetSource = activeOnlineSource"
-              />
+              <Button v-if="activeOnlineSource" variant="ghost" size="icon-sm" :aria-label="t('onlineSources.menu.login')" :title="t('onlineSources.menu.login')" @click="openPluginQuickSettings(activeOnlineSource)"><LuSlidersHorizontal class="size-4" /></Button>
+              <Button v-if="activeOnlineSource" variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')" :title="t('common.moreActions')" @click="actionSheetSource = activeOnlineSource"><LuMoreVertical class="size-4" /></Button>
             </div>
 
             <!-- Desktop (>=600px) Inline Search Capsule -->
@@ -983,15 +944,7 @@ onBeforeUnmount(() => {
               class="hidden sm:block sm:w-64 md:w-72 lg:w-80"
               @submit.prevent="handleSearchSubmit"
             >
-              <MdTextField
-                :model-value="searchInput"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="searchPlaceholder"
-                @update:model-value="searchInput = $event"
-                @clear="handleSearchClear"
-              />
+              <div class="relative"><Input :model-value="searchInput" type="search" class="h-8 pr-8" :placeholder="searchPlaceholder" @update:model-value="searchInput = $event" /><button v-if="searchInput" type="button" class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer" :aria-label="t('common.clear')" @click="handleSearchClear"><LuX class="size-3.5" /></button></div>
             </form>
           </div>
 
@@ -1003,25 +956,9 @@ onBeforeUnmount(() => {
             @keydown.esc="!searchInput.trim() ? closeSearch() : undefined"
           >
             <div class="min-w-0 flex-1">
-              <MdTextField
-                ref="searchFieldRef"
-                :model-value="searchInput"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="searchPlaceholder"
-                @update:model-value="searchInput = $event"
-                @clear="handleSearchClear"
-              />
+              <div class="relative flex-1"><Input ref="searchFieldRef" :model-value="searchInput" type="search" class="h-8 pr-8" :placeholder="searchPlaceholder" @update:model-value="searchInput = $event" /><button v-if="searchInput" type="button" class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer" :aria-label="t('common.clear')" @click="handleSearchClear"><LuX class="size-3.5" /></button></div>
             </div>
-            <MdIconButton
-              v-if="!searchInput.trim()"
-              class="shrink-0"
-              size="sm"
-              :icon="LuX"
-              :aria-label="t('common.close')"
-              @click="closeSearch"
-            />
+            <Button v-if="!searchInput.trim()" variant="ghost" size="icon-sm" :aria-label="t('common.close')" @click="handleSearchClear"><LuX class="size-4" /></Button>
           </form>
         </div>
 

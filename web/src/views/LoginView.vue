@@ -4,7 +4,18 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuAlertCircle, LuEye, LuEyeOff } from 'vue-icons-plus/lu'
 import ThemePopover from '@/components/ThemePopover.vue'
-import { MdButton, MdCard, MdIconButton, MdTextField } from '@/components/ui'
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+} from '@/components/ui'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
@@ -30,7 +41,6 @@ onMounted(async () => {
   const rawHostId = typeof route.query.host === 'string' ? route.query.host.trim() : ''
   const rawAlts = typeof route.query.alts === 'string' ? route.query.alts.trim() : ''
 
-  // Strip one-time ticket and address hints from URL immediately so they never linger in history
   const cleanedQuery = { ...route.query }
   delete cleanedQuery.pair
   delete cleanedQuery.host
@@ -74,97 +84,84 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="safe-pb flex min-h-screen flex-col bg-surface text-on-surface">
-    <header class="safe-pt safe-px">
-      <div class="flex items-center justify-between px-4 py-3.5 sm:px-6 sm:py-4">
+  <div class="safe-pb flex min-h-screen flex-col bg-background text-foreground">
+    <header class="safe-pt safe-px border-b border-border/60">
+      <div class="flex h-14 items-center justify-between px-4 sm:px-6">
         <div class="flex items-center gap-2.5">
           <img
             :src="themeStore.appIconSrc"
             alt=""
             aria-hidden="true"
-            class="h-10 w-10 shrink-0 select-none"
+            class="size-8 shrink-0 rounded-md select-none"
           />
-          <span class="text-title-medium tracking-tight">{{ t('app.name') }}</span>
+          <span class="text-sm font-semibold tracking-tight">{{ t('app.name') }}</span>
         </div>
         <ThemePopover show-language />
       </div>
     </header>
 
-    <main
-      class="flex flex-1 items-center justify-center py-4 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)]"
-    >
-      <MdCard
-        variant="elevated"
-        padding="lg"
-        class="w-full max-w-md rounded-corner-xl"
-      >
-        <div class="mb-6">
-          <h1 class="text-headline-small text-on-surface">
-            {{ t('auth.loginTitle') }}
-          </h1>
-          <p class="text-body-small mt-1 text-on-surface-variant">
-            {{ t('auth.loginSubtitle') }}
-          </p>
-        </div>
+    <main class="flex flex-1 items-center justify-center p-4">
+      <Card class="w-full max-w-sm">
+        <CardHeader class="p-6 pb-4">
+          <CardTitle class="text-xl">{{ t('auth.loginTitle') }}</CardTitle>
+          <CardDescription>{{ t('auth.loginSubtitle') }}</CardDescription>
+        </CardHeader>
 
-        <div
-          v-if="redeemingPair"
-          role="status"
-          class="text-body-small mb-4 rounded-corner-md bg-secondary-container px-4 py-3 text-on-secondary-container"
-        >
-          {{ t('auth.redeemingPairHint') }}
-        </div>
+        <CardContent class="p-6 pt-0">
+          <Alert v-if="redeemingPair" class="mb-4">
+            <AlertDescription>{{ t('auth.redeemingPairHint') }}</AlertDescription>
+          </Alert>
 
-        <div
-          v-if="errorMsg"
-          role="alert"
-          class="text-body-small mb-4 flex items-start gap-2 rounded-corner-md bg-error-container px-4 py-3 text-on-error-container"
-        >
-          <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{{ errorMsg }}</span>
-        </div>
+          <Alert v-if="errorMsg" variant="destructive" class="mb-4">
+            <LuAlertCircle class="size-4" />
+            <AlertDescription>{{ errorMsg }}</AlertDescription>
+          </Alert>
 
-        <form class="space-y-4" @submit.prevent="onSubmit">
-          <MdTextField
-            v-model="username"
-            type="text"
-            required
-            autocomplete="username"
-            :label="t('auth.username')"
-            :placeholder="t('auth.usernamePlaceholder')"
-            :disabled="submitting"
-          />
-
-          <MdTextField
-            v-model="password"
-            :type="showPassword ? 'text' : 'password'"
-            required
-            autocomplete="current-password"
-            :label="t('auth.password')"
-            :placeholder="t('auth.passwordPlaceholder')"
-            :disabled="submitting"
-          >
-            <template #trailing>
-              <MdIconButton
-                size="sm"
-                :icon="showPassword ? LuEyeOff : LuEye"
-                :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
-                @click="showPassword = !showPassword"
+          <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
+            <div class="flex flex-col gap-2">
+              <Label for="login-username">{{ t('auth.username') }}</Label>
+              <Input
+                id="login-username"
+                v-model="username"
+                type="text"
+                required
+                autocomplete="username"
+                :placeholder="t('auth.usernamePlaceholder')"
+                :disabled="submitting"
               />
-            </template>
-          </MdTextField>
+            </div>
 
-          <MdButton
-            type="submit"
-            variant="filled"
-            block
-            :loading="submitting"
-            class="mt-2"
-          >
-            {{ submitting ? t('common.loading') : t('auth.signInBtn') }}
-          </MdButton>
-        </form>
-      </MdCard>
+            <div class="flex flex-col gap-2">
+              <Label for="login-password">{{ t('auth.password') }}</Label>
+              <div class="relative">
+                <Input
+                  id="login-password"
+                  v-model="password"
+                  :type="showPassword ? 'text' : 'password'"
+                  required
+                  autocomplete="current-password"
+                  :placeholder="t('auth.passwordPlaceholder')"
+                  :disabled="submitting"
+                  class="pr-9"
+                />
+                <button
+                  type="button"
+                  :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                  class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  @click="showPassword = !showPassword"
+                >
+                  <LuEyeOff v-if="showPassword" class="size-4" />
+                  <LuEye v-else class="size-4" />
+                </button>
+              </div>
+            </div>
+
+            <Button type="submit" class="mt-1 w-full" :loading="submitting">
+              {{ submitting ? t('auth.signingIn') : t('auth.signIn') }}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </main>
   </div>
 </template>

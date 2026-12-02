@@ -78,7 +78,7 @@ function selectSection(section: SettingsSection): void {
     <div class="mx-auto w-full max-w-6xl">
       <!-- Standalone Fallback Header (when rendered outside WorkspaceLayout) -->
       <div v-if="!hasTopBarHost" class="mb-4">
-        <h1 class="text-headline-small text-on-surface">
+        <h1 class="text-headline-small text-foreground">
           {{ t('settings.title') }}
         </h1>
       </div>
@@ -92,16 +92,16 @@ function selectSection(section: SettingsSection): void {
           :class="mobileShowDetail ? 'hidden md:block' : 'block'"
         >
           <!-- Mobile Spliced Single-Line Settings Group (<840px) -->
-          <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
+          <div class="divide-y divide-border overflow-hidden rounded-lg bg-card border border-border md:hidden">
             <button
               v-for="item in visibleSections"
               :key="`mobile-${item.id}`"
               type="button"
-              class="md-state flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left"
+              class="flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left"
               :class="
                 activeSection === item.id && mobileShowDetail
                   ? 'bg-secondary-container text-on-secondary-container'
-                  : 'text-on-surface hover:bg-surface-container'
+                  : 'text-foreground hover:bg-accent'
               "
               @click="selectSection(item.id)"
             >
@@ -110,10 +110,10 @@ function selectSection(section: SettingsSection): void {
                 class="h-5 w-5 shrink-0 text-primary"
                 aria-hidden="true"
               />
-              <span class="text-body-large min-w-0 flex-1 truncate text-on-surface">
+              <span class="text-sm font-medium min-w-0 flex-1 truncate text-foreground">
                 {{ sectionLabel(item) }}
               </span>
-              <LuChevronRight class="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              <LuChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           </div>
 
@@ -125,11 +125,11 @@ function selectSection(section: SettingsSection): void {
               :data-settings-tab="item.testId"
               type="button"
               :aria-current="activeSection === item.id ? 'page' : undefined"
-              class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
+              class="text-sm font-medium flex h-9 w-full cursor-pointer items-center gap-3 rounded-md px-4 text-left transition-colors"
               :class="
                 activeSection === item.id
-                  ? 'bg-secondary-container font-medium text-on-secondary-container'
-                  : 'text-on-surface-variant hover:text-on-surface'
+                  ? 'bg-accent font-medium text-accent-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               "
               @click="selectSection(item.id)"
             >
@@ -145,14 +145,14 @@ function selectSection(section: SettingsSection): void {
           :class="mobileShowDetail ? 'flex' : 'hidden md:flex'"
         >
           <!-- Desktop Active Section Header (minimal single-line, no redundant subtitle) -->
-          <h2 class="text-title-large hidden text-on-surface md:block">
+          <h2 class="text-xl font-semibold tracking-tight hidden text-foreground md:block">
             {{ sectionLabel(activeSectionDef) }}
           </h2>
 
           <div
             v-if="errorMsg"
             role="alert"
-            class="text-body-small flex items-center gap-2 rounded-corner-md bg-error-container px-4 py-3 text-on-error-container"
+            class="text-xs flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive"
           >
             <LuAlertCircle class="h-4 w-4 shrink-0" />
             <span>{{ errorMsg }}</span>

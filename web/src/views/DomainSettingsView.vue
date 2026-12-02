@@ -213,7 +213,7 @@ watch(
   <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
     <div class="mx-auto w-full max-w-7xl">
       <!-- Standalone Fallback Title (only when rendered outside WorkspaceLayout) -->
-      <h1 v-if="!hasTopBarHost" class="text-title-large mb-4 truncate text-on-surface">
+      <h1 v-if="!hasTopBarHost" class="text-xl font-semibold tracking-tight mb-4 truncate text-foreground">
         {{ mobileShowDetail ? activeItem.label : t(`settings.domainSettingsTitle.${domain}`) }}
       </h1>
 
@@ -225,13 +225,13 @@ watch(
           :class="mobileShowDetail ? 'hidden md:block' : 'block'"
         >
           <!-- Mobile / Compact Tablet Single-Line List (<840px) -->
-          <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
+          <div class="divide-y divide-border overflow-hidden rounded-lg bg-card border border-border md:hidden">
             <button
               v-for="item in domainItems"
               :key="`m-dom-${item.id}`"
               type="button"
               :data-domain-settings-tab="item.id"
-              class="md-state flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left transition-colors duration-150 hover:bg-surface-container"
+              class="flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left transition-colors duration-150 hover:bg-accent"
               @click="openSection(item.id)"
             >
               <component
@@ -239,11 +239,11 @@ watch(
                 class="h-5 w-5 shrink-0 text-primary"
                 aria-hidden="true"
               />
-              <span class="text-body-large min-w-0 flex-1 truncate text-on-surface">
+              <span class="text-sm font-medium min-w-0 flex-1 truncate text-foreground">
                 {{ item.label }}
               </span>
               <LuChevronRight
-                class="h-4 w-4 shrink-0 text-on-surface-variant"
+                class="h-4 w-4 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
             </button>
@@ -257,11 +257,11 @@ watch(
               type="button"
               :data-domain-settings-tab="item.id"
               :aria-current="activeSection === item.id ? 'page' : undefined"
-              class="md-state text-label-large flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left transition-colors"
+              class="text-sm font-medium flex h-9 w-full cursor-pointer items-center gap-3 rounded-md px-4 text-left transition-colors"
               :class="
                 activeSection === item.id
-                  ? 'bg-secondary-container font-medium text-on-secondary-container'
-                  : 'text-on-surface-variant hover:text-on-surface'
+                  ? 'bg-accent font-medium text-accent-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               "
               @click="openSection(item.id)"
             >
@@ -279,7 +279,7 @@ watch(
           <!-- Desktop Section Heading (minimal single-line; omitted for History) -->
           <h2
             v-if="activeSection !== 'history'"
-            class="text-title-large hidden text-on-surface md:block"
+            class="text-xl font-semibold tracking-tight hidden text-foreground md:block"
           >
             {{ activeItem.label }}
           </h2>
@@ -287,7 +287,7 @@ watch(
           <div
             v-if="errorMsg"
             role="alert"
-            class="text-body-small flex items-center gap-2 rounded-corner-md bg-error-container px-4 py-3 text-on-error-container"
+            class="text-xs flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive"
           >
             <LuAlertCircle class="h-4 w-4 shrink-0" />
             <span>{{ errorMsg }}</span>

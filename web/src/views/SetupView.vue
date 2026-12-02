@@ -21,12 +21,15 @@ import { api } from '@/api/client'
 import ThemePopover from '@/components/ThemePopover.vue'
 import { DOMAIN_ICONS, resolveLibraryRoute } from '@/components/settings/sections'
 import {
-  MdButton,
-  MdCard,
-  MdChip,
-  MdIconButton,
-  MdLinearProgress,
-  MdTextField,
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  Progress,
 } from '@/components/ui'
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import { useAuthStore } from '@/stores/auth'
@@ -306,344 +309,300 @@ const scanStatusSummary = computed(() => {
 </script>
 
 <template>
-  <div class="safe-pb flex min-h-screen flex-col bg-surface text-on-surface">
-    <!-- Top Brand Bar -->
-    <header class="safe-pt safe-px">
-      <div class="flex items-center justify-between px-4 py-3.5 sm:px-6 sm:py-4">
+  <div class="safe-pb flex min-h-screen flex-col bg-background text-foreground">
+    <header class="safe-pt safe-px border-b border-border/60">
+      <div class="flex h-14 items-center justify-between px-4 sm:px-6">
         <div class="flex items-center gap-2.5">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-corner-lg bg-primary text-on-primary shadow-elevation-1"
-          >
-            <LuLayers class="h-5 w-5" />
+          <div class="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <LuLayers class="size-4" />
           </div>
-          <span class="text-title-medium tracking-tight">{{ t('app.name') }}</span>
+          <span class="text-sm font-semibold tracking-tight">{{ t('app.name') }}</span>
         </div>
         <ThemePopover show-language />
       </div>
     </header>
 
-    <main
-      class="flex flex-1 items-center justify-center py-4 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)]"
-    >
-      <MdCard
-        variant="elevated"
-        padding="lg"
-        class="w-full max-w-lg rounded-corner-xl"
-      >
-        <!-- 3-Step Onboarding Stepper -->
-        <ol
-          class="mb-6 grid grid-cols-3 gap-2"
-          :aria-label="t('setup.stepperLabel')"
-        >
-          <li
-            v-for="item in stepsMeta"
-            :key="item.num"
-            class="flex flex-col items-center gap-1.5 text-center"
-          >
-            <div
-              class="text-label-medium flex h-8 w-8 items-center justify-center rounded-corner-full transition-colors"
-              :class="
-                step > item.num
-                  ? 'bg-primary text-on-primary'
-                  : step === item.num
-                    ? 'bg-primary-container text-on-primary-container ring-2 ring-primary/40'
-                    : 'bg-surface-container-high text-on-surface-variant'
-              "
+    <main class="flex flex-1 items-center justify-center p-4">
+      <Card class="w-full max-w-lg">
+        <CardContent class="p-6">
+          <!-- 3-Step Onboarding Stepper -->
+          <ol class="mb-6 grid grid-cols-3 gap-2" :aria-label="t('setup.stepperLabel')">
+            <li
+              v-for="item in stepsMeta"
+              :key="item.num"
+              class="flex flex-col items-center gap-1.5 text-center"
             >
-              <LuCheck v-if="step > item.num" class="h-4 w-4" />
-              <span v-else>{{ item.num }}</span>
-            </div>
-            <span
-              class="text-label-small truncate max-w-full"
-              :class="step >= item.num ? 'text-on-surface' : 'text-on-surface-variant'"
-            >
-              {{ item.label }}
-            </span>
-          </li>
-        </ol>
-
-        <!-- Error Banner -->
-        <div
-          v-if="errorMsg"
-          role="alert"
-          class="text-body-small mb-5 flex items-start gap-2 rounded-corner-md bg-error-container px-4 py-3 text-on-error-container"
-        >
-          <LuAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{{ errorMsg }}</span>
-        </div>
-
-        <!-- STEP 1: Create Administrator -->
-        <template v-if="step === 1">
-          <div class="mb-6 flex items-center gap-3">
-            <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-corner-lg bg-primary-container text-on-primary-container"
-            >
-              <LuSparkles class="h-5 w-5" />
-            </div>
-            <div>
-              <h1 class="text-title-large text-on-surface">
-                {{ t('auth.setupTitle') }}
-              </h1>
-              <p class="text-body-small mt-0.5 text-on-surface-variant">
-                {{ t('auth.setupSubtitle') }}
-              </p>
-            </div>
-          </div>
-
-          <form class="space-y-4" @submit.prevent="onCreateAdmin">
-            <MdTextField
-              v-model="username"
-              type="text"
-              required
-              autocomplete="username"
-              :label="t('auth.username')"
-              :placeholder="t('auth.usernamePlaceholder')"
-              :disabled="creatingAdmin"
-            />
-
-            <MdTextField
-              v-model="displayName"
-              type="text"
-              :label="t('auth.displayName')"
-              :placeholder="t('auth.displayNamePlaceholder')"
-              :disabled="creatingAdmin"
-            />
-
-            <MdTextField
-              v-model="password"
-              :type="showPassword ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              :label="t('auth.password')"
-              :placeholder="t('auth.passwordPlaceholder')"
-              :disabled="creatingAdmin"
-            >
-              <template #trailing>
-                <MdIconButton
-                  size="sm"
-                  :icon="showPassword ? LuEyeOff : LuEye"
-                  :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
-                  @click="showPassword = !showPassword"
-                />
-              </template>
-            </MdTextField>
-
-            <MdTextField
-              v-model="confirmPassword"
-              :type="showPassword ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              :label="t('auth.confirmPassword')"
-              :placeholder="t('auth.confirmPasswordPlaceholder')"
-              :disabled="creatingAdmin"
-            />
-
-            <MdButton
-              type="submit"
-              variant="filled"
-              block
-              :loading="creatingAdmin"
-              class="mt-2"
-            >
-              <span>{{
-                creatingAdmin
-                  ? t('common.loading')
-                  : t('setup.createAdminNextBtn')
-              }}</span>
-              <template #trailing>
-                <LuArrowRight v-if="!creatingAdmin" class="h-4 w-4" />
-              </template>
-            </MdButton>
-          </form>
-        </template>
-
-        <!-- STEP 2: Add First Media Folder (or Skip) -->
-        <template v-else-if="step === 2">
-          <div class="mb-6 flex items-center gap-3">
-            <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-corner-lg bg-secondary-container text-on-secondary-container"
-            >
-              <LuFolderOpen class="h-5 w-5" />
-            </div>
-            <div>
-              <h1 class="text-title-large text-on-surface">
-                {{ t('setup.addFolderTitle') }}
-              </h1>
-              <p class="text-body-small mt-0.5 text-on-surface-variant">
-                {{ t('setup.addFolderSubtitle') }}
-              </p>
-            </div>
-          </div>
-
-          <form class="space-y-4" @submit.prevent="onMountFirstLibrary">
-            <MdTextField
-              v-model="folderPath"
-              type="text"
-              required
-              autofocus
-              :label="t('admin.libraryPath')"
-              :placeholder="t('admin.libraryPathPlaceholder')"
-              :supporting-text="
-                inferredDomain
-                  ? t('setup.inferredDomainHint', { domain: t(`app.domains.${inferredDomain}`) })
-                  : t('admin.mountLibraryDesc')
-              "
-              :disabled="mountingLibrary"
-            />
-
-            <div>
-              <span class="text-label-medium mb-2 block text-on-surface-variant">
-                {{ t('admin.libraryKind') }}
+              <div
+                class="flex size-7 items-center justify-center rounded-full border text-xs font-medium transition-colors"
+                :class="
+                  step > item.num
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : step === item.num
+                      ? 'border-primary bg-secondary text-foreground'
+                      : 'border-border bg-muted text-muted-foreground'
+                "
+              >
+                <LuCheck v-if="step > item.num" class="size-3.5" />
+                <span v-else>{{ item.num }}</span>
+              </div>
+              <span
+                class="max-w-full truncate text-xs"
+                :class="step >= item.num ? 'font-medium text-foreground' : 'text-muted-foreground'"
+              >
+                {{ item.label }}
               </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <MdChip
-                  v-for="kind in enabledDomains"
-                  :key="kind"
-                  variant="filter"
-                  hide-check
-                  :icon="DOMAIN_ICONS[kind]"
-                  :label="t(`app.domains.${kind}`)"
-                  :selected="selectedDomain === kind"
-                  :disabled="mountingLibrary"
-                  @click="pickDomain(kind)"
-                />
+            </li>
+          </ol>
+
+          <Alert v-if="errorMsg" variant="destructive" class="mb-5">
+            <LuAlertCircle class="size-4" />
+            <AlertDescription>{{ errorMsg }}</AlertDescription>
+          </Alert>
+
+          <!-- STEP 1: Create Administrator -->
+          <template v-if="step === 1">
+            <div class="mb-5 flex items-center gap-3">
+              <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+                <LuSparkles class="size-4" />
+              </div>
+              <div>
+                <h1 class="text-base font-semibold text-foreground">{{ t('auth.setupTitle') }}</h1>
+                <p class="mt-0.5 text-xs text-muted-foreground">{{ t('auth.setupSubtitle') }}</p>
               </div>
             </div>
 
-            <MdTextField
-              v-model="libraryName"
-              type="text"
-              :label="t('admin.libraryName')"
-              :placeholder="inferFolderBasename(folderPath) || t('admin.libraryNamePlaceholder')"
-              :supporting-text="t('setup.libraryNameOptional')"
-              :disabled="mountingLibrary"
-            />
+            <form class="flex flex-col gap-4" @submit.prevent="onCreateAdmin">
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-username">{{ t('auth.username') }}</Label>
+                <Input
+                  id="setup-username"
+                  v-model="username"
+                  type="text"
+                  required
+                  autocomplete="username"
+                  :placeholder="t('auth.usernamePlaceholder')"
+                  :disabled="creatingAdmin"
+                />
+              </div>
 
-            <div class="flex flex-col gap-2.5 pt-2">
-              <MdButton
-                type="submit"
-                variant="filled"
-                block
-                :icon="LuLibrary"
-                :loading="mountingLibrary"
-                :disabled="!folderPath.trim()"
-              >
-                {{ t('setup.mountAndScanNextBtn') }}
-              </MdButton>
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-display">{{ t('auth.displayName') }}</Label>
+                <Input
+                  id="setup-display"
+                  v-model="displayName"
+                  type="text"
+                  :placeholder="t('auth.displayNamePlaceholder')"
+                  :disabled="creatingAdmin"
+                />
+              </div>
 
-              <MdButton
-                type="button"
-                variant="text"
-                block
-                :icon="LuSkipForward"
-                :disabled="mountingLibrary"
-                @click="skipForNow"
-              >
-                {{ t('setup.skipForNowBtn') }}
-              </MdButton>
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-password">{{ t('auth.password') }}</Label>
+                <div class="relative">
+                  <Input
+                    id="setup-password"
+                    v-model="password"
+                    :type="showPassword ? 'text' : 'password'"
+                    required
+                    autocomplete="new-password"
+                    :placeholder="t('auth.passwordPlaceholder')"
+                    :disabled="creatingAdmin"
+                    class="pr-9"
+                  />
+                  <button
+                    type="button"
+                    :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                    class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                    @click="showPassword = !showPassword"
+                  >
+                    <LuEyeOff v-if="showPassword" class="size-4" />
+                    <LuEye v-else class="size-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-confirm">{{ t('auth.confirmPassword') }}</Label>
+                <Input
+                  id="setup-confirm"
+                  v-model="confirmPassword"
+                  :type="showPassword ? 'text' : 'password'"
+                  required
+                  autocomplete="new-password"
+                  :placeholder="t('auth.confirmPasswordPlaceholder')"
+                  :disabled="creatingAdmin"
+                />
+              </div>
+
+              <Button type="submit" class="mt-1 w-full" :loading="creatingAdmin">
+                {{ creatingAdmin ? t('auth.creatingAdmin') : t('auth.createAdmin') }}
+              </Button>
+            </form>
+          </template>
+
+          <!-- STEP 2: Mount First Media Library -->
+          <template v-else-if="step === 2">
+            <div class="mb-5 flex items-center gap-3">
+              <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+                <LuFolderOpen class="size-4" />
+              </div>
+              <div>
+                <h1 class="text-base font-semibold text-foreground">{{ t('setup.mountTitle') }}</h1>
+                <p class="mt-0.5 text-xs text-muted-foreground">{{ t('setup.mountSubtitle') }}</p>
+              </div>
             </div>
-          </form>
-        </template>
 
-        <!-- STEP 3: Trigger Scan & Jump Straight to Domain Library -->
-        <template v-else>
-          <div class="mb-5 flex items-center gap-3">
+            <form class="flex flex-col gap-4" @submit.prevent="onMountFirstLibrary">
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-path">{{ t('admin.libraryPath') }}</Label>
+                <Input
+                  id="setup-path"
+                  v-model="folderPath"
+                  type="text"
+                  required
+                  :placeholder="t('admin.libraryPathPlaceholder')"
+                  :disabled="mountingLibrary"
+                />
+                <p class="text-xs text-muted-foreground">
+                  {{
+                    inferredDomain
+                      ? t('setup.inferredDomainHint', { domain: t(`app.domains.${inferredDomain}`) })
+                      : t('admin.mountLibraryDesc')
+                  }}
+                </p>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <Label>{{ t('admin.libraryKind') }}</Label>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    v-for="kind in enabledDomains"
+                    :key="kind"
+                    size="sm"
+                    :variant="selectedDomain === kind ? 'default' : 'outline'"
+                    :disabled="mountingLibrary"
+                    @click="pickDomain(kind)"
+                  >
+                    <component :is="DOMAIN_ICONS[kind]" class="size-3.5" />
+                    <span>{{ t(`app.domains.${kind}`) }}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <Label for="setup-lib-name">{{ t('admin.libraryName') }}</Label>
+                <Input
+                  id="setup-lib-name"
+                  v-model="libraryName"
+                  type="text"
+                  :placeholder="inferFolderBasename(folderPath) || t('admin.libraryNamePlaceholder')"
+                  :disabled="mountingLibrary"
+                />
+                <p class="text-xs text-muted-foreground">{{ t('setup.libraryNameOptional') }}</p>
+              </div>
+
+              <div class="flex flex-col gap-2 pt-2">
+                <Button
+                  type="submit"
+                  class="w-full"
+                  :loading="mountingLibrary"
+                  :disabled="!folderPath.trim()"
+                >
+                  <LuLibrary v-if="!mountingLibrary" class="size-4" />
+                  <span>{{ t('setup.mountAndScanNextBtn') }}</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full"
+                  :disabled="mountingLibrary"
+                  @click="skipForNow"
+                >
+                  <LuSkipForward class="size-4" />
+                  <span>{{ t('setup.skipForNowBtn') }}</span>
+                </Button>
+              </div>
+            </form>
+          </template>
+
+          <!-- STEP 3: Scan Progress -->
+          <template v-else>
+            <div class="mb-5 flex items-center gap-3">
+              <div
+                class="flex size-10 shrink-0 items-center justify-center rounded-lg border"
+                :class="
+                  isScanFailed
+                    ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                    : isScanCompleted
+                      ? 'border-success/30 bg-success/10 text-success'
+                      : 'border-border bg-muted text-foreground'
+                "
+              >
+                <LuAlertCircle v-if="isScanFailed" class="size-4" />
+                <LuCheckCircle2 v-else-if="isScanCompleted" class="size-4" />
+                <LuRefreshCw v-else class="size-4 animate-spin" />
+              </div>
+              <div>
+                <h1 class="text-base font-semibold text-foreground">
+                  {{
+                    isScanCompleted
+                      ? t('setup.scanReadyTitle')
+                      : isScanFailed
+                        ? t('setup.scanErrorTitle')
+                        : t('setup.scanningTitle')
+                  }}
+                </h1>
+                <p class="mt-0.5 text-xs text-muted-foreground">{{ t('setup.scanStepHint') }}</p>
+              </div>
+            </div>
+
             <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-corner-lg"
-              :class="
-                isScanFailed
-                  ? 'bg-error-container text-on-error-container'
-                  : isScanCompleted
-                    ? 'bg-success-container text-on-success-container'
-                    : 'bg-primary-container text-on-primary-container'
-              "
+              v-if="createdLibrary"
+              class="mb-5 flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-4"
             >
-              <LuAlertCircle v-if="isScanFailed" class="h-5 w-5" />
-              <LuCheckCircle2 v-else-if="isScanCompleted" class="h-5 w-5" />
-              <LuRefreshCw v-else class="h-5 w-5 animate-spin" />
-            </div>
-            <div>
-              <h1 class="text-title-large text-on-surface">
-                {{
-                  isScanCompleted
-                    ? t('setup.scanReadyTitle')
-                    : isScanFailed
-                      ? t('setup.scanErrorTitle')
-                      : t('setup.scanningTitle')
-                }}
-              </h1>
-              <p class="text-body-small mt-0.5 text-on-surface-variant">
-                {{ t('setup.scanStepHint') }}
-              </p>
-            </div>
-          </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  <component :is="DOMAIN_ICONS[createdLibrary.media_kind]" class="size-3" />
+                  <span>{{ t(`app.domains.${createdLibrary.media_kind}`) }}</span>
+                </Badge>
+                <span class="text-sm font-medium text-foreground">{{ createdLibrary.name }}</span>
+              </div>
 
-          <div
-            v-if="createdLibrary"
-            class="mb-5 space-y-3 rounded-corner-md bg-surface-container p-4"
-          >
-            <div class="flex flex-wrap items-center gap-2">
-              <span
-                class="text-label-small inline-flex items-center gap-1 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+              <p
+                v-if="createdLibrary.kind.type === 'local_mount'"
+                class="truncate font-mono text-xs text-muted-foreground"
               >
-                <component :is="DOMAIN_ICONS[createdLibrary.media_kind]" class="h-3 w-3" />
-                <span>{{ t(`app.domains.${createdLibrary.media_kind}`) }}</span>
-              </span>
-              <span class="text-title-small text-on-surface">{{ createdLibrary.name }}</span>
+                {{ createdLibrary.kind.root_path }}
+              </p>
+
+              <Progress
+                :model-value="scanProgressPercent ?? 0"
+                :indeterminate="!isScanCompleted && !isScanFailed && scanProgressPercent === null"
+              />
+
+              <p class="text-xs text-muted-foreground">{{ scanStatusSummary }}</p>
             </div>
 
-            <p
-              v-if="createdLibrary.kind.type === 'local_mount'"
-              class="text-body-small truncate font-mono text-on-surface-variant"
-            >
-              {{ createdLibrary.kind.root_path }}
-            </p>
-
-            <MdLinearProgress
-              :value="scanProgressPercent"
-              :indeterminate="!isScanCompleted && !isScanFailed && scanProgressPercent === null"
-              :tone="isScanFailed ? 'error' : isScanCompleted ? 'success' : 'primary'"
-              :aria-label="scanStatusSummary"
-            />
-
-            <p
-              class="text-body-small"
-              :class="isScanFailed ? 'text-error' : 'text-on-surface-variant'"
-            >
-              {{ scanStatusSummary }}
-            </p>
-          </div>
-
-          <div class="flex flex-col gap-2.5">
-            <MdButton
-              variant="filled"
-              block
-              :disabled="triggeringScan"
-              @click="enterDomainLibrary"
-            >
-              <span>{{
-                t('setup.openDomainLibraryBtn', {
-                  domain: t(`app.domains.${createdLibrary?.media_kind ?? selectedDomain}`),
-                })
-              }}</span>
-              <template #trailing>
-                <LuArrowRight class="h-4 w-4" />
-              </template>
-            </MdButton>
-
-            <MdButton
-              v-if="isScanFailed && createdLibrary"
-              variant="tonal"
-              block
-              :icon="LuRefreshCw"
-              :loading="triggeringScan"
-              @click="triggerInitialScan(createdLibrary.id)"
-            >
-              {{ t('setup.retryScanBtn') }}
-            </MdButton>
-          </div>
-        </template>
-      </MdCard>
+            <div class="flex flex-col gap-2">
+              <Button class="w-full" @click="enterDomainLibrary">
+                <span>{{ t('setup.enterLibraryBtn') }}</span>
+                <LuArrowRight class="size-4" />
+              </Button>
+              <Button
+                v-if="isScanFailed && createdLibrary"
+                variant="outline"
+                class="w-full"
+                :loading="triggeringScan"
+                @click="triggerInitialScan(createdLibrary.id)"
+              >
+                <LuRefreshCw v-if="!triggeringScan" class="size-4" />
+                <span>{{ t('common.retry') }}</span>
+              </Button>
+            </div>
+          </template>
+        </CardContent>
+      </Card>
     </main>
   </div>
 </template>

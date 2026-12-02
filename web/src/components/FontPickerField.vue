@@ -2,8 +2,7 @@
 import { computed, onMounted, ref, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheck, LuUpload, LuX } from 'vue-icons-plus/lu'
-import MdButton from '@/components/ui/MdButton.vue'
-import MdSelect, { type SelectOption } from '@/components/ui/MdSelect.vue'
+import { Button, SimpleSelect, type SelectOption } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
   canManageCustomFonts,
@@ -185,21 +184,21 @@ onMounted(() => {
       </div>
 
       <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
-        <button
+        <Button
           v-if="canManageCustomFonts"
-          type="button"
+          variant="outline"
+          size="icon-sm"
           :disabled="uploadingFonts"
           :title="t('theme.fonts.uploadBtn')"
           :aria-label="t('theme.fonts.uploadBtn')"
           data-font-upload-btn
-          class="md-state md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-corner-xs border border-outline-variant bg-surface-container-high text-on-surface-variant transition-colors hover:border-primary hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-38"
           @click="triggerFileUpload"
         >
-          <LuUpload class="h-4 w-4" aria-hidden="true" />
-        </button>
+          <LuUpload class="size-3.5" aria-hidden="true" />
+        </Button>
 
         <div class="min-w-0 flex-1">
-          <MdSelect
+          <SimpleSelect
             :model-value="effectiveValue"
             :options="selectOptions"
             size="sm"
@@ -215,13 +214,12 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Default Standalone Layout (Presets + Uploaded + Local System Fonts + Upload Button) -->
     <div v-else class="flex items-center gap-2">
       <div class="min-w-0 flex-1">
-        <MdSelect
+        <SimpleSelect
           :model-value="effectiveValue"
           :options="selectOptions"
-          :size="compact ? 'sm' : 'md'"
+          :size="compact ? 'sm' : 'default'"
           searchable
           :search-placeholder="t('theme.fonts.searchPlaceholder')"
           :custom-option-label="formatCustomOptionLabel"
@@ -232,18 +230,18 @@ onMounted(() => {
         />
       </div>
 
-      <MdButton
+      <Button
         v-if="canManageCustomFonts"
-        variant="tonal"
-        :size="compact ? 'sm' : 'md'"
-        :icon="LuUpload"
+        variant="secondary"
+        :size="compact ? 'sm' : 'default'"
         :loading="uploadingFonts"
-        :class="['shrink-0', compact ? '!h-9' : '']"
+        class="shrink-0"
         data-font-upload-btn
         @click="triggerFileUpload"
       >
-        {{ t('theme.fonts.uploadBtn') }}
-      </MdButton>
+        <LuUpload class="size-3.5" aria-hidden="true" />
+        <span>{{ t('theme.fonts.uploadBtn') }}</span>
+      </Button>
     </div>
 
     <input
@@ -268,29 +266,27 @@ onMounted(() => {
         v-for="font in uploadedFonts"
         :key="font.id"
         :data-uploaded-font-id="font.id"
-        class="inline-flex h-8 max-w-full items-center rounded-corner-md border border-transparent transition-colors duration-150 ease-standard select-none"
+        class="inline-flex h-7 max-w-full items-center rounded-md border transition-colors select-none"
         :class="
           effectiveValue === `font:${font.id}`
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
+            ? 'border-primary/40 bg-secondary text-secondary-foreground'
+            : 'border-border bg-background text-foreground hover:bg-accent'
         "
       >
         <button
           type="button"
           :aria-pressed="effectiveValue === `font:${font.id}`"
-          class="md-state md-touch-target text-label-medium inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5"
-          :class="canManageCustomFonts ? 'rounded-l-corner-md pr-1.5' : 'rounded-corner-md pr-2.5'"
+          class="inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2 text-xs font-medium"
+          :class="canManageCustomFonts ? 'pr-1' : 'pr-2'"
           @click="handleSelectChange(`font:${font.id}`)"
         >
           <LuCheck
             v-if="effectiveValue === `font:${font.id}`"
-            class="h-3.5 w-3.5 shrink-0"
+            class="size-3 shrink-0"
             aria-hidden="true"
           />
           <span class="max-w-40 truncate">{{ font.name }}</span>
-          <span
-            class="text-label-small shrink-0 rounded-corner-xs bg-on-surface/8 px-1 py-0.2 text-on-surface-variant"
-          >
+          <span class="shrink-0 rounded bg-muted px-1 py-0.2 text-[10px] text-muted-foreground">
             {{ font.format.toUpperCase() }}
           </span>
         </button>
@@ -301,7 +297,7 @@ onMounted(() => {
           :disabled="deletingFontId === font.id"
           :data-delete-font-id="font.id"
           :aria-label="t('theme.fonts.deleteAria', { name: font.name })"
-          class="md-state md-touch-target mr-0.5 inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-corner-full text-on-surface-variant hover:text-error disabled:cursor-not-allowed disabled:opacity-38"
+          class="mr-0.5 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
           @click.stop="handleDeleteFont(font)"
         >
           <LuX class="h-3.5 w-3.5" aria-hidden="true" />

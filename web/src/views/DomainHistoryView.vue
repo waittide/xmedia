@@ -25,15 +25,16 @@ import {
 import ActivityHeatmapCard from '@/components/domain/ActivityHeatmapCard.vue'
 import MediaErrorState from '@/components/domain/MediaErrorState.vue'
 import {
-  MdButton,
-  MdChip,
+  Button,
+  Input,
   MdEmptyState,
-  MdIconButton,
-  MdSheet,
-  MdSkeleton,
-  MdTextField,
   MediaCoverImage,
   PullRefreshIndicator,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  Skeleton,
 } from '@/components/ui'
 import { activityFlushRevision, livePendingSeconds } from '@/composables/useActivityTracker'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
@@ -101,7 +102,7 @@ const error = ref<string | null>(null)
 const calendarOpen = ref(false)
 const searchOpen = ref(false)
 const searchQuery = ref('')
-const searchFieldRef = ref<InstanceType<typeof MdTextField> | null>(null)
+const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
 let fetchSeq = 0
 
 const showSkeleton = useDelayedLoading(
@@ -410,83 +411,81 @@ watch(activityFlushRevision, () => {
       />
       <!-- Contribute Search / Calendar Heatmap / Refresh actions to single TopAppBar -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
-        <MdIconButton
+        <Button
           v-if="recentShelf.items.value.length > 0 || isSearchExpanded"
-          size="sm"
-          :variant="isSearchExpanded ? 'tonal' : 'standard'"
-          :icon="LuSearch"
+          size="icon-sm"
+          :variant="isSearchExpanded ? 'secondary' : 'ghost'"
           :aria-label="t('history.searchPlaceholder')"
           @click="toggleSearch"
-        />
+        >
+          <LuSearch class="size-4" />
+        </Button>
 
-        <MdIconButton
-          size="sm"
-          :variant="calendarOpen ? 'tonal' : 'standard'"
-          :icon="LuCalendar"
+        <Button
+          size="icon-sm"
+          :variant="calendarOpen ? 'secondary' : 'ghost'"
           :aria-label="t('history.heatmapTitle')"
-          :tooltip="t('history.heatmapTitle')"
+          :title="t('history.heatmapTitle')"
           @click="calendarOpen = true"
-        />
+        >
+          <LuCalendar class="size-4" />
+        </Button>
 
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuRefreshCw"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           :loading="manualRefreshing"
           :aria-label="t('common.refresh')"
-          :tooltip="t('common.refresh')"
+          :title="t('common.refresh')"
           @click="handleManualRefresh"
-        />
+        >
+          <LuRefreshCw v-if="!manualRefreshing" class="size-4" />
+        </Button>
       </Teleport>
 
       <!-- Standalone Fallback Header (only when rendered outside WorkspaceLayout) -->
       <header v-if="!hasTopBarHost" class="flex items-center justify-between gap-3">
-        <h1 class="text-title-large truncate text-on-surface">
+        <h1 class="text-lg font-semibold truncate text-foreground">
           {{ pageTitle }}
         </h1>
         <div class="flex items-center gap-1">
-          <MdIconButton
-            size="sm"
-            :icon="LuSearch"
-            :aria-label="t('history.searchPlaceholder')"
-            @click="toggleSearch"
-          />
-          <MdIconButton
-            size="sm"
-            :icon="LuCalendar"
-            :aria-label="t('history.heatmapTitle')"
-            @click="calendarOpen = true"
-          />
-          <MdIconButton
-            size="sm"
-            :icon="LuRefreshCw"
-            :loading="manualRefreshing"
-            :aria-label="t('common.refresh')"
-            @click="handleManualRefresh"
-          />
+          <Button variant="ghost" size="icon-sm" :aria-label="t('history.searchPlaceholder')" @click="toggleSearch"><LuSearch class="size-4" /></Button>
+          <Button variant="ghost" size="icon-sm" :aria-label="t('history.heatmapTitle')" @click="calendarOpen = true"><LuCalendar class="size-4" /></Button>
+          <Button variant="ghost" size="icon-sm" :loading="manualRefreshing" :aria-label="t('common.refresh')" @click="handleManualRefresh"><LuRefreshCw v-if="!manualRefreshing" class="size-4" /></Button>
         </div>
       </header>
 
       <!-- Collapsible Capsule Search Bar -->
       <div v-if="isSearchExpanded" class="flex items-center gap-1.5">
         <div class="min-w-0 flex-1">
-          <MdTextField
-            ref="searchFieldRef"
-            v-model="searchQuery"
-            type="search"
-            size="sm"
-            clearable
-            :placeholder="t('history.searchPlaceholder')"
-            @clear="clearSearch"
-          />
+          <div class="relative">
+            <Input
+              ref="searchFieldRef"
+              v-model="searchQuery"
+              type="search"
+              class="h-8 pr-8"
+              :placeholder="t('history.searchPlaceholder')"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              :aria-label="t('common.clear')"
+              @click="clearSearch"
+            >
+              <LuX class="size-3.5" />
+            </button>
+          </div>
         </div>
-        <MdIconButton
+        <Button
           v-if="!searchQuery.trim()"
-          size="sm"
-          :icon="LuX"
+          variant="ghost"
+          size="icon-sm"
           :aria-label="t('common.close')"
           @click="clearSearch"
-        />
+        >
+          <LuX class="size-4" />
+        </Button>
       </div>
 
       <!-- Error State -->
@@ -504,8 +503,8 @@ watch(activityFlushRevision, () => {
         aria-busy="true"
       >
         <template v-if="showSkeleton">
-          <MdSkeleton variant="rect" height="5.25rem" class="rounded-corner-xl" />
-          <MdSkeleton variant="rect" height="16rem" class="rounded-corner-lg" />
+          <Skeleton class="h-20 w-full rounded-lg" />
+          <Skeleton class="h-64 w-full rounded-lg" />
         </template>
       </div>
 
@@ -513,22 +512,22 @@ watch(activityFlushRevision, () => {
         <!-- Legado-with-MD3 Compact Summary Banner (tapping opens Calendar Heatmap Sheet) -->
         <button
           type="button"
-          class="md-state group flex w-full cursor-pointer items-center justify-between gap-4 rounded-corner-xl bg-surface-container-low px-4 py-3.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container sm:px-5 sm:py-4"
+          class="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg bg-card border border-border px-4 py-3.5 text-left transition-colors duration-150 ease-standard hover:bg-muted/60 sm:px-5 sm:py-4"
           :aria-label="`${t('history.summaryTitle')} · ${t('history.heatmapTitle')}`"
           @click="calendarOpen = true"
         >
           <div class="min-w-0 flex-1">
-            <p class="text-label-medium text-on-surface-variant">
+            <p class="text-xs font-medium text-muted-foreground">
               {{
                 selectedYear === null
                   ? t('history.kpiTotalRolling')
                   : t('history.kpiTotalYear', { year: selectedYear })
               }}
             </p>
-            <p class="text-headline-small mt-0.5 truncate font-semibold tabular-nums text-primary">
+            <p class="text-2xl font-semibold mt-0.5 truncate font-semibold tabular-nums text-primary">
               {{ formatHeroDuration(effectiveTotalSecs) }}
             </p>
-            <p class="text-body-small mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-on-surface-variant">
+            <p class="text-xs mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-muted-foreground">
               <span>{{ t('history.kpiToday') }} {{ formatHeroDuration(effectiveTodaySecs) }}</span>
               <span aria-hidden="true">·</span>
               <span>{{ t('history.kpiStreak') }} {{ t('history.daysUnit', { count: effectiveCurrentStreak }) }}</span>
@@ -543,23 +542,23 @@ watch(activityFlushRevision, () => {
               <div
                 v-for="(item, cIdx) in summaryCoverItems"
                 :key="`sum-cov-${cIdx}-${item.title}`"
-                class="w-9 overflow-hidden rounded-corner-xs ring-2 ring-surface-container-low transition-transform duration-150 group-hover:translate-x-0"
+                class="w-9 overflow-hidden rounded-sm ring-2 ring-background transition-transform duration-150 group-hover:translate-x-0"
                 :style="{ zIndex: 3 - cIdx }"
               >
                 <MediaCoverImage
                   :src="item.cover ?? null"
                   :alt="item.title"
                   aspect-class="aspect-[2/3]"
-                  rounded="rounded-corner-xs"
-                  bg-class="bg-surface-container-high"
+                  rounded="rounded-sm"
+                  bg-class="bg-muted"
                   :fallback-icon="domainIcon"
-                  fallback-icon-class="h-3.5 w-3.5 text-on-surface-variant/60"
+                  fallback-icon-class="h-3.5 w-3.5 text-muted-foreground/60"
                 />
               </div>
             </div>
 
             <span
-              class="inline-flex h-9 w-9 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-secondary-container group-hover:text-on-secondary-container"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-secondary group-hover:text-secondary-foreground"
             >
               <LuCalendar v-if="summaryCoverItems.length === 0" class="h-4 w-4" aria-hidden="true" />
               <LuChevronRight v-else class="h-4 w-4" aria-hidden="true" />
@@ -576,16 +575,16 @@ watch(activityFlushRevision, () => {
             :aria-label="group.label"
           >
             <!-- Opaque sticky date heading (internal pb-4 eliminates gap on date handoff) -->
-            <div class="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-surface px-2 py-2">
+            <div class="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-background px-2 py-2">
               <div class="flex items-center gap-2">
                 <span
-                  class="h-1.5 w-1.5 rounded-corner-full"
-                  :class="group.isToday ? 'bg-primary' : 'bg-outline-variant'"
+                  class="h-1.5 w-1.5 rounded-full"
+                  :class="group.isToday ? 'bg-primary' : 'bg-border'"
                   aria-hidden="true"
                 />
                 <h2
-                  class="text-label-large"
-                  :class="group.isToday ? 'font-semibold text-primary' : 'text-on-surface-variant'"
+                  class="text-xs font-medium"
+                  :class="group.isToday ? 'font-semibold text-primary' : 'text-muted-foreground'"
                 >
                   {{ group.label }}
                 </h2>
@@ -593,53 +592,53 @@ watch(activityFlushRevision, () => {
 
               <span
                 v-if="group.durationSecs > 0"
-                class="text-label-small tabular-nums text-on-surface-variant"
+                class="text-xs tabular-nums text-muted-foreground"
               >
                 {{ formatHeroDuration(group.durationSecs) }}
               </span>
             </div>
 
             <!-- Spliced Column Group of single-line items for this date -->
-            <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-lg bg-surface-container-low">
+            <div class="divide-y divide-border overflow-hidden rounded-lg bg-card border border-border">
               <button
                 v-for="(item, idx) in group.items"
                 :key="`${group.key}-${idx}-${item.title}`"
                 type="button"
-                class="md-state group flex h-12 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left transition-colors duration-150 ease-standard hover:bg-surface-container"
+                class="group flex h-12 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left transition-colors duration-150 ease-standard hover:bg-muted/60"
                 @click="openRecentItem(item)"
               >
-                <div class="shrink-0 overflow-hidden rounded-corner-xs" :class="itemAspectClass()">
+                <div class="shrink-0 overflow-hidden rounded-sm" :class="itemAspectClass()">
                   <MediaCoverImage
                     :src="item.cover ?? null"
                     :alt="item.title"
                     :aspect-class="itemAspectValue()"
-                    rounded="rounded-corner-xs"
-                    bg-class="bg-surface-container-high"
+                    rounded="rounded-sm"
+                    bg-class="bg-muted"
                     :fallback-icon="domainIcon"
-                    fallback-icon-class="h-3.5 w-3.5 text-on-surface-variant/60"
+                    fallback-icon-class="h-3.5 w-3.5 text-muted-foreground/60"
                   />
                 </div>
 
-                <span class="text-body-medium min-w-0 flex-1 truncate font-medium text-on-surface group-hover:text-primary">
+                <span class="text-sm min-w-0 flex-1 truncate font-medium text-foreground group-hover:text-primary">
                   {{ item.title }}
                 </span>
 
                 <span
                   v-if="item.badge?.progressPercent !== undefined"
-                  class="text-label-small shrink-0 tabular-nums text-primary"
+                  class="text-xs shrink-0 tabular-nums text-primary"
                 >
                   {{ Math.round(item.badge.progressPercent) }}%
                 </span>
 
                 <span
                   v-if="item.sortTimestamp"
-                  class="text-label-small shrink-0 tabular-nums text-on-surface-variant"
+                  class="text-xs shrink-0 tabular-nums text-muted-foreground"
                 >
                   {{ formatItemTimestamp(item.sortTimestamp, group.key) }}
                 </span>
 
                 <span
-                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-corner-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary"
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-primary group-hover:text-primary-foreground"
                 >
                   <LuPlay class="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
@@ -657,9 +656,9 @@ watch(activityFlushRevision, () => {
           class="py-10"
         >
           <template #action>
-            <MdButton variant="tonal" @click="clearSearch">
+            <Button variant="secondary" size="sm" @click="clearSearch">
               {{ t('common.reset') }}
-            </MdButton>
+            </Button>
           </template>
         </MdEmptyState>
 
@@ -673,50 +672,32 @@ watch(activityFlushRevision, () => {
           class="py-12"
         >
           <template #action>
-            <MdButton variant="tonal" :icon="LuLibrary" :to="`/${domain}/library`">
+            <Button variant="secondary" size="sm" @click="router.push(`/${domain}/library`)"><LuLibrary class="size-3.5" /><span>
               {{ t('nav.library') }}
-            </MdButton>
-            <MdButton
-              variant="text"
-              :icon="LuCompass"
-              :to="libraryRoute(domain, { scope: 'online' })"
-            >
+            </span></Button>
+            <Button variant="ghost" size="sm" @click="router.push(libraryRoute(domain, { scope: 'online' }))"><LuCompass class="size-3.5" /><span>
               {{ t('domainUi.exploreOnlineBtn') }}
-            </MdButton>
+            </span></Button>
           </template>
         </MdEmptyState>
       </template>
     </div>
 
     <!-- On-Demand Activity Heatmap Calendar Sheet (aligned with legado-with-MD3 ReadRecordScreen) -->
-    <MdSheet
-      :open="calendarOpen"
-      :title="t('history.heatmapTitle')"
-      size="lg"
-      @close="calendarOpen = false"
-    >
+    <Sheet :open="calendarOpen" @update:open="(v) => { if (!v) calendarOpen = false }">
+      <SheetContent side="responsive" class="sm:max-w-2xl p-0">
+        <SheetHeader>
+          <SheetTitle>{{ t('history.heatmapTitle') }}</SheetTitle>
+        </SheetHeader>
+        <div class="flex-1 overflow-y-auto p-5">
       <div class="space-y-4">
         <div
           role="group"
           :aria-label="t('history.periodSelector')"
           class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden py-0.5"
         >
-          <MdChip
-            variant="filter"
-            :label="t('history.periodRolling')"
-            :selected="selectedYear === null"
-            hide-check
-            @click="selectPeriod(null)"
-          />
-          <MdChip
-            v-for="yr in availableYears"
-            :key="yr"
-            variant="filter"
-            :label="String(yr)"
-            :selected="selectedYear === yr"
-            hide-check
-            @click="selectPeriod(yr)"
-          />
+          <Button size="xs" :variant="selectedYear === null ? 'default' : 'outline'" @click="selectPeriod(null)">{{ t('history.periodRolling') }}</Button>
+          <Button v-for="yr in availableYears" :key="yr" size="xs" :variant="selectedYear === yr ? 'default' : 'outline'" @click="selectPeriod(yr)">{{ yr }}</Button>
         </div>
 
         <ActivityHeatmapCard
@@ -733,9 +714,9 @@ watch(activityFlushRevision, () => {
           v-else-if="loading"
           variant="rect"
           height="13rem"
-          class="rounded-corner-lg"
+          class="rounded-lg"
         />
       </div>
-    </MdSheet>
+    </div></SheetContent></Sheet>
   </div>
 </template>
