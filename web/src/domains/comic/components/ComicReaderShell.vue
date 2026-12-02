@@ -11,11 +11,10 @@ import {
 import { ImmersiveMediaTemplate } from '@/components/domain'
 import {
   AppSlider,
-  MdButton,
-  MdIconButton,
-  MdTabs,
-  MdTextField,
-  type MdTabItem,
+  Button,
+  FormField,
+  TabBar,
+  type TabItem,
 } from '@/components/ui'
 import {
   hasActiveOverlayFocus,
@@ -181,7 +180,7 @@ const sheetTitle = computed(() => {
 
 const sheetSubtitle = computed(() => (activeSheet.value === 'chapters' ? props.title : ''))
 
-const chaptersSheetTabs = computed<MdTabItem<ChaptersSheetTab>[]>(() => [
+const chaptersSheetTabs = computed<TabItem<ChaptersSheetTab>[]>(() => [
   {
     value: 'chapters',
     label: t('reader.chapterList'),
@@ -471,8 +470,7 @@ defineExpose({
 })
 </script>
 
-<template>
-  <ImmersiveMediaTemplate
+<template><ImmersiveMediaTemplate
     ref="immersiveRef"
     v-model:hud-visible="hudVisible"
     :title="title"
@@ -493,45 +491,9 @@ defineExpose({
   >
     <template #header-meta>
       <slot name="header-meta" />
-    </template>
-
-    <template #header-controls>
-      <slot name="toolbar-actions" />
-
-      <MdIconButton
-        v-if="hasChaptersButton"
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'chapters'"
-        :icon="LuLayers"
-        :aria-label="t('reader.chapterList')"
-        :tooltip="t('reader.chapterList')"
-        @click="toggleSheet('chapters')"
-      />
-
-      <MdIconButton
-        v-if="hasContent"
-        size="sm"
-        variant="standard"
-        :selected="activeSheet === 'settings'"
-        :icon="LuSlidersHorizontal"
-        :aria-label="t('reader.settings')"
-        :tooltip="t('reader.settings')"
-        @click="toggleSheet('settings')"
-      />
-
-      <MdIconButton
-        size="sm"
-        variant="standard"
-        :icon="isFullscreen ? LuMinimize : LuMaximize"
-        :aria-label="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')"
-        :tooltip="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')"
-        class="hidden sm:inline-flex"
-        @click="toggleFullscreen"
-      />
-    </template>
-
-    <div class="h-full w-full" @click="handleStageTap">
+    </template><template #header-controls>
+      <slot name="toolbar-actions" /><Button variant="ghost" size="icon-sm" :title="t('reader.chapterList')" v-if="hasChaptersButton" :aria-label="t('reader.chapterList')" @click="toggleSheet('chapters')" :class="(activeSheet === 'chapters') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLayers" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.settings')" v-if="hasContent" :aria-label="t('reader.settings')" @click="toggleSheet('settings')" :class="(activeSheet === 'settings') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" :aria-label="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" @click="toggleFullscreen" class="hidden sm:inline-flex"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
+    </template><div class="h-full w-full" @click="handleStageTap">
       <ComicReaderStage
         ref="stageRef"
         :loading="loading"
@@ -564,43 +526,26 @@ defineExpose({
           <slot name="error-actions" />
         </template>
       </ComicReaderStage>
-    </div>
-
-    <template #overlay>
+    </div><template #overlay>
       <div
         v-if="hasContent && !loading && !loadError && !hudVisible && showPageBadge"
         aria-hidden="true"
-        class="pointer-events-none fixed right-3 bottom-3 z-10 rounded-corner-full bg-scrim/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
+        class="pointer-events-none fixed right-3 bottom-3 z-10 rounded-full bg-black/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
       >
         {{ pageCounterText }}
       </div>
-    </template>
-
-    <template v-if="hasContent && !loading && !loadError" #footer>
+    </template><template v-if="hasContent && !loading && !loadError" #footer>
       <div
         class="flex items-center gap-2 sm:gap-3"
         :class="isRtl ? 'flex-row-reverse' : 'flex-row'"
       >
-        <MdButton
-          variant="tonal"
-          :icon="isRtl ? LuSkipForward : LuSkipBack"
-          :disabled="!hasPrevChapter"
-          :aria-label="hasPrevChapter ? t('reader.prevChapterAria') : t('reader.noPrevChapter')"
-          class="shrink-0 px-3 sm:px-6"
-          @click="handlePrevChapterClick"
-        >
-          <span class="hidden sm:inline">{{ t('reader.prevChapter') }}</span>
-        </MdButton>
-
-        <div
+        <Button variant="secondary" :disabled="!hasPrevChapter" :aria-label="hasPrevChapter ? t('reader.prevChapterAria') : t('reader.noPrevChapter')" @click="handlePrevChapterClick" class="shrink-0 px-3 sm:px-6"><component :is="isRtl ? LuSkipForward : LuSkipBack" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('reader.prevChapter') }}</span></Button><div
           class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3"
           :class="isRtl ? 'flex-row-reverse' : 'flex-row'"
         >
-          <span class="text-label-medium min-w-14 shrink-0 text-center font-mono tabular-nums text-on-surface-variant sm:w-20">
+          <span class="text-xs font-medium min-w-14 shrink-0 text-center font-mono tabular-nums text-muted-foreground sm:w-20">
             {{ pageCounterText }}
-          </span>
-
-          <div class="min-w-0 flex-1">
+          </span><div class="min-w-0 flex-1">
             <AppSlider
               :model-value="isSinglePage ? 1 : currentPage"
               :min="isSinglePage ? 0 : 1"
@@ -612,44 +557,15 @@ defineExpose({
               @update:model-value="onScrubberValue"
             />
           </div>
-        </div>
-
-        <MdButton
-          variant="tonal"
-          :disabled="!hasNextChapter"
-          :aria-label="hasNextChapter ? t('reader.nextChapterAria') : t('reader.noNextChapter')"
-          class="shrink-0 px-3 sm:px-6"
-          @click="handleNextChapterClick"
-        >
-          <span class="hidden sm:inline">{{ t('reader.nextChapter') }}</span>
-          <template #trailing>
+        </div><Button variant="secondary" :disabled="!hasNextChapter" :aria-label="hasNextChapter ? t('reader.nextChapterAria') : t('reader.noNextChapter')" @click="handleNextChapterClick" class="shrink-0 px-3 sm:px-6"><span class="hidden sm:inline">{{ t('reader.nextChapter') }}</span><template #trailing>
             <component :is="isRtl ? LuSkipBack : LuSkipForward" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-          </template>
-        </MdButton>
+          </template></Button>
       </div>
-    </template>
-
-    <template v-if="activeSheet === 'chapters'" #sheet-subheader>
+    </template><template v-if="activeSheet === 'chapters'" #sheet-subheader>
       <div class="space-y-2.5 pb-2">
-        <MdTabs
-          v-if="showBookmarksTab || bookmarks.length > 0"
-          :model-value="chaptersSheetTab"
-          :tabs="chaptersSheetTabs"
-          variant="secondary"
-          @update:model-value="handleChaptersTabUpdate"
-        />
-        <MdTextField
-          v-if="chaptersSheetTab === 'chapters' && chapters.length > 10"
-          v-model="chapterFilter"
-          type="search"
-          size="sm"
-          clearable
-          :placeholder="t('reader.filterChaptersPlaceholder')"
-        />
+        <TabBar v-if="showBookmarksTab || bookmarks.length > 0" :model-value="chaptersSheetTab" :tabs="chaptersSheetTabs" @update:model-value="handleChaptersTabUpdate" /><FormField size="sm" v-if="chaptersSheetTab === 'chapters' && chapters.length > 10" v-model="chapterFilter" type="search" clearable :placeholder="t('reader.filterChaptersPlaceholder')" />
       </div>
-    </template>
-
-    <template #sheet>
+    </template><template #sheet>
       <ComicReaderSettingsSheet
         v-if="activeSheet === 'settings'"
         :reader-mode="readerMode"
@@ -672,9 +588,7 @@ defineExpose({
         @update:tap-zone-preset="handleUpdateTapZonePreset"
         @update:canvas-theme="handleUpdateCanvasTheme"
         @update:show-page-badge="handleUpdateShowPageBadge"
-      />
-
-      <ComicReaderChaptersSheet
+      /><ComicReaderChaptersSheet
         v-else-if="activeSheet === 'chapters'"
         :tab="chaptersSheetTab"
         :chapter-key="chapterKey"
@@ -686,5 +600,4 @@ defineExpose({
         @delete-bookmark="emit('delete-bookmark', $event)"
       />
     </template>
-  </ImmersiveMediaTemplate>
-</template>
+  </ImmersiveMediaTemplate></template>

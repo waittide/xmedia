@@ -16,13 +16,15 @@ import {
 } from 'vue-icons-plus/lu'
 import { MediaDetailTemplate, type MediaDetailTag } from '@/components/domain'
 import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   MdEmptyState,
-  MdIconButton,
-  MdLinearProgress,
-  MdMenu,
-  MdMenuItem,
   MediaCoverImage,
-  type MdTabItem,
+  Progress,
+  type TabItem,
 } from '@/components/ui'
 import { buildPosterUrl } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
@@ -62,7 +64,7 @@ const { t: globalT } = useGlobalI18n()
 
 const show = computed(() => props.detail?.show ?? null)
 
-const seasonTabs = computed<MdTabItem<string>[]>(() => {
+const seasonTabs = computed<TabItem<string>[]>(() => {
   if (!props.detail) return []
   return props.detail.seasons.map((sg) => ({
     value: String(sg.season_number),
@@ -190,8 +192,7 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
 }
 </script>
 
-<template>
-  <MediaDetailTemplate
+<template><MediaDetailTemplate
     :title="show?.title ?? ''"
     :subtitle="displaySubtitle"
     :cover="displayCover"
@@ -219,10 +220,9 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
     <template v-if="showTrackedStats.isTracked" #hero-meta>
       <div class="mt-1 flex flex-wrap items-center gap-2">
         <span
-          class="text-label-medium inline-flex items-center gap-1.5 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+          class="text-xs font-medium inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
         >
-          <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>
+          <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>
             {{
               t('online.trackedShowBadgeStatus', {
                 cached: showTrackedStats.cached,
@@ -232,227 +232,130 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
           </span>
         </span>
       </div>
-    </template>
-
-    <template v-if="detail" #overflow-menu="{ close }">
+    </template><template v-if="detail" #overflow-menu="{ close }">
       <template v-if="showTrackedStats.isTracked">
-        <MdMenuItem
-          :icon="LuRefreshCw"
-          :label="
+        <DropdownMenuItem :disabled="refreshingTrackedShow" @select="
+            close();
+            emit('refresh-tracked-show')
+          "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
             refreshingTrackedShow
               ? t('online.refreshingTrackedShow')
               : t('online.refreshTrackedShow')
-          "
-          :disabled="refreshingTrackedShow"
-          @select="
-            close();
-            emit('refresh-tracked-show')
-          "
-        />
-        <MdMenuItem
-          v-if="showTrackedStats.uncached > 0"
-          :icon="LuCloud"
-          :label="cachingShow ? t('online.cachingAllEpisodes') : t('online.cacheAllEpisodes')"
-          :disabled="cachingShow"
-          @select="
+           }}</span></DropdownMenuItem><DropdownMenuItem v-if="showTrackedStats.uncached > 0" :disabled="cachingShow" @select="
             close();
             emit('cache-tracked-show')
-          "
-        />
-      </template>
-      <MdMenuItem
-        v-if="isAdmin"
-        :icon="LuPencil"
-        :label="t('common.editMetadata')"
-        @select="
+          "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ cachingShow ? t('online.cachingAllEpisodes') : t('online.cacheAllEpisodes') }}</span></DropdownMenuItem>
+      </template><DropdownMenuItem v-if="isAdmin" @select="
           close();
           emit('edit-show')
-        "
-      />
-      <MdMenuItem
-        :icon="LuRefreshCw"
-        :label="t('common.refresh')"
-        @select="
+        "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="
           close();
           emit('refresh')
-        "
-      />
-    </template>
-
-    <template v-if="detail" #overflow-danger="{ close }">
-      <MdMenuItem
-        :icon="LuTrash2"
-        :label="globalT('pool.unbindBtn')"
-        destructive
-        @select="
+        "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.refresh') }}</span></DropdownMenuItem>
+    </template><template v-if="detail" #overflow-danger="{ close }">
+      <DropdownMenuItem variant="destructive" @select="
           close();
           emit('unbind')
-        "
-      />
-    </template>
-
-    <template v-if="detail">
+        "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
+    </template><template v-if="detail">
       <div v-if="activeSeasonGroup && activeSeasonGroup.episodes.length > 0" class="space-y-2">
         <div
           v-for="ep in activeSeasonGroup.episodes"
           :key="ep.id"
-          class="group relative flex items-center gap-3.5 rounded-corner-md bg-surface-container-low p-2.5 transition-colors duration-150 ease-standard hover:bg-surface-container"
+          class="group relative flex items-center gap-3.5 rounded-md bg-card p-2.5 transition-colors duration-150 hover:bg-muted"
         >
           <RouterLink
             :to="`/video/play/${encodeURIComponent(ep.id)}`"
             class="flex min-w-0 flex-1 items-center gap-3.5 outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary"
           >
-            <div class="relative w-32 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high sm:w-40">
+            <div class="relative w-32 shrink-0 overflow-hidden rounded-md bg-muted sm:w-40">
               <MediaCoverImage
                 :src="buildPosterUrl(ep.poster_key, 360)"
                 :alt="ep.title"
                 aspect-class="aspect-video"
-                rounded="rounded-corner-sm"
+                rounded="rounded-md"
                 :fallback-icon="LuFilm"
-                fallback-icon-class="h-6 w-6 text-on-surface-variant/50"
+                fallback-icon-class="h-6 w-6 text-muted-foreground/50"
               >
                 <span
                   v-if="ep.duration_secs > 0"
-                  class="text-label-small pointer-events-none absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white"
+                  class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 tabular-nums text-white"
                 >
                   {{ formatDuration(ep.duration_secs) }}
-                </span>
-                <div
+                </span><div
                   v-if="episodeProgressPercent(ep) > 0"
                   class="pointer-events-none absolute right-0 bottom-0 left-0"
                 >
-                  <MdLinearProgress
-                    :value="episodeProgressPercent(ep)"
-                    :aria-label="`${ep.title} ${episodeProgressPercent(ep)}%`"
-                  />
+                  <Progress :model-value="episodeProgressPercent(ep)" :aria-label="`${ep.title} ${episodeProgressPercent(ep)}%`" />
                 </div>
               </MediaCoverImage>
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-1">
+            </div><div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-2">
                 <span
                   v-if="formatEpisodeCode(ep)"
-                  class="text-label-small shrink-0 rounded-corner-xs bg-surface-container-highest px-1.5 py-0.5 font-mono text-on-surface-variant"
+                  class="text-[11px] font-medium shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-muted-foreground"
                 >
                   {{ formatEpisodeCode(ep) }}
-                </span>
-                <h3 class="text-title-small truncate text-on-surface">
+                </span><h3 class="text-sm font-medium truncate text-foreground">
                   {{ ep.title }}
-                </h3>
-                <span
+                </h3><span
                   v-if="ep.online_tracking"
-                  class="text-label-small shrink-0 rounded-corner-xs px-1.5 py-0.5"
-                  :class="
-                    ep.online_tracking.cached
-                      ? 'bg-secondary-container text-on-secondary-container'
-                      : 'bg-tertiary-container text-on-tertiary-container'
-                  "
+                  class="text-[11px] font-medium shrink-0 rounded-sm px-1.5 py-0.5"
+                  :class="ep.online_tracking.cached ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-foreground'"
                 >
                   {{
                     ep.online_tracking.cached
                       ? t('online.badgeCached')
                       : t('online.badgeOnlineStream')
                   }}
-                </span>
-                <LuCheck
+                </span><LuCheck
                   v-if="ep.progress?.completed"
                   class="h-4 w-4 shrink-0 text-success"
                   :aria-label="t('common.watched')"
                 />
-              </div>
-              <p
+              </div><p
                 v-if="ep.summary"
-                class="text-body-small line-clamp-2 text-on-surface-variant"
+                class="text-xs line-clamp-2 text-muted-foreground"
               >
                 {{ ep.summary }}
-              </p>
-              <p
+              </p><p
                 v-else-if="ep.progress && !ep.progress.completed && ep.progress.position_secs > 0"
-                class="text-body-small tabular-nums text-on-surface-variant"
+                class="text-xs tabular-nums text-muted-foreground"
               >
                 {{ formatTime(ep.progress.position_secs) }} /
                 {{ formatTime(ep.progress.duration_secs || ep.duration_secs) }}
               </p>
             </div>
-          </RouterLink>
-
-          <div class="shrink-0">
-            <MdMenu placement="bottom-end" :aria-label="t('common.moreActions')">
-              <template #trigger="{ toggle, triggerAttrs }">
-                <MdIconButton
-                  v-bind="triggerAttrs"
-                  variant="standard"
-                  size="sm"
-                  :icon="LuMoreVertical"
-                  :aria-label="t('common.moreActions')"
-                  @click="toggle"
-                />
-              </template>
-              <template #default="{ close }">
-                <MdMenuItem
-                  v-if="ep.online_tracking && !ep.online_tracking.cached"
-                  :icon="LuCloud"
-                  :label="t('online.cacheVideoBtn')"
-                  :disabled="cachingVideoIds.has(ep.id)"
-                  @select="
-                    close();
+          </RouterLink><div class="shrink-0">
+            <DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreVertical" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem v-if="ep.online_tracking && !ep.online_tracking.cached" :disabled="cachingVideoIds.has(ep.id)" @select="
+                    
                     emit('cache-video', ep)
-                  "
-                />
-                <MdMenuItem
-                  :icon="LuCheck"
-                  :label="ep.progress?.completed ? t('common.markUnwatched') : t('common.markWatched')"
-                  @select="
-                    close();
+                  "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheVideoBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="
+                    
                     emit('toggle-watched', ep)
-                  "
-                />
-                <MdMenuItem
-                  v-if="isAdmin"
-                  :icon="LuPencil"
-                  :label="t('common.editMetadata')"
-                  @select="
-                    close();
+                  "><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ ep.progress?.completed ? t('common.markUnwatched') : t('common.markWatched') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
+                    
                     emit('edit-video', ep)
-                  "
-                />
-                <MdMenuItem
-                  v-if="!ep.online_tracking || ep.online_tracking.cached"
-                  :icon="LuDownload"
-                  :label="t('common.download')"
-                  @select="
-                    close();
+                  "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem v-if="!ep.online_tracking || ep.online_tracking.cached" @select="
+                    
                     emit('download-video', ep.id)
-                  "
-                />
-                <div
+                  "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div
                   v-if="isAdmin"
-                  class="my-1 border-t border-outline-variant pt-1"
+                  class="my-1 border-t border-border pt-1"
                   role="separator"
                 >
-                  <MdMenuItem
-                    :icon="LuTrash2"
-                    :label="t('common.delete')"
-                    destructive
-                    @select="
-                      close();
+                  <DropdownMenuItem variant="destructive" @select="
+                      
                       emit('delete-video', ep)
-                    "
-                  />
-                </div>
-              </template>
-            </MdMenu>
+                    "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
+                </div></DropdownMenuContent></DropdownMenu>
           </div>
         </div>
-      </div>
-
-      <MdEmptyState
+      </div><MdEmptyState
         v-else
         compact
         :icon="LuFilm"
         :title="t('common.noResults')"
       />
     </template>
-  </MediaDetailTemplate>
-</template>
+  </MediaDetailTemplate></template>

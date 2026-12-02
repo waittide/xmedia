@@ -16,8 +16,7 @@ import OnlineSourceDebugShell, {
 } from '@/components/online-sources/OnlineSourceDebugShell.vue'
 import { useOnlineSourceDebug } from '@/components/online-sources/useOnlineSourceDebug'
 import {
-  MdButton,
-  MdChip,
+  Button,
   MediaCoverImage,
   type SegmentedOption,
 } from '@/components/ui'
@@ -292,8 +291,7 @@ async function copyDebugReport(): Promise<void> {
 }
 </script>
 
-<template>
-  <OnlineSourceDebugShell
+<template><OnlineSourceDebugShell
     :open="open"
     :title="t('onlineSources.debug.title', { name: source?.name ?? '' })"
     :subtitle="source?.source_url"
@@ -319,210 +317,121 @@ async function copyDebugReport(): Promise<void> {
     @copy-report="copyDebugReport"
   >
     <template #quick-hints>
-      <MdChip
-        v-if="source?.check_keyword && (mode === 'full' || mode === 'search')"
-        variant="suggestion"
-        :label="t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword })"
-        @click="queryInput = source.check_keyword!"
-      />
-      <MdChip
-        v-if="lastCategoryId && mode === 'browse'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastCategoryHint')"
-        @click="queryInput = lastCategoryId"
-      />
-      <MdChip
-        v-if="(lastDetailUrl || lastVideoId) && mode === 'detail'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastDetailHint')"
-        @click="queryInput = lastDetailUrl || lastVideoId"
-      />
-      <MdChip
-        v-if="lastPlayUrl && mode === 'play'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastPlayHint')"
-        @click="queryInput = lastPlayUrl"
-      />
-    </template>
-
-    <template #tab-content>
-      <!-- Categories -->
-      <div v-if="activeTab === 'categories' && report" class="flex flex-col gap-2">
+      <Button size="xs" variant="outline" v-if="source?.check_keyword && (mode === 'full' || mode === 'search')" @click="queryInput = source.check_keyword!" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword }) }}</span></Button><Button size="xs" variant="outline" v-if="lastCategoryId && mode === 'browse'" @click="queryInput = lastCategoryId" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastCategoryHint') }}</span></Button><Button size="xs" variant="outline" v-if="(lastDetailUrl || lastVideoId) && mode === 'detail'" @click="queryInput = lastDetailUrl || lastVideoId" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastDetailHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastPlayUrl && mode === 'play'" @click="queryInput = lastPlayUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastPlayHint') }}</span></Button>
+    </template><template #tab-content>
+      <!-- Categories --><div v-if="activeTab === 'categories' && report" class="flex flex-col gap-2">
         <div
           v-if="report.categories.length === 0"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyCategories') }}
+        </div><div v-else class="flex flex-wrap gap-1.5">
+          <Button size="xs" variant="outline" v-for="cat in report.categories" :key="cat.id" :disabled="running" @click="handleBrowseCategory(cat)" class="h-7 rounded-md text-xs"><span>{{ `${cat.name} (#${cat.id})` }}</span></Button>
         </div>
-        <div v-else class="flex flex-wrap gap-1.5">
-          <MdChip
-            v-for="cat in report.categories"
-            :key="cat.id"
-            variant="assist"
-            :label="`${cat.name} (#${cat.id})`"
-            :disabled="running"
-            @click="handleBrowseCategory(cat)"
-          />
-        </div>
-      </div>
-
-      <!-- Search / Browse Results -->
-      <div v-else-if="activeTab === 'search' && report" class="flex flex-col gap-2.5">
+      </div><!-- Search / Browse Results --><div v-else-if="activeTab === 'search' && report" class="flex flex-col gap-2.5">
         <div
           v-if="report.search_items.length === 0"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptySearch') }}
-        </div>
-        <template v-else>
-          <p class="text-body-small text-on-surface-variant">
+        </div><template v-else>
+          <p class="text-xs text-muted-foreground">
             {{
               t('onlineSources.debug.searchSummary', {
                 total: report.result_count,
                 shown: report.search_items.length,
               })
             }}
-          </p>
-          <div
+          </p><div
             v-for="(item, idx) in report.search_items"
             :key="`${item.vod_id}-${item.detail_url}-${idx}`"
-            class="flex items-start gap-3 rounded-corner-lg bg-surface-container p-3.5"
+            class="flex items-start gap-3 rounded-lg bg-muted p-3.5"
           >
-            <div class="w-14 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high">
+            <div class="w-14 shrink-0 overflow-hidden rounded-md bg-muted">
               <MediaCoverImage
                 :src="resolveOnlineVideoPosterUrl(item.proxy_cover_url, item.cover_url, source?.id) || null"
                 :alt="item.title"
                 aspect-class="aspect-[2/3]"
-                rounded="rounded-corner-sm"
+                rounded="rounded-md"
                 :fallback-icon="LuFilm"
-                fallback-icon-class="h-5 w-5 text-on-surface-variant/50"
+                fallback-icon-class="h-5 w-5 text-muted-foreground/50"
               />
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-1">
+            </div><div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="flex flex-wrap items-baseline gap-1.5">
-                  <span class="text-label-small font-mono text-on-surface-variant">
+                  <span class="text-[11px] font-medium font-mono text-muted-foreground">
                     #{{ idx + 1 }}
-                  </span>
-                  <span class="text-title-small text-on-surface">
+                  </span><span class="text-sm font-medium text-foreground">
                     {{ item.title }}
-                  </span>
-                  <span v-if="item.remarks" class="text-body-small text-on-surface-variant">
+                  </span><span v-if="item.remarks" class="text-xs text-muted-foreground">
                     · {{ item.remarks }}
                   </span>
-                </div>
-                <MdButton
-                  variant="tonal"
-                  :disabled="running"
-                  @click="handleDebugVideoItem(item)"
-                >
-                  <span>{{ t('onlineSources.debug.debugDetailBtn') }}</span>
-                  <template #trailing>
+                </div><Button variant="secondary" :disabled="running" @click="handleDebugVideoItem(item)"><span>{{ t('onlineSources.debug.debugDetailBtn') }}</span><template #trailing>
                     <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-                  </template>
-                </MdButton>
-              </div>
-              <div class="text-body-small flex flex-wrap gap-1.5 text-on-surface-variant">
-                <span v-if="item.type_name">{{ item.type_name }}</span>
-                <span v-if="item.year">{{ item.year }}</span>
-                <span v-if="item.area">{{ item.area }}</span>
-              </div>
-              <p class="text-label-small break-all font-mono text-on-surface-variant">
+                  </template></Button>
+              </div><div class="text-xs flex flex-wrap gap-1.5 text-muted-foreground">
+                <span v-if="item.type_name">{{ item.type_name }}</span><span v-if="item.year">{{ item.year }}</span><span v-if="item.area">{{ item.area }}</span>
+              </div><p class="text-[11px] font-medium break-all font-mono text-muted-foreground">
                 {{ item.detail_url || item.vod_id }}
               </p>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- Detail & Play Groups -->
-      <div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
+      </div><!-- Detail & Play Groups --><div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.video_detail"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyDetail') }}
-        </div>
-        <template v-else>
-          <div class="flex flex-col gap-2 rounded-corner-lg bg-surface-container p-4">
-            <div class="text-title-medium text-on-surface">
+        </div><template v-else>
+          <div class="flex flex-col gap-2 rounded-lg bg-muted p-4">
+            <div class="text-base font-semibold text-foreground">
               {{ report.video_detail.title }}
-            </div>
-            <div class="text-body-small flex flex-wrap gap-2 text-on-surface-variant">
-              <span v-if="report.video_detail.year">{{ report.video_detail.year }}</span>
-              <span v-if="report.video_detail.area">{{ report.video_detail.area }}</span>
-              <span v-if="report.video_detail.director">{{ report.video_detail.director }}</span>
-              <span v-if="report.video_detail.actors">{{ report.video_detail.actors }}</span>
-            </div>
-            <p v-if="report.video_detail.intro" class="text-body-small text-on-surface-variant">
+            </div><div class="text-xs flex flex-wrap gap-2 text-muted-foreground">
+              <span v-if="report.video_detail.year">{{ report.video_detail.year }}</span><span v-if="report.video_detail.area">{{ report.video_detail.area }}</span><span v-if="report.video_detail.director">{{ report.video_detail.director }}</span><span v-if="report.video_detail.actors">{{ report.video_detail.actors }}</span>
+            </div><p v-if="report.video_detail.intro" class="text-xs text-muted-foreground">
               {{ report.video_detail.intro }}
             </p>
-          </div>
-
-          <div
+          </div><div
             v-if="report.video_detail.play_groups.length > 0"
-            class="flex flex-col gap-3 rounded-corner-lg bg-surface-container p-4"
+            class="flex flex-col gap-3 rounded-lg bg-muted p-4"
           >
-            <h4 class="text-title-small text-on-surface">
+            <h4 class="text-sm font-medium text-foreground">
               {{ t('onlineSources.debug.playGroupsTitle') }}
-            </h4>
-            <div
+            </h4><div
               v-for="group in report.video_detail.play_groups"
               :key="group.name"
               class="flex flex-col gap-2"
             >
-              <div class="text-label-large text-primary">
+              <div class="text-xs font-medium text-primary">
                 {{ group.name }} ({{ group.episodes.length }})
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <MdChip
-                  v-for="ep in visibleGroupEpisodes(group.name, group.episodes)"
-                  :key="`${group.name}-${ep.index}-${ep.play_url}`"
-                  variant="assist"
-                  :label="ep.name"
-                  :disabled="running"
-                  @click="handleDebugEpisode(ep, group.name)"
-                />
-                <MdButton
-                  v-if="group.episodes.length > EPISODE_PREVIEW_LIMIT"
-                  variant="text"
-                  size="sm"
-                  :icon="expandedGroups[group.name] ? LuChevronUp : LuChevronDown"
-                  @click="expandedGroups[group.name] = !expandedGroups[group.name]"
-                >
-                  {{
+              </div><div class="flex flex-wrap items-center gap-1.5">
+                <Button size="xs" variant="outline" v-for="ep in visibleGroupEpisodes(group.name, group.episodes)" :key="`${group.name}-${ep.index}-${ep.play_url}`" :disabled="running" @click="handleDebugEpisode(ep, group.name)" class="h-7 rounded-md text-xs"><span>{{ ep.name }}</span></Button><Button variant="ghost" size="sm" v-if="group.episodes.length > EPISODE_PREVIEW_LIMIT" @click="expandedGroups[group.name] = !expandedGroups[group.name]"><component :is="expandedGroups[group.name] ? LuChevronUp : LuChevronDown" class="size-4 shrink-0" aria-hidden="true" />{{
                     expandedGroups[group.name]
                       ? t('nav.showLess')
                       : t('common.showAllCount', { count: group.episodes.length })
-                  }}
-                </MdButton>
+                  }}</Button>
               </div>
             </div>
           </div>
         </template>
-      </div>
-
-      <!-- Play Result -->
-      <div v-else-if="activeTab === 'play' && report" class="flex flex-col gap-3">
+      </div><!-- Play Result --><div v-else-if="activeTab === 'play' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.play_result"
-          class="text-body-small rounded-corner-lg bg-surface-container py-10 text-center text-on-surface-variant"
+          class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyPlay') }}
-        </div>
-        <div
+        </div><div
           v-else
-          class="text-body-small flex flex-col gap-2.5 rounded-corner-lg bg-surface-container p-4 text-on-surface"
+          class="text-xs flex flex-col gap-2.5 rounded-lg bg-muted p-4 text-foreground"
         >
           <div class="flex flex-wrap gap-4">
             <span>
               {{ t('onlineSources.debug.streamTypeLabel') }}:
-              <span class="text-label-large font-mono">{{ report.play_result.stream_type }}</span>
-            </span>
-            <span>
+              <span class="text-xs font-medium font-mono">{{ report.play_result.stream_type }}</span>
+            </span><span>
               {{ t('onlineSources.debug.headersAppliedLabel') }}:
-              <span class="text-label-large">
+              <span class="text-xs font-medium">
                 {{
                   report.play_result.headers_applied
                     ? t('onlineSources.debug.yes')
@@ -530,19 +439,15 @@ async function copyDebugReport(): Promise<void> {
                 }}
               </span>
             </span>
-          </div>
-          <div class="text-label-small break-all font-mono text-on-surface-variant">
+          </div><div class="text-[11px] font-medium break-all font-mono text-muted-foreground">
             {{ t('onlineSources.debug.streamUrlLabel') }}: {{ report.play_result.stream_url }}
-          </div>
-          <div class="text-label-small break-all font-mono text-on-surface-variant">
+          </div><div class="text-[11px] font-medium break-all font-mono text-muted-foreground">
             {{ t('onlineSources.debug.proxyStreamUrlLabel') }}:
             {{ report.play_result.proxy_stream_url }}
-          </div>
-          <div v-if="report.play_result.subtitles.length > 0" class="pt-1">
-            <div class="text-label-large text-on-surface">
+          </div><div v-if="report.play_result.subtitles.length > 0" class="pt-1">
+            <div class="text-xs font-medium text-foreground">
               {{ t('onlineSources.debug.subtitlesTitle') }}
-            </div>
-            <ul class="text-label-small mt-1 space-y-1 font-mono text-on-surface-variant">
+            </div><ul class="text-[11px] font-medium mt-1 space-y-1 font-mono text-muted-foreground">
               <li v-for="(sub, sIdx) in report.play_result.subtitles" :key="sIdx">
                 [{{ sub.lang || 'sub' }}] {{ sub.label }}: {{ sub.url }}
               </li>
@@ -551,5 +456,4 @@ async function copyDebugReport(): Promise<void> {
         </div>
       </div>
     </template>
-  </OnlineSourceDebugShell>
-</template>
+  </OnlineSourceDebugShell></template>

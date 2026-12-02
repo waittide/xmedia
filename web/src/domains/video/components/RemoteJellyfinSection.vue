@@ -18,13 +18,19 @@ import {
 } from '@/api/appHost'
 import { MediaErrorState, PaginationBar } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
-  MdDialog,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   MdEmptyState,
-  MdSheet,
-  MdSkeleton,
   MediaCoverImage,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  Skeleton,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useAppClientStore } from '@/stores/appServers'
@@ -285,10 +291,8 @@ onMounted(async () => {
 })
 </script>
 
-<template>
-  <div class="space-y-3">
-    <!-- Empty Remote Jellyfin Sources -->
-    <MdEmptyState
+<template><div class="space-y-3">
+    <!-- Empty Remote Jellyfin Sources --><MdEmptyState
       v-if="jellyfinSources.length === 0"
       compact
       :icon="LuClapperboard"
@@ -296,87 +300,36 @@ onMounted(async () => {
       :description="t('remote.jellyfinEmptySourcesHint')"
     >
       <template #action>
-        <MdButton size="sm" variant="filled" :icon="LuSettings2" @click="goManageRemote">
-          {{ t('remote.jellyfinAddBtn') }}
-        </MdButton>
+        <Button size="sm" @click="goManageRemote"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('remote.jellyfinAddBtn') }}</Button>
       </template>
-    </MdEmptyState>
-
-    <template v-else>
-      <!-- Single-line Type Filter Chips -->
-      <div class="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto py-0.5">
+    </MdEmptyState><template v-else>
+      <!-- Single-line Type Filter Chips --><div class="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto py-0.5">
         <div class="flex items-center gap-1.5">
-          <MdChip
-            variant="filter"
-            hide-check
-            :label="t('remote.jellyfinFilterAll')"
-            :selected="kindFilter === 'all'"
-            @click="selectKind('all')"
-          />
-          <MdChip
-            variant="filter"
-            hide-check
-            :icon="LuFilm"
-            :label="t('remote.jellyfinFilterMovies')"
-            :selected="kindFilter === 'movie'"
-            @click="selectKind('movie')"
-          />
-          <MdChip
-            variant="filter"
-            hide-check
-            :icon="LuTv"
-            :label="t('remote.jellyfinFilterSeries')"
-            :selected="kindFilter === 'series'"
-            @click="selectKind('series')"
-          />
-        </div>
-
-        <div
+          <Button size="xs" :variant="(kindFilter === 'all') ? 'default' : 'outline'" @click="selectKind('all')" class="h-7 rounded-md text-xs"><span>{{ t('remote.jellyfinFilterAll') }}</span></Button><Button size="xs" :variant="(kindFilter === 'movie') ? 'default' : 'outline'" @click="selectKind('movie')" class="h-7 rounded-md text-xs"><component :is="LuFilm" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('remote.jellyfinFilterMovies') }}</span></Button><Button size="xs" :variant="(kindFilter === 'series') ? 'default' : 'outline'" @click="selectKind('series')" class="h-7 rounded-md text-xs"><component :is="LuTv" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('remote.jellyfinFilterSeries') }}</span></Button>
+        </div><div
           v-if="!hideSourceSelector && !isAggregateSearch && jellyfinSources.length > 1"
           class="flex items-center gap-1.5"
         >
-          <MdChip
-            v-for="src in jellyfinSources"
-            :key="src.id"
-            variant="filter"
-            hide-check
-            :icon="LuCloud"
-            :label="src.name || src.url"
-            :selected="activeSourceId === src.id"
-            @click="selectSource(src.id)"
-          />
+          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in jellyfinSources" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ src.name || src.url }}</span></Button>
         </div>
-      </div>
-
-      <MediaErrorState
+      </div><MediaErrorState
         v-if="errorMsg && items.length === 0"
         :message="errorMsg"
         :retrying="loading"
         @retry="loadCatalog"
-      />
-
-      <div
+      /><div
         v-else-if="loading && items.length === 0"
         class="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
       >
         <template v-if="showSkeleton">
-          <MdSkeleton
-            v-for="n in 12"
-            :key="n"
-            variant="rect"
-            class="aspect-[2/3] rounded-corner-md"
-          />
+          <Skeleton v-for="n in 12" :key="n" class="h-4 w-full aspect-[2/3] rounded-md" />
         </template>
-      </div>
-
-      <MdEmptyState
+      </div><MdEmptyState
         v-else-if="items.length === 0"
         compact
         :icon="LuClapperboard"
         :title="t('remote.jellyfinEmptyItems')"
-      />
-
-      <template v-else>
+      /><template v-else>
         <div class="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
           <button
             v-for="entry in items"
@@ -385,44 +338,35 @@ onMounted(async () => {
             class="group flex cursor-pointer flex-col text-left focus-visible:outline-none"
             @click="openItem(entry)"
           >
-            <div class="relative w-full overflow-hidden rounded-corner-md bg-surface-container-high">
+            <div class="relative w-full overflow-hidden rounded-md bg-muted">
               <MediaCoverImage
                 :src="entry.item.poster_url ? resolveAppApiUrl(entry.item.poster_url) : null"
                 :alt="entry.item.name"
                 aspect-class="aspect-[2/3]"
-                rounded="rounded-corner-md"
+                rounded="rounded-md"
                 :fallback-icon="entry.item.kind === 'series' ? LuTv : LuFilm"
                 class="transition-transform duration-200 group-hover:scale-[1.03]"
-              />
-              <span
+              /><span
                 v-if="entry.item.kind === 'series' && entry.item.child_count"
-                class="text-label-small absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white backdrop-blur-xs"
+                class="text-[11px] font-medium absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 tabular-nums text-white backdrop-blur-xs"
               >
                 {{ t('pool.episodesCount', { count: entry.item.child_count }) }}
-              </span>
-              <span
+              </span><span
                 v-else-if="entry.item.duration_secs"
-                class="text-label-small absolute right-1.5 bottom-1.5 rounded-corner-xs bg-scrim/75 px-1.5 py-0.5 tabular-nums text-white backdrop-blur-xs"
+                class="text-[11px] font-medium absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 tabular-nums text-white backdrop-blur-xs"
               >
                 {{ formatDuration(entry.item.duration_secs) }}
               </span>
-            </div>
-
-            <p class="text-body-small mt-1.5 line-clamp-1 font-medium text-on-surface group-hover:text-primary">
+            </div><p class="text-xs mt-1.5 line-clamp-1 font-medium text-foreground group-hover:text-primary">
               {{ entry.item.name }}
-            </p>
-            <p
+            </p><p
               v-if="entry.item.year || (isAggregateSearch && entry.sourceName)"
-              class="text-label-small truncate tabular-nums text-on-surface-variant"
+              class="text-[11px] font-medium truncate tabular-nums text-muted-foreground"
             >
-              <span v-if="entry.item.year">{{ entry.item.year }}</span>
-              <span v-if="entry.item.year && isAggregateSearch && entry.sourceName"> · </span>
-              <span v-if="isAggregateSearch && entry.sourceName">{{ entry.sourceName }}</span>
+              <span v-if="entry.item.year">{{ entry.item.year }}</span><span v-if="entry.item.year && isAggregateSearch && entry.sourceName"> · </span><span v-if="isAggregateSearch && entry.sourceName">{{ entry.sourceName }}</span>
             </p>
           </button>
-        </div>
-
-        <PaginationBar
+        </div><PaginationBar
           v-if="!isAggregateSearch && totalPages > 1"
           :page="page"
           :total-pages="totalPages"
@@ -430,75 +374,45 @@ onMounted(async () => {
           @update:page="onPageChange"
         />
       </template>
-    </template>
-
-    <!-- Series Episodes Sheet -->
-    <MdSheet
-      :open="activeShow !== null"
-      :title="activeShow?.item.name || t('remote.jellyfinEpisodesTitle')"
-      size="lg"
-      @close="activeShow = null"
-    >
-      <div v-if="loadingShow" class="space-y-2 py-2" aria-busy="true">
-        <MdSkeleton v-for="n in 6" :key="`jf-ep-sk-${n}`" variant="rect" height="44px" />
-      </div>
-
-      <MediaErrorState
+    </template><!-- Series Episodes Sheet --><Sheet :open="activeShow !== null" @update:open="(v: boolean) => { if (!v) { activeShow = null } }"><SheetContent side="responsive" class="p-0 sm:max-w-xl"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ activeShow?.item.name || t('remote.jellyfinEpisodesTitle') }}</SheetTitle></div></SheetHeader><div class="flex-1 overflow-y-auto p-5"><div v-if="loadingShow" class="space-y-2 py-2" aria-busy="true">
+        <Skeleton :style="{ height: '44px' }" v-for="n in 6" :key="`jf-ep-sk-${n}`" />
+      </div><MediaErrorState
         v-else-if="showError"
         :message="showError"
         @retry="activeShow && openItem(activeShow)"
-      />
-
-      <MdEmptyState
+      /><MdEmptyState
         v-else-if="showEpisodes.length === 0"
         compact
         :icon="LuTv"
         :title="t('remote.jellyfinNoEpisodes')"
-      />
-
-      <div
+      /><div
         v-else
-        class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low"
+        class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card"
       >
         <button
           v-for="ep in showEpisodes"
           :key="ep.id"
           type="button"
-          class="md-state flex h-12 w-full cursor-pointer items-center justify-between gap-2.5 px-4 text-left transition-colors hover:bg-surface-container"
+          class="flex h-12 w-full cursor-pointer items-center justify-between gap-2.5 px-4 text-left transition-colors hover:bg-muted"
           @click="playEpisode(ep)"
         >
           <div class="flex min-w-0 flex-1 items-center gap-2">
-            <span class="text-label-medium shrink-0 font-mono text-primary">
+            <span class="text-xs font-medium shrink-0 font-mono text-primary">
               {{ formatEpisodeCode(ep) }}
-            </span>
-            <span class="text-body-medium min-w-0 truncate text-on-surface">
+            </span><span class="text-sm min-w-0 truncate text-foreground">
               {{ ep.name }}
             </span>
-          </div>
-
-          <div class="flex shrink-0 items-center gap-2">
+          </div><div class="flex shrink-0 items-center gap-2">
             <span
               v-if="ep.duration_secs"
-              class="text-label-small tabular-nums text-on-surface-variant"
+              class="text-[11px] font-medium tabular-nums text-muted-foreground"
             >
               {{ formatDuration(ep.duration_secs) }}
-            </span>
-            <LuPlay class="h-4 w-4 text-primary" aria-hidden="true" />
+            </span><LuPlay class="h-4 w-4 text-primary" aria-hidden="true" />
           </div>
         </button>
-      </div>
-    </MdSheet>
-
-    <!-- Direct Jellyfin Video Stream Player Dialog -->
-    <MdDialog
-      :open="playingStreamUrl !== null"
-      :title="playingTitle"
-      :subtitle="playingSubtitle || undefined"
-      size="lg"
-      @close="closePlayer"
-    >
-      <div class="space-y-3">
-        <div class="overflow-hidden rounded-corner-lg bg-black">
+      </div></div></SheetContent></Sheet><!-- Direct Jellyfin Video Stream Player Dialog --><Dialog :open="playingStreamUrl !== null" @update:open="(v: boolean) => { if (!v) { closePlayer() } }"><DialogContent class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ playingTitle }}</span></DialogTitle><DialogDescription>{{ playingSubtitle || undefined }}</DialogDescription></div></DialogHeader><div class="space-y-3">
+        <div class="overflow-hidden rounded-lg bg-black">
           <video
             v-if="playingStreamUrl"
             :key="playingStreamUrl"
@@ -509,23 +423,11 @@ onMounted(async () => {
             class="aspect-video max-h-[70vh] w-full bg-black"
             @ended="handleVideoEnded"
           />
-        </div>
-
-        <div
+        </div><div
           v-if="playingEpisodeList.length > 1"
           class="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
         >
-          <MdChip
-            v-for="ep in playingEpisodeList"
-            :key="`play-ep-${ep.id}`"
-            variant="filter"
-            hide-check
-            :label="formatEpisodeCode(ep)"
-            :selected="playingEpisodeId === ep.id"
-            @click="playEpisode(ep)"
-          />
+          <Button size="xs" :variant="(playingEpisodeId === ep.id) ? 'default' : 'outline'" v-for="ep in playingEpisodeList" :key="`play-ep-${ep.id}`" @click="playEpisode(ep)" class="h-7 rounded-md text-xs"><span>{{ formatEpisodeCode(ep) }}</span></Button>
         </div>
-      </div>
-    </MdDialog>
-  </div>
-</template>
+      </div></DialogContent></Dialog>
+  </div></template>

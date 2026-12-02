@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuBookmark } from 'vue-icons-plus/lu'
-import { MdIconButton } from '@/components/ui'
+import {
+  Button,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api, chapterPageUrl } from '@/domains/comic/api'
 import ComicReaderShell, {
@@ -239,8 +241,7 @@ async function deleteBookmarkById(id: string): Promise<void> {
 }
 </script>
 
-<template>
-  <ComicReaderShell
+<template><ComicReaderShell
     :title="ctx?.series_title ?? ''"
     :subtitle="ctx ? `#${ctx.chapter.number_label} ${ctx.chapter.title}` : ''"
     :back-label="t('reader.backToSeries')"
@@ -278,17 +279,6 @@ async function deleteBookmarkById(id: string): Promise<void> {
     @retry="loadChapter(routeChapterId, undefined, false)"
   >
     <template #toolbar-actions>
-      <MdIconButton
-        v-if="ctx"
-        size="sm"
-        :variant="currentPageBookmark ? 'tonal' : 'standard'"
-        :selected="Boolean(currentPageBookmark)"
-        :aria-label="globalT('bookmarksPage.bookmarkPage')"
-        :tooltip="globalT('bookmarksPage.bookmarkPage')"
-        @click="togglePageBookmark"
-      >
-        <LuBookmark class="h-4 w-4" :class="currentPageBookmark ? 'fill-current' : ''" />
-      </MdIconButton>
+      <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(currentPageBookmark ? 'tonal' : 'standard')" size="icon-sm" :title="globalT('bookmarksPage.bookmarkPage')" v-if="ctx" :aria-label="globalT('bookmarksPage.bookmarkPage')" @click="togglePageBookmark" :class="(Boolean(currentPageBookmark)) ? 'bg-accent text-accent-foreground' : ''"><LuBookmark class="h-4 w-4" :class="currentPageBookmark ? 'fill-current' : ''" /></Button>
     </template>
-  </ComicReaderShell>
-</template>
+  </ComicReaderShell></template>

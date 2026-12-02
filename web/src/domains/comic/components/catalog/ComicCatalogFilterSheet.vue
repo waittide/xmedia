@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { MdChip, MdSelect, type SelectOption } from '@/components/ui'
+import {
+  Button,
+  type SelectOption,
+  SimpleSelect,
+} from '@/components/ui'
 import type { ComicBrowseView } from '@/domains/comic/composables/useComicLibraryCatalog'
 import { useComicI18n } from '@/domains/comic/i18n'
 import { resolveLibrarySeriesCount, useSidebarStore } from '@/domains/comic/store'
@@ -61,88 +65,42 @@ const orderOptions = computed<SelectOption[]>(() => [
 ])
 </script>
 
-<template>
-  <div class="space-y-4">
+<template><div class="space-y-4">
     <div class="space-y-1.5">
-      <span class="text-label-medium block text-on-surface-variant">
+      <span class="text-xs font-medium block text-muted-foreground">
         {{ globalT('domainUi.browseViewLabel') }}
-      </span>
-      <div class="flex flex-wrap gap-1.5">
-        <MdChip
-          v-for="opt in viewOptions"
-          :key="opt.value"
-          variant="filter"
-          :label="opt.label"
-          :selected="activeView === opt.value"
-          hide-check
-          @click="emit('changeView', opt.value)"
-        />
+      </span><div class="flex flex-wrap gap-1.5">
+        <Button size="xs" :variant="(activeView === opt.value) ? 'default' : 'outline'" v-for="opt in viewOptions" :key="opt.value" @click="emit('changeView', opt.value)" class="h-7 rounded-md text-xs"><span>{{ opt.label }}</span></Button>
       </div>
-    </div>
-
-    <template v-if="activeView === 'items'">
+    </div><template v-if="activeView === 'items'">
     <div class="space-y-1.5">
-      <span class="text-label-medium block text-on-surface-variant">
+      <span class="text-xs font-medium block text-muted-foreground">
         {{ t('series.filterLibrary') }}
-      </span>
-      <MdSelect
-        :model-value="libraryId"
-        :options="libraryOptions"
-        @update:model-value="emit('patchQuery', { library: String($event) || null, page: null })"
-      />
-    </div>
-
-    <div class="space-y-1.5">
-      <span class="text-label-medium block text-on-surface-variant">
+      </span><SimpleSelect :model-value="libraryId" :options="libraryOptions" @update:model-value="emit('patchQuery', { library: String($event) || null, page: null })" />
+    </div><div class="space-y-1.5">
+      <span class="text-xs font-medium block text-muted-foreground">
         {{ t('series.filterStatus') }}
-      </span>
-      <MdSelect
-        :model-value="statusFilter"
-        :options="statusOptions"
-        @update:model-value="emit('patchQuery', { status: String($event) || null, page: null })"
-      />
-    </div>
-
-    <div class="space-y-1.5">
-      <span class="text-label-medium block text-on-surface-variant">
+      </span><SimpleSelect :model-value="statusFilter" :options="statusOptions" @update:model-value="emit('patchQuery', { status: String($event) || null, page: null })" />
+    </div><div class="space-y-1.5">
+      <span class="text-xs font-medium block text-muted-foreground">
         {{ t('series.filterReadStatus') }}
-      </span>
-      <MdSelect
-        :model-value="readStatusFilter"
-        :options="readOptions"
-        @update:model-value="
+      </span><SimpleSelect :model-value="readStatusFilter" :options="readOptions" @update:model-value="
           emit('patchQuery', { read_status: String($event) || null, page: null })
-        "
-      />
-    </div>
-
-    <div class="space-y-4 rounded-corner-md bg-surface-container-low p-3.5">
+        " />
+    </div><div class="space-y-4 rounded-md bg-card p-3.5">
       <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('library.sortLabel') }}
-        </span>
-        <MdSelect
-          :model-value="sortBy"
-          :options="sortOptions"
-          @update:model-value="
+        </span><SimpleSelect :model-value="sortBy" :options="sortOptions" @update:model-value="
             emit('patchQuery', { sort: String($event) === 'updated_at' ? null : String($event) })
-          "
-        />
-      </div>
-
-      <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
+          " />
+      </div><div class="space-y-1.5">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('library.sortOrderLabel') }}
-        </span>
-        <MdSelect
-          :model-value="sortOrder"
-          :options="orderOptions"
-          @update:model-value="
+        </span><SimpleSelect :model-value="sortOrder" :options="orderOptions" @update:model-value="
             emit('patchQuery', { order: String($event) === 'desc' ? null : String($event) })
-          "
-        />
+          " />
       </div>
     </div>
     </template>
-  </div>
-</template>
+  </div></template>

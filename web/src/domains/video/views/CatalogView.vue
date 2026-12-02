@@ -14,8 +14,7 @@ import {
   useLibraryViewMode,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
 } from '@/components/ui'
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
 import ShowCard from '../components/ShowCard.vue'
@@ -81,8 +80,7 @@ const hasToolbarChips = computed(
 )
 </script>
 
-<template>
-  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
+<template><div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="video"
       :title="pageTitle"
@@ -112,44 +110,8 @@ const hasToolbarChips = computed(
       @reset-filters="handleResetFilters"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <MdChip
-          v-if="activeView !== 'items'"
-          class="shrink-0"
-          variant="input"
-          :label="viewChipOptions.find((o) => o.value === activeView)?.label ?? activeView"
-          selected
-          removable
-          hide-check
-          @remove="handleViewChange('items')"
-        />
-
-        <MdChip
-          v-if="activeLibraryName"
-          class="shrink-0"
-          variant="input"
-          :label="activeLibraryName"
-          removable
-          @remove="updateLibraryQuery({ library: null })"
-        />
-        <MdChip
-          v-if="selectedGenre"
-          class="shrink-0"
-          variant="input"
-          :label="selectedGenre"
-          removable
-          @remove="updateLibraryQuery({ genre: null })"
-        />
-        <MdChip
-          v-if="selectedTag"
-          class="shrink-0"
-          variant="input"
-          :label="`#${selectedTag}`"
-          removable
-          @remove="updateLibraryQuery({ tag: null })"
-        />
-      </template>
-
-      <template #filter-sheet>
+        <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChipOptions.find((o) => o.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><Button size="xs" variant="outline" v-if="activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ library: null })">×</span></Button><Button size="xs" variant="outline" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ genre: null })">×</span></Button><Button size="xs" variant="outline" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ tag: null })">×</span></Button>
+      </template><template #filter-sheet>
         <VideoCatalogFilterSheet
           :selected-library="selectedLibrary"
           :selected-genre="selectedGenre"
@@ -164,29 +126,18 @@ const hasToolbarChips = computed(
           @sort-change="handleSortChange"
           @change-view="handleViewChange"
         />
-      </template>
-
-      <div
+      </template><div
         v-if="activeView === 'genres' || activeView === 'tags'"
         class="flex flex-wrap gap-2"
       >
-        <MdChip
-          v-for="item in activeView === 'genres' ? filteredGenres : filteredTags"
-          :key="item.name"
-          variant="assist"
-          :icon="activeView === 'genres' ? LuSparkles : LuTag"
-          :label="`${activeView === 'tags' ? '#' : ''}${item.name} (${item.count})`"
-          @click="
+        <Button size="xs" variant="outline" v-for="item in activeView === 'genres' ? filteredGenres : filteredTags" :key="item.name" @click="
             updateLibraryQuery(
               activeView === 'genres'
                 ? { genre: item.name, view: null }
                 : { tag: item.name, view: null },
             )
-          "
-        />
-      </div>
-
-      <div
+          " class="h-7 rounded-md text-xs"><component :is="activeView === 'genres' ? LuSparkles : LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${activeView === 'tags' ? '#' : ''}${item.name} (${item.count})` }}</span></Button>
+      </div><div
         v-else-if="activeView === 'shows'"
         :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"
       >
@@ -197,9 +148,7 @@ const hasToolbarChips = computed(
           :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           @unbound="fetchActiveData"
         />
-      </div>
-
-      <div
+      </div><div
         v-else
         :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('video')"
       >
@@ -212,36 +161,16 @@ const hasToolbarChips = computed(
           @deleted="fetchActiveData"
           @updated="fetchActiveData"
         />
-      </div>
-
-      <template #empty-actions>
-        <MdButton
-          v-if="activeFilterCount > 0 || routeQueryQ"
-          variant="tonal"
-          :icon="LuX"
-          @click="
+      </div><template #empty-actions>
+        <Button variant="secondary" v-if="activeFilterCount > 0 || routeQueryQ" @click="
             handleSearchClear();
             handleResetFilters()
-          "
-        >
-          {{ globalT('common.clearFilters') }}
-        </MdButton>
-        <MdButton
-          v-else
-          variant="tonal"
-          :icon="LuCompass"
-          to="/video/explore"
-        >
-          {{ globalT('nav.explore') }}
-        </MdButton>
+          "><component :is="LuX" class="size-4 shrink-0" aria-hidden="true" />{{ globalT('common.clearFilters') }}</Button><Button variant="secondary" v-else to="/video/explore"><component :is="LuCompass" class="size-4 shrink-0" aria-hidden="true" />{{ globalT('nav.explore') }}</Button>
       </template>
-    </DomainLibraryTemplate>
-
-    <VideoMetadataModal
+    </DomainLibraryTemplate><VideoMetadataModal
       :open="editingVideo !== null"
       :video="editingVideo"
       @close="editingVideo = null"
       @saved="fetchActiveData"
     />
-  </div>
-</template>
+  </div></template>

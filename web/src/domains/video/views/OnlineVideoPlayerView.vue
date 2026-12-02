@@ -2,7 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
-import { MdButton, type SelectOption } from '@/components/ui'
+import {
+  Button,
+  type SelectOption,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import {
   libraryRoute,
@@ -705,8 +708,7 @@ watch(
 )
 </script>
 
-<template>
-  <VideoPlayerShell
+<template><VideoPlayerShell
     ref="shellRef"
     :title="headerTitle"
     :subtitle="headerSubtitle"
@@ -756,21 +758,8 @@ watch(
     @select-episode="handleSelectEpisodeById"
   >
     <template v-if="sourceId && (videoId || detailUrl)" #header-actions>
-      <MdButton
-        variant="tonal"
-        size="sm"
-        :icon="LuLibrary"
-        :loading="trackingToLibrary"
-        :disabled="trackingToLibrary"
-        :aria-label="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')"
-        :title="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')"
-        class="px-2.5 sm:px-4"
-        @click="handleTrackToLibrary"
-      >
-        <span class="hidden sm:inline">
+      <Button variant="secondary" size="sm" :loading="trackingToLibrary" :disabled="trackingToLibrary" :aria-label="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')" :title="trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn')" @click="handleTrackToLibrary" class="px-2.5 sm:px-4"><component :is="LuLibrary" v-if="!(trackingToLibrary)" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">
           {{ trackingToLibrary ? t('online.trackingBtn') : t('online.trackToLibraryBtn') }}
-        </span>
-      </MdButton>
+        </span></Button>
     </template>
-  </VideoPlayerShell>
-</template>
+  </VideoPlayerShell></template>

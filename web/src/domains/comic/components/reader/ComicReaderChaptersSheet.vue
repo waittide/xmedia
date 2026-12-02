@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { LuBookmark, LuTrash2 } from 'vue-icons-plus/lu'
-import { MdEmptyState, MdIconButton } from '@/components/ui'
+import {
+  Button,
+  MdEmptyState,
+} from '@/components/ui'
 import { useComicI18n } from '@/domains/comic/i18n'
 import type {
   ChaptersSheetTab,
@@ -43,65 +46,47 @@ onMounted(async () => {
 })
 </script>
 
-<template>
-  <div ref="listRef" class="space-y-1">
+<template><div ref="listRef" class="space-y-1">
     <template v-if="tab === 'bookmarks'">
       <MdEmptyState
         v-if="sortedBookmarks.length === 0"
         compact
         :icon="LuBookmark"
         :title="t('reader.noChapterBookmarks')"
-      />
-      <div
+      /><div
         v-for="bm in sortedBookmarks"
         :key="bm.id"
-        class="flex items-center gap-2 rounded-corner-md px-2 py-1 hover:bg-surface-container-high"
+        class="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
       >
         <button
           type="button"
           class="min-w-0 flex-1 cursor-pointer py-1.5 text-left outline-none"
           @click="emit('jumpToPage', bm.page)"
         >
-          <div class="text-title-small truncate text-on-surface">
+          <div class="text-sm font-medium truncate text-foreground">
             {{ t('reader.bookmarkPageLabel', { page: bm.page }) }}
-          </div>
-          <p v-if="bm.note || bm.title" class="text-body-small truncate text-on-surface-variant">
+          </div><p v-if="bm.note || bm.title" class="text-xs truncate text-muted-foreground">
             {{ bm.note || bm.title }}
           </p>
-        </button>
-        <MdIconButton
-          size="sm"
-          variant="standard"
-          :icon="LuTrash2"
-          :aria-label="t('common.delete')"
-          @click="emit('deleteBookmark', bm.id)"
-        />
+        </button><Button variant="ghost" size="icon-sm" :aria-label="t('common.delete')" @click="emit('deleteBookmark', bm.id)"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
       </div>
-    </template>
-
-    <template v-else>
+    </template><template v-else>
       <button
         v-for="ch in filteredChapters"
         :key="ch.key"
         type="button"
         :disabled="ch.disabled"
         :data-active-chapter="ch.key === chapterKey ? 'true' : undefined"
-        class="md-state text-body-medium flex w-full cursor-pointer items-center justify-between gap-2 rounded-corner-md px-3 py-2.5 text-left transition-colors duration-150 disabled:cursor-default disabled:opacity-45"
-        :class="
-          ch.key === chapterKey
-            ? 'bg-secondary-container text-on-secondary-container'
-            : 'text-on-surface hover:bg-surface-container-high'
-        "
+        class="text-sm flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2.5 text-left transition-colors duration-150 disabled:cursor-default disabled:opacity-45"
+        :class="ch.key === chapterKey ? 'bg-secondary text-secondary-foreground' : 'text-foreground hover:bg-muted'"
         @click="emit('selectChapter', ch.key)"
       >
-        <span class="truncate">{{ ch.label }}</span>
-        <span
+        <span class="truncate">{{ ch.label }}</span><span
           v-if="ch.metaLabel"
-          class="text-label-small shrink-0 text-on-surface-variant"
+          class="text-[11px] font-medium shrink-0 text-muted-foreground"
         >
           {{ ch.metaLabel }}
         </span>
       </button>
     </template>
-  </div>
-</template>
+  </div></template>

@@ -12,12 +12,12 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import {
-  AppCheckbox,
-  MdButton,
-  MdCard,
+  Button,
+  Card,
+  Checkbox,
+  DropdownMenuItem,
+  FormField,
   MdEmptyState,
-  MdMenuItem,
-  MdTextField,
 } from '@/components/ui'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
@@ -141,96 +141,48 @@ function toggleVolumeCollapse(key: string): void {
 }
 </script>
 
-<template>
-  <section class="space-y-4">
+<template><section class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
-        <h2 class="text-title-large text-on-surface">
+        <h2 class="text-lg font-semibold text-foreground">
           {{ t('series.chaptersHeader') }}
-        </h2>
-        <span
-          class="text-label-medium rounded-corner-full bg-surface-container-high px-2.5 py-0.5 tabular-nums text-on-surface-variant"
+        </h2><span
+          class="text-xs font-medium rounded-full bg-muted px-2.5 py-0.5 tabular-nums text-muted-foreground"
         >
           {{ detail.completed_chapters }} / {{ detail.series.chapter_count }}
         </span>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2.5">
+      </div><div class="flex flex-wrap items-center gap-2.5">
         <div v-if="detail.chapters.length > 10" class="w-48">
-          <MdTextField
-            v-model="chapterQuery"
-            type="search"
-            size="sm"
-            clearable
-            :placeholder="t('series.filterChaptersPlaceholder')"
-          />
-        </div>
-
-        <AppCheckbox
-          v-if="hasAnyVolumes"
-          v-model="groupByVolume"
-          :label="t('series.groupByVolume')"
-        />
-
-        <MdButton
-          variant="outlined"
-          :icon="LuArrowUpDown"
-          @click="orderAsc = !orderAsc"
-        >
-          {{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}
-        </MdButton>
+          <FormField size="sm" v-model="chapterQuery" type="search" clearable :placeholder="t('series.filterChaptersPlaceholder')" />
+        </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-if="hasAnyVolumes" v-model="groupByVolume" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('series.groupByVolume') }}</span></span></label><Button variant="outline" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}</Button>
       </div>
-    </div>
-
-    <MdEmptyState
+    </div><MdEmptyState
       v-if="filteredSortedChapters.length === 0"
       compact
       :icon="LuBookOpen"
       :title="t('series.noMatchingChapters')"
-    />
-
-    <div v-else class="space-y-3">
-      <MdCard
-        v-for="group in displayChapterGroups"
-        :key="group.key"
-        variant="filled"
-        padding="none"
-        class="overflow-hidden"
-      >
-        <div
+    /><div v-else class="space-y-3">
+      <Card v-for="group in displayChapterGroups" :key="group.key" class="p-0 overflow-hidden"><div
           v-if="group.showHeader"
-          class="flex items-center justify-between gap-2 bg-surface-container-high/60 px-4 py-2"
+          class="flex items-center justify-between gap-2 bg-muted/60 px-4 py-2"
         >
           <button
             type="button"
             :aria-expanded="!collapsedVolumes[group.key]"
-            class="md-state text-title-small flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-corner-sm px-1.5 py-1.5 text-left text-on-surface"
+            class="text-sm font-medium flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-foreground"
             @click="toggleVolumeCollapse(group.key)"
           >
             <LuChevronRight
               v-if="collapsedVolumes[group.key]"
               class="h-4 w-4 shrink-0"
               aria-hidden="true"
-            />
-            <LuChevronDown v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span class="truncate">{{ group.title }}</span>
-            <span class="text-body-small shrink-0 tabular-nums text-on-surface-variant">
+            /><LuChevronDown v-else class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ group.title }}</span><span class="text-xs shrink-0 tabular-nums text-muted-foreground">
               ({{ group.chapters.length }})
             </span>
-          </button>
-
-          <MdButton
-            v-if="group.volumeNumber !== null"
-            variant="text"
-            @click="emit('mark-volume-read', group.volumeNumber)"
-          >
-            {{ t('series.markVolumeRead') }}
-          </MdButton>
-        </div>
-
-        <div
+          </button><Button variant="ghost" v-if="group.volumeNumber !== null" @click="emit('mark-volume-read', group.volumeNumber)">{{ t('series.markVolumeRead') }}</Button>
+        </div><div
           v-if="!group.showHeader || !collapsedVolumes[group.key]"
-          class="divide-y divide-outline-variant/50"
+          class="divide-y divide-border/50"
         >
           <ComicChapterRow
             v-for="ch in group.chapters"
@@ -253,55 +205,24 @@ function toggleVolumeCollapse(key: string): void {
             @open="emit('open-chapter', ch)"
           >
             <template #menu="{ close }">
-              <MdMenuItem
-                v-if="ch.online_tracking && !ch.online_tracking.cached"
-                :label="t('online.cacheChapterBtn')"
-                :icon="LuDownload"
-                :disabled="cachingChapterIds.has(ch.id)"
-                @select="
+              <DropdownMenuItem v-if="ch.online_tracking && !ch.online_tracking.cached" :disabled="cachingChapterIds.has(ch.id)" @select="
                   close();
                   emit('cache-chapter', ch)
-                "
-              />
-              <MdMenuItem
-                :label="ch.is_completed ? t('series.markUnread') : t('series.markRead')"
-                :icon="LuCheck"
-                @select="
+                "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheChapterBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="
                   close();
                   emit('toggle-chapter-read', ch)
-                "
-              />
-              <MdMenuItem
-                :label="t('series.markPrevRead')"
-                :icon="LuCheckCheck"
-                @select="
+                "><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ ch.is_completed ? t('series.markUnread') : t('series.markRead') }}</span></DropdownMenuItem><DropdownMenuItem @select="
                   close();
                   emit('mark-prev-read', ch)
-                "
-              />
-              <MdMenuItem
-                v-if="isAdmin"
-                :label="t('series.editChapter')"
-                :icon="LuPencil"
-                @select="
+                "><component :is="LuCheckCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.markPrevRead') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
                   close();
                   emit('edit-chapter', ch)
-                "
-              />
-              <MdMenuItem
-                v-if="isAdmin"
-                :label="t('series.deleteChapter')"
-                :icon="LuTrash2"
-                destructive
-                @select="
+                "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.editChapter') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="isAdmin" @select="
                   close();
                   emit('delete-chapter', ch)
-                "
-              />
+                "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.deleteChapter') }}</span></DropdownMenuItem>
             </template>
           </ComicChapterRow>
-        </div>
-      </MdCard>
+        </div></Card>
     </div>
-  </section>
-</template>
+  </section></template>

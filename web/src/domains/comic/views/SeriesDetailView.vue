@@ -15,7 +15,9 @@ import {
   LuX,
 } from 'vue-icons-plus/lu'
 import { MediaDetailTemplate } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { withAuthUrl } from '@/domains/comic/api'
 import ChapterMetadataModal from '@/domains/comic/components/ChapterMetadataModal.vue'
@@ -76,8 +78,7 @@ const {
 } = useComicSeriesDetail()
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 md:px-8">
+<template><div class="px-4 py-6 sm:px-6 md:px-8">
     <input
       v-if="auth.isAdmin && isManagedSeries"
       ref="chapterUploadRef"
@@ -86,17 +87,14 @@ const {
       accept=".cbz,.zip,.epub"
       class="hidden"
       @change="onUploadChaptersToSeries"
-    />
-    <input
+    /><input
       v-if="auth.isAdmin"
       ref="coverInputRef"
       type="file"
       accept="image/*"
       class="hidden"
       @change="onPickCover"
-    />
-
-    <MediaDetailTemplate
+    /><MediaDetailTemplate
       :title="detail?.series.title || ''"
       :subtitle="heroSubtitle"
       :cover="detail?.cover_url ? withAuthUrl(detail.cover_url) : null"
@@ -130,10 +128,9 @@ const {
       <template v-if="detail && isTrackedSeries" #hero-meta>
         <div class="mt-1 flex flex-wrap items-center gap-2">
           <span
-            class="text-label-medium inline-flex items-center gap-1.5 rounded-corner-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+            class="text-xs font-medium inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
           >
-            <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
+            <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>
               {{
                 t('online.trackedBadgeStatus', {
                   cached: trackedCacheStats.cached,
@@ -143,100 +140,42 @@ const {
             </span>
           </span>
         </div>
-      </template>
-
-      <template v-if="detail" #overflow-menu="{ close }">
+      </template><template v-if="detail" #overflow-menu="{ close }">
         <template v-if="isTrackedSeries">
-          <MdMenuItem
-            :label="
-              refreshingTrackedToc ? t('online.refreshingTrackedToc') : t('online.refreshTrackedToc')
-            "
-            :icon="LuRefreshCw"
-            :disabled="refreshingTrackedToc"
-            @select="
+          <DropdownMenuItem :disabled="refreshingTrackedToc" @select="
               close();
               handleRefreshTrackedToc()
-            "
-          />
-          <MdMenuItem
-            v-if="trackedCacheStats.uncached > 0"
-            :label="cachingSeries ? t('online.cachingAllChapters') : t('online.cacheAllChapters')"
-            :icon="LuCloud"
-            :disabled="cachingSeries"
-            @select="
+            "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
+              refreshingTrackedToc ? t('online.refreshingTrackedToc') : t('online.refreshTrackedToc')
+             }}</span></DropdownMenuItem><DropdownMenuItem v-if="trackedCacheStats.uncached > 0" :disabled="cachingSeries" @select="
               close();
               handleCacheAllChapters()
-            "
-          />
-        </template>
-        <MdMenuItem
-          v-if="auth.isAdmin && isManagedSeries"
-          :label="t('series.uploadToSeries')"
-          :icon="LuUpload"
-          @select="
+            "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ cachingSeries ? t('online.cachingAllChapters') : t('online.cacheAllChapters') }}</span></DropdownMenuItem>
+        </template><DropdownMenuItem v-if="auth.isAdmin && isManagedSeries" @select="
             close();
             chapterUploadRef?.click()
-          "
-        />
-        <MdMenuItem
-          :label="allCompleted ? t('series.markAllUnread') : t('series.markAllRead')"
-          :icon="LuCheckCheck"
-          @select="
+          "><component :is="LuUpload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.uploadToSeries') }}</span></DropdownMenuItem><DropdownMenuItem @select="
             close();
             handleMarkSeriesRead(!allCompleted)
-          "
-        />
-        <MdMenuItem
-          v-if="auth.isAdmin"
-          :label="t('series.editMetadata')"
-          :icon="LuPencil"
-          @select="
+          "><component :is="LuCheckCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ allCompleted ? t('series.markAllUnread') : t('series.markAllRead') }}</span></DropdownMenuItem><DropdownMenuItem v-if="auth.isAdmin" @select="
             close();
             editSeriesOpen = true
-          "
-        />
-        <MdMenuItem
-          v-if="auth.isAdmin"
-          :label="t('series.changeCover')"
-          :icon="LuImage"
-          @select="
+          "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem v-if="auth.isAdmin" @select="
             close();
             coverInputRef?.click()
-          "
-        />
-        <MdMenuItem
-          :label="globalT('common.refresh')"
-          :icon="LuRefreshCw"
-          @select="
+          "><component :is="LuImage" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.changeCover') }}</span></DropdownMenuItem><DropdownMenuItem @select="
             close();
             refreshPage()
-          "
-        />
-      </template>
-
-      <template v-if="detail" #overflow-danger="{ close }">
-        <MdMenuItem
-          :label="globalT('pool.unbindBtn')"
-          :icon="LuX"
-          destructive
-          @select="
+          "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('common.refresh') }}</span></DropdownMenuItem>
+      </template><template v-if="detail" #overflow-danger="{ close }">
+        <DropdownMenuItem variant="destructive" @select="
             close();
             handleUnbindSeries()
-          "
-        />
-        <MdMenuItem
-          v-if="auth.isAdmin"
-          :label="t('series.deleteSeries')"
-          :icon="LuTrash2"
-          destructive
-          @select="
+          "><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="auth.isAdmin" @select="
             close();
             handleDeleteSeries()
-          "
-        />
-      </template>
-
-      <ComicSeriesChaptersSection
+          "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.deleteSeries') }}</span></DropdownMenuItem>
+      </template><ComicSeriesChaptersSection
         v-if="detail"
         :detail="detail"
         :is-admin="auth.isAdmin"
@@ -249,20 +188,15 @@ const {
         @edit-chapter="editingChapter = $event"
         @delete-chapter="handleDeleteChapter"
       />
-    </MediaDetailTemplate>
-
-    <SeriesMetadataModal
+    </MediaDetailTemplate><SeriesMetadataModal
       :open="editSeriesOpen"
       :series="detail?.series ?? null"
       @close="editSeriesOpen = false"
       @saved="onSeriesMetadataSaved"
-    />
-
-    <ChapterMetadataModal
+    /><ChapterMetadataModal
       :open="Boolean(editingChapter)"
       :chapter="editingChapter"
       @close="editingChapter = null"
       @saved="loadDetail"
     />
-  </div>
-</template>
+  </div></template>

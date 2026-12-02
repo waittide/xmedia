@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
-import { MdButton } from '@/components/ui'
+import {
+  Button,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { api } from '@/domains/comic/api'
 import ComicReaderShell, {
@@ -726,8 +728,7 @@ watch(
 )
 </script>
 
-<template>
-  <ComicReaderShell
+<template><ComicReaderShell
     :title="headerTitle"
     :subtitle="headerSubtitle"
     :back-label="ctx?.comicUrl ? t('online.backToDetail') : t('online.backToOnlineList')"
@@ -762,28 +763,13 @@ watch(
     @retry="handleRetry"
   >
     <template #toolbar-actions>
-      <MdButton
-        v-if="ctx?.sourceId && ctx?.comicUrl"
-        variant="tonal"
-        size="sm"
-        :icon="LuLibrary"
-        :loading="trackingBusy"
-        :aria-label="globalT('pool.bindBtn')"
-        :title="globalT('pool.bindBtn')"
-        class="px-2.5 sm:px-4"
-        @click="handleTrackFromReader"
-      >
-        <span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span>
-      </MdButton>
-    </template>
-
-    <template #header-meta>
+      <Button variant="secondary" size="sm" v-if="ctx?.sourceId && ctx?.comicUrl" :loading="trackingBusy" :aria-label="globalT('pool.bindBtn')" :title="globalT('pool.bindBtn')" @click="handleTrackFromReader" class="px-2.5 sm:px-4"><component :is="LuLibrary" v-if="!(trackingBusy)" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span></Button>
+    </template><template #header-meta>
       <span
         v-if="activeSourceName"
-        class="text-label-small hidden shrink-0 rounded-corner-full bg-primary-container px-2 py-0.5 text-on-primary-container sm:inline-flex"
+        class="text-[11px] font-medium hidden shrink-0 rounded-full bg-primary px-2 py-0.5 text-primary-foreground sm:inline-flex"
       >
         {{ activeSourceName }}
       </span>
     </template>
-  </ComicReaderShell>
-</template>
+  </ComicReaderShell></template>

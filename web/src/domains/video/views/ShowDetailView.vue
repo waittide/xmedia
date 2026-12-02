@@ -286,8 +286,7 @@ watch([itemId, isMovieQuery], () => {
 })
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 lg:px-8">
+<template><div class="px-4 py-6 sm:px-6 lg:px-8">
     <MovieDetailSection
       v-if="mode === 'movie'"
       :detail="movieDetail"
@@ -304,9 +303,7 @@ watch([itemId, isMovieQuery], () => {
       @refresh="loadItem"
       @unbind="handleUnbindCurrent"
       @delete-video="handleDeleteVideo"
-    />
-
-    <TvShowDetailSection
+    /><TvShowDetailSection
       v-else
       :detail="showDetail"
       :selected-season="selectedSeason"
@@ -329,21 +326,16 @@ watch([itemId, isMovieQuery], () => {
       @refresh="loadItem"
       @unbind="handleUnbindCurrent"
       @delete-video="handleDeleteVideo"
-    />
-
-    <ShowMetadataModal
+    /><ShowMetadataModal
       v-if="showDetail"
       :open="editShowOpen"
       :show="showDetail.show"
       @close="editShowOpen = false"
       @saved="loadItem"
-    />
-
-    <VideoMetadataModal
+    /><VideoMetadataModal
       :open="editingVideo !== null"
       :video="editingVideo"
       @close="editingVideo = null"
       @saved="loadItem"
     />
-  </div>
-</template>
+  </div></template>

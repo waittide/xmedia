@@ -14,10 +14,9 @@ import OnlineSourceDebugShell, {
 } from '@/components/online-sources/OnlineSourceDebugShell.vue'
 import { useOnlineSourceDebug } from '@/components/online-sources/useOnlineSourceDebug'
 import {
-  MdButton,
-  MdCard,
-  MdChip,
-  MdTextField,
+  Button,
+  Card,
+  FormField,
   MediaCoverImage,
   type SegmentedOption,
 } from '@/components/ui'
@@ -354,8 +353,7 @@ async function copyDebugReport(): Promise<void> {
 }
 </script>
 
-<template>
-  <OnlineSourceDebugShell
+<template><OnlineSourceDebugShell
     :open="open"
     :fullscreen="true"
     :title="t('onlineSources.debug.title', { name: source?.name ?? '' })"
@@ -382,169 +380,76 @@ async function copyDebugReport(): Promise<void> {
     @copy-report="copyDebugReport"
   >
     <template #quick-hints>
-      <MdChip
-        v-if="source?.check_keyword && (mode === 'full' || mode === 'search')"
-        variant="suggestion"
-        :label="t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword })"
-        @click="queryInput = source.check_keyword!"
-      />
-      <MdChip
-        v-if="lastExploreUrl && mode === 'explore'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastExploreHint')"
-        @click="queryInput = lastExploreUrl"
-      />
-      <MdChip
-        v-if="lastComicUrl && mode === 'detail'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastDetailHint')"
-        @click="queryInput = lastComicUrl"
-      />
-      <MdChip
-        v-if="lastTocUrl && mode === 'chapters'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastTocHint')"
-        @click="queryInput = lastTocUrl"
-      />
-      <MdChip
-        v-if="lastChapterUrl && mode === 'pages'"
-        variant="suggestion"
-        :label="t('onlineSources.debug.lastChapterHint')"
-        @click="queryInput = lastChapterUrl"
-      />
-    </template>
-
-    <template #tab-content>
-      <!-- Search Results -->
-      <div v-if="activeTab === 'search' && report" class="flex flex-col gap-3">
-        <MdCard v-if="report.search_items.length === 0" variant="filled" padding="lg">
-          <p class="text-body-small text-center text-on-surface-variant">
+      <Button size="xs" variant="outline" v-if="source?.check_keyword && (mode === 'full' || mode === 'search')" @click="queryInput = source.check_keyword!" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.checkKeywordHint', { keyword: source.check_keyword }) }}</span></Button><Button size="xs" variant="outline" v-if="lastExploreUrl && mode === 'explore'" @click="queryInput = lastExploreUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastExploreHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastComicUrl && mode === 'detail'" @click="queryInput = lastComicUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastDetailHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastTocUrl && mode === 'chapters'" @click="queryInput = lastTocUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastTocHint') }}</span></Button><Button size="xs" variant="outline" v-if="lastChapterUrl && mode === 'pages'" @click="queryInput = lastChapterUrl" class="h-7 rounded-md text-xs"><span>{{ t('onlineSources.debug.lastChapterHint') }}</span></Button>
+    </template><template #tab-content>
+      <!-- Search Results --><div v-if="activeTab === 'search' && report" class="flex flex-col gap-3">
+        <Card v-if="report.search_items.length === 0" class="p-6"><p class="text-xs text-center text-muted-foreground">
             {{ t('onlineSources.debug.emptySearch') }}
-          </p>
-        </MdCard>
-
-        <template v-else>
-          <p class="text-body-small text-on-surface-variant">
+          </p></Card><template v-else>
+          <p class="text-xs text-muted-foreground">
             {{
               t('onlineSources.debug.searchSummary', {
                 total: report.result_count,
                 shown: report.search_items.length,
               })
             }}
-          </p>
-          <MdCard
-            v-for="(item, idx) in report.search_items"
-            :key="`${item.comic_url}-${idx}`"
-            variant="filled"
-            padding="md"
-          >
-            <div class="flex items-start gap-3">
-              <div class="h-20 w-14 shrink-0 overflow-hidden rounded-corner-sm bg-surface-container-high">
+          </p><Card v-for="(item, idx) in report.search_items" :key="`${item.comic_url}-${idx}`" class="p-4"><div class="flex items-start gap-3">
+              <div class="h-20 w-14 shrink-0 overflow-hidden rounded-md bg-muted">
                 <MediaCoverImage
                   :src="item.cover_url ? buildOnlineComicImageUrl(item.cover_url, source?.id) : null"
                   :alt="item.title"
                   aspect-class="aspect-[2/3]"
-                  rounded="rounded-corner-sm"
+                  rounded="rounded-md"
                   :fallback-icon="LuBookOpen"
-                  fallback-icon-class="h-5 w-5 text-on-surface-variant/50"
+                  fallback-icon-class="h-5 w-5 text-muted-foreground/50"
                 />
-              </div>
-
-              <div class="min-w-0 flex-1 space-y-1">
+              </div><div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-start justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="text-label-small font-mono tabular-nums text-on-surface-variant">
+                    <span class="text-[11px] font-medium font-mono tabular-nums text-muted-foreground">
                       #{{ idx + 1 }}
-                    </span>
-                    <span class="text-title-small text-on-surface">
+                    </span><span class="text-sm font-medium text-foreground">
                       {{ item.title }}
-                    </span>
-                    <span v-if="item.author" class="text-body-small text-on-surface-variant">
+                    </span><span v-if="item.author" class="text-xs text-muted-foreground">
                       · {{ item.author }}
                     </span>
-                  </div>
-                  <MdButton
-                    variant="tonal"
-                    :disabled="running"
-                    class="shrink-0"
-                    @click="handleDebugComicItem(item)"
-                  >
-                    <span>{{ t('onlineSources.debug.debugDetailBtn') }}</span>
-                    <template #trailing>
+                  </div><Button variant="secondary" :disabled="running" @click="handleDebugComicItem(item)" class="shrink-0"><span>{{ t('onlineSources.debug.debugDetailBtn') }}</span><template #trailing>
                       <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-                    </template>
-                  </MdButton>
-                </div>
-                <p v-if="item.intro" class="text-body-small line-clamp-2 text-on-surface-variant">
+                    </template></Button>
+                </div><p v-if="item.intro" class="text-xs line-clamp-2 text-muted-foreground">
                   {{ item.intro }}
-                </p>
-                <p class="text-label-small break-all font-mono text-on-surface-variant/85">
+                </p><p class="text-[11px] font-medium break-all font-mono text-muted-foreground/85">
                   {{ item.comic_url }}
                 </p>
               </div>
-            </div>
-          </MdCard>
+            </div></Card>
         </template>
-      </div>
-
-      <!-- Detail -->
-      <div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
-        <MdCard v-if="!report.comic_detail" variant="filled" padding="lg">
-          <p class="text-body-small text-center text-on-surface-variant">
+      </div><!-- Detail --><div v-else-if="activeTab === 'detail' && report" class="flex flex-col gap-3">
+        <Card v-if="!report.comic_detail" class="p-6"><p class="text-xs text-center text-muted-foreground">
             {{ t('onlineSources.debug.emptyDetail') }}
-          </p>
-        </MdCard>
-
-        <template v-else>
+          </p></Card><template v-else>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-title-small text-on-surface">
+            <span class="text-sm font-medium text-foreground">
               {{ report.comic_detail.title }}
-            </span>
-            <MdButton
-              variant="tonal"
-              :disabled="running || !report.comic_detail.toc_url"
-              @click="handleDebugChaptersFromDetail"
-            >
-              <span>{{ t('onlineSources.debug.debugChaptersBtn') }}</span>
-              <template #trailing>
+            </span><Button variant="secondary" :disabled="running || !report.comic_detail.toc_url" @click="handleDebugChaptersFromDetail"><span>{{ t('onlineSources.debug.debugChaptersBtn') }}</span><template #trailing>
                 <LuArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-              </template>
-            </MdButton>
-          </div>
-
-          <SourceDebugFieldsCard
+              </template></Button>
+          </div><SourceDebugFieldsCard
             :fields="detailFields"
             :empty-label="t('onlineSources.debug.emptyValue')"
           />
         </template>
-      </div>
-
-      <!-- Chapters -->
-      <div v-else-if="activeTab === 'chapters' && report" class="flex flex-col gap-3">
-        <MdCard v-if="report.chapters.length === 0" variant="filled" padding="lg">
-          <p class="text-body-small text-center text-on-surface-variant">
+      </div><!-- Chapters --><div v-else-if="activeTab === 'chapters' && report" class="flex flex-col gap-3">
+        <Card v-if="report.chapters.length === 0" class="p-6"><p class="text-xs text-center text-muted-foreground">
             {{ t('onlineSources.debug.emptyChapters') }}
-          </p>
-        </MdCard>
-
-        <template v-else>
+          </p></Card><template v-else>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-body-small tabular-nums text-on-surface-variant">
+            <span class="text-xs tabular-nums text-muted-foreground">
               {{ report.chapters_total_count }}
-            </span>
-            <div class="w-56">
-              <MdTextField
-                v-model="chaptersFilter"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="t('onlineSources.debug.filterChaptersPlaceholder')"
-              />
+            </span><div class="w-56">
+              <FormField size="sm" v-model="chaptersFilter" type="search" clearable :placeholder="t('onlineSources.debug.filterChaptersPlaceholder')" />
             </div>
-          </div>
-
-          <MdCard variant="filled" padding="none" class="overflow-hidden">
-            <div class="divide-y divide-outline-variant/50">
+          </div><Card class="p-0 overflow-hidden"><div class="divide-y divide-border/50">
               <div
                 v-for="ch in filteredChapters"
                 :key="`${ch.index}-${ch.url}`"
@@ -552,82 +457,45 @@ async function copyDebugReport(): Promise<void> {
               >
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2">
-                    <span class="text-label-small w-10 shrink-0 font-mono tabular-nums text-on-surface-variant">
+                    <span class="text-[11px] font-medium w-10 shrink-0 font-mono tabular-nums text-muted-foreground">
                       #{{ ch.index + 1 }}
-                    </span>
-                    <span
+                    </span><span
                       v-if="ch.is_volume"
-                      class="text-label-small rounded-corner-full bg-tertiary-container px-2 py-0.5 text-on-tertiary-container"
+                      class="text-[11px] font-medium rounded-full bg-muted px-2 py-0.5 text-foreground"
                     >
                       {{ t('onlineSources.debug.volumeBadge') }}
-                    </span>
-                    <span class="text-body-medium truncate text-on-surface">
+                    </span><span class="text-sm truncate text-foreground">
                       {{ ch.title }}
                     </span>
-                  </div>
-                  <p class="text-label-small mt-0.5 truncate pl-12 font-mono text-on-surface-variant">
+                  </div><p class="text-[11px] font-medium mt-0.5 truncate pl-12 font-mono text-muted-foreground">
                     {{ ch.url || t('onlineSources.debug.noUrl') }}
                   </p>
-                </div>
-
-                <MdButton
-                  v-if="ch.url && !ch.is_volume"
-                  variant="outlined"
-                  size="sm"
-                  :disabled="running"
-                  class="shrink-0"
-                  @click="handleDebugChapterPages(ch)"
-                >
-                  {{ t('onlineSources.debug.debugPagesBtn') }}
-                </MdButton>
+                </div><Button variant="outline" size="sm" v-if="ch.url && !ch.is_volume" :disabled="running" @click="handleDebugChapterPages(ch)" class="shrink-0">{{ t('onlineSources.debug.debugPagesBtn') }}</Button>
               </div>
-            </div>
-          </MdCard>
+            </div></Card>
         </template>
-      </div>
-
-      <!-- Pages Preview -->
-      <div v-else-if="activeTab === 'pages' && report" class="flex flex-col gap-3">
-        <MdCard v-if="report.pages.length === 0" variant="filled" padding="lg">
-          <p class="text-body-small text-center text-on-surface-variant">
+      </div><!-- Pages Preview --><div v-else-if="activeTab === 'pages' && report" class="flex flex-col gap-3">
+        <Card v-if="report.pages.length === 0" class="p-6"><p class="text-xs text-center text-muted-foreground">
             {{ t('onlineSources.debug.emptyPages') }}
-          </p>
-        </MdCard>
-
-        <template v-else>
-          <MdCard variant="filled" padding="sm">
-            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
-              <span class="text-title-small text-on-surface">
+          </p></Card><template v-else>
+          <Card class="p-3"><div class="flex flex-wrap items-center justify-between gap-2 px-1">
+              <span class="text-sm font-medium text-foreground">
                 {{ report.chapter_title || `#${(report.chapter_index ?? 0) + 1}` }}
-              </span>
-              <span class="text-body-small tabular-nums text-on-surface-variant">
+              </span><span class="text-xs tabular-nums text-muted-foreground">
                 {{ report.page_count }}
               </span>
-            </div>
-          </MdCard>
-
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <MdCard
-              v-for="page in report.pages"
-              :key="page.index"
-              variant="filled"
-              padding="sm"
-              class="overflow-hidden"
-            >
-              <img
+            </div></Card><div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Card v-for="page in report.pages" :key="page.index" class="p-3 overflow-hidden"><img
                 v-if="pagePreviewSrc(page.proxy_url, page.image_url)"
                 :src="pagePreviewSrc(page.proxy_url, page.image_url)"
                 :alt="`Page ${page.index + 1}`"
-                class="aspect-[3/4] w-full rounded-corner-sm bg-surface-container-high object-contain"
+                class="aspect-[3/4] w-full rounded-md bg-muted object-contain"
                 loading="lazy"
-              />
-              <p class="text-label-small mt-1.5 truncate font-mono text-on-surface-variant">
+              /><p class="text-[11px] font-medium mt-1.5 truncate font-mono text-muted-foreground">
                 #{{ page.index + 1 }} · {{ page.image_url }}
-              </p>
-            </MdCard>
+              </p></Card>
           </div>
         </template>
       </div>
     </template>
-  </OnlineSourceDebugShell>
-</template>
+  </OnlineSourceDebugShell></template>

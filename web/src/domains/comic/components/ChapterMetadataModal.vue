@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { MdButton, MdDialog, MdSelect, MdTextField } from '@/components/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+} from '@/components/ui'
 import { api } from '@/domains/comic/api'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import type { ChapterItemDto, ChapterKind } from '@/domains/comic/types'
@@ -86,57 +95,12 @@ async function onSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('metadata.editChapterTitle')"
-    size="md"
-    @close="emit('close')"
-  >
-    <form class="space-y-4" @submit.prevent="onSave">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ t('metadata.editChapterTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4" @submit.prevent="onSave">
       <div class="space-y-1.5">
-        <span class="text-label-medium block text-on-surface-variant">
+        <span class="text-xs font-medium block text-muted-foreground">
           {{ t('metadata.chapterKind') }}
-        </span>
-        <MdSelect
-          :model-value="kind"
-          :options="kindOptions"
-          @update:model-value="kind = $event as ChapterKind"
-        />
-      </div>
-
-      <div class="grid grid-cols-2 gap-3">
-        <MdTextField
-          v-model="number"
-          type="number"
-          :label="t('metadata.chapterNumber')"
-          :error="numberError"
-          required
-        />
-        <MdTextField
-          v-model="volumeNumber"
-          type="number"
-          :label="t('metadata.volumeNumber')"
-        />
-      </div>
-
-      <MdTextField v-model="title" :label="t('metadata.title')" />
-
-      <MdTextField
-        v-model="summary"
-        multiline
-        :rows="3"
-        :label="t('metadata.summary')"
-      />
-    </form>
-
-    <template #footer>
-      <MdButton variant="text" :disabled="saving" @click="emit('close')">
-        {{ t('metadata.cancel') }}
-      </MdButton>
-      <MdButton variant="filled" :loading="saving" :disabled="!canSave" @click="onSave">
-        {{ t('metadata.save') }}
-      </MdButton>
-    </template>
-  </MdDialog>
-</template>
+        </span><SimpleSelect :model-value="kind" :options="kindOptions" @update:model-value="kind = $event as ChapterKind" />
+      </div><div class="grid grid-cols-2 gap-3">
+        <FormField v-model="number" type="number" :label="t('metadata.chapterNumber')" :error="numberError" required /><FormField v-model="volumeNumber" type="number" :label="t('metadata.volumeNumber')" />
+      </div><FormField v-model="title" :label="t('metadata.title')" /><FormField v-model="summary" multiline :rows="3" :label="t('metadata.summary')" />
+    </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('metadata.cancel') }}</Button><Button :loading="saving" :disabled="!canSave" @click="onSave">{{ t('metadata.save') }}</Button></DialogFooter></DialogContent></Dialog></template>

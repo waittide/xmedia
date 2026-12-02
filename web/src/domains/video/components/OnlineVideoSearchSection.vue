@@ -228,8 +228,7 @@ defineExpose({
 })
 </script>
 
-<template>
-  <OnlineMediaSearchShell
+<template><OnlineMediaSearchShell
     domain="video"
     :keyword="browse.keyword.value"
     :show-search-input="showSearchInput"
@@ -277,5 +276,4 @@ defineExpose({
     @update-filter="browse.setFilterValue"
     @reset-filters="browse.resetFilters()"
     @apply-filters="browse.applyFilters()"
-  />
-</template>
+  /></template>

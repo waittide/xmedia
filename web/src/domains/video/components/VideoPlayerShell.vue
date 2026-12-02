@@ -21,12 +21,15 @@ import {
 import { ImmersiveMediaTemplate } from '@/components/domain'
 import {
   AppSlider,
-  MdButton,
-  MdCircularProgress,
-  MdDialog,
-  MdIconButton,
-  MdSelect,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   type SelectOption,
+  SimpleSelect,
+  Spinner,
 } from '@/components/ui'
 import {
   isEditableInputElement,
@@ -373,14 +376,13 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div ref="shellRootRef" class="md-scheme-dark h-dvh w-screen overflow-hidden bg-black">
+<template><div ref="shellRootRef" class="md-scheme-dark h-dvh w-screen overflow-hidden bg-black">
     <ImmersiveMediaTemplate
       ref="immersiveRef"
       :title="title"
       :subtitle="subtitle"
       dark-scheme
-      stage-bg-class="bg-black text-on-surface"
+      stage-bg-class="bg-black text-foreground"
       :auto-hide="true"
       :auto-hide-delay-ms="2800"
       :lock-hud="hudLocked"
@@ -430,56 +432,30 @@ defineExpose({
                 default
               />
             </video>
-          </slot>
-
-          <div
+          </slot><div
             v-if="hudVisible && !loading && !buffering && !error && lastPointerType === 'touch'"
             class="pointer-events-none absolute inset-0 flex items-center justify-center"
           >
             <button
               type="button"
               :aria-label="isPlaying ? t('player.pause') : t('player.play')"
-              class="md-state pointer-events-auto flex h-14 w-14 cursor-pointer items-center justify-center rounded-corner-full bg-scrim/65 text-white backdrop-blur-md transition-transform duration-150 ease-standard active:scale-95"
+              class="pointer-events-auto flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-transform duration-150 active:scale-95"
               @click.stop="emit('toggle-play')"
             >
-              <LuPause v-if="isPlaying" class="h-6 w-6 fill-current" aria-hidden="true" />
-              <LuPlay v-else class="ml-0.5 h-6 w-6 fill-current" aria-hidden="true" />
+              <LuPause v-if="isPlaying" class="h-6 w-6 fill-current" aria-hidden="true" /><LuPlay v-else class="ml-0.5 h-6 w-6 fill-current" aria-hidden="true" />
             </button>
           </div>
         </div>
-      </template>
-
-      <template #header-controls>
-        <slot name="header-actions" />
-
-        <div v-if="headerSelectOptions.length > 0" class="w-24 sm:w-40">
-          <MdSelect
-            :model-value="headerSelectValue"
-            :options="headerSelectOptions"
-            variant="compact"
-            :aria-label="headerSelectAriaLabel"
-            :teleport-to="shellRootRef"
-            @change="emit('header-select-change', $event)"
-          />
-        </div>
-
-        <MdIconButton
-          variant="standard"
-          size="sm"
-          :icon="LuSettings"
-          :aria-label="t('player.settings')"
-          :tooltip="t('player.settings')"
-          @click="activeSheet = activeSheet === 'settings' ? null : 'settings'"
-        />
-      </template>
-
-      <template v-if="showFooter && !error" #footer>
+      </template><template #header-controls>
+        <slot name="header-actions" /><div v-if="headerSelectOptions.length > 0" class="w-24 sm:w-40">
+          <SimpleSelect size="sm" :model-value="headerSelectValue" :options="headerSelectOptions" :aria-label="headerSelectAriaLabel" @change="emit('header-select-change', $event)" />
+        </div><Button variant="ghost" size="icon-sm" :title="t('player.settings')" :aria-label="t('player.settings')" @click="activeSheet = activeSheet === 'settings' ? null : 'settings'"><component :is="LuSettings" class="size-4" aria-hidden="true" /></Button>
+      </template><template v-if="showFooter && !error" #footer>
         <div class="space-y-2">
           <div class="flex items-center gap-3">
-            <span class="text-label-medium w-14 text-right font-mono tabular-nums text-on-surface">
+            <span class="text-xs font-medium w-14 text-right font-mono tabular-nums text-foreground">
               {{ formatTime(displayedTime) }}
-            </span>
-            <div class="flex-1">
+            </span><div class="flex-1">
               <AppSlider
                 :model-value="displayedTime"
                 :min="0"
@@ -490,55 +466,13 @@ defineExpose({
                 @update:model-value="handleSliderInput"
                 @change="handleSliderCommit"
               />
-            </div>
-            <span class="text-label-medium w-14 font-mono tabular-nums text-on-surface-variant">
+            </div><span class="text-xs font-medium w-14 font-mono tabular-nums text-muted-foreground">
               {{ formatTime(duration) }}
             </span>
-          </div>
-
-          <div class="flex items-center justify-between gap-3">
+          </div><div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-1.5 sm:gap-2">
-              <MdIconButton
-                v-if="hasPrev"
-                variant="standard"
-                size="sm"
-                :icon="LuSkipBack"
-                :aria-label="t('player.prevEpisode')"
-                :tooltip="t('player.prevEpisode')"
-                @click="emit('prev')"
-              />
-
-              <MdIconButton
-                variant="filled"
-                size="md"
-                :aria-label="isPlaying ? t('player.pause') : t('player.play')"
-                :tooltip="isPlaying ? t('player.pause') : t('player.play')"
-                @click="emit('toggle-play')"
-              >
-                <LuPause v-if="isPlaying" class="h-5 w-5 fill-current" aria-hidden="true" />
-                <LuPlay v-else class="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
-              </MdIconButton>
-
-              <MdIconButton
-                v-if="hasNext"
-                variant="standard"
-                size="sm"
-                :icon="LuSkipForward"
-                :aria-label="t('player.nextEpisode')"
-                :tooltip="t('player.nextEpisode')"
-                @click="emit('next')"
-              />
-
-              <div class="flex items-center gap-1.5 sm:w-32">
-                <MdIconButton
-                  variant="standard"
-                  size="sm"
-                  :icon="muted || volume === 0 ? LuVolumeX : LuVolume2"
-                  :aria-label="muted || volume === 0 ? t('player.unmute') : t('player.mute')"
-                  :tooltip="muted || volume === 0 ? t('player.unmute') : t('player.mute')"
-                  @click="emit('toggle-mute')"
-                />
-                <div class="hidden w-24 sm:block">
+              <Button variant="ghost" size="icon-sm" :title="t('player.prevEpisode')" v-if="hasPrev" :aria-label="t('player.prevEpisode')" @click="emit('prev')"><component :is="LuSkipBack" class="size-4" aria-hidden="true" /></Button><Button variant="default" size="icon" :title="isPlaying ? t('player.pause') : t('player.play')" :aria-label="isPlaying ? t('player.pause') : t('player.play')" @click="emit('toggle-play')"><LuPause v-if="isPlaying" class="h-5 w-5 fill-current" aria-hidden="true" /><LuPlay v-else class="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('player.nextEpisode')" v-if="hasNext" :aria-label="t('player.nextEpisode')" @click="emit('next')"><component :is="LuSkipForward" class="size-4" aria-hidden="true" /></Button><div class="flex items-center gap-1.5 sm:w-32">
+                <Button variant="ghost" size="icon-sm" :title="muted || volume === 0 ? t('player.unmute') : t('player.mute')" :aria-label="muted || volume === 0 ? t('player.unmute') : t('player.mute')" @click="emit('toggle-mute')"><component :is="muted || volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><div class="hidden w-24 sm:block">
                   <AppSlider
                     :model-value="muted ? 0 : volume"
                     :min="0"
@@ -549,87 +483,25 @@ defineExpose({
                   />
                 </div>
               </div>
-            </div>
-
-            <div class="flex items-center gap-1">
-              <MdButton
-                v-if="hasEpisodes"
-                variant="text"
-                :icon="LuListVideo"
-                :aria-label="t('player.episodes')"
-                @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"
-              >
-                <span class="hidden sm:inline">{{ t('player.episodesBtn') }}</span>
-              </MdButton>
-
-              <MdIconButton
-                v-if="pipSupported"
-                variant="standard"
-                size="sm"
-                :icon="LuPictureInPicture2"
-                :aria-label="t('player.pip')"
-                :tooltip="t('player.pip')"
-                @click="togglePip"
-              />
-
-              <MdIconButton
-                variant="standard"
-                size="sm"
-                :icon="isFullscreen ? LuMinimize : LuMaximize"
-                :aria-label="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')"
-                :tooltip="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')"
-                @click="toggleFullscreen"
-              />
+            </div><div class="flex items-center gap-1">
+              <Button variant="ghost" v-if="hasEpisodes" :aria-label="t('player.episodes')" @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"><component :is="LuListVideo" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('player.episodesBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('player.pip')" v-if="pipSupported" :aria-label="t('player.pip')" @click="togglePip"><component :is="LuPictureInPicture2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" :aria-label="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" @click="toggleFullscreen"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
             </div>
           </div>
         </div>
-      </template>
-
-      <template #overlay>
+      </template><template #overlay>
         <div
           v-if="(loading || buffering) && !error"
-          class="pointer-events-none fixed inset-0 z-10 flex items-center justify-center bg-scrim/35"
+          class="pointer-events-none fixed inset-0 z-10 flex items-center justify-center bg-black/35"
         >
           <div
-            class="flex items-center gap-3 rounded-corner-full bg-surface-container-high/92 px-5 py-3 text-label-large text-on-surface shadow-elevation-2 backdrop-blur-md"
+            class="flex items-center gap-3 rounded-full bg-muted/92 px-5 py-3 text-xs font-medium text-foreground shadow-md backdrop-blur-md"
           >
-            <MdCircularProgress indeterminate :size="20" :stroke-width="2.5" />
-            <span>{{ loadingText || t('player.loading') }}</span>
+            <Spinner  /><span>{{ loadingText || t('player.loading') }}</span>
           </div>
-        </div>
-
-        <MdDialog
-          :open="Boolean(error)"
-          :title="errorTitle || t('player.loadErrorTitle')"
-          size="sm"
-          :teleport-to="shellRootRef"
-          @close="handleBack"
-        >
-          <template #icon>
-            <LuAlertTriangle class="h-6 w-6 text-error" aria-hidden="true" />
-          </template>
-
-          <p role="alert" class="text-body-medium text-on-surface-variant">
+        </div><Dialog :open="Boolean(error)" @update:open="(v: boolean) => { if (!v) { handleBack() } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuAlertTriangle class="h-6 w-6 text-destructive" aria-hidden="true" /><span>{{ errorTitle || t('player.loadErrorTitle') }}</span></DialogTitle></div></DialogHeader><p role="alert" class="text-sm text-muted-foreground">
             {{ error }}
-          </p>
-
-          <template #footer>
-            <MdButton variant="outlined" :icon="LuArrowLeft" @click="handleBack">
-              {{ backLabel || t('player.back') }}
-            </MdButton>
-            <MdButton
-              v-if="showRetry"
-              variant="filled"
-              :icon="LuRefreshCw"
-              @click="emit('retry')"
-            >
-              {{ t('player.retry') }}
-            </MdButton>
-          </template>
-        </MdDialog>
-      </template>
-
-      <template #sheet="{ activeSheet: sheetKey }">
+          </p><DialogFooter><Button variant="outline" @click="handleBack"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ backLabel || t('player.back') }}</Button><Button v-if="showRetry" @click="emit('retry')"><component :is="LuRefreshCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.retry') }}</Button></DialogFooter></DialogContent></Dialog>
+      </template><template #sheet="{ activeSheet: sheetKey }">
         <VideoPlayerSheetContent
           :sheet-key="sheetKey"
           :teleport-to="shellRootRef"
@@ -655,5 +527,4 @@ defineExpose({
         />
       </template>
     </ImmersiveMediaTemplate>
-  </div>
-</template>
+  </div></template>

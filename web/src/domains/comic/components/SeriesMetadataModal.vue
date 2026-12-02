@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LuChevronDown, LuChevronUp } from 'vue-icons-plus/lu'
-import { AppCheckbox, MdButton, MdDialog, MdSelect, MdTextField } from '@/components/ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  SimpleSelect,
+} from '@/components/ui'
 import { api } from '@/domains/comic/api'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import type { ReadingDirection, Series, SeriesStatus } from '@/domains/comic/types'
@@ -115,96 +125,35 @@ async function onSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('metadata.editSeriesTitle')"
-    size="lg"
-    @close="emit('close')"
-  >
-    <form class="space-y-5" @submit.prevent="onSave">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-2xl"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ t('metadata.editSeriesTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-5" @submit.prevent="onSave">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div class="sm:col-span-2">
-          <MdTextField
-            v-model="title"
-            :label="t('metadata.title')"
-            :error="titleError"
-            required
-          />
-        </div>
-
-        <MdTextField v-model="writers" :label="t('metadata.writers')" />
-        <MdTextField v-model="pencillers" :label="t('metadata.pencillers')" />
-
-        <div class="space-y-1.5">
-          <span class="text-label-medium block text-on-surface-variant">
+          <FormField v-model="title" :label="t('metadata.title')" :error="titleError" required />
+        </div><FormField v-model="writers" :label="t('metadata.writers')" /><FormField v-model="pencillers" :label="t('metadata.pencillers')" /><div class="space-y-1.5">
+          <span class="text-xs font-medium block text-muted-foreground">
             {{ t('metadata.status') }}
-          </span>
-          <MdSelect
-            :model-value="status"
-            :options="statusOptions"
-            @update:model-value="status = $event as SeriesStatus"
-          />
-        </div>
-
-        <div class="space-y-1.5">
-          <span class="text-label-medium block text-on-surface-variant">
+          </span><SimpleSelect :model-value="status" :options="statusOptions" @update:model-value="status = $event as SeriesStatus" />
+        </div><div class="space-y-1.5">
+          <span class="text-xs font-medium block text-muted-foreground">
             {{ t('metadata.readingDirection') }}
-          </span>
-          <MdSelect
-            :model-value="readingDirection"
-            :options="directionOptions"
-            @update:model-value="readingDirection = $event as ReadingDirection"
-          />
+          </span><SimpleSelect :model-value="readingDirection" :options="directionOptions" @update:model-value="readingDirection = $event as ReadingDirection" />
+        </div><div class="sm:col-span-2">
+          <FormField v-model="summary" multiline :rows="4" :label="t('metadata.summary')" />
         </div>
-
-        <div class="sm:col-span-2">
-          <MdTextField
-            v-model="summary"
-            multiline
-            :rows="4"
-            :label="t('metadata.summary')"
-          />
-        </div>
-      </div>
-
-      <!-- Collapsible Publishing & Classification Group -->
-      <div class="rounded-corner-lg bg-surface-container-low p-3.5">
+      </div><!-- Collapsible Publishing & Classification Group --><div class="rounded-lg bg-card p-3.5">
         <button
           type="button"
           :aria-expanded="showAdvanced"
-          class="md-state text-title-small inline-flex cursor-pointer items-center gap-2 rounded-corner-full px-3 py-1.5 text-on-surface-variant hover:text-on-surface"
+          class="text-sm font-medium inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-muted-foreground hover:text-foreground"
           @click="showAdvanced = !showAdvanced"
         >
-          <span>{{ t('metadata.advancedSection') }}</span>
-          <LuChevronUp v-if="showAdvanced" class="h-4 w-4" aria-hidden="true" />
-          <LuChevronDown v-else class="h-4 w-4" aria-hidden="true" />
-        </button>
-
-        <div v-if="showAdvanced" class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <span>{{ t('metadata.advancedSection') }}</span><LuChevronUp v-if="showAdvanced" class="h-4 w-4" aria-hidden="true" /><LuChevronDown v-else class="h-4 w-4" aria-hidden="true" />
+        </button><div v-if="showAdvanced" class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
-            <MdTextField v-model="altTitles" :label="t('metadata.altTitles')" />
-          </div>
-          <MdTextField v-model="publisher" :label="t('metadata.publisher')" />
-          <div class="grid grid-cols-2 gap-3">
-            <MdTextField v-model="year" type="number" :label="t('metadata.year')" />
-            <MdTextField v-model="ageRating" :label="t('metadata.ageRating')" />
-          </div>
-          <MdTextField v-model="genres" :label="t('metadata.genres')" />
-          <MdTextField v-model="tags" :label="t('metadata.tags')" />
+            <FormField v-model="altTitles" :label="t('metadata.altTitles')" />
+          </div><FormField v-model="publisher" :label="t('metadata.publisher')" /><div class="grid grid-cols-2 gap-3">
+            <FormField v-model="year" type="number" :label="t('metadata.year')" /><FormField v-model="ageRating" :label="t('metadata.ageRating')" />
+          </div><FormField v-model="genres" :label="t('metadata.genres')" /><FormField v-model="tags" :label="t('metadata.tags')" />
         </div>
-      </div>
-
-      <AppCheckbox v-model="metadataLocked" :label="t('metadata.lockMetadata')" />
-    </form>
-
-    <template #footer>
-      <MdButton variant="text" :disabled="saving" @click="emit('close')">
-        {{ t('metadata.cancel') }}
-      </MdButton>
-      <MdButton variant="filled" :loading="saving" :disabled="!canSave" @click="onSave">
-        {{ t('metadata.save') }}
-      </MdButton>
-    </template>
-  </MdDialog>
-</template>
+      </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-model="metadataLocked" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('metadata.lockMetadata') }}</span></span></label>
+    </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('metadata.cancel') }}</Button><Button :loading="saving" :disabled="!canSave" @click="onSave">{{ t('metadata.save') }}</Button></DialogFooter></DialogContent></Dialog></template>

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { LuTv } from 'vue-icons-plus/lu'
-import { MdButton, MdDialog, MdTextField } from '@/components/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+} from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api } from '../api'
 import {
@@ -86,18 +94,7 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template>
-  <MdDialog
-    :open="open"
-    :title="t('metadata.editShowTitle')"
-    size="md"
-    @close="emit('close')"
-  >
-    <template #icon>
-      <LuTv class="h-5 w-5" aria-hidden="true" />
-    </template>
-
-    <form class="space-y-4 py-1" @submit.prevent="handleSave">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuTv class="h-5 w-5" aria-hidden="true" /><span>{{ t('metadata.editShowTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4 py-1" @submit.prevent="handleSave">
       <PosterUploadField
         :preview-src="previewPosterUrl"
         :alt="title || show?.title || ''"
@@ -107,54 +104,5 @@ async function handleSave(): Promise<void> {
         :button-label="t('common.uploadPoster')"
         :pending-file-name="pendingPosterFile?.name ?? null"
         @select-file="selectPosterFile"
-      />
-
-      <MdTextField
-        v-model="title"
-        size="sm"
-        required
-        :label="t('metadata.fieldTitle')"
-      />
-
-      <MdTextField
-        v-model="yearInput"
-        type="number"
-        size="sm"
-        :label="t('metadata.fieldYear')"
-      />
-
-      <MdTextField
-        v-model="genresInput"
-        size="sm"
-        :label="t('metadata.fieldGenres')"
-      />
-
-      <MdTextField
-        v-model="tagsInput"
-        size="sm"
-        :label="t('metadata.fieldTags')"
-      />
-
-      <MdTextField
-        v-model="summary"
-        multiline
-        :rows="4"
-        :label="t('metadata.fieldSummary')"
-      />
-    </form>
-
-    <template #footer>
-      <MdButton variant="text" :disabled="saving" @click="emit('close')">
-        {{ t('common.cancel') }}
-      </MdButton>
-      <MdButton
-        variant="filled"
-        :loading="saving"
-        :disabled="!title.trim()"
-        @click="handleSave"
-      >
-        {{ t('common.save') }}
-      </MdButton>
-    </template>
-  </MdDialog>
-</template>
+      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><FormField size="sm" v-model="yearInput" type="number" :label="t('metadata.fieldYear')" /><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="4" :label="t('metadata.fieldSummary')" />
+    </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</Button><Button :loading="saving" :disabled="!title.trim()" @click="handleSave">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog></template>

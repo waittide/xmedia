@@ -17,7 +17,9 @@ import {
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import { buildPosterUrl } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
 import type { VideoDetailDto, VideoSummaryDto } from '@/domains/video/types'
@@ -159,8 +161,7 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
 })
 </script>
 
-<template>
-  <MediaDetailTemplate
+<template><MediaDetailTemplate
     :title="video?.title ?? ''"
     :subtitle="displaySubtitle"
     :cover="displayCover"
@@ -185,15 +186,10 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
     <template v-if="movieTracking" #hero-meta>
       <div class="mt-1 flex flex-wrap items-center gap-2">
         <span
-          class="text-label-medium inline-flex items-center gap-1.5 rounded-corner-full px-2.5 py-0.5"
-          :class="
-            movieTracking.cached
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'bg-tertiary-container text-on-tertiary-container'
-          "
+          class="text-xs font-medium inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
+          :class="movieTracking.cached ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-foreground'"
         >
-          <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>
+          <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>
             {{
               movieTracking.cached
                 ? t('online.trackedVideoCachedBadge')
@@ -202,75 +198,30 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
           </span>
         </span>
       </div>
-    </template>
-
-    <template v-if="video" #overflow-menu="{ close }">
-      <MdMenuItem
-        v-if="movieTracking && !movieTracking.cached"
-        :icon="LuCloud"
-        :label="t('online.cacheVideoBtn')"
-        :disabled="cachingVideoIds.has(video.id)"
-        @select="
+    </template><template v-if="video" #overflow-menu="{ close }">
+      <DropdownMenuItem v-if="movieTracking && !movieTracking.cached" :disabled="cachingVideoIds.has(video.id)" @select="
           close();
           emit('cache-video', video)
-        "
-      />
-      <MdMenuItem
-        :icon="LuCheck"
-        :label="video.progress?.completed ? t('common.markUnwatched') : t('common.markWatched')"
-        @select="
+        "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheVideoBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="
           close();
           emit('toggle-watched', video)
-        "
-      />
-      <MdMenuItem
-        v-if="!movieTracking || movieTracking.cached"
-        :icon="LuDownload"
-        :label="t('common.download')"
-        @select="
+        "><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ video.progress?.completed ? t('common.markUnwatched') : t('common.markWatched') }}</span></DropdownMenuItem><DropdownMenuItem v-if="!movieTracking || movieTracking.cached" @select="
           close();
           emit('download-video', video.id)
-        "
-      />
-      <MdMenuItem
-        v-if="isAdmin"
-        :icon="LuPencil"
-        :label="t('common.editMetadata')"
-        @select="
+        "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
           close();
           emit('edit-video', video)
-        "
-      />
-      <MdMenuItem
-        :icon="LuRefreshCw"
-        :label="t('common.refresh')"
-        @select="
+        "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="
           close();
           emit('refresh')
-        "
-      />
-    </template>
-
-    <template v-if="video" #overflow-danger="{ close }">
-      <MdMenuItem
-        :icon="LuTrash2"
-        :label="globalT('pool.unbindBtn')"
-        destructive
-        @select="
+        "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.refresh') }}</span></DropdownMenuItem>
+    </template><template v-if="video" #overflow-danger="{ close }">
+      <DropdownMenuItem variant="destructive" @select="
           close();
           emit('unbind')
-        "
-      />
-      <MdMenuItem
-        v-if="isAdmin"
-        :icon="LuTrash2"
-        :label="t('common.delete')"
-        destructive
-        @select="
+        "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="isAdmin" @select="
           close();
           emit('delete-video', video)
-        "
-      />
+        "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
     </template>
-  </MediaDetailTemplate>
-</template>
+  </MediaDetailTemplate></template>

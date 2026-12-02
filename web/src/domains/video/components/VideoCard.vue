@@ -11,7 +11,9 @@ import {
   LuTv,
 } from 'vue-icons-plus/lu'
 import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import type { MediaItemVM } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -183,8 +185,7 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
 }
 </script>
 
-<template>
-  <MediaItemCard
+<template><MediaItemCard
     :item="cardVM"
     aspect="video"
     :layout="layout"
@@ -194,61 +195,14 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
     :prefer-play-route="preferPlay"
   >
     <template #menu="{ close }">
-      <MdMenuItem
-        :icon="LuPlay"
-        :label="t('common.play')"
-        :to="`/video/play/${encodeURIComponent(video.id)}`"
-        @select="close()"
-      />
-
-      <MdMenuItem
-        v-if="video.show_id"
-        :icon="LuTv"
-        :label="t('common.viewSeries')"
-        :to="`/video/item/${encodeURIComponent(video.show_id)}`"
-        @select="close()"
-      />
-
-      <MdMenuItem
-        :icon="LuCheck"
-        :label="video.progress?.completed ? t('common.markUnwatched') : t('common.markWatched')"
-        @select="handleToggleWatched(close)"
-      />
-
-      <MdMenuItem
-        v-if="authStore.isAdmin"
-        :icon="LuPencil"
-        :label="t('common.editMetadata')"
-        @select="
+      <DropdownMenuItem @select="close()"><component :is="LuPlay" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.play') }}</span></DropdownMenuItem><DropdownMenuItem v-if="video.show_id" @select="close()"><component :is="LuTv" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewSeries') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleToggleWatched(close)"><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ video.progress?.completed ? t('common.markUnwatched') : t('common.markWatched') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="
           close();
           emit('edit', video)
-        "
-      />
-
-      <MdMenuItem
-        :icon="LuDownload"
-        :label="t('common.download')"
-        @select="handleDownload(close)"
-      />
-
-      <div
-        class="my-1 border-t border-outline-variant pt-1"
+        "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleDownload(close)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div
+        class="my-1 border-t border-border pt-1"
         role="separator"
       >
-        <MdMenuItem
-          :icon="LuTrash2"
-          :label="globalT('pool.unbindBtn')"
-          destructive
-          @select="handleConfirmUnbind(close)"
-        />
-        <MdMenuItem
-          v-if="authStore.isAdmin"
-          :icon="LuTrash2"
-          :label="t('common.delete')"
-          destructive
-          @select="handleConfirmDelete(close)"
-        />
+        <DropdownMenuItem variant="destructive" @select="handleConfirmUnbind(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" @select="handleConfirmDelete(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
       </div>
     </template>
-  </MediaItemCard>
-</template>
+  </MediaItemCard></template>

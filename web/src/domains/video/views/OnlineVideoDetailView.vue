@@ -13,12 +13,11 @@ import {
   type MediaDetailSpec,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdChip,
+  Button,
+  DropdownMenuItem,
+  FormField,
   MdEmptyState,
-  MdMenuItem,
-  MdTextField,
-  type MdTabItem,
+  type TabItem,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { libraryRoute } from '@/sources'
@@ -99,7 +98,7 @@ const totalEpisodesCount = computed(() =>
   playGroups.value.reduce((acc, grp) => acc + (grp.episodes?.length ?? 0), 0),
 )
 
-const groupTabs = computed<MdTabItem<string>[]>(() =>
+const groupTabs = computed<TabItem<string>[]>(() =>
   playGroups.value.map((grp) => ({
     value: grp.name,
     label: grp.name,
@@ -387,8 +386,7 @@ watch(
 )
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 lg:px-8">
+<template><div class="px-4 py-6 sm:px-6 lg:px-8">
     <MediaDetailTemplate
       :title="displayTitle"
       :subtitle="displaySubtitle"
@@ -419,72 +417,32 @@ watch(
       @retry="loadDetail"
     >
       <template #overflow-menu="{ close }">
-        <MdMenuItem
-          :icon="LuRefreshCw"
-          :label="t('common.refresh')"
-          @select="
+        <DropdownMenuItem @select="
             close();
             loadDetail()
-          "
-        />
-      </template>
-
-      <!-- Episodes Section -->
-      <section class="space-y-4">
+          "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.refresh') }}</span></DropdownMenuItem>
+      </template><!-- Episodes Section --><section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-baseline gap-2.5">
-            <h2 class="text-title-large text-on-surface">
+            <h2 class="text-lg font-semibold text-foreground">
               {{ t('online.episodesHeader') }}
-            </h2>
-            <span class="text-body-small tabular-nums text-on-surface-variant">
+            </h2><span class="text-xs tabular-nums text-muted-foreground">
               {{ t('online.episodesCount', { count: activeEpisodes.length }) }}
             </span>
-          </div>
-
-          <div v-if="activeEpisodes.length > 0" class="flex flex-wrap items-center gap-2">
+          </div><div v-if="activeEpisodes.length > 0" class="flex flex-wrap items-center gap-2">
             <div v-if="activeEpisodes.length > 12" class="w-48">
-              <MdTextField
-                v-model="episodeQuery"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="t('online.filterEpisodesPlaceholder')"
-              />
-            </div>
-
-            <MdButton
-              v-if="activeEpisodes.length > 1"
-              variant="outlined"
-              size="sm"
-              :icon="LuArrowUpDown"
-              @click="orderAsc = !orderAsc"
-            >
-              {{ orderAsc ? t('online.orderAsc') : t('online.orderDesc') }}
-            </MdButton>
+              <FormField size="sm" v-model="episodeQuery" type="search" clearable :placeholder="t('online.filterEpisodesPlaceholder')" />
+            </div><Button variant="outline" size="sm" v-if="activeEpisodes.length > 1" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('online.orderAsc') : t('online.orderDesc') }}</Button>
           </div>
-        </div>
-
-        <MdEmptyState
+        </div><MdEmptyState
           v-if="!loading && totalEpisodesCount === 0"
           compact
           :icon="LuFilm"
           :title="t('online.emptyPlayGroups')"
-        />
-
-        <template v-else>
+        /><template v-else>
           <div v-if="episodeChunks.length > 1" class="flex flex-wrap items-center gap-2">
-            <MdChip
-              v-for="chunk in episodeChunks"
-              :key="chunk.index"
-              variant="filter"
-              :label="chunk.label"
-              :selected="selectedEpisodeChunk === chunk.index"
-              hide-check
-              @click="selectedEpisodeChunk = chunk.index"
-            />
-          </div>
-
-          <div
+            <Button size="xs" :variant="(selectedEpisodeChunk === chunk.index) ? 'default' : 'outline'" v-for="chunk in episodeChunks" :key="chunk.index" @click="selectedEpisodeChunk = chunk.index" class="h-7 rounded-md text-xs"><span>{{ chunk.label }}</span></Button>
+          </div><div
             class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
           >
             <button
@@ -492,7 +450,7 @@ watch(
               :key="`${selectedGroupName}-${ep.index}-${ep.play_url}`"
               type="button"
               :disabled="!ep.play_url"
-              class="md-state text-label-large flex min-h-12 cursor-pointer items-center justify-center truncate rounded-corner-md bg-surface-container-low px-3 text-on-surface transition-colors duration-150 ease-standard hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-38"
+              class="text-xs font-medium flex min-h-12 cursor-pointer items-center justify-center truncate rounded-md bg-card px-3 text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-38"
               @click="openEpisode(ep)"
             >
               <span class="truncate">{{ ep.name }}</span>
@@ -501,5 +459,4 @@ watch(
         </template>
       </section>
     </MediaDetailTemplate>
-  </div>
-</template>
+  </div></template>

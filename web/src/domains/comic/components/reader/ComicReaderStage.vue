@@ -2,7 +2,10 @@
 import { ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuAlertTriangle, LuChevronRight, LuRotateCw } from 'vue-icons-plus/lu'
-import { MdButton, MdCircularProgress } from '@/components/ui'
+import {
+  Button,
+  Spinner,
+} from '@/components/ui'
 import { useComicI18n } from '@/domains/comic/i18n'
 import type { ReaderFitMode, ReaderMode } from '@/domains/comic/types'
 
@@ -46,36 +49,23 @@ defineExpose({
 })
 </script>
 
-<template>
-  <div class="flex h-full w-full flex-col overflow-hidden">
+<template><div class="flex h-full w-full flex-col overflow-hidden">
     <div
       v-if="loading"
-      class="text-body-small flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-14 text-center text-on-surface-variant"
+      class="text-xs flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-14 text-center text-muted-foreground"
     >
-      <MdCircularProgress indeterminate :size="36" :stroke-width="3" />
-      <span>{{ t('online.loadingPages') }}</span>
-    </div>
-
-    <div
+      <Spinner  /><span>{{ t('online.loadingPages') }}</span>
+    </div><div
       v-else-if="loadError || !hasContent"
       class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-14 text-center"
       data-immersive-ignore
     >
-      <p role="alert" class="text-body-medium max-w-md text-error">
+      <p role="alert" class="text-sm max-w-md text-destructive">
         {{ loadError || t('online.emptyPages') }}
-      </p>
-      <div class="flex flex-wrap items-center justify-center gap-2">
-        <MdButton variant="tonal" @click="emit('retry')">
-          {{ globalT('common.refresh') }}
-        </MdButton>
-        <MdButton variant="outlined" @click="emit('back')">
-          {{ backLabel }}
-        </MdButton>
-        <slot name="error-actions" />
+      </p><div class="flex flex-wrap items-center justify-center gap-2">
+        <Button variant="secondary" @click="emit('retry')">{{ globalT('common.refresh') }}</Button><Button variant="outline" @click="emit('back')">{{ backLabel }}</Button><slot name="error-actions" />
       </div>
-    </div>
-
-    <div
+    </div><div
       v-else-if="readerMode === 'webtoon'"
       ref="webtoonContainerRef"
       class="h-full w-full overflow-x-hidden overflow-y-auto motion-safe:scroll-smooth"
@@ -99,67 +89,38 @@ defineExpose({
             :src="getDisplayPageSrc(p)"
             :alt="`Page ${p}`"
             :loading="p <= 4 ? 'eager' : 'lazy'"
-            class="m-0 block min-h-[40vh] w-full bg-surface-container-low/40 p-0"
+            class="m-0 block min-h-[40vh] w-full bg-card/40 p-0"
             :class="eyeCareClass"
             @load="emit('imageLoaded', p, $event)"
             @error="emit('imageError', p)"
-          />
-          <div
+          /><div
             v-if="!getDisplayPageSrc(p) || brokenPages[p]"
             data-immersive-ignore
-            class="text-body-small flex min-h-40 w-full flex-col items-center justify-center gap-2 bg-surface-container-low/95 p-6 text-center text-on-surface-variant"
+            class="text-xs flex min-h-40 w-full flex-col items-center justify-center gap-2 bg-card/95 p-6 text-center text-muted-foreground"
             :class="getDisplayPageSrc(p) ? 'absolute inset-0' : ''"
             @click.stop
           >
-            <LuAlertTriangle class="h-6 w-6 text-error" aria-hidden="true" />
-            <span>{{ t('online.imageLoadError', { page: p }) }}</span>
-            <MdButton
-              v-if="getDisplayPageSrc(p)"
-              variant="tonal"
-              :icon="LuRotateCw"
-              @click="emit('retryPage', p)"
-            >
-              {{ t('online.retryImage') }}
-            </MdButton>
+            <LuAlertTriangle class="h-6 w-6 text-destructive" aria-hidden="true" /><span>{{ t('online.imageLoadError', { page: p }) }}</span><Button variant="secondary" v-if="getDisplayPageSrc(p)" @click="emit('retryPage', p)"><component :is="LuRotateCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.retryImage') }}</Button>
           </div>
-        </div>
-
-        <div
+        </div><div
           data-immersive-ignore
           class="my-12 flex w-full flex-col items-center gap-3 px-6 text-center"
           @click.stop
         >
-          <MdButton
-            v-if="hasNextChapter"
-            variant="filled"
-            :aria-label="t('reader.nextChapterAria')"
-            @click="emit('nextChapter')"
-          >
-            <span>
+          <Button v-if="hasNextChapter" :aria-label="t('reader.nextChapterAria')" @click="emit('nextChapter')"><span>
               {{ t('reader.nextChapter')
               }}<template v-if="nextChapterToastLabel">: {{ nextChapterToastLabel }}</template>
-            </span>
-            <template #trailing>
+            </span><template #trailing>
               <LuChevronRight class="h-4 w-4" aria-hidden="true" />
-            </template>
-          </MdButton>
-          <p v-else class="text-body-medium text-on-surface-variant">
+            </template></Button><p v-else class="text-sm text-muted-foreground">
             {{ t('reader.reachedSeriesEnd') }}
           </p>
         </div>
       </div>
-    </div>
-
-    <div
+    </div><div
       v-else
       class="flex h-full w-full"
-      :class="
-        zoomPercent > 100 || fitMode === 'original'
-          ? 'overflow-auto'
-          : fitMode === 'fit_width'
-            ? 'overflow-x-hidden overflow-y-auto'
-            : 'overflow-hidden'
-      "
+      :class="zoomPercent > 100 || fitMode === 'original' ? 'overflow-auto' : fitMode === 'fit_width' ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden'"
     >
       <div
         class="m-auto flex items-center justify-center gap-0"
@@ -179,27 +140,16 @@ defineExpose({
             :class="eyeCareClass"
             @load="emit('imageLoaded', p, $event)"
             @error="emit('imageError', p)"
-          />
-          <div
+          /><div
             v-if="!getDisplayPageSrc(p) || brokenPages[p]"
             data-immersive-ignore
-            class="text-body-small flex min-h-60 min-w-52 flex-col items-center justify-center gap-2 rounded-corner-md bg-surface-container-low/95 p-6 text-center text-on-surface-variant"
+            class="text-xs flex min-h-60 min-w-52 flex-col items-center justify-center gap-2 rounded-md bg-card/95 p-6 text-center text-muted-foreground"
             :class="getDisplayPageSrc(p) ? 'absolute inset-0' : ''"
             @click.stop
           >
-            <LuAlertTriangle class="h-6 w-6 text-error" aria-hidden="true" />
-            <span>{{ t('online.imageLoadError', { page: p }) }}</span>
-            <MdButton
-              v-if="getDisplayPageSrc(p)"
-              variant="tonal"
-              :icon="LuRotateCw"
-              @click="emit('retryPage', p)"
-            >
-              {{ t('online.retryImage') }}
-            </MdButton>
+            <LuAlertTriangle class="h-6 w-6 text-destructive" aria-hidden="true" /><span>{{ t('online.imageLoadError', { page: p }) }}</span><Button variant="secondary" v-if="getDisplayPageSrc(p)" @click="emit('retryPage', p)"><component :is="LuRotateCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.retryImage') }}</Button>
           </div>
         </div>
       </div>
     </div>
-  </div>
-</template>
+  </div></template>

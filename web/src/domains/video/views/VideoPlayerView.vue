@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { SelectOption } from '@/components/ui'
+import {
+  type SelectOption,
+} from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { usePreferencesStore } from '@/stores/preferences'
 import { formatDuration } from '@/utils/format'
@@ -616,8 +618,7 @@ watch(
 )
 </script>
 
-<template>
-  <VideoPlayerShell
+<template><VideoPlayerShell
     ref="shellRef"
     :title="headerTitle"
     :subtitle="headerSubtitle"
@@ -667,5 +668,4 @@ watch(
     @update:audio="onAudioStreamChange"
     @update:subtitle="onSubtitleChange"
     @select-episode="navigateToVideo"
-  />
-</template>
+  /></template>

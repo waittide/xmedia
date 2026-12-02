@@ -15,11 +15,11 @@ import {
   type MediaDetailTag,
 } from '@/components/domain'
 import {
-  MdButton,
-  MdCard,
+  Button,
+  Card,
+  DropdownMenuItem,
+  FormField,
   MdEmptyState,
-  MdMenuItem,
-  MdTextField,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
@@ -412,8 +412,7 @@ async function handleTrackToLibrary(): Promise<void> {
 }
 </script>
 
-<template>
-  <div class="px-4 py-6 sm:px-6 md:px-8">
+<template><div class="px-4 py-6 sm:px-6 md:px-8">
     <MediaDetailTemplate
       :title="displayTitle"
       :subtitle="heroSubtitle"
@@ -443,67 +442,36 @@ async function handleTrackToLibrary(): Promise<void> {
       @retry="loadDetail"
     >
       <template v-if="resolvedSourceId && resolvedComicUrl" #overflow-menu="{ close }">
-        <MdMenuItem
-          :label="globalT('common.refresh')"
-          :icon="LuRefreshCw"
-          @select="
+        <DropdownMenuItem @select="
             close();
             loadDetail()
-          "
-        />
-      </template>
-
-      <!-- Chapters Section -->
-      <section class="space-y-4">
+          "><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('common.refresh') }}</span></DropdownMenuItem>
+      </template><!-- Chapters Section --><section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
-            <h2 class="text-title-large text-on-surface">
+            <h2 class="text-lg font-semibold text-foreground">
               {{ t('series.chaptersHeader') }}
-            </h2>
-            <span
-              class="text-label-medium rounded-corner-full bg-surface-container-high px-2.5 py-0.5 tabular-nums text-on-surface-variant"
+            </h2><span
+              class="text-xs font-medium rounded-full bg-muted px-2.5 py-0.5 tabular-nums text-muted-foreground"
             >
               {{ t('online.chaptersCount', { count: chapters.length }) }}
             </span>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2.5">
+          </div><div class="flex flex-wrap items-center gap-2.5">
             <div v-if="chapters.length > 10" class="w-48">
-              <MdTextField
-                v-model="chapterQuery"
-                type="search"
-                size="sm"
-                clearable
-                :placeholder="t('online.filterChaptersPlaceholder')"
-              />
-            </div>
-
-            <MdButton
-              variant="outlined"
-              :icon="LuArrowUpDown"
-              @click="orderAsc = !orderAsc"
-            >
-              {{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}
-            </MdButton>
+              <FormField size="sm" v-model="chapterQuery" type="search" clearable :placeholder="t('online.filterChaptersPlaceholder')" />
+            </div><Button variant="outline" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}</Button>
           </div>
-        </div>
-
-        <MdEmptyState
+        </div><MdEmptyState
           v-if="!loading && chapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="t('online.emptyChapters')"
-        />
-
-        <MdEmptyState
+        /><MdEmptyState
           v-else-if="!loading && displayedChapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="t('series.noMatchingChapters')"
-        />
-
-        <MdCard v-else variant="filled" padding="none" class="overflow-hidden">
-          <div class="divide-y divide-outline-variant/50">
+        /><Card v-else class="p-0 overflow-hidden"><div class="divide-y divide-border/50">
             <ComicChapterRow
               v-for="ch in displayedChapters"
               :key="`${ch.index}-${ch.url}`"
@@ -513,9 +481,7 @@ async function handleTrackToLibrary(): Promise<void> {
               :disabled="ch.is_volume || !ch.url"
               @open="openChapter(ch, 1)"
             />
-          </div>
-        </MdCard>
+          </div></Card>
       </section>
     </MediaDetailTemplate>
-  </div>
-</template>
+  </div></template>

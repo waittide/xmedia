@@ -3,7 +3,9 @@ import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { LuTrash2, LuTv } from 'vue-icons-plus/lu'
 import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
-import { MdMenuItem } from '@/components/ui'
+import {
+  DropdownMenuItem,
+} from '@/components/ui'
 import type { MediaItemVM } from '@/sources'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -95,8 +97,7 @@ async function handleUnbindShow(close: () => void): Promise<void> {
 }
 </script>
 
-<template>
-  <MediaItemCard
+<template><MediaItemCard
     :item="cardVM"
     aspect="poster"
     :layout="layout"
@@ -104,12 +105,6 @@ async function handleUnbindShow(close: () => void): Promise<void> {
     :fallback-icon="LuTv"
   >
     <template #menu="{ close }">
-      <MdMenuItem
-        :icon="LuTrash2"
-        :label="globalT('pool.unbindBtn')"
-        destructive
-        @select="handleUnbindShow(close)"
-      />
+      <DropdownMenuItem variant="destructive" @select="handleUnbindShow(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
     </template>
-  </MediaItemCard>
-</template>
+  </MediaItemCard></template>

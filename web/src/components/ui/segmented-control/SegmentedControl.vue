@@ -1,12 +1,12 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends string = string">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import type { SegmentedOption } from '.'
 
 const props = withDefaults(
   defineProps<{
-    modelValue: string
-    options: readonly SegmentedOption[]
+    modelValue: T
+    options: readonly SegmentedOption<T>[]
     ariaLabel?: string
     size?: 'sm' | 'default'
     fullWidth?: boolean
@@ -16,7 +16,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  (e: 'update:modelValue', value: string): void
+  (e: 'update:modelValue', value: T): void
 }>()
 </script>
 
