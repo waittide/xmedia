@@ -16,6 +16,7 @@ defineProps<{
     :style="{
       height: pullDistance > 0 ? `${Math.min(44, Math.round(pullDistance))}px` : '0px',
       opacity: pullDistance > 0 ? Math.min(1, progress * 1.25) : 0,
+      margin: '0px',
     }"
   >
     <div class="flex items-center justify-center py-1">
