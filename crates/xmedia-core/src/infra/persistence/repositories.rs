@@ -14,7 +14,7 @@ use crate::domain::user::{User, UserId, UserRole};
 use super::models::{LibraryModel, UserModel};
 
 pub use user_data::{
-    ToastyOnlineLibraryItemRepository, ToastyUserActivityRepository,
+    ToastyOnlineLibraryItemRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
     ToastyUserMediaBindingRepository, ToastyUserPluginRepository,
 };
 

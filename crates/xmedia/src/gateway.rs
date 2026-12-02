@@ -34,6 +34,7 @@ use xmedia_core::application::ports::{ByteRangeSpec, SystemEvent};
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::library::{LibraryId, LibraryKind, MediaKind, ScanStatus};
 use xmedia_core::domain::repository::LibraryRepository;
+use xmedia_core::domain::sync::{SyncExchangeRequest, SyncExchangeResponse, SyncInfoDto};
 use xmedia_core::domain::user::{User, UserId, UserPreferences};
 use xmedia_core::http::{
     AUTH_COOKIE_NAME, ApiError, ApiResult, ClientIp, PeerIp, attach_cookie, clear_cookie,
@@ -155,6 +156,7 @@ pub struct GatewayState {
     pub libraries_repo: Arc<dyn LibraryRepository>,
     pub bindings: Arc<MediaBindingService>,
     pub activity: Arc<ActivityService>,
+    pub sync: Arc<crate::sync::SyncService>,
     pub fonts: Arc<FsFontStore>,
     pub events: Arc<BroadcastEventHub>,
     pub sse_limiter: SseConnectionLimiter,
@@ -227,6 +229,8 @@ pub fn core_api_router() -> Router<GatewayState> {
         )
         .route("/activity/heartbeat", post(record_activity_heartbeat))
         .route("/activity/heatmap", get(get_activity_heatmap))
+        .route("/sync/info", get(get_sync_info))
+        .route("/sync/exchange", post(post_sync_exchange))
         .route("/events/stream", get(events_stream))
         .merge(core_fonts_router())
 }
@@ -339,6 +343,21 @@ async fn logout(State(state): State<GatewayState>, req: axum::extract::Request) 
     let cookie = clear_cookie(headers, extract_peer_ip(&parts));
     let res = Json(OkResponse { ok: true }).into_response();
     attach_cookie(res, cookie)
+}
+
+async fn get_sync_info(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+) -> ApiResult<Json<SyncInfoDto>> {
+    Ok(Json(state.sync.sync_info(&user).await?))
+}
+
+async fn post_sync_exchange(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Json(input): Json<SyncExchangeRequest>,
+) -> ApiResult<Json<SyncExchangeResponse>> {
+    Ok(Json(state.sync.exchange_as_server(&user, input).await?))
 }
 
 async fn get_me(CoreWebAuth(user): CoreWebAuth) -> Json<UserDto> {

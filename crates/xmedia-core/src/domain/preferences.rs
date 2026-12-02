@@ -971,6 +971,46 @@ impl UserPreferences {
         &self.book
     }
 
+    pub fn comic(&self) -> &ComicReaderPreferences {
+        &self.comic
+    }
+
+    pub fn music(&self) -> &MusicPlaybackPreferences {
+        &self.music
+    }
+
+    pub fn video(&self) -> &VideoPlaybackPreferences {
+        &self.video
+    }
+
+    pub fn raw_plugin_repos(&self) -> Option<&[String]> {
+        self.plugin_repos.as_deref()
+    }
+
+    pub fn apply_book(&mut self, mut book: BookReaderPreferences) {
+        book.normalize();
+        self.book = book;
+    }
+
+    pub fn apply_comic(&mut self, mut comic: ComicReaderPreferences) {
+        comic.normalize();
+        self.comic = comic;
+    }
+
+    pub fn apply_music(&mut self, mut music: MusicPlaybackPreferences) {
+        music.normalize();
+        self.music = music;
+    }
+
+    pub fn apply_video(&mut self, mut video: VideoPlaybackPreferences) {
+        video.normalize();
+        self.video = video;
+    }
+
+    pub fn apply_raw_plugin_repos(&mut self, repos: Option<Vec<String>>) {
+        self.plugin_repos = repos.map(sanitize_plugin_repo_urls);
+    }
+
     pub fn ui(&self) -> UiPreferences {
         UiPreferences {
             theme_mode: self.theme_mode,

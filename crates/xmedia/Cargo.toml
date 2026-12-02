@@ -37,7 +37,9 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+jiff.workspace = true
 xmedia-core.workspace = true
+xmedia-formats.workspace = true
 xmedia-source.workspace = true
 
 xmedia-book = { workspace = true, optional = true }

@@ -388,6 +388,7 @@ impl MusicCollectionRepository for ToastyMusicCollectionRepository {
                     .await?;
                 Ok(())
             }
+            CollectionMutation::PlayStat(stat) => self.upsert_play_stat_impl(stat).await,
         }
     }
 

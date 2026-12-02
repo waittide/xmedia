@@ -12,12 +12,14 @@ use crate::domain::library::MediaKind;
 use crate::domain::online_item::{OnlineItemSourceKind, OnlineLibraryItem};
 use crate::domain::repository::{
     BindingCountQuery, BindingDeleteScope, OnlineItemDeleteScope, OnlineLibraryItemRepository,
-    UserMediaBindingRepository, UserPluginRepository, UserPluginRow,
+    SyncRecordRepository, UserMediaBindingRepository, UserPluginRepository, UserPluginRow,
 };
+use crate::domain::sync::{SyncRecord, SyncScope};
 use crate::domain::user::UserId;
 
 use super::super::models::{
-    OnlineLibraryItemModel, UserActivityDailyModel, UserMediaBindingModel, UserPluginModel,
+    OnlineLibraryItemModel, SyncRecordModel, UserActivityDailyModel, UserMediaBindingModel,
+    UserPluginModel,
 };
 
 #[derive(Clone)]
@@ -700,6 +702,141 @@ impl UserPluginRepository for ToastyUserPluginRepository {
         }
         for id in book_ids {
             self.cleanup_book_cache(id).await;
+        }
+        Ok(count)
+    }
+}
+
+#[derive(Clone)]
+pub struct ToastySyncRecordRepository {
+    db: Db,
+}
+
+impl ToastySyncRecordRepository {
+    pub fn new(db: Db) -> Self {
+        Self { db }
+    }
+
+    fn model_to_domain(m: SyncRecordModel) -> DomainResult<SyncRecord> {
+        Ok(SyncRecord {
+            id: m.id,
+            user_id: UserId(m.user_id),
+            scope: SyncScope::parse(&m.scope)?,
+            entity_key: m.entity_key,
+            seq: m.seq,
+            updated_at: m.updated_at,
+            deleted: m.deleted,
+            device_id: m.device_id,
+            payload: m.payload.0,
+            applied_locally: m.applied_locally,
+        })
+    }
+}
+
+fn sync_err(action: &str, e: impl std::fmt::Display) -> DomainError {
+    DomainError::Persistence(format!("{action} sync record failed: {e}"))
+}
+
+#[async_trait]
+impl SyncRecordRepository for ToastySyncRecordRepository {
+    async fn list_by_user(&self, user_id: UserId) -> DomainResult<Vec<SyncRecord>> {
+        let mut db = self.db.clone();
+        let rows = SyncRecordModel::filter_by_user_id(user_id.0)
+            .exec(&mut db)
+            .await
+            .map_err(|e| sync_err("list", e))?;
+        let mut out: Vec<SyncRecord> = rows
+            .into_iter()
+            .map(Self::model_to_domain)
+            .collect::<DomainResult<Vec<_>>>()?;
+        out.sort_by_key(|r| r.seq);
+        Ok(out)
+    }
+
+    async fn list_since_seq(
+        &self,
+        user_id: UserId,
+        since_seq: i64,
+    ) -> DomainResult<Vec<SyncRecord>> {
+        let mut rows = self.list_by_user(user_id).await?;
+        rows.retain(|r| r.seq > since_seq);
+        Ok(rows)
+    }
+
+    async fn list_deferred(&self, user_id: UserId) -> DomainResult<Vec<SyncRecord>> {
+        let mut rows = self.list_by_user(user_id).await?;
+        rows.retain(|r| !r.applied_locally && !r.deleted);
+        Ok(rows)
+    }
+
+    async fn find_by_key(
+        &self,
+        user_id: UserId,
+        scope: SyncScope,
+        entity_key: &str,
+    ) -> DomainResult<Option<SyncRecord>> {
+        let rows = self.list_by_user(user_id).await?;
+        Ok(rows
+            .into_iter()
+            .find(|r| r.scope == scope && r.entity_key == entity_key))
+    }
+
+    async fn max_seq(&self, user_id: UserId) -> DomainResult<i64> {
+        let rows = self.list_by_user(user_id).await?;
+        Ok(rows.into_iter().map(|r| r.seq).max().unwrap_or(0))
+    }
+
+    async fn save(&self, record: &SyncRecord) -> DomainResult<()> {
+        let mut db = self.db.clone();
+        let existing = SyncRecordModel::filter_by_id(record.id)
+            .first()
+            .exec(&mut db)
+            .await
+            .map_err(|e| sync_err("probe", e))?;
+        if let Some(mut rec) = existing {
+            rec.update()
+                .seq(record.seq)
+                .updated_at(record.updated_at)
+                .deleted(record.deleted)
+                .device_id(record.device_id.clone())
+                .payload(toasty::Json(record.payload.clone()))
+                .applied_locally(record.applied_locally)
+                .exec(&mut db)
+                .await
+                .map_err(|e| sync_err("update", e))?;
+        } else {
+            toasty::create!(SyncRecordModel {
+                id: record.id,
+                user_id: record.user_id.0,
+                scope: record.scope.as_str().to_string(),
+                entity_key: record.entity_key.clone(),
+                seq: record.seq,
+                updated_at: record.updated_at,
+                deleted: record.deleted,
+                device_id: record.device_id.clone(),
+                payload: toasty::Json(record.payload.clone()),
+                applied_locally: record.applied_locally,
+            })
+            .exec(&mut db)
+            .await
+            .map_err(|e| sync_err("insert", e))?;
+        }
+        Ok(())
+    }
+
+    async fn purge_user(&self, user_id: UserId) -> DomainResult<usize> {
+        let mut db = self.db.clone();
+        let rows = SyncRecordModel::filter_by_user_id(user_id.0)
+            .exec(&mut db)
+            .await
+            .map_err(|e| sync_err("list purge", e))?;
+        let count = rows.len();
+        if count > 0 {
+            SyncRecordModel::filter_by_user_id(user_id.0)
+                .delete()
+                .exec(&mut db)
+                .await
+                .map_err(|e| sync_err("purge", e))?;
         }
         Ok(count)
     }

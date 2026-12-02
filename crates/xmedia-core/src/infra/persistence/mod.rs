@@ -9,8 +9,8 @@ use tracing::info;
 
 use crate::domain::error::{DomainError, DomainResult};
 use models::{
-    LibraryModel, OnlineLibraryItemModel, UserActivityDailyModel, UserMediaBindingModel, UserModel,
-    UserPluginModel,
+    LibraryModel, OnlineLibraryItemModel, SyncRecordModel, UserActivityDailyModel,
+    UserMediaBindingModel, UserModel, UserPluginModel,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub fn register_core_models(set: &mut ModelSet) {
     <UserActivityDailyModel as Model>::register(set);
     <UserMediaBindingModel as Model>::register(set);
     <UserPluginModel as Model>::register(set);
+    <SyncRecordModel as Model>::register(set);
 }
 
 pub async fn is_core_schema_initialized(db: &mut Db) -> bool {
@@ -190,6 +191,10 @@ async fn collect_missing_core_tables(
         <UserPluginModel as Model>::register(&mut missing);
         labels.push("user_plugins");
         report.plugins_table_created = true;
+    }
+    if !sql_table_exists(db, "sync_records").await {
+        <SyncRecordModel as Model>::register(&mut missing);
+        labels.push("sync_records");
     }
     (missing, labels, report)
 }

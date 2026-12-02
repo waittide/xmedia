@@ -1,5 +1,6 @@
 mod gateway;
 mod static_files;
+pub mod sync;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -27,8 +28,9 @@ use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyOnlineLibraryItemRepository, ToastyUserActivityRepository,
-    ToastyUserMediaBindingRepository, ToastyUserPluginRepository, ToastyUserRepository,
+    ToastyLibraryRepository, ToastyOnlineLibraryItemRepository, ToastySyncRecordRepository,
+    ToastyUserActivityRepository, ToastyUserMediaBindingRepository, ToastyUserPluginRepository,
+    ToastyUserRepository,
 };
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
@@ -38,6 +40,7 @@ use xmedia_core::{
 use xmedia_source::crud::{PluginDomainHandler, PluginRegistry, plugins_router};
 
 use gateway::{FfmpegStatusCache, GatewayState, SseConnectionLimiter, core_api_router};
+use sync::{SyncService, SyncServiceDeps};
 
 pub const DEFAULT_DEV_SECRET: &str = "xmedia-change-this-secret-in-production";
 
@@ -82,6 +85,7 @@ pub struct XMediaApp {
     pub auth: Arc<AuthService>,
     pub libraries: Arc<LibraryService>,
     pub events: Arc<BroadcastEventHub>,
+    pub sync: Arc<SyncService>,
     enabled_modules: Vec<MediaKind>,
     router: Router,
     temp_dir: PathBuf,
@@ -196,9 +200,9 @@ impl XMediaApp {
                 db.clone(),
                 cfg.data_dir.join("online_book_cache"),
             ));
-        let activity = Arc::new(ActivityService::new(Arc::new(
-            ToastyUserActivityRepository::new(db.clone()),
-        )));
+        let activity_repo = Arc::new(ToastyUserActivityRepository::new(db.clone()));
+        let sync_records_repo = Arc::new(ToastySyncRecordRepository::new(db.clone()));
+        let activity = Arc::new(ActivityService::new(activity_repo.clone()));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let events = Arc::new(BroadcastEventHub::default());
         let bindings = Arc::new(MediaBindingService::new(binding_repo, Some(events.clone())));
@@ -214,7 +218,7 @@ impl XMediaApp {
             AuthService::new(users_repo.clone(), security, tokens, lifecycles.clone())
                 .with_cleanup(
                     Some(activity.clone()),
-                    Some(online_items_repo),
+                    Some(online_items_repo.clone()),
                     Some(bindings.clone()),
                 )
                 .with_plugins_cleanup(plugins_repo.clone()),
@@ -431,6 +435,34 @@ impl XMediaApp {
 
         let _ = opts.allow_private_ips;
 
+        let sync = Arc::new(SyncService::new(SyncServiceDeps {
+            host_id: host_id.clone(),
+            users: users_repo.clone(),
+            activity: activity_repo,
+            online_items: online_items_repo,
+            plugins: plugins_repo,
+            sync_records: sync_records_repo,
+            events: events.clone(),
+            #[cfg(feature = "book")]
+            book_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookRepository::new(db.clone())),
+            #[cfg(feature = "book")]
+            book_reading_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookReadingRepository::new(db.clone())),
+            #[cfg(feature = "comic")]
+            comic_series_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastySeriesRepository::new(db.clone())),
+            #[cfg(feature = "comic")]
+            comic_chapter_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastyChapterRepository::new(db.clone())),
+            #[cfg(feature = "comic")]
+            comic_reading_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastyComicReadingRepository::new(db.clone())),
+            #[cfg(feature = "music")]
+            music_catalog_repo: Arc::new(xmedia_music::infra::persistence::repositories::ToastyMusicCatalogRepository::new(db.clone())),
+            #[cfg(feature = "music")]
+            music_collection_repo: Arc::new(xmedia_music::infra::persistence::repositories::ToastyMusicCollectionRepository::new(db.clone())),
+            #[cfg(feature = "video")]
+            video_catalog_repo: Arc::new(xmedia_video::infra::persistence::repositories::ToastyVideoCatalogRepository::new(db.clone())),
+            #[cfg(feature = "video")]
+            video_watch_repo: Arc::new(xmedia_video::infra::persistence::repositories::ToastyVideoWatchRepository::new(db.clone())),
+        }));
+
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
         let gateway_state = GatewayState {
@@ -440,6 +472,7 @@ impl XMediaApp {
             libraries_repo,
             bindings,
             activity,
+            sync: sync.clone(),
             fonts: Arc::new(FsFontStore::new(cfg.data_dir.join("fonts"))),
             events: events.clone(),
             sse_limiter: SseConnectionLimiter::new(),
@@ -459,6 +492,7 @@ impl XMediaApp {
             auth,
             libraries,
             events,
+            sync,
             enabled_modules,
             router,
             temp_dir,

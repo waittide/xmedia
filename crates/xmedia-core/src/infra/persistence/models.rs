@@ -167,3 +167,27 @@ pub(crate) struct UserPluginModel {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+#[derive(Debug, toasty::Model)]
+#[table = "sync_records"]
+pub(crate) struct SyncRecordModel {
+    #[key]
+    pub id: Uuid,
+
+    #[index]
+    pub user_id: Uuid,
+
+    #[index]
+    pub scope: String,
+
+    pub entity_key: String,
+    pub seq: i64,
+    pub updated_at: Timestamp,
+    pub deleted: bool,
+    pub device_id: String,
+
+    #[column(type = text)]
+    pub payload: toasty::Json<serde_json::Value>,
+
+    pub applied_locally: bool,
+}

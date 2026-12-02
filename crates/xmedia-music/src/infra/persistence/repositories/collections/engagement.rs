@@ -225,6 +225,39 @@ impl ToastyMusicCollectionRepository {
         })
     }
 
+    pub(super) async fn upsert_play_stat_impl(&self, stat: &TrackPlayStat) -> DomainResult<()> {
+        let mut db = self.db.clone();
+        let stat_key = format!("{}:{}", stat.user_id.0, stat.track_id.0);
+        let count_i64 = i64::try_from(stat.play_count).unwrap_or(i64::MAX);
+        let existing = MusicPlayStatModel::filter_by_stat_key(&stat_key)
+            .first()
+            .exec(&mut db)
+            .await
+            .map_err(db_err)?;
+        if let Some(mut rec) = existing {
+            rec.update()
+                .album_id(stat.album_id.0)
+                .play_count(count_i64)
+                .last_played_at(stat.last_played_at)
+                .exec(&mut db)
+                .await
+                .map_err(db_err)?;
+        } else {
+            toasty::create!(MusicPlayStatModel {
+                stat_key: stat_key,
+                user_id: stat.user_id.0,
+                track_id: stat.track_id.0,
+                album_id: stat.album_id.0,
+                play_count: count_i64,
+                last_played_at: stat.last_played_at,
+            })
+            .exec(&mut db)
+            .await
+            .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn list_user_play_stats_impl(
         &self,
         user_id: UserId,

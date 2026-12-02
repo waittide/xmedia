@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::domain::error::DomainResult;
 use crate::domain::library::{Library, LibraryId, MediaKind, ScanStatus};
 use crate::domain::online_item::OnlineLibraryItem;
+use crate::domain::sync::{SyncRecord, SyncScope};
 use crate::domain::user::{User, UserId, UserPreferences};
 
 #[derive(Debug, Clone, Copy)]
@@ -178,6 +179,33 @@ pub trait UserPluginRepository: Send + Sync {
     async fn save(&self, row: &UserPluginRow) -> DomainResult<()>;
 
     async fn delete(&self, id: Uuid) -> DomainResult<()>;
+
+    async fn purge_user(&self, user_id: UserId) -> DomainResult<usize>;
+}
+
+/// Persistence port for per-user cross-instance sync journal entries.
+#[async_trait]
+pub trait SyncRecordRepository: Send + Sync {
+    async fn list_by_user(&self, user_id: UserId) -> DomainResult<Vec<SyncRecord>>;
+
+    async fn list_since_seq(
+        &self,
+        user_id: UserId,
+        since_seq: i64,
+    ) -> DomainResult<Vec<SyncRecord>>;
+
+    async fn list_deferred(&self, user_id: UserId) -> DomainResult<Vec<SyncRecord>>;
+
+    async fn find_by_key(
+        &self,
+        user_id: UserId,
+        scope: SyncScope,
+        entity_key: &str,
+    ) -> DomainResult<Option<SyncRecord>>;
+
+    async fn max_seq(&self, user_id: UserId) -> DomainResult<i64>;
+
+    async fn save(&self, record: &SyncRecord) -> DomainResult<()>;
 
     async fn purge_user(&self, user_id: UserId) -> DomainResult<usize>;
 }

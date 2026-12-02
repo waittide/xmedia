@@ -173,6 +173,7 @@ pub enum CollectionMutation<'a> {
         album_id: AlbumId,
         played_at: Timestamp,
     },
+    PlayStat(&'a TrackPlayStat),
 }
 
 #[derive(Debug, Clone)]
