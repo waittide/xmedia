@@ -1,0 +1,19 @@
+services:
+  xmedia:
+    image: ghcr.io/waittide/xmedia:latest
+    container_name: xmedia-server
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      TZ: "Asia/Shanghai"
+      XMEDIA_BIND: "0.0.0.0:8090"
+      XMEDIA_DATA_DIR: "/data"
+      # Optional: PostgreSQL / MySQL connection string (defaults to SQLite in /data/xmedia.db)
+      # XMEDIA_DATABASE_URL: "postgresql://user:pass@postgres:5432/xmedia"
+      # Optional: explicit master secret (>=32 bytes; auto-generated in /data/.secret when omitted)
+      # XMEDIA_SECRET: ""
+    volumes:
+      - ./data:/data
+      # Optional: mount host media directories for library scanning
+      # - /path/to/media:/media

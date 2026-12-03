@@ -119,6 +119,26 @@ xmedia/
 
 ## 快速开始
 
+### Docker 部署（推荐）
+
+镜像已发布至 GitHub Container Registry（支持 `linux/amd64` 与 `linux/arm64`，内置全媒体域、SQLite / PostgreSQL / MySQL 与 FFmpeg 支持）：
+
+```bash
+docker compose up -d
+```
+
+或直接运行：
+
+```bash
+docker run -d \
+  --name xmedia \
+  --restart unless-stopped \
+  -p 8090:8090 \
+  -v ./data:/data \
+  -v /path/to/media:/media \
+  ghcr.io/waittide/xmedia:latest
+```
+
 ### 环境要求
 
 - **Rust**：1.85+（支持 Rust 2024 Edition）
