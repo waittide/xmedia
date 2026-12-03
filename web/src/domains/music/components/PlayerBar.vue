@@ -33,6 +33,7 @@ import { formatTime } from '@/utils/format'
 import { buildCoverUrl } from '../api'
 import { usePlayerTransportControls } from '../composables/usePlayerTransportControls'
 import { useMusicI18n as useI18n } from '../i18n'
+import MusicQualityPickerButton from './MusicQualityPickerButton.vue'
 import PlayerOptionsMenuContent from './PlayerOptionsMenuContent.vue'
 
 const { t } = useI18n()
@@ -50,6 +51,7 @@ const {
   qualityOptions,
   onlineQualityOptions,
   hasQualityMenuItems,
+  activeQualityLabel,
   saveCurrentBookmark,
   handleDownloadCurrent,
 } = usePlayerTransportControls()
@@ -243,9 +245,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template><footer
-    class="safe-px relative z-20 flex w-full shrink-0 flex-col bg-muted text-foreground shadow-xs"
+    class="relative z-20 flex w-full shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-sm sm:safe-px sm:rounded-none sm:border-0 sm:border-t sm:border-border sm:shadow-none"
   >
-    <div ref="audioHostRef" class="hidden" aria-hidden="true" /><!-- Compact (< 600px) 2px Top-Edge Progress Line --><div
+    <div ref="audioHostRef" class="hidden" aria-hidden="true" /><!-- Compact (< sm) 2px Top-Edge Progress Line --><div
       class="h-0.5 w-full overflow-hidden bg-muted sm:hidden"
       aria-hidden="true"
     >
@@ -263,20 +265,21 @@ onBeforeUnmount(() => {
       </span><div class="flex shrink-0 items-center gap-1">
         <Button variant="secondary" @click="playerStore.retryCurrentPlayback()">{{ t('player.retryPlayback') }}</Button><Button variant="ghost" size="icon-sm" :aria-label="t('player.dismissError')" :title="t('player.dismissError')" @click="playerStore.dismissPlaybackError()"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
       </div>
-    </div><!-- Main Player Bar Row (56px compact single-row on < 600px, 80px on >= 600px) --><div
-      class="flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6"
+    </div><!-- Main Player Bar Row (52px square-rounded shadcn card on mobile, 80px full bar on >= sm) --><div
+      class="flex h-13 shrink-0 items-center justify-between gap-2 px-2.5 sm:h-20 sm:gap-4 sm:px-6"
       @touchstart.passive="onMobileBarTouchStart"
       @touchend.passive="onMobileBarTouchEnd"
       @touchcancel.passive="onMobileBarTouchCancel"
     >
-      <!-- Left: Artwork, Title/Artist & Favorite --><div
+      <!-- Left: Square Artwork + Title/Artist -->
+      <div
         v-if="playerStore.currentTrack"
         class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 sm:cursor-default sm:gap-3 md:max-w-[30%]"
         @click="onMobileTrackInfoTap"
       >
         <button
           type="button"
-          class="md-touch-target group relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-md shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary sm:h-12 sm:w-12"
+          class="md-touch-target group relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary sm:size-12"
           :title="t('player.openLyrics')"
           :aria-label="t('player.openLyrics')"
           @click="playerStore.lyricsOpen = !playerStore.lyricsOpen"
@@ -296,7 +299,25 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
           </span>
-        </button><div class="min-w-0 flex-1">
+        </button>
+
+        <!-- Mobile single-line "Title - Artist" summary (matches sleek mini-bar) -->
+        <button
+          type="button"
+          class="min-w-0 flex-1 cursor-pointer truncate text-left text-sm sm:hidden"
+          @click="playerStore.lyricsOpen = true"
+        >
+          <span class="font-medium text-foreground">{{ playerStore.currentTrack.title }}</span>
+          <span
+            v-if="playerStore.currentTrack.artist_name"
+            class="text-xs text-muted-foreground"
+          >
+            {{ ' - ' + playerStore.currentTrack.artist_name }}
+          </span>
+        </button>
+
+        <!-- Desktop 2-line Title & Artist -->
+        <div class="hidden min-w-0 flex-1 sm:block">
           <button
             type="button"
             class="text-sm font-medium block max-w-full cursor-pointer truncate text-left text-foreground transition-colors hover:text-primary"
@@ -316,7 +337,9 @@ onBeforeUnmount(() => {
           >
             {{ playerStore.currentTrack.artist_name }}
           </span>
-        </div><div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
+        </div>
+
+        <div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
           <Button variant="ghost" size="icon-sm" :title="
               playerStore.isCurrentOnlineTracked
                 ? t('online.trackedInLibrary')
@@ -327,27 +350,71 @@ onBeforeUnmount(() => {
                 : t('online.trackToLibrary')
             " @click="playerStore.trackCurrentOnlineToLibrary()" :class="(playerStore.isCurrentOnlineTracked) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isCurrentOnlineTracked" class="h-4 w-4 text-primary" /><LuLibrary v-else class="h-4 w-4 text-muted-foreground" /></Button>
         </div>
-      </div><!-- Center: Transport Controls + Desktop Seek Bar --><div
+      </div>
+
+      <!-- Center: Transport Controls + Desktop Seek Bar -->
+      <div
         data-bar-swipe-ignore
         class="flex shrink-0 flex-col items-center justify-center gap-0.5 sm:max-w-xl sm:flex-1"
       >
-        <div class="flex items-center gap-1 sm:gap-2">
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <!-- Mobile Compact Quality Switcher -->
+          <div class="inline-flex sm:hidden">
+            <MusicQualityPickerButton
+              :quality-options="qualityOptions"
+              :online-quality-options="onlineQualityOptions"
+              :has-quality-menu-items="hasQualityMenuItems"
+              :active-quality-label="activeQualityLabel"
+              side="top"
+              compact
+            />
+          </div>
+
           <div class="hidden items-center gap-1 sm:flex sm:gap-2">
             <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.playMode !== 'sequence' ? 'tonal' : 'standard')" size="icon-sm" :aria-label="playModeTitle" :title="playModeTitle" @click="playerStore.cyclePlayMode()" :class="(playerStore.playMode !== 'sequence') ? 'bg-accent text-accent-foreground' : ''"><LuRepeat1 v-if="playerStore.playMode === 'loop_one'" class="h-4 w-4" /><LuShuffle v-else-if="playerStore.playMode === 'shuffle'" class="h-4 w-4" /><LuRepeat v-else class="h-4 w-4" /></Button><Button variant="ghost" size="icon-sm" :disabled="!playerStore.currentTrack" :aria-label="t('player.prev')" :title="t('player.prev')" @click="playerStore.playPrev()"><LuSkipBack class="h-4 w-4 fill-current text-foreground" /></Button>
-          </div><Button variant="default" size="icon" :loading="playerStore.onlineResolving" :disabled="!playerStore.currentTrack" :title="
+          </div>
+
+          <!-- Play/Pause: crisp square-rounded outline on mobile, filled primary on desktop -->
+          <Button
+            variant="outline"
+            size="icon-sm"
+            class="rounded-md sm:size-9 sm:border-transparent sm:bg-primary sm:text-primary-foreground sm:hover:bg-primary/90 sm:hover:text-primary-foreground"
+            :loading="playerStore.onlineResolving"
+            :disabled="!playerStore.currentTrack"
+            :title="
               playerStore.onlineResolving
                 ? t('player.resolvingStream')
                 : playerStore.isPlaying
                   ? t('player.pause')
                   : t('player.play')
-            " :aria-label="
+            "
+            :aria-label="
               playerStore.onlineResolving
                 ? t('player.resolvingStream')
                 : playerStore.isPlaying
                   ? t('player.pause')
                   : t('player.play')
-            " @click="playerStore.togglePlay()"><LuPause v-if="playerStore.isPlaying" class="h-4 w-4 fill-current" aria-hidden="true" /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :disabled="!playerStore.currentTrack" :aria-label="t('player.next')" :title="t('player.next')" @click="playerStore.playNext()"><LuSkipForward class="h-4 w-4 fill-current text-foreground" /></Button>
-        </div><div class="hidden w-full items-center gap-2.5 sm:flex">
+            "
+            @click="playerStore.togglePlay()"
+          >
+            <LuPause v-if="playerStore.isPlaying" class="h-4 w-4 fill-current" aria-hidden="true" />
+            <LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="hidden sm:inline-flex"
+            :disabled="!playerStore.currentTrack"
+            :aria-label="t('player.next')"
+            :title="t('player.next')"
+            @click="playerStore.playNext()"
+          >
+            <LuSkipForward class="h-4 w-4 fill-current text-foreground" />
+          </Button>
+        </div>
+
+        <div class="hidden w-full items-center gap-2.5 sm:flex">
           <span
             class="text-[11px] font-medium w-11 text-right font-mono tabular-nums"
             :class="scrubPreviewSecs !== null ? 'text-primary' : 'text-muted-foreground'"
@@ -372,11 +439,50 @@ onBeforeUnmount(() => {
             {{ formatTime(playerStore.durationSecs) }}
           </span>
         </div>
-      </div><!-- Right: Queue (always accessible), Lyrics, Volume (lg+) & Playback Options Menu (sm+) --><div class="flex shrink-0 items-center justify-end gap-0.5 md:max-w-[30%] md:flex-1 md:gap-1">
+      </div>
+
+      <!-- Right: Direct Quality Picker (sm+), Lyrics, Queue (always accessible), Volume (lg+) & Options Menu (sm+) -->
+      <div class="flex shrink-0 items-center justify-end gap-1 md:max-w-[30%] md:flex-1 md:gap-1.5">
         <div class="hidden sm:inline-flex">
-          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.lyricsOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.openLyrics')" :aria-label="t('player.openLyrics')" @click="playerStore.lyricsOpen = !playerStore.lyricsOpen" :class="(playerStore.lyricsOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuMic2" class="size-4" aria-hidden="true" /></Button>
-        </div><div class="relative inline-flex">
-          <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.queueOpen ? 'tonal' : 'standard')" size="icon-sm" :title="t('player.queueTitle')" :aria-label="t('player.queueTitle')" @click="playerStore.queueOpen = !playerStore.queueOpen" :class="(playerStore.queueOpen) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><span v-if="playerStore.queue.length > 0" class="pointer-events-none absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground">{{ playerStore.queue.length > 99 ? '99+' : playerStore.queue.length }}</span>
+          <MusicQualityPickerButton
+            :quality-options="qualityOptions"
+            :online-quality-options="onlineQualityOptions"
+            :has-quality-menu-items="hasQualityMenuItems"
+            :active-quality-label="activeQualityLabel"
+            side="top"
+          />
+        </div>
+        <div class="hidden sm:inline-flex">
+          <Button
+            :variant="playerStore.lyricsOpen ? 'secondary' : 'ghost'"
+            size="icon-sm"
+            :title="t('player.openLyrics')"
+            :aria-label="t('player.openLyrics')"
+            :aria-pressed="playerStore.lyricsOpen"
+            :class="playerStore.lyricsOpen ? 'bg-accent text-accent-foreground' : ''"
+            @click="playerStore.lyricsOpen = !playerStore.lyricsOpen"
+          >
+            <component :is="LuMic2" class="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+        <div class="relative inline-flex">
+          <Button
+            :variant="playerStore.queueOpen ? 'secondary' : 'ghost'"
+            size="icon-sm"
+            :title="t('player.queueTitle')"
+            :aria-label="t('player.queueTitle')"
+            :aria-pressed="playerStore.queueOpen"
+            :class="playerStore.queueOpen ? 'bg-accent text-accent-foreground' : ''"
+            @click="playerStore.queueOpen = !playerStore.queueOpen"
+          >
+            <component :is="LuListMusic" class="size-4" aria-hidden="true" />
+          </Button>
+          <span
+            v-if="playerStore.queue.length > 0"
+            class="pointer-events-none absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-sm bg-primary px-1 text-[10px] font-medium text-primary-foreground"
+          >
+            {{ playerStore.queue.length > 99 ? '99+' : playerStore.queue.length }}
+          </span>
         </div><div class="hidden w-28 items-center gap-1 lg:flex">
           <Button variant="ghost" size="icon-sm" :title="playerStore.muted ? t('player.unmute') : t('player.mute')" :aria-label="playerStore.muted ? t('player.unmute') : t('player.mute')" @click="playerStore.toggleMute()"><component :is="playerStore.muted || playerStore.volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><div class="min-w-0 flex-1">
             <AppSlider

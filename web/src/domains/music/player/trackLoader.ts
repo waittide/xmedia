@@ -324,7 +324,9 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
 
       const isExpired = isOnlineItemExpired(item)
       const requestedQuality =
-        overrideQuality ?? item.selectedQuality ?? pickDefaultOnlineQuality(item.track.qualities)
+        overrideQuality ??
+        item.selectedQuality ??
+        pickDefaultOnlineQuality(item.track.qualities, item.source_id)
       const needsFullInfo = !item.resolved || isExpired
       const needsQualitySwitch =
         !needsFullInfo && overrideQuality !== undefined && overrideQuality !== item.selectedQuality

@@ -110,9 +110,50 @@ export function makeLocalQueueItem(track: TrackDto): LocalQueueItem {
   }
 }
 
-export function pickDefaultOnlineQuality(qualities: string[]): string | null {
+const ONLINE_MUSIC_QUALITY_PREFS_KEY = 'xmedia.music_online_quality_prefs'
+
+function readOnlineQualityPrefs(): Record<string, string> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(ONLINE_MUSIC_QUALITY_PREFS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim()
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function getSavedOnlineQuality(sourceId: string): string | null {
+  if (!sourceId) return null
+  return readOnlineQualityPrefs()[sourceId] ?? null
+}
+
+export function saveOnlineQualityPreference(sourceId: string, quality: string): void {
+  if (typeof window === 'undefined' || !sourceId || !quality.trim()) return
+  try {
+    const prefs = readOnlineQualityPrefs()
+    prefs[sourceId] = quality.trim()
+    window.localStorage.setItem(ONLINE_MUSIC_QUALITY_PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function pickDefaultOnlineQuality(qualities: string[], sourceId?: string): string | null {
   if (!qualities || qualities.length === 0) return null
-  if (qualities.includes('320')) return '320'
+  if (sourceId) {
+    const saved = getSavedOnlineQuality(sourceId)
+    if (saved && qualities.includes(saved)) return saved
+  }
+  for (const preferred of ['exhigh', '320', 'higher', '256']) {
+    if (qualities.includes(preferred)) return preferred
+  }
   return qualities[0] ?? null
 }
 
@@ -125,7 +166,7 @@ export function makeOnlineQueueItem(track: OnlineMusicTrackDto): OnlineQueueItem
     track,
     resolved: null,
     resolvedAtMs: null,
-    selectedQuality: pickDefaultOnlineQuality(track.qualities),
+    selectedQuality: pickDefaultOnlineQuality(track.qualities, track.source_id),
     activeFormat: track.format ?? null,
     activeBitrate: null,
   }

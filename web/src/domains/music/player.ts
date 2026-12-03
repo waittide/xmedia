@@ -28,6 +28,7 @@ import {
   isOnlineItemExpired,
   resolveOnlineItemCoverUrl,
   resolveOnlineItemStreamUrl,
+  saveOnlineQualityPreference,
   shuffleCopy,
   toPlayerQueueItems,
   type EnqueueMode,
@@ -719,6 +720,19 @@ export const usePlayerStore = defineStore('player', () => {
   function setOnlineQuality(quality: string): void {
     const item = currentOnlineItem.value
     if (!item || !quality || item.selectedQuality === quality) return
+    saveOnlineQualityPreference(item.source_id, quality)
+    for (const qItem of queue.value) {
+      if (
+        qItem.kind === 'online' &&
+        qItem.key !== item.key &&
+        qItem.source_id === item.source_id &&
+        qItem.track.qualities.includes(quality)
+      ) {
+        qItem.selectedQuality = quality
+        qItem.resolved = null
+        qItem.resolvedAtMs = null
+      }
+    }
     void trackLoader.loadAndPlayCurrent(currentTimeSecs.value, isPlaying.value, quality)
   }
 

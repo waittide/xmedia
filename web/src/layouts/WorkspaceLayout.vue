@@ -757,7 +757,7 @@ onBeforeUnmount(() => {
     <!-- Grid-Flow Global Player Bar -->
     <div
       v-if="showMusicBar"
-      class="col-start-1 row-start-3 min-w-0 sm:col-start-2 sm:pb-[var(--safe-area-bottom)]"
+      class="col-start-1 row-start-3 min-w-0 bg-background px-2 pb-1.5 sm:col-start-2 sm:bg-transparent sm:px-0 sm:pb-[var(--safe-area-bottom)]"
     >
       <PlayerBar />
     </div>

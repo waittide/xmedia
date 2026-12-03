@@ -40,6 +40,7 @@ import { buildCoverUrl } from '../api'
 import { usePlayerTransportControls } from '../composables/usePlayerTransportControls'
 import { useMusicI18n as useI18n } from '../i18n'
 import LyricsStageCanvas from './LyricsStageCanvas.vue'
+import MusicQualityPickerButton from './MusicQualityPickerButton.vue'
 import PlayerOptionsMenuContent from './PlayerOptionsMenuContent.vue'
 import QueueListContent from './QueueListContent.vue'
 
@@ -59,6 +60,7 @@ const {
   qualityOptions,
   onlineQualityOptions,
   hasQualityMenuItems,
+  activeQualityLabel,
   saveCurrentBookmark,
   handleDownloadCurrent,
 } = usePlayerTransportControls()
@@ -179,7 +181,14 @@ function navigateAndClose(path: string): void {
             >
               {{ playerStore.qualitySummary }}
             </span>
-          </div><div class="flex shrink-0 items-center gap-1">
+          </div><div class="flex shrink-0 items-center gap-1.5">
+            <MusicQualityPickerButton
+              :quality-options="qualityOptions"
+              :online-quality-options="onlineQualityOptions"
+              :has-quality-menu-items="hasQualityMenuItems"
+              :active-quality-label="activeQualityLabel"
+              side="bottom"
+            />
             <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showTranslation ? 'tonal' : 'standard')" size="icon-sm" v-if="hasTranslatedLyrics" :aria-label="t('player.translationToggle')" :title="t('player.translationToggle')" @click="showTranslation = !showTranslation" :class="(showTranslation) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLanguages" class="size-4" aria-hidden="true" /></Button><Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showQueuePanel ? 'tonal' : 'standard')" size="icon-sm" :aria-label="t('player.queueTitle')" :title="t('player.queueTitle')" @click="toggleQueueStage" class="hidden md:inline-flex" :class="(showQueuePanel) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><DropdownMenu v-if="playerStore.currentTrack"><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('player.optionsMenu')" :title="t('player.optionsMenu')"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><PlayerOptionsMenuContent
                 :quality-options="qualityOptions"
                 :online-quality-options="onlineQualityOptions"
