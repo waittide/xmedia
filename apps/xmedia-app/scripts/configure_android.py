@@ -393,7 +393,32 @@ class MediaPlaybackService : Service() {{
   private var currentArtworkUrl: String = ""
   private var cachedArtworkUrl: String = ""
   private var cachedArtworkBitmap: Bitmap? = null
-  private var isForeground: Boolean = false
+  private var artworkLoadingUrl: String = ""
+  private var artworkRetryCount: Int = 0
+
+  private val detachForegroundRunnable = Runnable {{
+    if (!currentActive || currentPlaying) return@Runnable
+    releaseLocks()
+    if (isForeground) {{
+      try {{
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
+          stopForeground(STOP_FOREGROUND_DETACH)
+        }} else {{
+          @Suppress("DEPRECATION")
+          stopForeground(false)
+        }}
+      }} catch (_: Throwable) {{
+        // Ignore detach errors.
+      }}
+      isForeground = false
+    }}
+    try {{
+      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      nm?.notify(NOTIFICATION_ID, buildNotification(false))
+    }} catch (_: Throwable) {{
+      // Ignore notification errors.
+    }}
+  }}
 
   override fun onCreate() {{
     super.onCreate()
@@ -412,14 +437,19 @@ class MediaPlaybackService : Service() {{
         return START_NOT_STICKY
       }}
       ACTION_CMD_PREV -> {{
+        promoteForPlaybackControl()
         MainActivity.dispatchMediaControl("prev", -1L)
         return START_NOT_STICKY
       }}
       ACTION_CMD_PLAY_PAUSE -> {{
+        if (!currentPlaying) {{
+          promoteForPlaybackControl()
+        }}
         MainActivity.dispatchMediaControl(if (currentPlaying) "pause" else "play", -1L)
         return START_NOT_STICKY
       }}
       ACTION_CMD_NEXT -> {{
+        promoteForPlaybackControl()
         MainActivity.dispatchMediaControl("next", -1L)
         return START_NOT_STICKY
       }}
@@ -427,6 +457,7 @@ class MediaPlaybackService : Service() {{
 
     val active = intent?.getBooleanExtra(EXTRA_ACTIVE, false) ?: false
     val playing = active && (intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false)
+    val expectForeground = intent?.getBooleanExtra(EXTRA_EXPECT_FOREGROUND, false) ?: false
     val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank {{ "XMedia" }}
     val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty()
     val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
@@ -452,27 +483,36 @@ class MediaPlaybackService : Service() {{
 
     if (artworkUrl != currentArtworkUrl) {{
       currentArtworkUrl = artworkUrl
+      artworkLoadingUrl = ""
+      artworkRetryCount = 0
       if (artworkUrl.isEmpty()) {{
         cachedArtworkUrl = ""
         cachedArtworkBitmap = null
-      }} else if (artworkUrl != cachedArtworkUrl) {{
+      }} else if (artworkUrl != cachedArtworkUrl || cachedArtworkBitmap == null) {{
         cachedArtworkBitmap = null
         loadArtworkAsync(artworkUrl)
       }}
+    }} else if (
+      artworkUrl.isNotEmpty() &&
+      cachedArtworkBitmap == null &&
+      artworkLoadingUrl != artworkUrl &&
+      artworkRetryCount < 2
+    ) {{
+      loadArtworkAsync(artworkUrl)
     }}
 
     if (playing) {{
+      mainHandler.removeCallbacks(detachForegroundRunnable)
       acquireLocks()
-    }} else {{
-      releaseLocks()
     }}
 
     updateMediaSession()
-    publishNotification(playing)
+    publishNotification(playing, expectForeground)
     return START_NOT_STICKY
   }}
 
   override fun onDestroy() {{
+    mainHandler.removeCallbacks(detachForegroundRunnable)
     isRunning = false
     isForeground = false
     releaseLocks()
@@ -488,6 +528,7 @@ class MediaPlaybackService : Service() {{
   }}
 
   private fun stopPlaybackService() {{
+    mainHandler.removeCallbacks(detachForegroundRunnable)
     currentActive = false
     currentPlaying = false
     updateMediaSession()
@@ -504,6 +545,15 @@ class MediaPlaybackService : Service() {{
     }}
     isForeground = false
     stopSelf()
+  }}
+
+  private fun promoteForPlaybackControl() {{
+    if (!currentActive) return
+    mainHandler.removeCallbacks(detachForegroundRunnable)
+    acquireLocks()
+    if (!isForeground) {{
+      promoteToForeground(buildNotification(true), forceStartForeground = true)
+    }}
   }}
 
   private fun ensureNotificationChannel() {{
@@ -527,6 +577,7 @@ class MediaPlaybackService : Service() {{
       val session = MediaSession(this, "XMediaPlayback")
       session.setCallback(object : MediaSession.Callback() {{
         override fun onPlay() {{
+          promoteForPlaybackControl()
           MainActivity.dispatchMediaControl("play", -1L)
         }}
 
@@ -535,10 +586,12 @@ class MediaPlaybackService : Service() {{
         }}
 
         override fun onSkipToPrevious() {{
+          promoteForPlaybackControl()
           MainActivity.dispatchMediaControl("prev", -1L)
         }}
 
         override fun onSkipToNext() {{
+          promoteForPlaybackControl()
           MainActivity.dispatchMediaControl("next", -1L)
         }}
 
@@ -561,26 +614,45 @@ class MediaPlaybackService : Service() {{
   }}
 
   private fun loadArtworkAsync(url: String) {{
+    artworkLoadingUrl = url
+    val authHeader = loopbackArtworkAuthHeader
     artworkExecutor.execute {{
-      val bmp = fetchBitmap(url)
+      val bmp = fetchBitmap(url, authHeader)
       mainHandler.post {{
+        if (artworkLoadingUrl == url) {{
+          artworkLoadingUrl = ""
+        }}
         if (!currentActive || currentArtworkUrl != url) return@post
-        cachedArtworkUrl = url
-        cachedArtworkBitmap = bmp
-        updateMediaSession()
-        publishNotification(currentPlaying)
+        if (bmp != null) {{
+          cachedArtworkUrl = url
+          cachedArtworkBitmap = bmp
+          artworkRetryCount = 0
+          updateMediaSession()
+          publishNotification(currentPlaying, forceStartForeground = false)
+        }} else {{
+          artworkRetryCount += 1
+        }}
       }}
     }}
   }}
 
-  private fun fetchBitmap(rawUrl: String): Bitmap? {{
+  private fun fetchBitmap(rawUrl: String, authHeader: String): Bitmap? {{
     if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) return null
     var conn: HttpURLConnection? = null
     return try {{
-      conn = (URL(rawUrl).openConnection() as? HttpURLConnection) ?: return null
+      val parsed = URL(rawUrl)
+      val host = parsed.host.lowercase()
+      val isLoopbackHttp = parsed.protocol.equals("http", ignoreCase = true) &&
+        (host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]")
+      conn = (parsed.openConnection() as? HttpURLConnection) ?: return null
       conn.connectTimeout = 5000
-      conn.readTimeout = 5000
-      conn.instanceFollowRedirects = true
+      conn.readTimeout = 10000
+      if (isLoopbackHttp && authHeader.isNotEmpty()) {{
+        conn.setRequestProperty("Authorization", authHeader)
+        conn.instanceFollowRedirects = false
+      }} else {{
+        conn.instanceFollowRedirects = true
+      }}
       if (conn.responseCode !in 200..299) return null
       conn.inputStream.use {{ stream ->
         val raw = BitmapFactory.decodeStream(stream) ?: return null
@@ -624,6 +696,7 @@ class MediaPlaybackService : Service() {{
         val art = cachedArtworkBitmap
         if (art != null && !art.isRecycled) {{
           metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+          metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, art)
         }}
         session.setMetadata(metaBuilder.build())
       }}
@@ -656,48 +729,55 @@ class MediaPlaybackService : Service() {{
     }}
   }}
 
-  private fun publishNotification(playing: Boolean) {{
-    val notification = buildNotification(playing)
-    if (playing) {{
-      try {{
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
-          startForeground(
-            NOTIFICATION_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-          )
-        }} else {{
-          startForeground(NOTIFICATION_ID, notification)
-        }}
-        isForeground = true
-      }} catch (_: Throwable) {{
-        // Fallback to posting notification directly if foreground promotion is restricted.
-        try {{
-          val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-          nm?.notify(NOTIFICATION_ID, notification)
-        }} catch (_: Throwable) {{
-          // Ignore notification errors.
-        }}
-      }}
-    }} else {{
-      if (isForeground) {{
-        try {{
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
-            stopForeground(STOP_FOREGROUND_DETACH)
-          }} else {{
-            @Suppress("DEPRECATION")
-            stopForeground(false)
-          }}
-        }} catch (_: Throwable) {{
-          // Ignore detach errors.
-        }}
-        isForeground = false
-      }}
+  private fun promoteToForeground(notification: Notification, forceStartForeground: Boolean) {{
+    if (isForeground && !forceStartForeground) {{
       try {{
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, notification)
       }} catch (_: Throwable) {{
         // Ignore notification errors.
+      }}
+      return
+    }}
+    try {{
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        )
+      }} else {{
+        startForeground(NOTIFICATION_ID, notification)
+      }}
+      isForeground = true
+    }} catch (_: Throwable) {{
+      // Fallback to posting notification directly if foreground promotion is restricted.
+      try {{
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIFICATION_ID, notification)
+      }} catch (_: Throwable) {{
+        // Ignore notification errors.
+      }}
+    }}
+  }}
+
+  private fun publishNotification(playing: Boolean, forceStartForeground: Boolean = false) {{
+    val notification = buildNotification(playing)
+    if (playing) {{
+      mainHandler.removeCallbacks(detachForegroundRunnable)
+      promoteToForeground(notification, forceStartForeground)
+    }} else {{
+      try {{
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIFICATION_ID, notification)
+      }} catch (_: Throwable) {{
+        // Ignore notification errors.
+      }}
+      if (isForeground) {{
+        mainHandler.removeCallbacks(detachForegroundRunnable)
+        mainHandler.postDelayed(detachForegroundRunnable, DETACH_FOREGROUND_DELAY_MS)
+      }} else {{
+        releaseLocks()
       }}
     }}
   }}
@@ -831,6 +911,13 @@ class MediaPlaybackService : Service() {{
 
   companion object {{
     @Volatile var isRunning: Boolean = false
+    @Volatile var isForeground: Boolean = false
+    @Volatile private var loopbackArtworkAuthHeader: String = ""
+
+    fun updateArtworkAuthHeader(authHeader: String) {{
+      loopbackArtworkAuthHeader = authHeader.trim()
+    }}
+
     const val ACTION_UPDATE = "app.xmedia.client.action.MEDIA_UPDATE"
     const val ACTION_STOP = "app.xmedia.client.action.MEDIA_STOP"
     const val ACTION_CMD_PREV = "app.xmedia.client.action.MEDIA_CMD_PREV"
@@ -838,6 +925,7 @@ class MediaPlaybackService : Service() {{
     const val ACTION_CMD_NEXT = "app.xmedia.client.action.MEDIA_CMD_NEXT"
     const val EXTRA_ACTIVE = "active"
     const val EXTRA_PLAYING = "playing"
+    const val EXTRA_EXPECT_FOREGROUND = "expect_foreground"
     const val EXTRA_TITLE = "title"
     const val EXTRA_ARTIST = "artist"
     const val EXTRA_ALBUM = "album"
@@ -847,6 +935,7 @@ class MediaPlaybackService : Service() {{
     const val EXTRA_ARTWORK_URL = "artwork_url"
     private const val CHANNEL_ID = "xmedia_media_playback"
     private const val NOTIFICATION_ID = 0x584D01
+    private const val DETACH_FOREGROUND_DELAY_MS = 5_000L
     private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
   }}
 }}
@@ -972,19 +1061,30 @@ class MainActivity : TauriActivity() {{
     positionMs: Long,
     playbackRate: Float,
     artworkUrl: String,
+    artworkAuthHeader: String,
   ) {{
     mediaSessionAlive = active
     mediaPlaybackActive = active && playing
+    MediaPlaybackService.updateArtworkAuthHeader(if (active) artworkAuthHeader else "")
     runOnUiThread {{
       if (active && playing) {{
         requestNotificationPermissionIfNeeded()
+        findWebView(window.decorView)?.let {{ wv ->
+          updateWebViewRendererPriority(true, wv)
+          wv.onResume()
+          wv.resumeTimers()
+        }}
+      }} else {{
+        updateWebViewRendererPriority(active)
       }}
-      updateWebViewRendererPriority(active)
       try {{
+        val useForegroundStart =
+          active && playing && !MediaPlaybackService.isForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         val intent = Intent(this, MediaPlaybackService::class.java).apply {{
           action = if (active) MediaPlaybackService.ACTION_UPDATE else MediaPlaybackService.ACTION_STOP
           putExtra(MediaPlaybackService.EXTRA_ACTIVE, active)
           putExtra(MediaPlaybackService.EXTRA_PLAYING, active && playing)
+          putExtra(MediaPlaybackService.EXTRA_EXPECT_FOREGROUND, useForegroundStart)
           putExtra(MediaPlaybackService.EXTRA_TITLE, title)
           putExtra(MediaPlaybackService.EXTRA_ARTIST, artist)
           putExtra(MediaPlaybackService.EXTRA_ALBUM, album)
@@ -994,7 +1094,7 @@ class MainActivity : TauriActivity() {{
           putExtra(MediaPlaybackService.EXTRA_ARTWORK_URL, artworkUrl)
         }}
         if (active) {{
-          if (playing && !MediaPlaybackService.isRunning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+          if (useForegroundStart) {{
             startForegroundService(intent)
           }} else {{
             startService(intent)
@@ -1095,6 +1195,11 @@ class MainActivity : TauriActivity() {{
     runOnUiThread {{
       if (isDestroyed) return@runOnUiThread
       val wv = findWebView(window.decorView) ?: return@runOnUiThread
+      if (action != "pause") {{
+        updateWebViewRendererPriority(true, wv)
+        wv.onResume()
+        wv.resumeTimers()
+      }}
       val js = "window.__xmediaMediaControl && window.__xmediaMediaControl('$action', $positionMs);"
       try {{
         wv.evaluateJavascript(js, null)
@@ -1234,7 +1339,7 @@ def write_proguard_rules(main_dir: pathlib.Path, pkg_name: str) -> None:
 # Preserve JNI entrypoints invoked from Rust mobile_ui.rs and Android MediaPlaybackService.
 -keep class {pkg_name}.MainActivity {{
     public void setLauncherIconVariant(java.lang.String);
-    public void setMediaPlaybackState(boolean, boolean, java.lang.String, java.lang.String, java.lang.String, long, long, float, java.lang.String);
+    public void setMediaPlaybackState(boolean, boolean, java.lang.String, java.lang.String, java.lang.String, long, long, float, java.lang.String, java.lang.String);
     public void ensureMpvVideoSurface();
     public void setMpvVideoSurfaceVisible(boolean);
     private native void nativeOnMpvSurfaceCreated(android.view.Surface);

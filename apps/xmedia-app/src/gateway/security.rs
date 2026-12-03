@@ -198,7 +198,7 @@ pub(super) async fn guard_app_loopback_request(
     next.run(req).await
 }
 
-fn extract_local_session_token(headers: &HeaderMap) -> Option<String> {
+pub(super) fn extract_local_session_token(headers: &HeaderMap) -> Option<String> {
     for val in headers.get_all(COOKIE) {
         if let Ok(raw) = val.to_str() {
             for pair in raw.split(';') {

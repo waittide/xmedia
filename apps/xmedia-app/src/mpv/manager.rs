@@ -109,6 +109,7 @@ struct AudioSharedState {
     paused: bool,
     buffering: bool,
     ended: bool,
+    awaiting_start_file: bool,
     pending_seek_secs: Option<f64>,
 }
 
@@ -615,6 +616,7 @@ impl MpvManager {
             st.paused = !req.auto_play;
             st.buffering = true;
             st.ended = false;
+            st.awaiting_start_file = true;
             st.pending_seek_secs = if req.start_secs.is_finite() && req.start_secs > 0.2 {
                 Some(req.start_secs)
             } else {
@@ -693,6 +695,7 @@ impl MpvManager {
             st.paused = true;
             st.buffering = false;
             st.ended = false;
+            st.awaiting_start_file = false;
         }
         let _ = slot.handle.command(&["stop"]);
         Ok(())
@@ -1063,6 +1066,7 @@ fn audio_event_loop(
             OwnedMpvEvent::Shutdown => break,
             OwnedMpvEvent::StartFile => {
                 if let Ok(mut st) = state.lock() {
+                    st.awaiting_start_file = false;
                     st.buffering = true;
                     st.ended = false;
                     emit_audio_snapshot(&app, &st, "start-file", None);
@@ -1070,6 +1074,9 @@ fn audio_event_loop(
             }
             OwnedMpvEvent::FileLoaded => {
                 let seek_secs = if let Ok(mut st) = state.lock() {
+                    if st.awaiting_start_file {
+                        continue;
+                    }
                     st.buffering = false;
                     st.pending_seek_secs.take()
                 } else {
@@ -1087,12 +1094,18 @@ fn audio_event_loop(
             }
             OwnedMpvEvent::PlaybackRestart => {
                 if let Ok(mut st) = state.lock() {
+                    if st.awaiting_start_file {
+                        continue;
+                    }
                     st.buffering = false;
                     emit_audio_snapshot(&app, &st, "playback-restart", None);
                 }
             }
             OwnedMpvEvent::EndFile { reason, error } => {
                 if let Ok(mut st) = state.lock() {
+                    if st.awaiting_start_file {
+                        continue;
+                    }
                     st.buffering = false;
                     if reason == MPV_END_FILE_REASON_EOF {
                         st.ended = true;
@@ -1113,6 +1126,9 @@ fn audio_event_loop(
                 let Ok(mut st) = state.lock() else {
                     continue;
                 };
+                if st.awaiting_start_file {
+                    continue;
+                }
                 match (name.as_str(), value) {
                     ("time-pos", MpvPropertyValue::Double(pos)) if pos.is_finite() => {
                         st.time_pos = pos.max(0.0);

@@ -45,6 +45,8 @@ pub struct MediaPlaybackStateDto {
     pub playback_rate: f32,
     #[serde(default)]
     pub artwork_url: String,
+    #[serde(skip)]
+    pub artwork_auth_header: String,
 }
 
 fn default_media_playback_rate() -> f32 {
@@ -63,6 +65,7 @@ impl Default for MediaPlaybackStateDto {
             position_ms: 0,
             playback_rate: 1.0,
             artwork_url: String::new(),
+            artwork_auth_header: String::new(),
         }
     }
 }
@@ -470,12 +473,13 @@ fn sync_android_media_playback(
         env.new_string(state.artist.trim()),
         env.new_string(state.album.trim()),
         env.new_string(state.artwork_url.trim()),
+        env.new_string(state.artwork_auth_header.trim()),
     ) {
-        (Ok(jtitle), Ok(jartist), Ok(jalbum), Ok(jartwork)) => {
+        (Ok(jtitle), Ok(jartist), Ok(jalbum), Ok(jartwork), Ok(jauth)) => {
             if let Err(err) = env.call_method(
                 activity,
                 "setMediaPlaybackState",
-                "(ZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJFLjava/lang/String;)V",
+                "(ZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJFLjava/lang/String;Ljava/lang/String;)V",
                 &[
                     state.active.into(),
                     state.playing.into(),
@@ -486,6 +490,7 @@ fn sync_android_media_playback(
                     state.position_ms.into(),
                     state.playback_rate.into(),
                     (&jartwork).into(),
+                    (&jauth).into(),
                 ],
             ) {
                 tracing::warn!(

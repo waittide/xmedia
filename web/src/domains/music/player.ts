@@ -319,6 +319,7 @@ export const usePlayerStore = defineStore('player', () => {
     },
     onPlay: () => {
       clearStalledTimer()
+      isSwitchingTrack = false
       isPlaying.value = true
       playbackError.value = null
       streamRecoveryCount = 0
@@ -327,6 +328,11 @@ export const usePlayerStore = defineStore('player', () => {
       syncStandaloneMediaSession(true, true, currentTrack.value, true)
       recordOnlineOrRemoteMusicHistory(currentItem.value, lastKnownTimeSecs, false, true)
     },
+    onPlaying: () => {
+      clearStalledTimer()
+      isSwitchingTrack = false
+    },
+    shouldIgnorePause: () => isSwitchingTrack,
     onPause: () => {
       clearStalledTimer()
       if (isSwitchingTrack) return
@@ -487,9 +493,21 @@ export const usePlayerStore = defineStore('player', () => {
     trackedOnlineKeys,
     syncAudioGain,
     refreshMediaSession,
-    onTrackSwitching: (switching) => {
+    onTrackSwitching: (switching, startAtSecs) => {
       clearStalledTimer()
       isSwitchingTrack = switching
+      if (switching && typeof startAtSecs === 'number' && Number.isFinite(startAtSecs)) {
+        lastKnownTimeSecs = Math.max(0, startAtSecs)
+      }
+    },
+    onLoadFailed: (message) => {
+      clearStalledTimer()
+      isSwitchingTrack = false
+      playbackError.value = message
+      isPlaying.value = false
+      releaseMediaFocus('music')
+      audioEngine.setMediaSessionPlaybackState('paused')
+      syncStandaloneMediaSession(Boolean(currentTrack.value), false, currentTrack.value, true)
     },
     tMusic: (key, params) => tMusic(key, params as never),
   })
@@ -590,6 +608,18 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function pause(): void {
+    if (isSwitchingTrack || onlineResolving.value) {
+      trackLoader.invalidateLoad()
+      isSwitchingTrack = false
+      onlineResolving.value = false
+      clearStalledTimer()
+      audio.pause()
+      isPlaying.value = false
+      releaseMediaFocus('music')
+      audioEngine.setMediaSessionPlaybackState('paused')
+      syncStandaloneMediaSession(Boolean(currentTrack.value), false, currentTrack.value, true)
+      return
+    }
     if (isPlaying.value || !audio.paused) audio.pause()
   }
 

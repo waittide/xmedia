@@ -102,6 +102,30 @@ pub(super) async fn set_app_appearance(
     )
 }
 
+pub(super) fn normalize_media_artwork_url(raw: &str, expected_port: u16) -> (String, bool) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (String::new(), false);
+    }
+    let candidate = if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        format!("http://127.0.0.1:{expected_port}{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    let Ok(parsed) = Url::parse(&candidate) else {
+        return (candidate, false);
+    };
+    let is_local_gateway = parsed.scheme() == "http"
+        && parsed.port_or_known_default() == Some(expected_port)
+        && parsed.host_str().is_some_and(|h| {
+            h.eq_ignore_ascii_case("127.0.0.1")
+                || h.eq_ignore_ascii_case("localhost")
+                || h == "[::1]"
+                || h == "::1"
+        });
+    (candidate, is_local_gateway)
+}
+
 pub(super) async fn set_app_media_session(
     State(state): State<StandaloneGatewayState>,
     headers: HeaderMap,
@@ -120,6 +144,26 @@ pub(super) async fn set_app_media_session(
     } else {
         1.0
     };
+    let (artwork_url, is_local_gateway) = if active {
+        normalize_media_artwork_url(&input.artwork_url, state.expected_port)
+    } else {
+        (String::new(), false)
+    };
+    let artwork_auth_header = if active && is_local_gateway {
+        let token = match super::security::extract_local_session_token(&headers) {
+            Some(tok) => Some(tok),
+            None if has_valid_launch_token(&state, &headers) => state
+                .local_engine
+                .issue_auto_session()
+                .await
+                .ok()
+                .map(|s| s.token),
+            None => None,
+        };
+        token.map(|t| format!("Bearer {t}")).unwrap_or_default()
+    } else {
+        String::new()
+    };
     state.mobile_ui.sync_media_playback(MediaPlaybackStateDto {
         active,
         playing: active && input.playing,
@@ -129,7 +173,8 @@ pub(super) async fn set_app_media_session(
         duration_ms: input.duration_ms.max(0),
         position_ms: input.position_ms.max(0),
         playback_rate,
-        artwork_url: input.artwork_url,
+        artwork_url,
+        artwork_auth_header,
     });
     with_app_headers(Json(AppMediaSessionResponse { ok: true }).into_response())
 }
