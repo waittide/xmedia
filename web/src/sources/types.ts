@@ -273,6 +273,10 @@ export interface MediaItemVM {
   title: string
   subtitle?: string
   cover?: string
+  /** Optional item-level cover aspect ratio override (e.g. `'16:9'`, `'3:4'`, `'1:1'`). */
+  coverAspect?: string
+  /** Optional compact duration pill rendered at cover bottom-right (e.g. `'21:46'`). */
+  durationLabel?: string
   badge?: MediaItemBadge
   to?: RouteLocationRaw
   playTo?: RouteLocationRaw

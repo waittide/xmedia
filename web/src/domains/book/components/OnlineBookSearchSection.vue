@@ -192,6 +192,7 @@ const searchState = useOnlineSearchBrowse<AggregatedSearchItemDto, BookSourceSum
         title: item.book.name,
         subtitle: subtitleParts.join(' · '),
         cover,
+        coverAspect: item.book.cover_aspect || undefined,
         badge: {
           source: item.source_name || state?.sourceName || undefined,
           sourceKind: 'online',
@@ -224,6 +225,12 @@ const itemsByKey = computed(() => {
   for (const entry of searchState.displayItems.value) {
     map.set(itemNaturalKey(entry.source_id, entry.book.book_url), entry)
   }
+  for (const sec of searchState.homeSections.value) {
+    for (const entry of sec.items) {
+      const key = itemNaturalKey(entry.source_id, entry.book.book_url)
+      if (!map.has(key)) map.set(key, entry)
+    }
+  }
   return map
 })
 
@@ -237,6 +244,17 @@ function findRawItem(vm: MediaItemVM): AggregatedSearchItemDto | null {
   return itemsByKey.value.get(itemNaturalKey(vm.ref.sourceId, vm.ref.ref)) ?? null
 }
 
+function resolveBookCoverAspect(vm: MediaItemVM, raw: AggregatedSearchItemDto | null): string | null {
+  if (raw?.book.cover_aspect) return raw.book.cover_aspect
+  if (vm.coverAspect) return vm.coverAspect
+  if (vm.ref.scope === 'online') {
+    const { sourceId } = vm.ref
+    const src = searchState.enabledSources.value.find((s) => s.id === sourceId)
+    if (src?.cover_aspect) return src.cover_aspect
+  }
+  return null
+}
+
 function handleOpenDetail(vm: MediaItemVM): void {
   if (vm.ref.scope === 'local') return
   const trackedId = resolveTrackedBookId(vm.ref.sourceId, vm.ref.ref)
@@ -244,6 +262,7 @@ function handleOpenDetail(vm: MediaItemVM): void {
     return
   }
   const raw = findRawItem(vm)
+  const coverAspect = resolveBookCoverAspect(vm, raw)
   if (raw) {
     setOnlineBookReaderContext({
       sourceId: raw.source_id,
@@ -253,6 +272,7 @@ function handleOpenDetail(vm: MediaItemVM): void {
       bookUrl: raw.book.book_url,
       tocUrl: '',
       coverUrl: raw.book.cover_url,
+      coverAspect,
       intro: raw.book.intro,
       currentChapterIndex: 0,
     })
@@ -265,6 +285,7 @@ function handleOpenDetail(vm: MediaItemVM): void {
       bookUrl: vm.ref.ref,
       tocUrl: vm.ref.hints?.extra?.toc ?? '',
       coverUrl: vm.cover ?? null,
+      coverAspect,
       intro: null,
       currentChapterIndex: 0,
     })

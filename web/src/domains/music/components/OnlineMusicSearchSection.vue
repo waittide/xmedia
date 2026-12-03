@@ -3,7 +3,13 @@ import { computed, ref, toRef, watch } from 'vue'
 import { LuArrowLeft, LuCompass, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
 import { PaginationBar } from '@/components/domain'
 import MediaItemCard from '@/components/domain/MediaItemCard.vue'
-import { mediaGridClassFor } from '@/components/domain/mediaLayout'
+import {
+  aspectClassFor,
+  aspectStyleFor,
+  isLandscapeAspect,
+  mediaGridClassFor,
+  type MediaItemCardAspect,
+} from '@/components/domain/mediaLayout'
 import OnlineMediaSearchShell from '@/components/online-sources/OnlineMediaSearchShell.vue'
 import {
   useOnlineSearchBrowse,
@@ -194,6 +200,7 @@ function mapOnlineMusicItemToVM(tr: OnlineMusicTrackDto): MediaItemVM {
       ? buildPlaylistSubtitle(tr)
       : [tr.artist, tr.album].filter(Boolean).join(' · ') || undefined,
     cover,
+    coverAspect: tr.cover_aspect || undefined,
     badge: {
       source: tr.source_name || undefined,
       sourceKind: 'online',
@@ -335,6 +342,7 @@ function handleSelectCategory(categoryId: string | null): void {
         duration_secs: null,
         cover_url: firstItem?.cover_url ?? null,
         proxy_cover_url: firstItem?.proxy_cover_url ?? null,
+        cover_aspect: homeSec?.cover_aspect ?? firstItem?.cover_aspect ?? null,
         detail_url: null,
         play_url: null,
         url_id: null,
@@ -391,6 +399,20 @@ function handleSelectHomeItem(vm: MediaItemVM): void {
   }
 }
 
+const activePlaylistCoverAspect = computed<MediaItemCardAspect>(() => {
+  const pl = activePlaylist.value
+  if (!pl) return 'square'
+  if (pl.cover_aspect) return pl.cover_aspect
+  const src = browse.enabledSources.value.find((s) => s.id === pl.source_id)
+  return src?.cover_aspect || 'square'
+})
+
+const activePlaylistCoverClass = computed(() =>
+  isLandscapeAspect(activePlaylistCoverAspect.value)
+    ? 'w-full shrink-0 sm:w-44'
+    : 'w-24 shrink-0 sm:w-28',
+)
+
 function submitSearch(kw?: string): Promise<void> {
   closePlaylist()
   return browse.submitSearch(kw)
@@ -420,7 +442,9 @@ defineExpose({
       <MediaCoverImage
         :src="activePlaylistCover"
         :alt="activePlaylist.title"
-        aspect-class="aspect-square h-24 w-24 shrink-0 sm:h-28 sm:w-28"
+        :aspect-class="aspectClassFor(activePlaylistCoverAspect)"
+        :aspect-style="aspectStyleFor(activePlaylistCoverAspect)"
+        :class="activePlaylistCoverClass"
         rounded="rounded-md"
         :fallback-icon="LuListMusic"
       /><div class="min-w-0 flex-1 space-y-1">
@@ -486,6 +510,8 @@ defineExpose({
     :browse-categories="browse.browseCategories.value"
     :active-category-id="browse.activeCategoryId.value"
     :browse-error="browse.browseError.value"
+    :items="browse.displayVMs.value"
+    :item-states="browse.itemStates"
     :item-count="displayItems.length"
     :has-more="browse.activeHasMore.value"
     :loading-more="browse.activeLoadingMore.value"
@@ -515,7 +541,7 @@ defineExpose({
       <Button variant="ghost" v-if="exploreTargetSourceId && !browse.showBrowseView.value" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.exploreBtn') }}</Button><template v-if="displayTracks.length > 0">
         <Button variant="secondary" @click="playerStore.playOnlineTracks(displayTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(displayTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
       </template>
-    </template><template #results>
+    </template><template #results="{ aspect }">
       <div class="space-y-6">
         <section v-if="displayPlaylistVMs.length > 0" class="space-y-2.5">
           <div
@@ -527,12 +553,12 @@ defineExpose({
             </h3><span class="text-xs font-medium tabular-nums text-muted-foreground">
               {{ displayPlaylistVMs.length }}
             </span>
-          </div><div :class="mediaGridClassFor('square')">
+          </div><div :class="mediaGridClassFor(aspect)">
             <MediaItemCard
               v-for="entry in displayPlaylistVMs"
               :key="buildOnlineTrackKey(entry.raw)"
               :item="entry.vm"
-              aspect="square"
+              :aspect="aspect"
               :fallback-icon="LuListMusic"
               :show-source-badge="true"
               @select="openPlaylist(entry.raw)"

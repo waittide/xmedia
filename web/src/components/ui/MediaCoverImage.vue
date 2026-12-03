@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, watch, type Component } from 'vue'
+import { ref, watch, type Component, type StyleValue } from 'vue'
 
 const props = withDefaults(
   defineProps<{
     src?: string | null
     alt?: string
     aspectClass?: string
+    aspectStyle?: StyleValue
     rounded?: string
     bgClass?: string
     imgClass?: string
@@ -17,6 +18,7 @@ const props = withDefaults(
     src: null,
     alt: '',
     aspectClass: 'aspect-square',
+    aspectStyle: undefined,
     rounded: 'rounded-lg',
     bgClass: 'bg-muted',
     imgClass: 'h-full w-full object-cover',
@@ -42,6 +44,7 @@ watch(
   <div
     class="relative block overflow-hidden select-none"
     :class="[aspectClass, rounded, bgClass]"
+    :style="aspectStyle"
   >
     <div
       v-if="!src || failed || !loaded"

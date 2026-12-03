@@ -8,14 +8,15 @@ const props = withDefaults(
     align?: 'start' | 'center' | 'end'
     side?: 'top' | 'right' | 'bottom' | 'left'
     sideOffset?: number
+    to?: string | HTMLElement
     class?: HTMLAttributes['class']
   }>(),
-  { align: 'end', side: 'bottom', sideOffset: 4 },
+  { align: 'end', side: 'bottom', sideOffset: 4, to: undefined },
 )
 </script>
 
 <template>
-  <DropdownMenuPortal>
+  <DropdownMenuPortal :to="to">
     <DropdownMenuContent
       data-slot="dropdown-menu-content"
       :align="align"

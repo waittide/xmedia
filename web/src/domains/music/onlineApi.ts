@@ -42,6 +42,7 @@ export interface OnlineMusicTrackDto {
   duration_secs: number | null
   cover_url: string | null
   proxy_cover_url: string | null
+  cover_aspect?: string | null
   detail_url: string | null
   play_url: string | null
   url_id: string | null

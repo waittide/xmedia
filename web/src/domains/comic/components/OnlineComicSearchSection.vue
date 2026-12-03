@@ -122,9 +122,28 @@ const browse = useOnlineSearchBrowse<ComicSearchResultItem, ComicSourceSummaryDt
 function findRawItem(vm: MediaItemVM): ComicSearchResultItem | undefined {
   if (vm.ref.scope !== 'online') return undefined
   const { sourceId, ref } = vm.ref
-  return browse.displayItems.value.find(
+  const inDisplay = browse.displayItems.value.find(
     (item) => item.source_id === sourceId && item.comic_url === ref,
   )
+  if (inDisplay) return inDisplay
+  for (const sec of browse.homeSections.value) {
+    const found = sec.items.find(
+      (item) => item.source_id === sourceId && item.comic_url === ref,
+    )
+    if (found) return found
+  }
+  return undefined
+}
+
+function resolveComicCoverAspect(vm: MediaItemVM, raw?: ComicSearchResultItem): string | null {
+  if (raw?.cover_aspect) return raw.cover_aspect
+  if (vm.coverAspect) return vm.coverAspect
+  if (vm.ref.scope === 'online') {
+    const { sourceId } = vm.ref
+    const src = browse.enabledSources.value.find((s) => s.id === sourceId)
+    if (src?.cover_aspect) return src.cover_aspect
+  }
+  return null
 }
 
 function handleSelectItem(vm: MediaItemVM): void {
@@ -143,6 +162,7 @@ function handleSelectItem(vm: MediaItemVM): void {
     title: raw?.title || vm.title,
     author: raw?.author || vm.ref.hints?.author,
     coverUrl: raw?.cover_url ?? vm.ref.hints?.cover ?? null,
+    coverAspect: resolveComicCoverAspect(vm, raw),
     intro: raw?.intro ?? null,
     returnKeyword: activeKw || undefined,
     returnSourceId: activeSrc,

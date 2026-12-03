@@ -114,6 +114,7 @@ function hydrateParams(): { sourceId: string; comicUrl: string } {
     title: parsedHints?.title || (matchesStored ? stored?.title : undefined),
     author: parsedHints?.author || (matchesStored ? stored?.author : undefined),
     coverUrl: parsedHints?.cover || (matchesStored ? stored?.coverUrl : undefined),
+    coverAspect: matchesStored ? stored?.coverAspect : undefined,
     tocUrl: qTocUrl || (matchesStored ? stored?.tocUrl : undefined),
     intro: matchesStored ? stored?.intro : undefined,
     readingDirection: matchesStored ? stored?.readingDirection : undefined,
@@ -144,6 +145,10 @@ const displayCoverUrl = computed(() =>
     detail.value?.cover_url ?? fallbackCtx.value?.coverUrl,
     resolvedSourceId.value,
   ),
+)
+
+const displayCoverAspect = computed(
+  () => detail.value?.cover_aspect || fallbackCtx.value?.coverAspect || 'poster',
 )
 
 const displayDirection = computed<ComicReadingDirection>(
@@ -417,7 +422,7 @@ async function handleTrackToLibrary(): Promise<void> {
       :title="displayTitle"
       :subtitle="heroSubtitle"
       :cover="displayCoverUrl || null"
-      aspect="poster"
+      :aspect="displayCoverAspect"
       cover-style="book"
       :fallback-icon="LuBookOpen"
       :show-back="true"

@@ -72,7 +72,8 @@ export interface PluginHomeSectionDto<T = unknown> {
   id?: string | null
   title: string
   subtitle?: string | null
-  style: 'banner' | 'scroller' | 'list' | string
+  style: 'banner' | 'scroller' | 'list' | 'grid' | string
+  cover_aspect?: string | null
   more_category_id?: string | null
   items: T[]
 }
@@ -168,6 +169,7 @@ export interface OnlineSourceSummaryDto {
   has_home?: boolean
   has_url_resolver?: boolean
   has_media_modifier?: boolean
+  cover_aspect?: string | null
   settings_values?: Record<string, unknown>
   cookie_hosts: string[]
   last_test_ok: boolean | null

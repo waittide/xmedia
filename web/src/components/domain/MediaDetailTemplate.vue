@@ -30,6 +30,8 @@ import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import MediaErrorState from './MediaErrorState.vue'
 import {
   aspectClassFor,
+  aspectStyleFor,
+  resolveCoverAspect,
   type MediaItemCardAspect,
   type MediaItemCoverStyle,
 } from './mediaLayout'
@@ -154,22 +156,20 @@ const normalizedProgress = computed<number | null>(() => {
   return Math.min(100, Math.max(1, Math.round(raw)))
 })
 
+const parsedAspect = computed(() => resolveCoverAspect(props.aspect))
+const isLandscape = computed(() => parsedAspect.value.bucket === 'landscape')
 const aspectClass = computed(() => aspectClassFor(props.aspect))
+const aspectStyle = computed(() => aspectStyleFor(props.aspect))
 
 const coverSizeClass = computed(() => {
-  switch (props.aspect) {
-    case 'video':
-      return 'w-full sm:w-72 md:w-80'
-    case 'square':
-      return 'w-28 sm:w-44 md:w-52'
-    case 'poster':
-    default:
-      return 'w-28 sm:w-44 md:w-52'
+  if (parsedAspect.value.bucket === 'landscape') {
+    return 'w-full sm:w-72 md:w-80'
   }
+  return 'w-28 sm:w-44 md:w-52'
 })
 
 const coverEffectClass = computed(() => {
-  if (props.aspect === 'video') return ''
+  if (parsedAspect.value.bucket === 'landscape') return ''
   if (props.coverStyle === 'book') return 'book-shadow'
   if (props.coverStyle === 'album') return 'album-shadow'
   return ''
@@ -223,6 +223,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
         <Skeleton
           class="shrink-0 self-start rounded-lg"
           :class="[coverSizeClass, aspectClass]"
+          :style="aspectStyle"
         />
         <div class="flex flex-1 flex-col gap-3 pt-1">
           <Skeleton class="h-7 w-3/5" />
@@ -254,7 +255,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
       <section class="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
         <div
           class="flex gap-4 sm:contents"
-          :class="aspect === 'video' ? 'flex-col' : 'flex-row items-start'"
+          :class="isLandscape ? 'flex-col' : 'flex-row items-start'"
         >
           <div
             class="shrink-0 self-start overflow-hidden rounded-lg border border-border"
@@ -264,6 +265,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
               :src="cover"
               :alt="coverAlt || title"
               :aspect-class="aspectClass"
+              :aspect-style="aspectStyle"
               rounded="rounded-lg"
               bg-class="bg-muted"
               :fallback-icon="resolvedFallbackIcon"

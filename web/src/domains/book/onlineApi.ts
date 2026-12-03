@@ -83,6 +83,7 @@ export interface SearchBookResult {
   author: string
   book_url: string
   cover_url: string | null
+  cover_aspect?: string | null
   intro: string | null
   kind: string | null
   last_chapter: string | null
@@ -138,6 +139,7 @@ export interface OnlineBookDetail {
   book_url: string
   toc_url: string
   cover_url: string | null
+  cover_aspect?: string | null
   intro: string | null
   kind: string | null
   last_chapter: string | null

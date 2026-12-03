@@ -24,6 +24,9 @@ import { useSnackbarStore } from '@/stores/snackbar'
 import { isAvailabilityBlocked, type MediaItemVM } from '@/sources'
 import {
   aspectClassFor,
+  aspectStyleFor,
+  fixedHeightThumbStyleFor,
+  resolveCoverAspect,
   resolveDomainIcon,
   type MediaItemCardAspect,
   type MediaItemCardLayout,
@@ -97,22 +100,22 @@ const resolvedFallbackIcon = computed<Component>(() =>
   resolveDomainIcon(props.item.ref.domain, props.fallbackIcon),
 )
 
+const parsedAspect = computed(() => resolveCoverAspect(props.aspect))
+const isVideoCard = computed(
+  () => props.layout === 'vertical' && parsedAspect.value.bucket === 'landscape',
+)
+const resolvedDurationLabel = computed(() => props.durationLabel || props.item.durationLabel || '')
 const aspectClass = computed(() => aspectClassFor(props.aspect))
+const aspectStyle = computed(() => aspectStyleFor(props.aspect))
 
-const horizontalCoverClass = computed(() => {
-  switch (props.aspect) {
-    case 'square':
-      return 'h-16 w-16'
-    case 'video':
-      return 'h-16 w-28'
-    case 'poster':
-    default:
-      return 'h-20 w-14'
-  }
+const horizontalCoverStyle = computed(() => {
+  const heightPx = parsedAspect.value.bucket === 'portrait' ? 80 : 64
+  return fixedHeightThumbStyleFor(props.aspect, heightPx)
 })
 
 const coverEffectClass = computed(() => {
   if (props.layout === 'horizontal') return ''
+  if (parsedAspect.value.bucket === 'landscape') return ''
   if (props.coverStyle === 'book') return 'book-shadow'
   if (props.coverStyle === 'album') return 'album-shadow'
   return ''
@@ -218,11 +221,12 @@ function onPrimaryClick(ev: MouseEvent): void {
     @touchcancel="longPress.onTouchCancel()"
     @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
-    <div class="relative shrink-0 overflow-hidden rounded-md" :class="horizontalCoverClass">
+    <div class="relative shrink-0 overflow-hidden rounded-md" :style="horizontalCoverStyle">
       <MediaCoverImage
         :src="item.cover"
         :alt="item.title"
         :aspect-class="aspectClass"
+        :aspect-style="aspectStyle"
         rounded="rounded-md"
         bg-class="bg-muted"
         :fallback-icon="resolvedFallbackIcon"
@@ -298,11 +302,17 @@ function onPrimaryClick(ev: MouseEvent): void {
     </div>
   </article>
 
-  <!-- Vertical Borderless MD3 Media Poster/Square/Landscape Card -->
+  <!-- Vertical Media Poster/Square/Landscape Card (shadcn-vue card container for landscape video feeds) -->
   <article
     v-else
     class="group relative flex flex-col text-foreground select-none [-webkit-touch-callout:none]"
-    :class="[isBlocked ? 'opacity-60' : '', disabled ? 'pointer-events-none opacity-38' : '']"
+    :class="[
+      isVideoCard
+        ? 'overflow-hidden rounded-lg border border-border/80 bg-card transition-colors duration-150 hover:border-border hover:shadow-xs'
+        : '',
+      isBlocked ? 'opacity-60' : '',
+      disabled ? 'pointer-events-none opacity-38' : '',
+    ]"
     @click.capture="longPress.onClickCapture"
     @touchstart.passive="longPress.onTouchStart(undefined, $event)"
     @touchmove.passive="longPress.onTouchMove($event)"
@@ -311,14 +321,20 @@ function onPrimaryClick(ev: MouseEvent): void {
     @contextmenu="longPress.onContextMenu(undefined, $event)"
   >
     <div
-      class="relative overflow-hidden rounded-md ring-1 ring-inset ring-border/70 transition-shadow duration-200 group-hover:shadow-xs"
-      :class="coverEffectClass"
+      class="relative overflow-hidden"
+      :class="[
+        isVideoCard
+          ? 'bg-muted'
+          : 'rounded-md ring-1 ring-inset ring-border/70 transition-shadow duration-200 group-hover:shadow-xs',
+        coverEffectClass,
+      ]"
     >
       <MediaCoverImage
         :src="item.cover"
         :alt="item.title"
         :aspect-class="aspectClass"
-        rounded="rounded-md"
+        :aspect-style="aspectStyle"
+        :rounded="isVideoCard ? 'rounded-none' : 'rounded-md'"
         bg-class="bg-muted"
         :fallback-icon="resolvedFallbackIcon"
         fallback-icon-class="h-8 w-8 text-muted-foreground/45 sm:h-10 sm:w-10"
@@ -333,10 +349,10 @@ function onPrimaryClick(ev: MouseEvent): void {
             <span class="truncate">{{ blockedLabel }}</span>
           </span>
           <span
-            v-else-if="durationLabel"
+            v-else-if="resolvedDurationLabel"
             class="text-[11px] font-medium pointer-events-none absolute right-1.5 bottom-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 tabular-nums text-white"
           >
-            {{ durationLabel }}
+            {{ resolvedDurationLabel }}
           </span>
         </slot>
 
@@ -353,14 +369,14 @@ function onPrimaryClick(ev: MouseEvent): void {
         </div>
       </MediaCoverImage>
 
-      <!-- Desktop/Tablet Overflow Trigger (visible on touch tablets; hover-reveal on pointer:fine) -->
+      <!-- Desktop/Tablet Overflow Trigger (non-video cards; video cards place menu neatly in footer) -->
       <div
-        v-if="$slots.menu || $slots.actions"
+        v-if="($slots.menu && !isVideoCard) || $slots.actions"
         data-longpress-ignore
         class="absolute top-1.5 right-1.5 z-20 hidden items-center gap-1 sm:flex"
       >
         <slot name="actions" />
-        <DropdownMenu v-if="$slots.menu">
+        <DropdownMenu v-if="$slots.menu && !isVideoCard">
           <DropdownMenuTrigger as-child>
             <button
               type="button"
@@ -378,25 +394,90 @@ function onPrimaryClick(ev: MouseEvent): void {
       </div>
     </div>
 
-    <div class="mt-1.5 min-w-0">
+    <div
+      :class="
+        isVideoCard
+          ? 'flex min-w-0 flex-1 flex-col justify-between gap-1.5 p-2 sm:p-2.5'
+          : 'mt-1.5 min-w-0'
+      "
+    >
       <component
         :is="resolvedTo ? RouterLink : 'button'"
         :to="resolvedTo"
         :type="resolvedTo ? undefined : 'button'"
         :disabled="!resolvedTo && disabled ? true : undefined"
-        class="block w-full text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        class="block w-full text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-secondary"
+        :class="isVideoCard ? 'after:rounded-lg' : 'after:rounded-md'"
         @click="onPrimaryClick"
       >
-        <h3 class="text-sm line-clamp-2 font-medium leading-snug text-foreground transition-colors duration-150 group-hover:text-primary">
+        <h3
+          class="line-clamp-2 font-medium leading-snug text-foreground transition-colors duration-150 group-hover:text-primary"
+          :class="isVideoCard ? 'text-[13px] sm:text-sm' : 'text-sm'"
+        >
           {{ item.title }}
         </h3>
-        <p v-if="item.subtitle" class="text-xs font-medium mt-0.5 truncate text-muted-foreground">
+        <p
+          v-if="!isVideoCard && item.subtitle"
+          class="text-xs font-medium mt-0.5 truncate text-muted-foreground"
+        >
           {{ item.subtitle }}
         </p>
       </component>
 
+      <!-- Video Card Footer Meta + Always-Accessible Menu Trigger -->
       <div
-        v-if="sourceBadgeText || (!isBlocked && item.badge?.status) || $slots.meta"
+        v-if="isVideoCard"
+        class="flex items-end justify-between gap-1"
+      >
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <p
+            v-if="item.subtitle"
+            class="text-[11px] sm:text-xs truncate text-muted-foreground"
+          >
+            {{ item.subtitle }}
+          </p>
+          <div
+            v-if="sourceBadgeText || (!isBlocked && item.badge?.status) || $slots.meta"
+            class="flex flex-wrap items-center gap-1"
+          >
+            <span
+              v-if="sourceBadgeText"
+              class="text-[10px] font-medium max-w-full truncate rounded-sm bg-muted px-1.5 py-0.25 text-muted-foreground"
+            >
+              {{ sourceBadgeText }}
+            </span>
+            <span
+              v-if="!isBlocked && item.badge?.status"
+              class="text-[10px] font-medium truncate text-muted-foreground"
+            >
+              {{ item.badge.status }}
+            </span>
+            <slot name="meta" />
+          </div>
+        </div>
+
+        <div v-if="$slots.menu" data-longpress-ignore class="relative z-20 -mr-1 shrink-0">
+          <DropdownMenu v-model:open="menuOpen">
+            <DropdownMenuTrigger as-child>
+              <button
+                type="button"
+                :aria-label="moreAriaLabel"
+                class="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                @click.stop
+              >
+                <LuMoreVertical class="size-3.5" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="bottom">
+              <slot name="menu" :close="closeMenu" />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <!-- Non-Video Card Footer Badges -->
+      <div
+        v-else-if="sourceBadgeText || (!isBlocked && item.badge?.status) || $slots.meta"
         class="mt-1 flex flex-wrap items-center gap-1"
       >
         <span

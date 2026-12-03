@@ -252,6 +252,7 @@ export function useOnlineSearchBrowse<
       title: sec.title,
       subtitle: sec.subtitle ?? null,
       style: sec.style || 'scroller',
+      coverAspect: sec.cover_aspect ?? null,
       moreCategoryId: sec.more_category_id ?? null,
       items: sec.items.map(mapSingleItemVM),
     }))

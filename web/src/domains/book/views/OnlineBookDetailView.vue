@@ -120,6 +120,7 @@ function hydrateParams(): { sourceId: string; bookUrl: string; tocUrl: string } 
     bookUrl,
     tocUrl,
     coverUrl: parsedCover || (matchesStored && stored ? stored.coverUrl ?? null : null),
+    coverAspect: matchesStored && stored ? stored.coverAspect ?? null : null,
     intro: matchesStored && stored ? stored.intro ?? null : null,
     currentChapterIndex: matchesStored && stored ? stored.currentChapterIndex : 0,
   }
@@ -148,6 +149,10 @@ const displayCoverUrl = computed(() => {
   if (!raw) return null
   return buildOnlineCoverUrl(raw, resolvedSourceId.value || null) || raw
 })
+
+const displayCoverAspect = computed(
+  () => detail.value?.cover_aspect || fallbackCtx.value?.coverAspect || 'poster',
+)
 
 const heroSubtitle = computed(() => {
   const parts: string[] = [displayAuthor.value]
@@ -454,7 +459,7 @@ watch(
       :title="displayTitle"
       :subtitle="heroSubtitle"
       :cover="displayCoverUrl"
-      aspect="poster"
+      :aspect="displayCoverAspect"
       cover-style="book"
       :fallback-icon="LuBookOpen"
       :show-back="true"

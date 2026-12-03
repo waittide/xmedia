@@ -8,6 +8,7 @@ export interface ReaderContext {
   bookUrl: string
   tocUrl: string
   coverUrl?: string | null
+  coverAspect?: string | null
   intro?: string | null
   currentChapterIndex: number
 }

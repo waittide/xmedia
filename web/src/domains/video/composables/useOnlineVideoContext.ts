@@ -209,6 +209,7 @@ export function hydrateOnlineVideoDetailContext(
     title: qTitle || (matchesStored && stored ? stored.title : undefined),
     coverUrl: qCoverUrl || (matchesStored && stored ? stored.coverUrl : undefined),
     proxyCoverUrl: matchesStored && stored ? stored.proxyCoverUrl : undefined,
+    coverAspect: matchesStored && stored ? stored.coverAspect : undefined,
     remarks: qRemarks || (matchesStored && stored ? stored.remarks : undefined),
     year: qYear || (matchesStored && stored ? stored.year : undefined),
     area: qArea || (matchesStored && stored ? stored.area : undefined),

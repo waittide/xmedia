@@ -40,6 +40,8 @@ import { UPLOAD_EXTENSIONS_BY_KIND, useUploadStore } from '@/stores/uploads'
 import type { MediaKind } from '@/types/api'
 import MediaErrorState from './MediaErrorState.vue'
 import {
+  aspectClassFor,
+  aspectStyleFor,
   mediaGridClassFor,
   resolveDomainAspect,
   resolveDomainIcon,
@@ -634,7 +636,8 @@ defineExpose({
           >
             <Skeleton
               class="w-full rounded-lg"
-              :class="resolvedAspect === 'video' ? 'aspect-video' : resolvedAspect === 'square' ? 'aspect-square' : 'aspect-[2/3]'"
+              :class="aspectClassFor(resolvedAspect)"
+              :style="aspectStyleFor(resolvedAspect)"
             />
             <Skeleton class="h-4 w-3/4" />
           </div>

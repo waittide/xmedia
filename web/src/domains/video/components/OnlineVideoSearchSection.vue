@@ -130,9 +130,29 @@ const browse = useOnlineSearchBrowse<OnlineVideoSearchItemDto, VideoSourceSummar
         cover: item.cover_url,
         sourceName: item.source_name,
       })
-      const subtitle = [item.remarks, item.type_name, item.year, item.area]
+      const rawParts = [
+        ...(item.remarks ? item.remarks.split(/s*·s*/) : []),
+        item.area,
+        item.type_name,
+        item.year,
+      ]
+        .map((p) => (p ?? '').trim())
         .filter(Boolean)
-        .join(' · ')
+      let durationLabel: string | undefined
+      const seenParts = new Set<string>()
+      const metaParts: string[] = []
+      for (const part of rawParts) {
+        if (!durationLabel && /^d{1,2}:d{2}(?::d{2})?$/.test(part)) {
+          durationLabel = part
+          continue
+        }
+        const key = part.toLowerCase()
+        if (!seenParts.has(key)) {
+          seenParts.add(key)
+          metaParts.push(part)
+        }
+      }
+      const subtitle = metaParts.join(' · ')
       return {
         ref: tracked ?? {
           scope: 'online',
@@ -142,9 +162,11 @@ const browse = useOnlineSearchBrowse<OnlineVideoSearchItemDto, VideoSourceSummar
         },
         title: item.title,
         subtitle: subtitle || undefined,
+        durationLabel,
         cover:
           resolveOnlineVideoPosterUrl(item.proxy_cover_url, item.cover_url, item.source_id) ||
           undefined,
+        coverAspect: item.cover_aspect || undefined,
         badge: {
           source: item.source_name || undefined,
           sourceKind: 'online',
@@ -179,12 +201,29 @@ const itemLookupByKey = computed(() => {
     const key = `${item.source_id}:${item.detail_url || item.vod_id}`
     map.set(key, item)
   }
+  for (const sec of browse.homeSections.value) {
+    for (const item of sec.items) {
+      const key = `${item.source_id}:${item.detail_url || item.vod_id}`
+      if (!map.has(key)) map.set(key, item)
+    }
+  }
   return map
 })
 
 function findRawItem(vm: MediaItemVM): OnlineVideoSearchItemDto | null {
   if (vm.ref.scope === 'local') return null
   return itemLookupByKey.value.get(`${vm.ref.sourceId}:${vm.ref.ref}`) ?? null
+}
+
+function resolveItemCoverAspect(vm: MediaItemVM, raw: OnlineVideoSearchItemDto | null): string | null {
+  if (raw?.cover_aspect) return raw.cover_aspect
+  if (vm.coverAspect) return vm.coverAspect
+  if (vm.ref.scope === 'online') {
+    const { sourceId } = vm.ref
+    const src = browse.enabledSources.value.find((s) => s.id === sourceId)
+    if (src?.cover_aspect) return src.cover_aspect
+  }
+  return null
 }
 
 function handleSelectItem(vm: MediaItemVM): void {
@@ -203,6 +242,7 @@ function handleSelectItem(vm: MediaItemVM): void {
     title: raw.title,
     coverUrl: raw.cover_url,
     proxyCoverUrl: raw.proxy_cover_url,
+    coverAspect: resolveItemCoverAspect(vm, raw),
     remarks: raw.remarks,
     year: raw.year,
     area: raw.area,

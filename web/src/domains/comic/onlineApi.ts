@@ -32,6 +32,7 @@ export interface ComicSearchResult {
   author: string
   comic_url: string
   cover_url: string | null
+  cover_aspect?: string | null
   intro: string | null
   kind: string | null
   last_chapter: string | null
@@ -55,6 +56,7 @@ export interface OnlineComicDetail {
   comic_url: string
   toc_url: string
   cover_url: string | null
+  cover_aspect?: string | null
   intro: string | null
   kind: string | null
   status: string | null
@@ -180,6 +182,7 @@ export interface OnlineComicContextStorage {
   title?: string
   author?: string
   coverUrl?: string | null
+  coverAspect?: string | null
   intro?: string | null
   readingDirection?: ComicReadingDirection | null
   returnKeyword?: string

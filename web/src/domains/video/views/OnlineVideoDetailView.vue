@@ -80,6 +80,10 @@ const displayPosterUrl = computed(() =>
   ),
 )
 
+const displayCoverAspect = computed(
+  () => detail.value?.cover_aspect || fallbackCtx.value?.coverAspect || 'poster',
+)
+
 const displayRemarks = computed(() => detail.value?.remarks || fallbackCtx.value?.remarks || '')
 const displayYear = computed(() => detail.value?.year || fallbackCtx.value?.year || '')
 const displayArea = computed(() => detail.value?.area || fallbackCtx.value?.area || '')
@@ -391,7 +395,7 @@ watch(
       :title="displayTitle"
       :subtitle="displaySubtitle"
       :cover="displayPosterUrl || null"
-      aspect="poster"
+      :aspect="displayCoverAspect"
       cover-style="plain"
       :fallback-icon="LuFilm"
       :back-label="t('online.backToSearch')"

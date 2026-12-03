@@ -17,7 +17,8 @@ export interface OnlineHomeSectionVM {
   id: string
   title: string
   subtitle?: string | null
-  style: 'banner' | 'scroller' | 'list' | string
+  style: 'banner' | 'scroller' | 'list' | 'grid' | string
+  coverAspect?: string | null
   moreCategoryId?: string | null
   items: MediaItemVM[]
 }

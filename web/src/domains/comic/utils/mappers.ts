@@ -94,6 +94,7 @@ export function onlineSearchItemToMediaItemVM(
     title: item.title,
     subtitle: subtitleParts.join(' · ') || undefined,
     cover: cover || undefined,
+    coverAspect: item.cover_aspect || undefined,
     badge: {
       source: item.source_name || state?.sourceName || undefined,
       sourceKind: 'online',

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { LuCheck, LuLoader2, LuPlus, LuX } from 'vue-icons-plus/lu'
 import { MediaCoverImage } from '@/components/ui'
 import type { PoolPosterCardVM } from '@/sources'
-import { aspectClassFor, type MediaItemCardAspect } from './mediaLayout'
+import { aspectClassFor, aspectStyleFor, type MediaItemCardAspect } from './mediaLayout'
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +29,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const resolvedAspectClass = computed(() => aspectClassFor(props.aspect))
+const resolvedAspectStyle = computed(() => aspectStyleFor(props.aspect))
 
 function handlePrimaryClick(item: PoolPosterCardVM): void {
   if (props.busyIds.has(item.id)) return
@@ -63,6 +64,7 @@ function handleCornerAction(item: PoolPosterCardVM): void {
           :src="item.coverUrl"
           :alt="item.title"
           :aspect-class="resolvedAspectClass"
+          :aspect-style="resolvedAspectStyle"
           rounded="rounded-lg"
           bg-class="bg-muted"
           :fallback-icon="fallbackIcon"

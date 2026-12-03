@@ -13,6 +13,7 @@ import {
   LuCompass,
   LuGlobe,
   LuKeyRound,
+  LuPlay,
   LuRefreshCw,
   LuSearch,
   LuSettings2,
@@ -24,7 +25,15 @@ import {
   MediaErrorState,
   MediaItemCard,
   PaginationBar,
+  aspectClassFor,
+  aspectStyleFor,
+  fixedHeightThumbStyleFor,
+  isLandscapeAspect,
+  mediaBannerItemClassFor,
   mediaGridClassFor,
+  mediaScrollerItemClassFor,
+  normalizeCoverAspect,
+  resolveCoverAspect,
   resolveDomainAspect,
   resolveDomainCoverStyle,
   resolveDomainIcon,
@@ -328,9 +337,38 @@ const resolvedSettingsTo = computed<RouteLocationRaw>(
   () => props.settingsTo ?? { path: `/${props.domain}/settings/sources` },
 )
 
-const resolvedAspect = computed<MediaItemCardAspect>(() =>
+const baseAspect = computed<MediaItemCardAspect>(() =>
   resolveDomainAspect(props.domain, props.itemAspect),
 )
+
+const baseCanonicalAspect = computed<string>(
+  () => normalizeCoverAspect(baseAspect.value) ?? '2:3',
+)
+
+const sourceAspectById = computed(() => {
+  const map = new Map<string, string>()
+  for (const src of props.enabledSources) {
+    const norm = normalizeCoverAspect(src.cover_aspect)
+    if (norm) map.set(src.id, norm)
+  }
+  return map
+})
+
+const activeCandidateAspect = computed<MediaItemCardAspect>(() => {
+  let candidates: readonly OnlineSourceSummaryDto[]
+  if (props.selectedSourceIds.length > 0) {
+    candidates = props.enabledSources.filter((s) => props.selectedSourceIds.includes(s.id))
+  } else if (props.showBrowseView && props.enabledSources.length > 0) {
+    candidates = [props.enabledSources[0]!]
+  } else {
+    candidates = props.enabledSources
+  }
+  if (candidates.length === 0) return baseAspect.value
+  const aspects = new Set(
+    candidates.map((s) => normalizeCoverAspect(s.cover_aspect) ?? baseCanonicalAspect.value),
+  )
+  return aspects.size === 1 ? [...aspects][0]! : baseAspect.value
+})
 
 const resolvedCoverStyle = computed<MediaItemCoverStyle>(() =>
   resolveDomainCoverStyle(props.domain, props.itemCoverStyle),
@@ -437,9 +475,88 @@ const showIdleState = computed(
     resolvedItemCount.value === 0,
 )
 
+function itemEffectiveAspect(item: MediaItemVM): string {
+  const fromItem = normalizeCoverAspect(item.coverAspect)
+  if (fromItem) return fromItem
+  if (item.ref.scope === 'online' && item.ref.sourceId) {
+    const fromSrc = sourceAspectById.value.get(item.ref.sourceId)
+    if (fromSrc) return fromSrc
+  }
+  return baseCanonicalAspect.value
+}
+
+const resolvedAspect = computed<MediaItemCardAspect>(() => {
+  if (resolvedItems.value.length === 0) {
+    return activeCandidateAspect.value
+  }
+  const uniqueAspects = new Set<string>()
+  const uniqueSources = new Set<string>()
+  for (const item of resolvedItems.value) {
+    uniqueAspects.add(itemEffectiveAspect(item))
+    if (item.ref.scope === 'online' && item.ref.sourceId) {
+      uniqueSources.add(item.ref.sourceId)
+    }
+  }
+  if (uniqueAspects.size === 1) {
+    return [...uniqueAspects][0]!
+  }
+  if (uniqueSources.size === 1) {
+    const onlySourceId = [...uniqueSources][0]!
+    const fromSrc = sourceAspectById.value.get(onlySourceId)
+    if (fromSrc) return fromSrc
+  }
+  return baseAspect.value
+})
+
+function resolveSectionAspect(sec: OnlineHomeSectionVM): MediaItemCardAspect {
+  const fromSec = normalizeCoverAspect(sec.coverAspect)
+  if (fromSec) return fromSec
+  if (sec.items.length > 0) {
+    const explicitAspects = new Set<string>()
+    let allExplicit = true
+    for (const it of sec.items) {
+      const norm = normalizeCoverAspect(it.coverAspect)
+      if (!norm) {
+        allExplicit = false
+        break
+      }
+      explicitAspects.add(norm)
+    }
+    if (allExplicit && explicitAspects.size === 1) {
+      return [...explicitAspects][0]!
+    }
+  }
+  const firstOnline = sec.items.find((it) => it.ref.scope === 'online')
+  if (firstOnline && firstOnline.ref.scope === 'online') {
+    const fromSrc = sourceAspectById.value.get(firstOnline.ref.sourceId)
+    if (fromSrc) return fromSrc
+  }
+  return activeCandidateAspect.value
+}
+
+const renderedHomeSections = computed(() =>
+  props.homeSections.map((sec) => {
+    const aspect = resolveSectionAspect(sec)
+    const parsed = resolveCoverAspect(aspect)
+    return {
+      ...sec,
+      aspect,
+      isLandscape: parsed.bucket === 'landscape',
+      gridClass: mediaGridClassFor(aspect),
+      bannerItemClass: mediaBannerItemClassFor(aspect),
+      scrollerItemClass: mediaScrollerItemClassFor(aspect),
+      listThumbStyle: fixedHeightThumbStyleFor(aspect, parsed.bucket === 'portrait' ? 64 : 48),
+    }
+  }),
+)
+
 const gridClass = computed(() => mediaGridClassFor(resolvedAspect.value))
 
-const skeletonCount = computed(() => (resolvedAspect.value === 'video' ? 8 : 12))
+const skeletonAspectClass = computed(() => aspectClassFor(resolvedAspect.value))
+
+const skeletonAspectStyle = computed(() => aspectStyleFor(resolvedAspect.value))
+
+const skeletonCount = computed(() => (isLandscapeAspect(resolvedAspect.value) ? 8 : 12))
 
 // Localized labels meeting E2E §2.2 regexes (T2-F13-01, T2-F13-05, T2-F13-06)
 const allSourcesLabel = computed(() =>
@@ -662,7 +779,7 @@ function handleKeywordClear(): void {
       </template>
     </MdEmptyState><!-- Primary Loading Skeleton (delayed to avoid flash on fast navigations) --><div v-else-if="isLoadingContent" :class="gridClass" aria-busy="true">
       <template v-if="showSkeleton">
-        <div v-for="idx in skeletonCount" :key="`online-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg aspect-[2/3]" /><Skeleton class="h-4 w-3/4" /></div>
+        <div v-for="idx in skeletonCount" :key="`online-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg" :class="skeletonAspectClass" :style="skeletonAspectStyle" /><Skeleton class="h-4 w-3/4" /></div>
       </template>
     </div><!-- Empty Search Results (only when no search errors) --><MdEmptyState
       v-else-if="showEmptySearch"
@@ -698,12 +815,12 @@ function handleKeywordClear(): void {
         </MdEmptyState>
       </slot>
     </template><!-- Componentized Multi-Section Discovery Home (`getHome`: banner / scroller / list) --><div
-      v-else-if="!hasFatalBrowseError && showHomeView && homeSections.length > 0"
+      v-else-if="!hasFatalBrowseError && showHomeView && renderedHomeSections.length > 0"
       data-plugin-home-sections
       class="flex flex-col gap-6"
     >
       <section
-        v-for="sec in homeSections"
+        v-for="sec in renderedHomeSections"
         :key="sec.id"
         class="flex flex-col gap-2.5"
       >
@@ -724,19 +841,77 @@ function handleKeywordClear(): void {
               {{ sec.subtitle }}
             </p>
           </div>
-        </div><!-- Style 1: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for video) --><div
-          v-if="sec.style === 'banner'"
-          :class="resolvedAspect === 'video' ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1' : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'"
+        </div><!-- Style 0: Responsive Grid Feed (e.g. 2-column mobile video feed) --><div
+          v-if="sec.style === 'grid'"
+          :class="sec.gridClass"
+        >
+          <MediaItemCard
+            v-for="(item, idx) in sec.items"
+            :key="`grid-${sec.id}-${itemKey(item, idx)}`"
+            :item="item"
+            :aspect="sec.aspect"
+            :cover-style="resolvedCoverStyle"
+            :show-source-badge="true"
+            @select="emit('select-item', $event)"
+          >
+            <template v-if="$slots['card-menu']" #menu="{ close }">
+              <slot name="card-menu" :item="item" :close="close" />
+            </template>
+          </MediaItemCard>
+        </div><!-- Style 1a: Music Featured Banner Cards (horizontal portrait/square cards with gradient footer) --><div
+          v-else-if="sec.style === 'banner' && domain === 'music'"
+          class="no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1 snap-x snap-mandatory"
+        >
+          <component
+            :is="item.to ? RouterLink : 'button'"
+            v-for="(item, idx) in sec.items"
+            :key="`mbanner-${sec.id}-${itemKey(item, idx)}`"
+            :to="item.to || undefined"
+            :type="item.to ? undefined : 'button'"
+            class="group relative flex w-40 shrink-0 snap-start cursor-pointer flex-col overflow-hidden rounded-lg border border-border/80 bg-card text-left transition-colors hover:border-border sm:w-44 md:w-48"
+            @click="emit('select-item', item)"
+          >
+            <div class="relative aspect-[4/5] w-full overflow-hidden bg-muted">
+              <img
+                v-if="item.cover"
+                :src="item.cover"
+                :alt="item.title"
+                loading="lazy"
+                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              />
+              <div
+                class="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/85 via-black/40 to-transparent"
+              />
+              <div class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2.5">
+                <div class="min-w-0 flex-1">
+                  <p class="line-clamp-2 text-sm font-semibold leading-snug text-white">
+                    {{ item.title }}
+                  </p>
+                  <p v-if="item.subtitle" class="mt-0.5 truncate text-[11px] text-white/75">
+                    {{ item.subtitle }}
+                  </p>
+                </div>
+                <span
+                  class="flex size-7 shrink-0 items-center justify-center rounded-md bg-white/90 text-black shadow-xs transition-transform duration-150 group-hover:scale-105"
+                >
+                  <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
+                </span>
+              </div>
+            </div>
+          </component>
+        </div><!-- Style 1b: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for landscape covers) --><div
+          v-else-if="sec.style === 'banner'"
+          :class="sec.isLandscape ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1' : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'"
         >
           <div
             v-for="(item, idx) in sec.items"
             :key="`banner-${sec.id}-${itemKey(item, idx)}`"
-            :class="resolvedAspect === 'video' ? 'w-64 shrink-0 sm:w-72' : 'snap-start'"
+            :class="sec.bannerItemClass"
           >
             <MediaItemCard
               :item="item"
-              :aspect="resolvedAspect"
-              :layout="resolvedAspect === 'video' ? 'vertical' : 'horizontal'"
+              :aspect="sec.aspect"
+              :layout="sec.isLandscape ? 'vertical' : 'horizontal'"
               :cover-style="resolvedCoverStyle"
               :show-source-badge="true"
               @select="emit('select-item', $event)"
@@ -746,9 +921,15 @@ function handleKeywordClear(): void {
               </template>
             </MediaItemCard>
           </div>
-        </div><!-- Style 2: Compact List (single-column for music so 3-item sections stay strictly 3 rows × 1 track) --><div
+        </div><!-- Style 2: Compact List (3-row horizontal swipeable columns for music >3 items, compact grid otherwise) --><div
           v-else-if="sec.style === 'list'"
-          :class="domain === 'music' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'"
+          :class="
+            domain === 'music'
+              ? sec.items.length > 3
+                ? 'no-scrollbar grid snap-x snap-mandatory grid-flow-col grid-rows-3 auto-cols-[86%] gap-2 overflow-x-auto py-1 sm:auto-cols-[48%] lg:auto-cols-[32%]'
+                : 'grid grid-cols-1 gap-2'
+              : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
+          "
         >
           <component
             :is="item.to ? RouterLink : 'button'"
@@ -756,7 +937,7 @@ function handleKeywordClear(): void {
             :key="`list-${sec.id}-${itemKey(item, idx)}`"
             :to="item.to || undefined"
             :type="item.to ? undefined : 'button'"
-            class="flex items-center gap-3 rounded-md bg-card p-2.5 text-left transition-colors hover:bg-muted"
+            class="group flex snap-start cursor-pointer items-center gap-3 rounded-lg border border-border/60 bg-card px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-muted/60"
             @click="emit('select-item', item)"
           >
             <img
@@ -764,9 +945,10 @@ function handleKeywordClear(): void {
               :src="item.cover"
               alt=""
               loading="lazy"
-              :class="[ 'shrink-0 rounded-md object-cover', resolvedAspect === 'square' ? 'h-12 w-12' : 'h-16 w-12', ]"
+              class="shrink-0 rounded-md object-cover"
+              :style="sec.listThumbStyle"
             /><div class="min-w-0 flex-1">
-              <p class="text-sm font-medium truncate text-foreground">{{ item.title }}</p><p v-if="item.subtitle" class="text-xs truncate text-muted-foreground">
+              <p class="text-sm font-medium truncate text-foreground group-hover:text-primary">{{ item.title }}</p><p v-if="item.subtitle" class="text-xs truncate text-muted-foreground">
                 {{ item.subtitle }}
               </p><p
                 v-if="item.badge?.status"
@@ -775,6 +957,12 @@ function handleKeywordClear(): void {
                 {{ item.badge.status }}
               </p>
             </div>
+            <span
+              v-if="domain === 'music'"
+              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors group-hover:bg-muted group-hover:text-foreground"
+            >
+              <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
+            </span>
           </component>
         </div><!-- Style 3: Horizontal Scroller (default) --><div
           v-else
@@ -783,11 +971,11 @@ function handleKeywordClear(): void {
           <div
             v-for="(item, idx) in sec.items"
             :key="`scroller-${sec.id}-${itemKey(item, idx)}`"
-            class="w-32 shrink-0 sm:w-36 md:w-40"
+            :class="sec.scrollerItemClass"
           >
             <MediaItemCard
               :item="item"
-              :aspect="resolvedAspect"
+              :aspect="sec.aspect"
               :cover-style="resolvedCoverStyle"
               :show-source-badge="true"
               @select="emit('select-item', $event)"
@@ -809,7 +997,7 @@ function handleKeywordClear(): void {
         </span><div class="flex flex-wrap items-center gap-2">
           <slot name="summary-actions" />
         </div>
-      </div><!-- Custom Results Slot or Default Borderless MD3 MediaItemCard Grid --><slot name="results" :items="resolvedItems" :item-states="resolvedItemStates">
+      </div><!-- Custom Results Slot or Default Borderless MD3 MediaItemCard Grid --><slot name="results" :items="resolvedItems" :item-states="resolvedItemStates" :aspect="resolvedAspect" :grid-class="gridClass">
         <div :class="gridClass">
           <MediaItemCard
             v-for="(item, idx) in resolvedItems"
