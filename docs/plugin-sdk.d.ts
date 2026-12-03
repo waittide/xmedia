@@ -3,6 +3,21 @@
 
 export type PluginDomain = "book" | "comic" | "music" | "video";
 
+/**
+ * Preferred cover aspect ratio declared by a plugin, home section, or item.
+ * Accepts common presets (`"16:9"`, `"9:16"`, `"4:3"`, `"3:4"`, `"2:3"`, `"3:2"`, `"1:1"`)
+ * or any `"W:H"` ratio within `[0.4, 2.5]`.
+ */
+export type PluginCoverAspect =
+  | "16:9"
+  | "9:16"
+  | "4:3"
+  | "3:4"
+  | "2:3"
+  | "3:2"
+  | "1:1"
+  | (string & {});
+
 export type ByteEncoding = "utf8" | "hex" | "base64";
 
 export interface PluginHttpRequestOptions {
@@ -165,7 +180,9 @@ export interface PluginHomeSection<T> {
   id?: string;
   title: string;
   subtitle?: string;
-  style?: "banner" | "scroller" | "list";
+  style?: "banner" | "scroller" | "list" | "grid";
+  /** Optional cover aspect ratio override for this home section (e.g. `"16:9"`, `"3:4"`, `"1:1"`). */
+  coverAspect?: PluginCoverAspect;
   moreCategoryId?: string;
   items: T[];
 }
@@ -344,6 +361,8 @@ export interface BasePluginManifest<S extends Record<string, any> = Record<strin
   description?: string;
   checkKeyword?: string;
   rateLimit?: string;
+  /** Default cover aspect ratio for cards & detail covers produced by this plugin (e.g. `"16:9"`, `"3:4"`, `"1:1"`). */
+  coverAspect?: PluginCoverAspect;
   headers?: Record<string, string>;
   mediaHeaders?: Record<string, string>;
   exploreCategories?: PluginExploreCategory[];
@@ -398,6 +417,7 @@ export interface MusicTrackResult {
   duration?: string;
   coverUrl?: string | null;
   coverId?: string | null;
+  coverAspect?: PluginCoverAspect;
   urlId?: string | null;
   lyricId?: string | null;
   playUrl?: string | null;
@@ -510,6 +530,7 @@ export interface BookSearchItem {
   bookUrl: string;
   author?: string;
   coverUrl?: string;
+  coverAspect?: PluginCoverAspect;
   intro?: string;
   kind?: string;
   lastChapter?: string;
@@ -577,6 +598,7 @@ export interface ComicSearchItem {
   comicUrl: string;
   author?: string;
   coverUrl?: string;
+  coverAspect?: PluginCoverAspect;
   intro?: string;
   kind?: string;
   lastChapter?: string;
@@ -647,6 +669,7 @@ export interface VideoSearchItem {
   title: string;
   detailUrl?: string;
   coverUrl?: string;
+  coverAspect?: PluginCoverAspect;
   remarks?: string;
   year?: string;
   area?: string;
@@ -657,6 +680,7 @@ export interface VideoDetailResult {
   id: string;
   title: string;
   coverUrl?: string;
+  coverAspect?: PluginCoverAspect;
   intro?: string;
   year?: string;
   area?: string;
@@ -669,9 +693,18 @@ export interface VideoDetailResult {
   }>;
 }
 
+export interface VideoQualityOption {
+  id: string;
+  label: string;
+}
+
 export interface VideoPlayResult {
   streamUrl: string;
   streamType?: "hls" | "mp4" | "mkv" | "webm";
+  /** Active resolved quality id (matches one of `qualities[].id`, e.g. `"80"` or `"1080p"`). */
+  quality?: string;
+  /** Optional list of selectable resolutions/qualities supported by this video stream. */
+  qualities?: VideoQualityOption[];
   subtitles?: Array<{ label: string; lang?: string; url: string }>;
 }
 
@@ -704,7 +737,7 @@ export interface VideoPluginDefinition<S extends Record<string, any> = Record<st
   ): VideoDetailResult | Promise<VideoDetailResult>;
   getPlayInfo?(
     ctx: PluginContext<S>,
-    params: { playUrl: string; groupName?: string | null }
+    params: { playUrl: string; groupName?: string | null; quality?: string | null }
   ): VideoPlayResult | string | Promise<VideoPlayResult | string>;
 }
 

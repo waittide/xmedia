@@ -12,5 +12,5 @@ pub use schema::{
     PluginExploreCategoryDto, PluginFilterFieldDto, PluginHomeSectionDto, PluginProfileDto,
     PluginResolvedUrlDto, PluginResolvedUrlPayload, PluginSettingFieldDto, PluginSettingOptionDto,
     PluginV2Manifest, UpdatePluginSettingsRequest, collect_login_hidden_setting_keys,
-    flatten_setting_leaf_fields, parse_home_sections,
+    flatten_setting_leaf_fields, normalize_cover_aspect, parse_home_sections,
 };

@@ -43,6 +43,8 @@ pub struct SourceSummaryDto {
     pub has_url_resolver: bool,
     #[serde(default)]
     pub has_media_modifier: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     #[serde(default)]
     pub settings_values: HashMap<String, serde_json::Value>,
     pub cookie_hosts: Vec<String>,

@@ -193,6 +193,7 @@ impl ComicOnlineService {
                 toc_url: out.data.toc_url,
                 cover_url: out.data.cover_url,
                 proxy_cover_url,
+                cover_aspect: out.data.cover_aspect,
                 intro: out.data.intro,
                 kind: out.data.kind,
                 status: out.data.status,

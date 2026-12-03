@@ -129,6 +129,7 @@ pub trait SourceSpecAdapter: Clone + Send + Sync + Sized + 'static {
             has_home: m.has_home,
             has_url_resolver: m.has_url_resolver,
             has_media_modifier: m.has_media_modifier,
+            cover_aspect: m.cover_aspect.clone(),
         }
     }
 }

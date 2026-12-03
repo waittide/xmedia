@@ -28,6 +28,8 @@ pub struct OnlineMusicTrackDto {
     pub duration_secs: Option<u32>,
     pub cover_url: Option<String>,
     pub proxy_cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub detail_url: Option<String>,
     pub play_url: Option<String>,
     pub url_id: Option<String>,

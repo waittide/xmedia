@@ -137,6 +137,8 @@ pub struct OnlineBookItem {
     pub author: String,
     pub book_url: String,
     pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub intro: Option<String>,
     pub kind: Option<String>,
     pub last_chapter: Option<String>,
@@ -152,6 +154,8 @@ pub struct OnlineBookDetail {
     pub book_url: String,
     pub toc_url: String,
     pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub intro: Option<String>,
     pub kind: Option<String>,
     pub last_chapter: Option<String>,

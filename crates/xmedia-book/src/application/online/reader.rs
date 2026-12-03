@@ -767,6 +767,7 @@ impl BookOnlineService {
                 title: sec.title,
                 subtitle: sec.subtitle,
                 style: sec.style,
+                cover_aspect: sec.cover_aspect,
                 more_category_id: sec.more_category_id,
                 items: sec
                     .items

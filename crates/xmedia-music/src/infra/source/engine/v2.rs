@@ -5,7 +5,8 @@ use std::time::Duration;
 use xmedia_source::http::resolve_relative_url;
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
-    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
+    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, normalize_cover_aspect,
+    parse_home_sections,
 };
 
 use super::{
@@ -117,6 +118,9 @@ fn parse_v2_track_item(val: &serde_json::Value, base_url: &str) -> Option<Online
     let cover_url = val_str(obj, &["coverUrl", "cover_url", "picUrl"])
         .map(|u| resolve_relative_url(&u, base_url));
     let cover_id = val_str(obj, &["coverId", "cover_id"]);
+    let cover_aspect = val_str(obj, &["coverAspect", "cover_aspect"])
+        .as_deref()
+        .and_then(normalize_cover_aspect);
     let url_id = val_str(obj, &["urlId", "url_id"]);
     let lyric_id = val_str(obj, &["lyricId", "lyric_id"]);
     let play_url =
@@ -146,6 +150,7 @@ fn parse_v2_track_item(val: &serde_json::Value, base_url: &str) -> Option<Online
         duration_secs,
         cover_url,
         cover_id,
+        cover_aspect,
         url_id,
         lyric_id,
         play_url,

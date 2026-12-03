@@ -89,6 +89,7 @@ pub(super) fn track_item_to_dto(
         duration_secs: item.duration_secs,
         cover_url: item.cover_url,
         proxy_cover_url,
+        cover_aspect: item.cover_aspect,
         detail_url: item.detail_url,
         play_url: item.play_url,
         url_id: item.url_id,
@@ -515,6 +516,7 @@ impl MusicOnlineService {
                 title: sec.title,
                 subtitle: sec.subtitle,
                 style: sec.style,
+                cover_aspect: sec.cover_aspect,
                 more_category_id: sec.more_category_id,
                 items: sec
                     .items

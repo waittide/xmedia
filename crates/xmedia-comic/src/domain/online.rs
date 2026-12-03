@@ -182,6 +182,8 @@ pub struct OnlineComicItem {
     pub author: String,
     pub comic_url: String,
     pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub intro: Option<String>,
     pub kind: Option<String>,
     pub last_chapter: Option<String>,
@@ -197,6 +199,8 @@ pub struct OnlineComicDetail {
     pub comic_url: String,
     pub toc_url: String,
     pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub intro: Option<String>,
     pub kind: Option<String>,
     pub status: Option<String>,

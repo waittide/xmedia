@@ -369,6 +369,9 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                 mediaHeaders: (p.mediaHeaders && typeof p.mediaHeaders === 'object' && !Array.isArray(p.mediaHeaders)) ? p.mediaHeaders : {},
                 qualities: Array.isArray(p.qualities) ? p.qualities.map(String) : [],
                 readingDirection: typeof p.readingDirection === 'string' ? p.readingDirection.trim() : null,
+                coverAspect: typeof p.coverAspect === 'string'
+                    ? p.coverAspect.trim()
+                    : (typeof p.cover_aspect === 'string' ? p.cover_aspect.trim() : null),
                 exploreCategories: cats,
                 filters: filters,
                 hasSearch: typeof p.search === 'function',
@@ -534,6 +537,10 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string),
+        cover_aspect: obj
+            .get("coverAspect")
+            .and_then(|v| v.as_str())
+            .and_then(super::schema::normalize_cover_aspect),
         headers,
         media_headers,
         qualities,

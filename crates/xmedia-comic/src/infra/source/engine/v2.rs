@@ -5,7 +5,8 @@ use std::time::Duration;
 use xmedia_source::http::resolve_relative_url;
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
-    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
+    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, normalize_cover_aspect,
+    parse_home_sections,
 };
 
 use super::ComicSourceEngine;
@@ -88,6 +89,9 @@ fn parse_v2_comic_list(val: &serde_json::Value, base_url: &str) -> Vec<OnlineCom
                 author: val_str(obj, &["author"]).unwrap_or_default(),
                 comic_url,
                 cover_url,
+                cover_aspect: val_str(obj, &["coverAspect", "cover_aspect"])
+                    .as_deref()
+                    .and_then(normalize_cover_aspect),
                 intro: val_str(obj, &["intro", "description"]),
                 kind: val_str(obj, &["kind", "category"]),
                 last_chapter: val_str(obj, &["lastChapter", "last_chapter"]),
@@ -216,6 +220,7 @@ impl ComicSourceEngine {
                     comic_url: comic_url.to_string(),
                     toc_url: comic_url.to_string(),
                     cover_url: fallback_hint.and_then(|h| h.cover_url.clone()),
+                    cover_aspect: manifest.cover_aspect.clone(),
                     intro: fallback_hint.and_then(|h| h.intro.clone()),
                     kind: None,
                     status: None,
@@ -280,6 +285,11 @@ impl ComicSourceEngine {
                 comic_url: comic_url.to_string(),
                 toc_url,
                 cover_url,
+                cover_aspect: obj
+                    .and_then(|o| val_str(o, &["coverAspect", "cover_aspect"]))
+                    .as_deref()
+                    .and_then(normalize_cover_aspect)
+                    .or_else(|| manifest.cover_aspect.clone()),
                 intro,
                 kind: obj.and_then(|o| val_str(o, &["kind", "category"])),
                 status: obj.and_then(|o| val_str(o, &["status"])),

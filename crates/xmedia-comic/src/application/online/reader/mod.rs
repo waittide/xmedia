@@ -43,6 +43,7 @@ fn to_search_item(
         comic_url: comic.comic_url,
         cover_url: comic.cover_url,
         proxy_cover_url,
+        cover_aspect: comic.cover_aspect,
         intro: comic.intro,
         kind: comic.kind,
         last_chapter: comic.last_chapter,
@@ -455,6 +456,7 @@ impl ComicOnlineService {
                 title: sec.title,
                 subtitle: sec.subtitle,
                 style: sec.style,
+                cover_aspect: sec.cover_aspect,
                 more_category_id: sec.more_category_id,
                 items: sec
                     .items

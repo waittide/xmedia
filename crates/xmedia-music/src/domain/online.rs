@@ -232,6 +232,8 @@ pub struct OnlineMusicTrackItem {
     pub duration_secs: Option<u32>,
     pub cover_url: Option<String>,
     pub cover_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     pub url_id: Option<String>,
     pub lyric_id: Option<String>,
     pub play_url: Option<String>,

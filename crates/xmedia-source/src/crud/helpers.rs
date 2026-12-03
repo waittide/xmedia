@@ -39,6 +39,7 @@ pub struct ParsedSourceSummaryMeta {
     pub has_home: bool,
     pub has_url_resolver: bool,
     pub has_media_modifier: bool,
+    pub cover_aspect: Option<String>,
 }
 
 pub fn build_source_summary(
@@ -89,6 +90,7 @@ pub fn build_source_summary(
         has_home: meta.has_home,
         has_url_resolver: meta.has_url_resolver,
         has_media_modifier: meta.has_media_modifier,
+        cover_aspect: meta.cover_aspect,
         settings_values,
         cookie_hosts,
         last_test_ok: rec.last_test_ok,

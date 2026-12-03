@@ -21,6 +21,60 @@ fn default_home_style() -> String {
     "scroller".to_string()
 }
 
+/// Normalizes and validates a plugin-declared cover aspect ratio string.
+///
+/// Accepts standard `"W:H"` or `"W/H"` ratios (e.g. `"16:9"`, `"9:16"`, `"4:3"`, `"3:4"`,
+/// `"2:3"`, `"3:2"`, `"1:1"`, `"16:10"`) as well as semantic aliases (`"video"`, `"square"`,
+/// `"poster"`). Rejects malformed inputs or extreme ratios outside `[0.4, 2.5]` and returns a
+/// canonical `"W:H"` string safe for direct CSS `aspect-ratio` mapping.
+pub fn normalize_cover_aspect(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 24 {
+        return None;
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "video" => return Some("16:9".to_string()),
+        "square" => return Some("1:1".to_string()),
+        "poster" => return Some("2:3".to_string()),
+        _ => {}
+    }
+
+    let (w_raw, h_raw) = trimmed
+        .split_once(':')
+        .or_else(|| trimmed.split_once('/'))?;
+    let w_str = w_raw.trim();
+    let h_str = h_raw.trim();
+    let is_clean_num = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 10
+            && s.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            && s.bytes().filter(|&b| b == b'.').count() <= 1
+    };
+    if !is_clean_num(w_str) || !is_clean_num(h_str) {
+        return None;
+    }
+
+    let w: f64 = w_str.parse().ok()?;
+    let h: f64 = h_str.parse().ok()?;
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let ratio = w / h;
+    if !(0.4..=2.5).contains(&ratio) {
+        return None;
+    }
+
+    let format_dim = |v: f64| -> String {
+        if (v.round() - v).abs() < 1e-6 {
+            format!("{}", v.round() as u64)
+        } else {
+            let s = format!("{v:.3}");
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+    };
+    Some(format!("{}:{}", format_dim(w), format_dim(h)))
+}
+
 /// Declarative authentication capabilities exported by a Plugin v2 module (`plugin.auth`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginAuthCapsDto {
@@ -164,6 +218,8 @@ pub struct PluginHomeSectionDto<T = serde_json::Value> {
     #[serde(default = "default_home_style")]
     pub style: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more_category_id: Option<String>,
     #[serde(default = "Vec::new")]
     pub items: Vec<T>,
@@ -217,7 +273,7 @@ pub fn parse_home_sections<T>(
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_else(default_home_style);
         let style = match style_raw.as_str() {
-            "banner" | "scroller" | "list" => style_raw,
+            "banner" | "scroller" | "list" | "grid" => style_raw,
             _ => default_home_style(),
         };
         let str_opt = |k1: &str, k2: &str| -> Option<String> {
@@ -233,6 +289,9 @@ pub fn parse_home_sections<T>(
             title,
             subtitle: str_opt("subtitle", "description"),
             style,
+            cover_aspect: str_opt("coverAspect", "cover_aspect")
+                .as_deref()
+                .and_then(normalize_cover_aspect),
             more_category_id: str_opt("moreCategoryId", "more_category_id"),
             items: mapped_items,
         });
@@ -290,6 +349,8 @@ pub struct PluginV2Manifest {
     pub rate_limit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading_direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     #[serde(default)]
     pub headers: HashMap<String, String>,
     #[serde(default)]

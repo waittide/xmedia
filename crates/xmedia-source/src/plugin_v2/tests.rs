@@ -870,3 +870,73 @@ export default definePlugin({
         Some("https://m2.example.com")
     );
 }
+
+#[test]
+fn normalize_cover_aspect_validates_ratios_and_aliases() {
+    assert_eq!(normalize_cover_aspect("16:9").as_deref(), Some("16:9"));
+    assert_eq!(normalize_cover_aspect("9:16").as_deref(), Some("9:16"));
+    assert_eq!(normalize_cover_aspect("1:1").as_deref(), Some("1:1"));
+    assert_eq!(normalize_cover_aspect("4:3").as_deref(), Some("4:3"));
+    assert_eq!(normalize_cover_aspect("3:4").as_deref(), Some("3:4"));
+    assert_eq!(
+        normalize_cover_aspect(" 16 / 10 ").as_deref(),
+        Some("16:10")
+    );
+    assert_eq!(normalize_cover_aspect("video").as_deref(), Some("16:9"));
+    assert_eq!(normalize_cover_aspect("square").as_deref(), Some("1:1"));
+    assert_eq!(normalize_cover_aspect("poster").as_deref(), Some("2:3"));
+    assert_eq!(normalize_cover_aspect("1.85:1").as_deref(), Some("1.85:1"));
+
+    assert_eq!(normalize_cover_aspect(""), None);
+    assert_eq!(normalize_cover_aspect("0:9"), None);
+    assert_eq!(normalize_cover_aspect("-16:9"), None);
+    assert_eq!(normalize_cover_aspect("100:1"), None);
+    assert_eq!(normalize_cover_aspect("1:100"), None);
+    assert_eq!(normalize_cover_aspect("16:9; background:red"), None);
+    assert_eq!(normalize_cover_aspect("auto"), None);
+}
+
+#[test]
+fn manifest_and_home_sections_extract_cover_aspect() {
+    let js = r#"
+export default definePlugin({
+  id: "bili-aspect-test",
+  name: "Bili Test",
+  domain: "video",
+  baseUrl: "https://www.bilibili.com",
+  coverAspect: "16/9",
+  getDetail() { return { id: "1", title: "t", playGroups: [] }; }
+});
+"#;
+    let manifest = inspect_js_plugin_manifest(js).expect("manifest should parse");
+    assert_eq!(manifest.cover_aspect.as_deref(), Some("16:9"));
+
+    let raw_home = serde_json::json!([
+        {
+            "id": "bangumi",
+            "title": "番剧",
+            "style": "scroller",
+            "coverAspect": "3:4",
+            "items": [{ "id": "ss1" }]
+        },
+        {
+            "id": "rcmd",
+            "title": "推荐流",
+            "style": "grid",
+            "coverAspect": "16:9",
+            "items": [{ "id": "v1" }]
+        },
+        {
+            "id": "bad",
+            "title": "异常比例回退",
+            "coverAspect": "99:1",
+            "items": [{ "id": "v2" }]
+        }
+    ]);
+    let sections = parse_home_sections(&raw_home, |v| v.as_array().cloned().unwrap_or_default());
+    assert_eq!(sections.len(), 3);
+    assert_eq!(sections[0].cover_aspect.as_deref(), Some("3:4"));
+    assert_eq!(sections[1].style, "grid");
+    assert_eq!(sections[1].cover_aspect.as_deref(), Some("16:9"));
+    assert_eq!(sections[2].cover_aspect, None);
+}
