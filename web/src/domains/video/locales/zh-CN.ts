@@ -169,6 +169,7 @@ export default {
     lineLabel: '线路',
     unsupportedHls: '当前浏览器不支持 HLS 视频流播放。',
     qualityAuto: '智能自动',
+    qualityAutoHls: '自动',
     qualityDirect: '原画直推',
     quality1080p: '1080p 转码',
     quality720p: '720p 转码',

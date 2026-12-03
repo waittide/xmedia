@@ -35,9 +35,11 @@ import {
 } from '../composables/useVideoPlayerCore'
 import { useVideoI18n as useI18n } from '../i18n'
 import {
+  getSavedOnlineVideoQuality,
   onlineVideoApi,
   resolveOnlineVideoPosterUrl,
   resolveOnlineVideoSubtitleUrl,
+  saveOnlineVideoQualityPreference,
   type OnlineVideoEpisode,
   type OnlineVideoPlayGroup,
   type OnlineVideoPlayResponseDto,
@@ -74,6 +76,7 @@ const currentPlayUrl = ref('')
 
 const playResult = ref<OnlineVideoPlayResponseDto | null>(null)
 const activeStreamType = ref<'hls' | 'mp4'>('mp4')
+const selectedOnlineQuality = ref<string>('')
 const selectedSubtitleIdx = ref<string>('off')
 const loadingStream = ref(true)
 
@@ -90,6 +93,10 @@ const {
   mpvActive,
   mpvTracks,
   mpvSid,
+  hlsLevels,
+  hlsSelectedLevel,
+  hlsActiveLevel,
+  setHlsLevel,
   isPlaying,
   isBuffering,
   loadError,
@@ -297,6 +304,53 @@ const headerSelectAriaLabel = computed(() =>
   headerSelectMode.value === 'line' ? t('player.lineLabel') : t('player.subtitles'),
 )
 
+const pluginQualities = computed(() => playResult.value?.qualities ?? [])
+
+const usePluginQualities = computed(
+  () =>
+    pluginQualities.value.length > 0 &&
+    (pluginQualities.value.length > 1 || hlsLevels.value.length <= 1),
+)
+
+const qualityOptions = computed<SelectOption[]>(() => {
+  if (usePluginQualities.value) {
+    return pluginQualities.value.map((q) => ({
+      value: `plugin:${q.id}`,
+      label: q.label,
+    }))
+  }
+  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+    const activeLvl = hlsLevels.value.find((lvl) => lvl.index === hlsActiveLevel.value)
+    const autoLabel =
+      hlsSelectedLevel.value < 0 && activeLvl
+        ? `${t('player.qualityAutoHls')} (${activeLvl.label})`
+        : t('player.qualityAutoHls')
+    return [
+      { value: 'hls:-1', label: autoLabel },
+      ...hlsLevels.value.map((lvl) => ({
+        value: `hls:${lvl.index}`,
+        label: lvl.label,
+      })),
+    ]
+  }
+  return []
+})
+
+const qualityValue = computed(() => {
+  if (usePluginQualities.value) {
+    const activeId =
+      playResult.value?.quality ||
+      selectedOnlineQuality.value ||
+      pluginQualities.value[0]?.id ||
+      ''
+    return activeId ? `plugin:${activeId}` : ''
+  }
+  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+    return `hls:${hlsSelectedLevel.value}`
+  }
+  return ''
+})
+
 const headerTitle = computed(() => title.value || sourceName.value || 'Online Video')
 
 const headerSubtitle = computed(() => {
@@ -341,6 +395,7 @@ function persistPlayerContext(): void {
 function applyHydratedContext(): void {
   const ctx = hydrateOnlineVideoPlayerContext(route)
   sourceId.value = ctx.sourceId
+  selectedOnlineQuality.value = getSavedOnlineVideoQuality(ctx.sourceId) ?? ''
   sourceName.value = ctx.sourceName
   videoId.value = ctx.videoId
   detailUrl.value = ctx.detailUrl
@@ -486,12 +541,18 @@ function syncMediaSession(): void {
   })
 }
 
-async function loadPlay(options?: { preserveTimeSecs?: number }): Promise<void> {
+async function loadPlay(options?: {
+  preserveTimeSecs?: number
+  qualityOverride?: string
+}): Promise<void> {
   playAbortController?.abort()
   const controller = new AbortController()
   playAbortController = controller
   const seq = ++playSeq
   const requestedPreserve = options?.preserveTimeSecs ?? 0
+  const requestedQuality =
+    options?.qualityOverride ??
+    (selectedOnlineQuality.value || getSavedOnlineVideoQuality(sourceId.value) || null)
 
   // Immediately clear stale stream badge, subtitle track, and previous stream (E2E T2-F16-10)
   stopAndClearVideoElement()
@@ -530,7 +591,7 @@ async function loadPlay(options?: { preserveTimeSecs?: number }): Promise<void> 
       sourceId.value,
       currentPlayUrl.value,
       activeGroupName.value || null,
-      { signal: controller.signal },
+      { signal: controller.signal, quality: requestedQuality },
     )
     if (unmounted || controller.signal.aborted || seq !== playSeq) return
     playResult.value = res
@@ -642,6 +703,26 @@ function onSubtitleChange(val: string): void {
     return
   }
   selectedSubtitleIdx.value = val
+}
+
+function onQualityChange(val: string): void {
+  const matchedOption = qualityOptions.value.find((opt) => opt.value === val)
+  if (val.startsWith('hls:')) {
+    const levelIdx = Number.parseInt(val.slice(4), 10)
+    if (!Number.isFinite(levelIdx) || levelIdx === hlsSelectedLevel.value) return
+    setHlsLevel(levelIdx)
+    if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
+    return
+  }
+  if (val.startsWith('plugin:')) {
+    const nextQuality = val.slice(7).trim()
+    const currentActive = playResult.value?.quality || selectedOnlineQuality.value
+    if (!nextQuality || nextQuality === currentActive) return
+    selectedOnlineQuality.value = nextQuality
+    saveOnlineVideoQualityPreference(sourceId.value, nextQuality)
+    if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
+    void loadPlay({ preserveTimeSecs: currentTimeSecs.value, qualityOverride: nextQuality })
+  }
 }
 
 function handleHeaderSelectChange(val: string): void {
@@ -790,6 +871,8 @@ watch(
     :header-select-value="headerSelectValue"
     :header-select-options="headerSelectOptions"
     :header-select-aria-label="headerSelectAriaLabel"
+    :quality-value="qualityValue"
+    :quality-options="qualityOptions"
     :line-value="activeGroupName"
     :line-options="groupOptions"
     :subtitle-value="effectiveSubtitleValue"
@@ -813,6 +896,7 @@ watch(
     @toggle-mute="toggleMute"
     @update:playback-rate="onPlaybackRateChange"
     @header-select-change="handleHeaderSelectChange"
+    @update:quality="onQualityChange"
     @update:line="onGroupChange"
     @update:subtitle="onSubtitleChange"
     @select-episode="handleSelectEpisodeById"

@@ -169,6 +169,7 @@ export default {
     lineLabel: 'Line',
     unsupportedHls: 'HLS playback is not supported in this browser.',
     qualityAuto: 'Smart Auto',
+    qualityAutoHls: 'Auto',
     qualityDirect: 'Original Direct',
     quality1080p: '1080p Transcode',
     quality720p: '720p Transcode',

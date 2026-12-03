@@ -36,6 +36,7 @@ export interface OnlineVideoSummary {
   title: string
   cover_url: string | null
   proxy_cover_url: string | null
+  cover_aspect?: string | null
   remarks: string | null
   year: string | null
   area: string | null
@@ -64,6 +65,7 @@ export interface OnlineVideoDetail {
   title: string
   cover_url: string | null
   proxy_cover_url: string | null
+  cover_aspect?: string | null
   intro: string | null
   year: string | null
   area: string | null
@@ -80,11 +82,18 @@ export interface OnlineVideoSubtitle {
   proxy_url?: string | null
 }
 
+export interface OnlineVideoQualityOption {
+  id: string
+  label: string
+}
+
 export interface OnlineVideoPlayResult {
   stream_url: string
   proxy_stream_url: string
   stream_type: 'hls' | 'mp4' | 'auto' | string
   headers_applied: boolean
+  quality?: string | null
+  qualities?: OnlineVideoQualityOption[]
   subtitles: OnlineVideoSubtitle[]
 }
 
@@ -169,6 +178,8 @@ export interface TrackedVideoPlayResponseDto {
   stream_url?: string | null
   proxy_stream_url?: string | null
   stream_type?: 'hls' | 'mp4' | 'auto' | string | null
+  quality?: string | null
+  qualities?: OnlineVideoQualityOption[]
   subtitles: OnlineVideoSubtitle[]
 }
 
@@ -187,6 +198,7 @@ export interface OnlineVideoContextStorage {
   title?: string
   coverUrl?: string | null
   proxyCoverUrl?: string | null
+  coverAspect?: string | null
   remarks?: string | null
   year?: string | null
   area?: string | null
@@ -420,7 +432,7 @@ export const onlineVideoApi = {
     sourceId: string,
     playUrl: string,
     groupName?: string | null,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; quality?: string | null },
   ): Promise<OnlineVideoPlayResponseDto> =>
     requestJson('/video/online/play', {
       method: 'POST',
@@ -428,6 +440,7 @@ export const onlineVideoApi = {
         source_id: sourceId,
         play_url: playUrl,
         group_name: groupName ?? null,
+        quality: options?.quality?.trim() || null,
       }),
       signal: options?.signal,
     }),
@@ -461,11 +474,52 @@ export const onlineVideoApi = {
 
   resolveTrackedPlay: (
     videoId: string,
-    options?: { signal?: AbortSignal },
-  ): Promise<TrackedVideoPlayResponseDto> =>
-    requestJson(`/video/videos/${encodeURIComponent(videoId)}/online/play`, {
+    options?: { signal?: AbortSignal; quality?: string | null },
+  ): Promise<TrackedVideoPlayResponseDto> => {
+    const q = options?.quality?.trim()
+    const qs = q ? `?quality=${encodeURIComponent(q)}` : ''
+    return requestJson(`/video/videos/${encodeURIComponent(videoId)}/online/play${qs}`, {
       signal: options?.signal,
-    }),
+    })
+  },
+}
+
+const ONLINE_VIDEO_QUALITY_PREFS_KEY = 'xmedia.video_online_quality_prefs'
+
+function readOnlineVideoQualityPrefs(): Record<string, string> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(ONLINE_VIDEO_QUALITY_PREFS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim()
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function getSavedOnlineVideoQuality(sourceId: string | null | undefined): string | null {
+  if (!sourceId) return null
+  return readOnlineVideoQualityPrefs()[sourceId] ?? null
+}
+
+export function saveOnlineVideoQualityPreference(
+  sourceId: string | null | undefined,
+  quality: string,
+): void {
+  if (typeof window === 'undefined' || !sourceId || !quality.trim()) return
+  try {
+    const prefs = readOnlineVideoQualityPrefs()
+    prefs[sourceId] = quality.trim()
+    window.localStorage.setItem(ONLINE_VIDEO_QUALITY_PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }
 
 export const videoSourceAdapter: OnlineSourceManagerAdapter<VideoSourceSummaryDto> = {

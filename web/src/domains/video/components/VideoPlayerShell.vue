@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import {
   LuAlertTriangle,
   LuArrowLeft,
+  LuCheck,
+  LuChevronDown,
   LuFastForward,
   LuListVideo,
   LuMaximize,
@@ -27,6 +29,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   type SelectOption,
   SimpleSelect,
   Spinner,
@@ -158,6 +164,7 @@ function bindInternalVideo(el: unknown): void {
 
 const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(null)
 const activeSheet = ref<'settings' | 'episodes' | null>(null)
+const qualityMenuOpen = ref(false)
 const isFullscreen = ref(false)
 const lastPointerType = ref<string>('mouse')
 const scrubbingTime = ref<number | null>(null)
@@ -172,13 +179,20 @@ const pipSupported = computed(
 
 const hasEpisodes = computed(() => props.episodes.length > 1)
 
+const activeQualityLabel = computed(() => {
+  if (props.qualityOptions.length === 0) return ''
+  const matched = props.qualityOptions.find((opt) => opt.value === props.qualityValue)
+  return matched?.label ?? props.qualityOptions[0]?.label ?? t('player.quality')
+})
+
 const hudLocked = computed(
   () =>
     !props.isPlaying ||
     props.loading ||
     props.buffering ||
     Boolean(props.error) ||
-    activeSheet.value !== null,
+    activeSheet.value !== null ||
+    qualityMenuOpen.value,
 )
 
 const sheetTitle = computed(() => {
@@ -491,6 +505,44 @@ defineExpose({
                 </div>
               </div>
             </div><div class="flex items-center gap-1">
+              <DropdownMenu v-if="qualityOptions.length > 0" v-model:open="qualityMenuOpen">
+                <DropdownMenuTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    :title="t('player.quality')"
+                    :aria-label="`${t('player.quality')}: ${activeQualityLabel}`"
+                    class="h-8 gap-1 rounded-md px-2 text-xs font-medium text-foreground hover:bg-white/15"
+                  >
+                    <span class="max-w-24 truncate">{{ activeQualityLabel }}</span>
+                    <LuChevronDown class="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  side="top"
+                  :to="shellRootRef ?? undefined"
+                  class="min-w-[9.5rem]"
+                >
+                  <div class="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                    {{ t('player.quality') }}
+                  </div>
+                  <DropdownMenuItem
+                    v-for="opt in qualityOptions"
+                    :key="opt.value"
+                    :disabled="opt.disabled"
+                    :class="qualityValue === opt.value ? 'bg-accent font-medium' : ''"
+                    @select="emit('update:quality', opt.value)"
+                  >
+                    <span class="flex-1 truncate">{{ opt.label }}</span>
+                    <LuCheck
+                      v-if="qualityValue === opt.value"
+                      class="ml-2 size-3.5 shrink-0 text-primary"
+                      aria-hidden="true"
+                    />
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button variant="ghost" v-if="hasEpisodes" :aria-label="t('player.episodes')" @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"><component :is="LuListVideo" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ t('player.episodesBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('player.pip')" v-if="pipSupported && !nativeMpvActive" :aria-label="t('player.pip')" @click="togglePip"><component :is="LuPictureInPicture2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" :aria-label="isFullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" @click="toggleFullscreen"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
             </div>
           </div>

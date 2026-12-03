@@ -167,6 +167,14 @@ export function clearVideoMediaSession(): void {
   setVideoMediaSessionState('none')
 }
 
+export interface VideoHlsLevelOption {
+  index: number
+  height: number
+  width: number
+  bitrate: number
+  label: string
+}
+
 export interface AttachVideoStreamOptions {
   url: string
   isHls: boolean
@@ -175,6 +183,8 @@ export interface AttachVideoStreamOptions {
   isStale: () => boolean
   onSeekApplied?: (targetSecs: number) => void
   onManifestReady?: () => void
+  onLevelsParsed?: (levels: VideoHlsLevelOption[]) => void
+  onLevelSwitched?: (levelIndex: number) => void
   onPlayRejected?: () => void
   onFatalError: (message: string) => void
   unsupportedHlsMessage: string
@@ -183,6 +193,7 @@ export interface AttachVideoStreamOptions {
 
 export interface VideoMediaController {
   hasHls: () => boolean
+  setHlsLevel: (levelIndex: number) => void
   clearPendingSeek: () => void
   destroyHls: () => void
   stopAndClear: () => void
@@ -336,6 +347,27 @@ export function createVideoMediaController(
       hlsInstance = hls
       hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
         if (opts.isStale()) return
+        const byKey = new Map<string, VideoHlsLevelOption>()
+        hls.levels.forEach((lvl, idx) => {
+          const height = Number(lvl.height || 0)
+          const width = Number(lvl.width || 0)
+          const bitrate = Number(lvl.bitrate || 0)
+          const label =
+            height > 0
+              ? `${height}p`
+              : bitrate > 0
+                ? `${Math.round(bitrate / 1000)}kbps`
+                : `#${idx + 1}`
+          const key = height > 0 ? `h:${height}` : `b:${bitrate}:${idx}`
+          const existing = byKey.get(key)
+          if (!existing || bitrate > existing.bitrate) {
+            byKey.set(key, { index: idx, height, width, bitrate, label })
+          }
+        })
+        const parsedLevels = Array.from(byKey.values()).sort(
+          (a, b) => b.height - a.height || b.bitrate - a.bitrate,
+        )
+        opts.onLevelsParsed?.(parsedLevels)
         el.playbackRate = opts.playbackRate
         if (opts.startSecs > 0 && Math.abs((el.currentTime || 0) - opts.startSecs) > 1.5) {
           el.currentTime = opts.startSecs
@@ -344,6 +376,10 @@ export function createVideoMediaController(
         void el.play().catch(() => {
           opts.onPlayRejected?.()
         })
+      })
+      hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_event, data) => {
+        if (opts.isStale()) return
+        opts.onLevelSwitched?.(data.level)
       })
       hls.on(HlsCtor.Events.ERROR, (_event, data) => {
         if (opts.isStale() || !data.fatal) return
@@ -380,8 +416,14 @@ export function createVideoMediaController(
     }
   }
 
+  function setHlsLevel(levelIndex: number): void {
+    if (!hlsInstance) return
+    hlsInstance.currentLevel = levelIndex
+  }
+
   return {
     hasHls: () => Boolean(hlsInstance),
+    setHlsLevel,
     clearPendingSeek,
     destroyHls,
     stopAndClear,
@@ -433,6 +475,9 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
   const mpvTracks = ref<MpvTrack[]>([])
   const mpvAid = ref<number | null>(null)
   const mpvSid = ref<number | null>(null)
+  const hlsLevels = ref<VideoHlsLevelOption[]>([])
+  const hlsSelectedLevel = ref<number>(-1)
+  const hlsActiveLevel = ref<number>(-1)
   let mpvSurfaceCssHeld = false
   let activeMpvSeq = 0
   let mpvUnlisten: (() => void) | null = null
@@ -651,8 +696,20 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     },
   )
 
+  function resetHlsLevels(): void {
+    hlsLevels.value = []
+    hlsSelectedLevel.value = -1
+    hlsActiveLevel.value = -1
+  }
+
+  function setHlsLevel(levelIndex: number): void {
+    hlsSelectedLevel.value = levelIndex
+    mediaController.setHlsLevel(levelIndex)
+  }
+
   function stopAndClearVideoElement(): void {
     releaseMediaFocus('video')
+    resetHlsLevels()
     if (mpvActive.value || mpvSurfaceCssHeld) {
       activeMpvSeq = 0
       mpvTracks.value = []
@@ -798,6 +855,7 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
 
     streamOffsetSecs.value = 0
     currentTimeSecs.value = params.startSecs
+    resetHlsLevels()
     syncAudioGainToElement()
     isBuffering.value = true
 
@@ -812,6 +870,12 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
       },
       onManifestReady: () => {
         isBuffering.value = false
+      },
+      onLevelsParsed: (levels) => {
+        hlsLevels.value = levels
+      },
+      onLevelSwitched: (levelIndex) => {
+        hlsActiveLevel.value = levelIndex
       },
       onPlayRejected: () => {
         isPlaying.value = false
@@ -893,6 +957,10 @@ export function useVideoPlaybackCore(options: UseVideoPlaybackCoreOptions) {
     mpvTracks,
     mpvAid,
     mpvSid,
+    hlsLevels,
+    hlsSelectedLevel,
+    hlsActiveLevel,
+    setHlsLevel,
     isPlaying,
     isBuffering,
     loadError,

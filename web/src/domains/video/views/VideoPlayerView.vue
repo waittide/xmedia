@@ -27,8 +27,10 @@ import {
 } from '../composables/useVideoPlayerCore'
 import { useVideoI18n as useI18n } from '../i18n'
 import {
+  getSavedOnlineVideoQuality,
   onlineVideoApi,
   resolveOnlineVideoSubtitleUrl,
+  saveOnlineVideoQualityPreference,
   type OnlineVideoSubtitle,
   type TrackedVideoPlayResponseDto,
 } from '../onlineApi'
@@ -50,6 +52,7 @@ const shellRef = ref<InstanceType<typeof VideoPlayerShell> | null>(null)
 const detail = ref<VideoDetailDto | null>(null)
 const trackedPlayResult = ref<TrackedVideoPlayResponseDto | null>(null)
 const trackedStreamType = ref<'hls' | 'mp4'>('mp4')
+const selectedTrackedQuality = ref<string>('')
 const siblingVideos = ref<VideoSummaryDto[]>([])
 const quality = ref<VideoQualityProfile>(preferencesStore.video.default_quality || 'auto')
 const selectedAudioStream = ref<number | null>(null)
@@ -71,6 +74,10 @@ const {
   mpvTracks,
   mpvAid,
   mpvSid,
+  hlsLevels,
+  hlsSelectedLevel,
+  hlsActiveLevel,
+  setHlsLevel,
   isPlaying,
   isBuffering,
   loadError,
@@ -214,6 +221,62 @@ const qualityOptions = computed<SelectOption[]>(() => [
   { value: 'p720', label: t('player.quality720p') },
   { value: 'p480', label: t('player.quality480p') },
 ])
+
+const trackedPluginQualities = computed(() => trackedPlayResult.value?.qualities ?? [])
+
+const useTrackedPluginQualities = computed(
+  () =>
+    isUncachedTracked.value &&
+    trackedPluginQualities.value.length > 0 &&
+    (trackedPluginQualities.value.length > 1 || hlsLevels.value.length <= 1),
+)
+
+const effectiveQualityOptions = computed<SelectOption[]>(() => {
+  if (!detail.value) return []
+  if (!isUncachedTracked.value) {
+    return mpvActive.value ? [] : qualityOptions.value
+  }
+  if (useTrackedPluginQualities.value) {
+    return trackedPluginQualities.value.map((q) => ({
+      value: `plugin:${q.id}`,
+      label: q.label,
+    }))
+  }
+  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+    const activeLvl = hlsLevels.value.find((lvl) => lvl.index === hlsActiveLevel.value)
+    const autoLabel =
+      hlsSelectedLevel.value < 0 && activeLvl
+        ? `${t('player.qualityAutoHls')} (${activeLvl.label})`
+        : t('player.qualityAutoHls')
+    return [
+      { value: 'hls:-1', label: autoLabel },
+      ...hlsLevels.value.map((lvl) => ({
+        value: `hls:${lvl.index}`,
+        label: lvl.label,
+      })),
+    ]
+  }
+  return []
+})
+
+const effectiveQualityValue = computed(() => {
+  if (!detail.value) return ''
+  if (!isUncachedTracked.value) {
+    return mpvActive.value ? '' : quality.value
+  }
+  if (useTrackedPluginQualities.value) {
+    const activeId =
+      trackedPlayResult.value?.quality ||
+      selectedTrackedQuality.value ||
+      trackedPluginQualities.value[0]?.id ||
+      ''
+    return activeId ? `plugin:${activeId}` : ''
+  }
+  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+    return `hls:${hlsSelectedLevel.value}`
+  }
+  return ''
+})
 
 const mpvAudioTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'audio'))
 const mpvSubTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'sub'))
@@ -449,8 +512,16 @@ async function loadTrackedOnlineStream(
   startSecs: number,
   reqSeq: number,
   signal: AbortSignal,
+  qualityOverride?: string,
 ): Promise<void> {
-  const res = await onlineVideoApi.resolveTrackedPlay(videoId, { signal })
+  const trackedSourceId = detail.value?.video.online_tracking?.source_id ?? null
+  const requestedQuality =
+    qualityOverride ??
+    (selectedTrackedQuality.value || getSavedOnlineVideoQuality(trackedSourceId) || null)
+  const res = await onlineVideoApi.resolveTrackedPlay(videoId, {
+    signal,
+    quality: requestedQuality,
+  })
   if (reqSeq !== initRequestSeq) return
 
   if (res.cached) {
@@ -468,6 +539,9 @@ async function loadTrackedOnlineStream(
   }
 
   trackedPlayResult.value = res
+  if (res.quality) {
+    selectedTrackedQuality.value = res.quality
+  }
   const srcId = res.source_id ?? detail.value?.video.online_tracking?.source_id ?? null
   const onlineSubs: MpvSubtitleInput[] = (res.subtitles ?? [])
     .map((s, idx) => ({
@@ -502,6 +576,7 @@ async function initVideo(): Promise<void> {
   exitPersisted = false
   stopAndClearVideoElement()
   trackedPlayResult.value = null
+  selectedTrackedQuality.value = ''
   isPlaying.value = false
   loadingVideo.value = true
   isBuffering.value = false
@@ -623,11 +698,56 @@ function seekTo(targetSecs: number): void {
   void persistProgress()
 }
 
+async function switchTrackedOnlineQuality(nextQuality: string): Promise<void> {
+  const d = detail.value
+  if (!d) return
+  const reqSeq = ++initRequestSeq
+  activeAbort?.abort()
+  const controller = new AbortController()
+  activeAbort = controller
+  const resumeAt = currentTimeSecs.value
+  stopAndClearVideoElement()
+  isPlaying.value = false
+  isBuffering.value = true
+  loadError.value = null
+  try {
+    await loadTrackedOnlineStream(d.video.id, resumeAt, reqSeq, controller.signal, nextQuality)
+  } catch (err) {
+    if (reqSeq !== initRequestSeq) return
+    if (err instanceof Error && err.name === 'AbortError') return
+    isPlaying.value = false
+    isBuffering.value = false
+    loadError.value =
+      err instanceof Error && err.message ? err.message : t('online.streamLoadFailed')
+  }
+}
+
 function onQualityChange(val: string): void {
+  const matchedOption = effectiveQualityOptions.value.find((opt) => opt.value === val)
+  if (val.startsWith('hls:')) {
+    const levelIdx = Number.parseInt(val.slice(4), 10)
+    if (!Number.isFinite(levelIdx) || levelIdx === hlsSelectedLevel.value) return
+    setHlsLevel(levelIdx)
+    if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
+    return
+  }
+  if (val.startsWith('plugin:')) {
+    const nextQuality = val.slice(7).trim()
+    const currentActive = trackedPlayResult.value?.quality || selectedTrackedQuality.value
+    if (!nextQuality || nextQuality === currentActive) return
+    selectedTrackedQuality.value = nextQuality
+    const srcId =
+      trackedPlayResult.value?.source_id ?? detail.value?.video.online_tracking?.source_id ?? null
+    saveOnlineVideoQualityPreference(srcId, nextQuality)
+    if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
+    void switchTrackedOnlineQuality(nextQuality)
+    return
+  }
   const next = val as VideoQualityProfile
   if (next === quality.value) return
   quality.value = next
   preferencesStore.updateVideoPreferences({ default_quality: next })
+  if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
   if (!mpvActive.value) {
     loadStreamAt(currentTimeSecs.value, isPlaying.value)
   }
@@ -773,8 +893,8 @@ watch(
     :header-select-value="isUncachedTracked || mpvActive ? '' : quality"
     :header-select-options="detail && !isUncachedTracked && !mpvActive ? qualityOptions : []"
     :header-select-aria-label="t('player.quality')"
-    :quality-value="isUncachedTracked || mpvActive ? '' : quality"
-    :quality-options="detail && !isUncachedTracked && !mpvActive ? qualityOptions : []"
+    :quality-value="effectiveQualityValue"
+    :quality-options="effectiveQualityOptions"
     :audio-value="effectiveAudioValue"
     :audio-options="isUncachedTracked && !mpvActive ? [] : audioOptions"
     :subtitle-value="effectiveSubtitleValue"
