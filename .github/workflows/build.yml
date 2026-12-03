@@ -88,13 +88,16 @@ jobs:
       - name: Run Clippy across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Verify server builds with PostgreSQL & MySQL features
+        run: cargo check -p xmedia --bin xmedia-server --all-features
+
       - name: Run workspace unit & integration tests
         run: cargo test --workspace
 
   build-binaries-linux:
     name: Build CLI (${{ matrix.name }})
     needs: build-web
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -144,11 +147,20 @@ jobs:
             echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
           } >> "$GITHUB_ENV"
 
-      - name: Build xmedia-server and xmedia-tool
+      - name: Build xmedia-server (SQLite + PostgreSQL + MySQL)
         run: |
           set -o pipefail
-          cargo build --release --target "${{ matrix.target }}" --bin xmedia-server --bin xmedia-tool 2>&1 | tee cargo-build.log || {
-            echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
+          cargo build --release --target "${{ matrix.target }}" -p xmedia --bin xmedia-server --all-features 2>&1 | tee cargo-build-server.log || {
+            echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build-server.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+
+      - name: Build xmedia-tool
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -o pipefail
+          cargo build --release --target "${{ matrix.target }}" -p xmedia-tool --bin xmedia-tool 2>&1 | tee cargo-build-tool.log || {
+            echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference|ld\.lld' cargo-build-tool.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
 
@@ -156,7 +168,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-out
-          for bin in xmedia-server xmedia-tool; do
+          bins=("xmedia-server")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            bins+=("xmedia-tool")
+          fi
+          for bin in "${bins[@]}"; do
             src="target/${{ matrix.target }}/release/${bin}"
             test -f "$src"
             file "$src" || true
@@ -174,6 +190,92 @@ jobs:
           name: binaries-${{ matrix.name }}
           path: dist-out/*
           if-no-files-found: error
+
+  build-docker:
+    name: Build & Push Server Docker Image (amd64 + arm64)
+    needs:
+      - check-rust
+      - build-binaries-linux
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Linux server binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: binaries-linux-*
+          merge-multiple: true
+          path: server-archives
+
+      - name: Prepare multi-arch Docker context
+        run: |
+          set -euo pipefail
+          mkdir -p docker-ctx/amd64 docker-ctx/arm64
+          tar -xzf server-archives/xmedia-server-linux-x86_64.tar.gz -C docker-ctx/amd64
+          tar -xzf server-archives/xmedia-server-linux-aarch64.tar.gz -C docker-ctx/arm64
+          test -f docker-ctx/amd64/xmedia-server
+          test -f docker-ctx/arm64/xmedia-server
+          chmod +x docker-ctx/amd64/xmedia-server docker-ctx/arm64/xmedia-server
+          cat > docker-ctx/Dockerfile <<'EOF'
+          FROM debian:bookworm-slim
+          ARG TARGETARCH
+          RUN apt-get update \
+              && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg tzdata \
+              && rm -rf /var/lib/apt/lists/* \
+              && groupadd --system --gid 1000 xmedia \
+              && useradd --system --uid 1000 --gid 1000 --create-home --home-dir /data xmedia
+          COPY ${TARGETARCH}/xmedia-server /usr/local/bin/xmedia-server
+          ENV XMEDIA_BIND=0.0.0.0:8090 \
+              XMEDIA_DATA_DIR=/data
+          WORKDIR /data
+          VOLUME ["/data"]
+          EXPOSE 8090
+          USER xmedia
+          HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+              CMD curl -fsS http://127.0.0.1:8090/api/v1/ping >/dev/null || exit 1
+          ENTRYPOINT ["/usr/local/bin/xmedia-server"]
+          EOF
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=server-docker
+          cache-to: type=gha,scope=server-docker,mode=max
 
   build-binaries-android:
     name: Build CLI (android-aarch64)
@@ -1018,6 +1120,7 @@ jobs:
     needs:
       - check-rust
       - build-binaries-linux
+      - build-docker
       - build-binaries-android
       - build-binaries
       - build-tauri-desktop-linux
