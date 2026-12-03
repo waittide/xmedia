@@ -18,6 +18,7 @@ impl VideoOnlineService {
         source_id: Uuid,
         play_url: &str,
         group_name: Option<&str>,
+        quality: Option<&str>,
         url_builder: &dyn VideoProxyUrlBuilder,
     ) -> DomainResult<OnlineVideoPlayResponseDto> {
         let rec = self.load_source_for_actor(actor, source_id).await?;
@@ -39,6 +40,10 @@ impl VideoOnlineService {
         let prev_state_cmp = prev_state.clone();
         let play_owned = clean_play_url;
         let group_owned = group_name.map(ToString::to_string);
+        let quality_owned = quality
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel_worker = cancel_flag.clone();
         let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
@@ -52,6 +57,7 @@ impl VideoOnlineService {
                         prev_state,
                         &play_owned,
                         group_owned.as_deref(),
+                        quality_owned.as_deref(),
                         op_timeout,
                         cancel_worker,
                     )

@@ -443,6 +443,15 @@ impl VideoOnlineService {
         &self,
         video_id: VideoId,
     ) -> DomainResult<(Uuid, OnlineVideoPlayResult)> {
+        self.resolve_tracked_video_upstream_with_quality(video_id, None)
+            .await
+    }
+
+    pub async fn resolve_tracked_video_upstream_with_quality(
+        &self,
+        video_id: VideoId,
+        quality: Option<&str>,
+    ) -> DomainResult<(Uuid, OnlineVideoPlayResult)> {
         let deps = self.require_tracking()?;
         let video = deps
             .catalog_repo
@@ -479,6 +488,10 @@ impl VideoOnlineService {
         let prev_state_cmp = prev_state.clone();
         let play_owned = clean_play_url;
         let group_owned = info.group_name;
+        let quality_owned = quality
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel_worker = cancel_flag.clone();
         let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
@@ -492,6 +505,7 @@ impl VideoOnlineService {
                         prev_state,
                         &play_owned,
                         group_owned.as_deref(),
+                        quality_owned.as_deref(),
                         op_timeout,
                         cancel_worker,
                     )
@@ -536,6 +550,7 @@ impl VideoOnlineService {
         user: &User,
         video_id: VideoId,
         query_token: Option<&str>,
+        quality: Option<&str>,
         url_builder: &dyn VideoProxyUrlBuilder,
     ) -> DomainResult<TrackedVideoPlayResponseDto> {
         let deps = self.require_tracking()?;
@@ -552,11 +567,15 @@ impl VideoOnlineService {
                 stream_url: None,
                 proxy_stream_url: None,
                 stream_type: None,
+                quality: None,
+                qualities: Vec::new(),
                 subtitles: Vec::new(),
             });
         }
 
-        let (source_id, mut play) = self.resolve_tracked_video_upstream(video_id).await?;
+        let (source_id, mut play) = self
+            .resolve_tracked_video_upstream_with_quality(video_id, quality)
+            .await?;
         let proxy_stream_url = if play.stream_type == "hls" {
             url_builder.hls_proxy_url(&play.stream_url, source_id, query_token)
         } else {
@@ -576,6 +595,8 @@ impl VideoOnlineService {
             stream_url: Some(play.stream_url),
             proxy_stream_url: Some(proxy_stream_url),
             stream_type: Some(play.stream_type),
+            quality: play.quality,
+            qualities: play.qualities,
             subtitles: play.subtitles,
         })
     }

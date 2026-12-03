@@ -290,6 +290,7 @@ fn run_play_stage(
         ctx.state.clone(),
         p_url,
         ctx.next_group_name.as_deref(),
+        None,
         budget,
         cancel,
     ) {

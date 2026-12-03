@@ -306,12 +306,14 @@ pub trait VideoSourceEnginePort: Send + Sync {
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoDetail>, SourceCallError>;
 
+    #[allow(clippy::too_many_arguments)]
     fn resolve_play_sync_with_control(
         &self,
         source: &VideoSourceSpec,
         state: SourceRuntimeState,
         play_url: &str,
         group_name: Option<&str>,
+        quality: Option<&str>,
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoPlayResult>, SourceCallError>;

@@ -166,6 +166,7 @@ impl VideoSourceEnginePort for VideoSourceEngine {
         state: SourceRuntimeState,
         play_url: &str,
         group_name: Option<&str>,
+        quality: Option<&str>,
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoPlayResult>, SourceCallError> {
@@ -176,6 +177,7 @@ impl VideoSourceEnginePort for VideoSourceEngine {
             state,
             play_url,
             group_name,
+            quality,
             op_timeout,
             cancel_flag,
         )

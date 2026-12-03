@@ -30,6 +30,8 @@ pub struct OnlineVideoSummary {
     pub cover_url: Option<String>,
     #[serde(default)]
     pub proxy_cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     #[serde(default)]
     pub remarks: Option<String>,
     #[serde(default)]
@@ -64,6 +66,8 @@ pub struct OnlineVideoDetail {
     pub cover_url: Option<String>,
     #[serde(default)]
     pub proxy_cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_aspect: Option<String>,
     #[serde(default)]
     pub intro: Option<String>,
     #[serde(default)]
@@ -129,12 +133,22 @@ pub struct OnlineVideoSubtitle {
     pub proxy_url: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnlineVideoQualityOption {
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OnlineVideoPlayResult {
     pub stream_url: String,
     pub proxy_stream_url: String,
     pub stream_type: String,
     pub headers_applied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualities: Vec<OnlineVideoQualityOption>,
     #[serde(default)]
     pub subtitles: Vec<OnlineVideoSubtitle>,
 }

@@ -7,7 +7,7 @@ use crate::domain::id::VideoId;
 pub use crate::domain::online::VideoSourceTestMode;
 use crate::domain::online::{
     ExecutionDiagnostics, OnlineVideoCategory, OnlineVideoDetail, OnlineVideoPlayResult,
-    OnlineVideoSubtitle, OnlineVideoSummary,
+    OnlineVideoQualityOption, OnlineVideoSubtitle, OnlineVideoSummary,
 };
 
 pub type VideoSourceSummaryDto = xmedia_source::crud::SourceSummaryDto;
@@ -149,6 +149,10 @@ pub struct TrackedVideoPlayResponseDto {
     pub proxy_stream_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualities: Vec<OnlineVideoQualityOption>,
     #[serde(default)]
     pub subtitles: Vec<OnlineVideoSubtitle>,
 }

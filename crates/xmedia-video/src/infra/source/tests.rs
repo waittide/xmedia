@@ -190,6 +190,7 @@ async fn video_engine_v2_categories_search_browse_detail_play_subtitles_and_sche
                 d.state.clone(),
                 &d.data.play_groups[0].episodes[0].play_url,
                 Some("HLS"),
+                None,
                 Duration::from_secs(5),
                 cancel.clone(),
             )
@@ -203,6 +204,7 @@ async fn video_engine_v2_categories_search_browse_detail_play_subtitles_and_sche
             &spec_c,
             d.state,
             "https://evil.example/evil",
+            None,
             None,
             Duration::from_secs(5),
             cancel,

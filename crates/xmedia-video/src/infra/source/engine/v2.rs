@@ -7,14 +7,17 @@ use xmedia_source::http::{
 };
 use xmedia_source::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
-    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, parse_home_sections,
+    PluginHomeSectionDto, PluginV2Manifest, PluginV2Runner, normalize_cover_aspect,
+    parse_home_sections,
 };
 
 use super::VideoSourceEngine;
+use std::collections::HashSet;
+
 use crate::domain::online::{
     OnlineVideoCategory, OnlineVideoDetail, OnlineVideoEpisode, OnlineVideoPlayGroup,
-    OnlineVideoPlayResult, OnlineVideoSubtitle, OnlineVideoSummary, VideoBrowseOutput,
-    VideoSourceSpec, infer_stream_type, is_http_url,
+    OnlineVideoPlayResult, OnlineVideoQualityOption, OnlineVideoSubtitle, OnlineVideoSummary,
+    VideoBrowseOutput, VideoSourceSpec, infer_stream_type, is_http_url,
 };
 
 fn val_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> Option<String> {
@@ -65,6 +68,9 @@ fn parse_v2_video_items(val: &serde_json::Value, base_url: &str) -> Vec<OnlineVi
                 title,
                 cover_url,
                 proxy_cover_url: None,
+                cover_aspect: val_str(obj, &["coverAspect", "cover_aspect"])
+                    .as_deref()
+                    .and_then(normalize_cover_aspect),
                 remarks: val_str(obj, &["remarks", "note"]),
                 year: val_str(obj, &["year"]),
                 area: val_str(obj, &["area"]),
@@ -350,6 +356,10 @@ impl VideoSourceEngine {
                 title,
                 cover_url,
                 proxy_cover_url: None,
+                cover_aspect: val_str(obj, &["coverAspect", "cover_aspect"])
+                    .as_deref()
+                    .and_then(normalize_cover_aspect)
+                    .or_else(|| manifest.cover_aspect.clone()),
                 intro: val_str(obj, &["intro", "description"]),
                 year: val_str(obj, &["year"]),
                 area: val_str(obj, &["area"]),
@@ -372,6 +382,7 @@ impl VideoSourceEngine {
         initial_state: SourceRuntimeState,
         play_url: &str,
         group_name: Option<&str>,
+        quality: Option<&str>,
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoPlayResult>, SourceCallError> {
@@ -392,12 +403,16 @@ impl VideoSourceEngine {
                     proxy_stream_url: String::new(),
                     stream_type: stype,
                     headers_applied,
+                    quality: None,
+                    qualities: Vec::new(),
                     subtitles: Vec::new(),
                 },
                 state: initial_state,
                 diagnostics: Default::default(),
             });
         }
+
+        let clean_quality = quality.map(str::trim).filter(|s| !s.is_empty());
 
         let out = PluginV2Runner::call_any_method_sync(
             js_code,
@@ -412,14 +427,19 @@ impl VideoSourceEngine {
                 "playUrl": resolved_input,
                 "url": resolved_input,
                 "groupName": group_name,
+                "quality": clean_quality,
             })],
         )?;
 
-        let (raw_stream, stype_opt, subtitles) = match &out.data {
-            serde_json::Value::String(s) => (s.trim().to_string(), None, Vec::new()),
+        let (raw_stream, stype_opt, active_quality, qualities, subtitles) = match &out.data {
+            serde_json::Value::String(s) => {
+                (s.trim().to_string(), None, None, Vec::new(), Vec::new())
+            }
             serde_json::Value::Object(obj) => {
                 let u = val_str(obj, &["streamUrl", "stream_url", "url"]).unwrap_or_default();
                 let st = val_str(obj, &["streamType", "stream_type", "format"]);
+                let q = val_str(obj, &["quality", "currentQuality", "current_quality", "qn"]);
+                let quals = parse_v2_video_qualities(obj.get("qualities"));
                 let subs = obj
                     .get("subtitles")
                     .and_then(|v| v.as_array())
@@ -439,9 +459,9 @@ impl VideoSourceEngine {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                (u, st, subs)
+                (u, st, q, quals, subs)
             }
-            _ => (String::new(), None, Vec::new()),
+            _ => (String::new(), None, None, Vec::new(), Vec::new()),
         };
 
         let final_stream = resolve_literal_http_url(&raw_stream, Some(base_url)).map_err(|_| {
@@ -458,10 +478,226 @@ impl VideoSourceEngine {
                 proxy_stream_url: String::new(),
                 stream_type,
                 headers_applied,
+                quality: active_quality,
+                qualities,
                 subtitles,
             },
             state: out.state,
             diagnostics: out.diagnostics,
         })
+    }
+}
+
+fn parse_v2_video_qualities(raw: Option<&serde_json::Value>) -> Vec<OnlineVideoQualityOption> {
+    let Some(arr) = raw.and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in arr.iter().take(16) {
+        let parsed = match item {
+            serde_json::Value::String(s) => {
+                let id = s.trim().to_string();
+                (!id.is_empty()).then(|| OnlineVideoQualityOption {
+                    label: id.clone(),
+                    id,
+                })
+            }
+            serde_json::Value::Number(n) => {
+                let id = n.to_string();
+                Some(OnlineVideoQualityOption {
+                    label: id.clone(),
+                    id,
+                })
+            }
+            serde_json::Value::Object(obj) => {
+                val_str(obj, &["id", "value", "qn", "quality"]).map(|id| {
+                    let label = val_str(obj, &["label", "name", "title", "description"])
+                        .unwrap_or_else(|| id.clone());
+                    OnlineVideoQualityOption { id, label }
+                })
+            }
+            _ => None,
+        };
+        if let Some(opt) = parsed
+            && seen.insert(opt.id.clone())
+        {
+            out.push(opt);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xmedia_source::crud::SourceSpecAdapter;
+    use xmedia_source::plugin_v2::inspect_js_plugin_manifest;
+
+    #[test]
+    fn v2_video_engine_propagates_manifest_section_item_and_detail_cover_aspect() {
+        let js = r#"
+export default definePlugin({
+  id: "aspect-demo",
+  name: "Aspect Demo",
+  domain: "video",
+  baseUrl: "https://example.com",
+  coverAspect: "16:9",
+  search() {
+    return [
+      { vodId: "v1", title: "UGC Video", detailUrl: "https://example.com/v1" },
+      { vodId: "ss1", title: "Bangumi", detailUrl: "https://example.com/ss1", coverAspect: "3:4" },
+      { vodId: "v2", title: "Bad Aspect", detailUrl: "https://example.com/v2", coverAspect: "99:1" }
+    ];
+  },
+  getHome() {
+    return [
+      { id: "rcmd", title: "Recommended", style: "banner", items: [{ vodId: "v1", title: "UGC" }] },
+      { id: "bgm", title: "Bangumi", style: "scroller", coverAspect: "3:4", items: [{ vodId: "ss1", title: "Bgm", coverAspect: "3:4" }] }
+    ];
+  },
+  getDetail(ctx, { vodId }) {
+    if (vodId === "ss1") {
+      return { id: "ss1", title: "Bangumi", coverAspect: "3:4", playGroups: [] };
+    }
+    return { id: "v1", title: "UGC Video", playGroups: [] };
+  }
+});
+"#;
+        let manifest = inspect_js_plugin_manifest(js).expect("manifest");
+        assert_eq!(manifest.cover_aspect.as_deref(), Some("16:9"));
+
+        let spec = VideoSourceSpec::parse_single(js).expect("spec");
+        assert_eq!(spec.summary_meta().cover_aspect.as_deref(), Some("16:9"));
+
+        let engine = VideoSourceEngine::new(Default::default(), Duration::from_secs(5));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let timeout = Duration::from_secs(5);
+
+        let search = engine
+            .search_v2_sync(
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                "test",
+                1,
+                None,
+                timeout,
+                cancel.clone(),
+            )
+            .expect("search");
+        assert_eq!(search.data.len(), 3);
+        assert_eq!(search.data[0].cover_aspect, None);
+        assert_eq!(search.data[1].cover_aspect.as_deref(), Some("3:4"));
+        assert_eq!(search.data[2].cover_aspect, None);
+
+        let home = engine
+            .fetch_home_v2_sync(
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                timeout,
+                cancel.clone(),
+            )
+            .expect("home");
+        assert_eq!(home.data.len(), 2);
+        assert_eq!(home.data[0].cover_aspect, None);
+        assert_eq!(home.data[1].cover_aspect.as_deref(), Some("3:4"));
+        assert_eq!(home.data[1].items[0].cover_aspect.as_deref(), Some("3:4"));
+
+        let ugc_detail = engine
+            .fetch_detail_v2_sync(
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                Some("v1"),
+                None,
+                timeout,
+                cancel.clone(),
+            )
+            .expect("ugc detail");
+        assert_eq!(ugc_detail.data.cover_aspect.as_deref(), Some("16:9"));
+
+        let pgc_detail = engine
+            .fetch_detail_v2_sync(
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                Some("ss1"),
+                None,
+                timeout,
+                cancel,
+            )
+            .expect("pgc detail");
+        assert_eq!(pgc_detail.data.cover_aspect.as_deref(), Some("3:4"));
+    }
+
+    #[test]
+    fn v2_video_engine_passes_and_parses_stream_qualities() {
+        let js = r#"
+export default definePlugin({
+  id: "quality-demo",
+  name: "Quality Demo",
+  domain: "video",
+  baseUrl: "https://example.com",
+  getDetail() {
+    return { id: "v1", title: "Demo", playGroups: [] };
+  },
+  getPlayInfo(ctx, { playUrl, quality }) {
+    const q = quality || "720p";
+    return {
+      streamUrl: `${playUrl}?q=${encodeURIComponent(q)}`,
+      streamType: "mp4",
+      quality: q,
+      qualities: [
+        { id: "1080p", label: "1080P 高清" },
+        { id: "720p", label: "720P 高清" },
+        { id: "720p", label: "Duplicate" },
+        { id: "480p", label: "480P 清晰" }
+      ]
+    };
+  }
+});
+"#;
+        let manifest = inspect_js_plugin_manifest(js).expect("manifest");
+        let spec = VideoSourceSpec::parse_single(js).expect("spec");
+        let engine = VideoSourceEngine::new(Default::default(), Duration::from_secs(5));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let timeout = Duration::from_secs(5);
+
+        let default_play = engine
+            .resolve_play_v2_sync(
+                &spec,
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                "https://example.com/watch/1",
+                None,
+                None,
+                timeout,
+                cancel.clone(),
+            )
+            .expect("default play");
+        assert_eq!(default_play.data.quality.as_deref(), Some("720p"));
+        assert!(default_play.data.stream_url.ends_with("?q=720p"));
+        assert_eq!(default_play.data.qualities.len(), 3);
+        assert_eq!(default_play.data.qualities[0].id, "1080p");
+        assert_eq!(default_play.data.qualities[0].label, "1080P 高清");
+
+        let hd_play = engine
+            .resolve_play_v2_sync(
+                &spec,
+                &manifest,
+                js,
+                SourceRuntimeState::default(),
+                "https://example.com/watch/1",
+                None,
+                Some("1080p"),
+                timeout,
+                cancel,
+            )
+            .expect("1080p play");
+        assert_eq!(hd_play.data.quality.as_deref(), Some("1080p"));
+        assert!(hd_play.data.stream_url.ends_with("?q=1080p"));
     }
 }

@@ -1378,6 +1378,7 @@ async fn video_online_endpoints_enforce_timeout_on_stalled_upstream() {
             sid,
             &format!("{base}/ep1"),
             None,
+            None,
             &RestVideoProxyUrlBuilder,
         )
         .await

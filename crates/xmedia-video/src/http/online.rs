@@ -177,6 +177,8 @@ struct OnlinePlayRequest {
     source_id: Uuid,
     play_url: String,
     group_name: Option<String>,
+    #[serde(default)]
+    quality: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,6 +197,7 @@ struct StreamProxyQuery {
 #[derive(Debug, Default, Deserialize)]
 struct TrackedPlayQuery {
     token: Option<String>,
+    quality: Option<String>,
 }
 
 fn require_query_source_id(source_id: Option<Uuid>) -> Result<Uuid, DomainError> {
@@ -298,6 +301,7 @@ async fn online_play(
             req.source_id,
             &req.play_url,
             req.group_name.as_deref(),
+            req.quality.as_deref(),
             &RestVideoProxyUrlBuilder,
         )
         .await?;
@@ -367,6 +371,7 @@ async fn resolve_tracked_video_play(
             &user,
             VideoId(id),
             q.token.as_deref(),
+            q.quality.as_deref(),
             &RestVideoProxyUrlBuilder,
         )
         .await?;
