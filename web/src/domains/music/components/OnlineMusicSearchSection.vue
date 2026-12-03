@@ -155,13 +155,23 @@ function loadMorePlaylistTracks(): void {
 const activePlaylistCover = computed(() => {
   const pl = activePlaylist.value
   if (!pl) return null
+  const own = resolveOnlineMusicCoverUrl(
+    pl.proxy_cover_url,
+    pl.cover_url,
+    pl.source_id,
+    pl.cover_id,
+    pl.track_id,
+  )
+  if (own) return own
+  const first = playlistTracks.value[0]
+  if (!first) return null
   return (
     resolveOnlineMusicCoverUrl(
-      pl.proxy_cover_url,
-      pl.cover_url,
-      pl.source_id,
-      pl.cover_id,
-      pl.track_id,
+      first.proxy_cover_url,
+      first.cover_url,
+      first.source_id,
+      first.cover_id,
+      first.track_id,
     ) || null
   )
 })
@@ -301,6 +311,45 @@ function handleTriggerExplore(): void {
   const target = exploreTargetSourceId.value
   if (!target) return
   void browse.triggerExplore(target)
+}
+
+function handleSelectCategory(categoryId: string | null): void {
+  if (categoryId && categoryId.startsWith('playlist:')) {
+    const sourceId = browse.activeBrowseSourceId.value ?? exploreTargetSourceId.value
+    if (sourceId) {
+      const homeSec = browse.homeSections.value.find(
+        (sec) => sec.more_category_id === categoryId,
+      )
+      const firstItem = homeSec?.items[0]
+      const sourceName =
+        browse.enabledSources.value.find((s) => s.id === sourceId)?.name ??
+        firstItem?.source_name ??
+        ''
+      openPlaylist({
+        source_id: sourceId,
+        source_name: sourceName,
+        track_id: categoryId,
+        title: homeSec?.title || categoryId.slice('playlist:'.length),
+        artist: homeSec?.subtitle || sourceName,
+        album: null,
+        duration_secs: null,
+        cover_url: firstItem?.cover_url ?? null,
+        proxy_cover_url: firstItem?.proxy_cover_url ?? null,
+        detail_url: null,
+        play_url: null,
+        url_id: null,
+        lyric_id: null,
+        cover_id: firstItem?.cover_id ?? null,
+        qualities: firstItem?.qualities ?? [],
+        format: null,
+        item_type: 'playlist',
+        description: homeSec?.subtitle ?? null,
+      })
+      return
+    }
+  }
+  closePlaylist()
+  void browse.selectCategory(categoryId)
 }
 
 function handleSelectHomeItem(vm: MediaItemVM): void {
@@ -446,7 +495,7 @@ defineExpose({
     @search-clear="browse.clearSearch()"
     @toggle-source="browse.toggleSource($event)"
     @clear-sources="browse.clearSourceFilter()"
-    @select-category="browse.selectCategory($event)"
+    @select-category="handleSelectCategory($event)"
     @retry-init="browse.retryInit()"
     @retry-browse="browse.retryBrowse()"
     @retry-search="browse.retrySearch()"

@@ -707,12 +707,23 @@ function handleKeywordClear(): void {
         :key="sec.id"
         class="flex flex-col gap-2.5"
       >
-        <div class="flex items-center justify-between gap-2">
+        <button
+          v-if="sec.moreCategoryId"
+          type="button"
+          class="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md py-0.5 text-left transition-colors hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ring"
+          @click="emit('select-category', sec.moreCategoryId)"
+        >
           <div class="min-w-0">
             <h3 class="text-base font-semibold truncate text-foreground">{{ sec.title }}</h3><p v-if="sec.subtitle" class="text-xs truncate text-muted-foreground">
               {{ sec.subtitle }}
             </p>
-          </div><Button variant="ghost" size="sm" v-if="sec.moreCategoryId" @click="emit('select-category', sec.moreCategoryId)"><span>{{ t('onlineSearch.homeMoreBtn') }}</span><LuChevronRight class="h-4 w-4" aria-hidden="true" /></Button>
+          </div><span class="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground"><span>{{ t('onlineSearch.homeMoreBtn') }}</span><LuChevronRight class="h-4 w-4" aria-hidden="true" /></span>
+        </button><div v-else class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-base font-semibold truncate text-foreground">{{ sec.title }}</h3><p v-if="sec.subtitle" class="text-xs truncate text-muted-foreground">
+              {{ sec.subtitle }}
+            </p>
+          </div>
         </div><!-- Style 1: Banner Hero Cards (horizontal featured cards for poster/square; bounded landscape for video) --><div
           v-if="sec.style === 'banner'"
           :class="resolvedAspect === 'video' ? 'no-scrollbar flex flex-nowrap gap-3 overflow-x-auto overflow-y-hidden py-1' : 'no-scrollbar grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-3 overflow-x-auto overflow-y-hidden py-1 sm:auto-cols-[46%] lg:auto-cols-[32%]'"

@@ -370,9 +370,22 @@ export function useOnlineSearchBrowse<
     })
   }
 
-  function findCategory(categoryId: string | null): OnlineBrowseCategory | null {
+  function findCategory(
+    categoryId: string | null,
+    fallbackTitle?: string | null,
+  ): OnlineBrowseCategory | null {
     if (!categoryId) return null
-    return browseCategories.value.find((cat) => cat.id === categoryId) ?? null
+    const existing = browseCategories.value.find((cat) => cat.id === categoryId)
+    if (existing) return existing
+    const homeTitle =
+      fallbackTitle ||
+      homeSections.value.find((sec) => sec.more_category_id === categoryId)?.title ||
+      null
+    return {
+      id: categoryId,
+      name: homeTitle || categoryId,
+      url: categoryId,
+    }
   }
 
   async function runBrowse(
@@ -386,6 +399,9 @@ export function useOnlineSearchBrowse<
     if (mode === 'append' && (browsing.value || loadingMoreBrowse.value)) return
 
     const targetSource = enabledSources.value.find((s) => s.id === sourceId) ?? null
+    const preHomeCategoryTitle = categoryId
+      ? (homeSections.value.find((sec) => sec.more_category_id === categoryId)?.title ?? null)
+      : null
     const seq = ++browseSeq
     if (mode === 'replace') abortBrowse()
     const controller = new AbortController()
@@ -499,7 +515,7 @@ export function useOnlineSearchBrowse<
 
       const res = await adapter.browse({
         sourceId,
-        category: findCategory(categoryId),
+        category: findCategory(categoryId, preHomeCategoryTitle),
         page,
         signal: controller.signal,
       })
