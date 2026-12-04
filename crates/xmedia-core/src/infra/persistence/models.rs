@@ -191,3 +191,85 @@ pub(crate) struct SyncRecordModel {
 
     pub applied_locally: bool,
 }
+
+#[derive(Debug, toasty::Model)]
+#[table = "media_comments"]
+pub(crate) struct MediaCommentModel {
+    #[key]
+    pub id: Uuid,
+
+    #[index]
+    pub media_kind: String,
+
+    pub target_scope: String,
+
+    #[index]
+    pub item_hash: String,
+
+    #[index]
+    pub target_hash: String,
+
+    #[column(type = text)]
+    pub target_key: String,
+
+    #[column(type = text)]
+    pub sub_key: String,
+
+    pub anchor_type: String,
+    pub anchor_value: String,
+
+    #[index]
+    pub parent_id: Option<Uuid>,
+
+    pub reply_to_user_name: Option<String>,
+
+    #[index]
+    pub user_id: Uuid,
+
+    pub author_name: String,
+
+    #[column(type = text)]
+    pub content: String,
+
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, toasty::Model)]
+#[table = "media_danmaku"]
+pub(crate) struct MediaDanmakuModel {
+    #[key]
+    pub id: Uuid,
+
+    #[index]
+    pub media_kind: String,
+
+    pub target_scope: String,
+
+    #[index]
+    pub item_hash: String,
+
+    #[index]
+    pub target_hash: String,
+
+    #[column(type = text)]
+    pub target_key: String,
+
+    #[column(type = text)]
+    pub sub_key: String,
+
+    pub anchor_ms: i64,
+    pub page_index: Option<i64>,
+    pub paragraph_index: Option<i64>,
+    pub mode: String,
+    pub color: String,
+
+    #[column(type = text)]
+    pub text: String,
+
+    #[index]
+    pub user_id: Uuid,
+
+    pub author_name: String,
+    pub created_at: Timestamp,
+}

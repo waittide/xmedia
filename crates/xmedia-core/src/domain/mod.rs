@@ -1,6 +1,8 @@
 #[cfg(feature = "server")]
 pub mod activity;
 pub mod error;
+#[cfg(feature = "server")]
+pub mod interaction;
 pub mod library;
 pub mod media;
 #[cfg(feature = "server")]

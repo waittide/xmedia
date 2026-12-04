@@ -19,18 +19,20 @@ use tower_http::trace::TraceLayer;
 use xmedia_core::application::activity::ActivityService;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::bindings::MediaBindingService;
+use xmedia_core::application::interactions::InteractionService;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::repository::{UserPluginRepository, UserRepository};
 use xmedia_core::domain::user::User;
+use xmedia_core::http::interactions::interactions_router;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyOnlineLibraryItemRepository, ToastySyncRecordRepository,
-    ToastyUserActivityRepository, ToastyUserMediaBindingRepository, ToastyUserPluginRepository,
-    ToastyUserRepository,
+    ToastyInteractionRepository, ToastyLibraryRepository, ToastyOnlineLibraryItemRepository,
+    ToastySyncRecordRepository, ToastyUserActivityRepository, ToastyUserMediaBindingRepository,
+    ToastyUserPluginRepository, ToastyUserRepository,
 };
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
@@ -428,6 +430,12 @@ impl XMediaApp {
 
         let plugin_registry = Arc::new(PluginRegistry::new(plugin_handlers));
         api_v1 = api_v1.nest("/plugins", plugins_router(auth.clone(), plugin_registry));
+        let interactions_repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
+        let interactions = Arc::new(InteractionService::new(interactions_repo));
+        api_v1 = api_v1.nest(
+            "/interactions",
+            interactions_router(auth.clone(), interactions),
+        );
 
         if bindings_table_created {
             backfill_admin_bindings(users_repo.as_ref(), &bindings, &backfill_batches).await?;

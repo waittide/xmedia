@@ -6,6 +6,8 @@ pub mod auth;
 pub mod bindings;
 pub mod dto;
 #[cfg(feature = "server")]
+pub mod interactions;
+#[cfg(feature = "server")]
 pub mod library;
 #[cfg(feature = "server")]
 pub mod online_items;

@@ -2,6 +2,8 @@
 pub mod auth;
 pub mod fonts;
 #[cfg(feature = "server")]
+pub mod interactions;
+#[cfg(feature = "server")]
 pub mod online_items;
 #[cfg(test)]
 mod tests;
