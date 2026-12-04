@@ -198,6 +198,7 @@ export default {
     lyricsTitle: 'Lyrics',
     tabCover: 'Cover',
     tabLyrics: 'Lyrics',
+    tabComments: 'Comments',
     tabQueue: 'Queue',
     syncedBadge: 'Synced LRC',
     unsyncedBadge: 'Plain Lyrics',

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuAlertTriangle,
   LuArrowLeft,
@@ -8,6 +9,9 @@ import {
   LuFastForward,
   LuListVideo,
   LuMaximize,
+  LuMessageSquare,
+  LuMessageSquareOff,
+  LuMessageSquareText,
   LuMinimize,
   LuPause,
   LuPictureInPicture2,
@@ -17,10 +21,17 @@ import {
   LuSettings,
   LuSkipBack,
   LuSkipForward,
+  LuSparkles,
   LuVolume2,
   LuVolumeX,
 } from 'vue-icons-plus/lu'
+import type { DanmakuMode, DanmakuSettings, UnifiedDanmakuItem } from '@/api/interactions'
 import { ImmersiveMediaTemplate } from '@/components/domain'
+import {
+  DanmakuComposerBar,
+  DanmakuOverlay,
+  DanmakuSettingsPopover,
+} from '@/components/interactions'
 import {
   AppSlider,
   Button,
@@ -95,6 +106,10 @@ const props = withDefaults(
     videoBindings?: VideoElementBindings | null
     subtitleTrack?: VideoSubtitleTrackSpec | null
     nativeMpvActive?: boolean
+    enableInteractions?: boolean
+    danmakuItems?: UnifiedDanmakuItem[]
+    danmakuSettings?: DanmakuSettings | null
+    danmakuSending?: boolean
   }>(),
   {
     subtitle: '',
@@ -127,6 +142,10 @@ const props = withDefaults(
     videoBindings: null,
     subtitleTrack: null,
     nativeMpvActive: false,
+    enableInteractions: false,
+    danmakuItems: () => [],
+    danmakuSettings: null,
+    danmakuSending: false,
   },
 )
 
@@ -148,9 +167,12 @@ const emit = defineEmits<{
   'update:audio': [value: string]
   'update:subtitle': [value: string]
   'select-episode': [id: string]
+  'update:danmakuSettings': [settings: DanmakuSettings]
+  'send-danmaku': [payload: { text: string; mode: DanmakuMode; color: string }]
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const seekGate = useHeldTurnGate(110)
 
 const shellRootRef = ref<HTMLElement | null>(null)
@@ -163,8 +185,11 @@ function bindInternalVideo(el: unknown): void {
 }
 
 const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(null)
-const activeSheet = ref<'settings' | 'episodes' | null>(null)
+const danmakuRef = ref<InstanceType<typeof DanmakuOverlay> | null>(null)
+const activeSheet = ref<'settings' | 'episodes' | 'comments' | 'danmaku-match' | null>(null)
 const qualityMenuOpen = ref(false)
+const danmakuSettingsOpen = ref(false)
+const danmakuInputFocused = ref(false)
 const isFullscreen = ref(false)
 const lastPointerType = ref<string>('mouse')
 const scrubbingTime = ref<number | null>(null)
@@ -192,12 +217,16 @@ const hudLocked = computed(
     props.buffering ||
     Boolean(props.error) ||
     activeSheet.value !== null ||
-    qualityMenuOpen.value,
+    qualityMenuOpen.value ||
+    danmakuSettingsOpen.value ||
+    danmakuInputFocused.value,
 )
 
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'episodes') return t('player.episodes')
   if (activeSheet.value === 'settings') return t('player.settings')
+  if (activeSheet.value === 'comments') return globalT('interactions.commentsTitle')
+  if (activeSheet.value === 'danmaku-match') return globalT('interactions.danmakuMatch')
   return ''
 })
 
@@ -205,8 +234,22 @@ const sheetSubtitle = computed(() => {
   if (activeSheet.value === 'episodes' && props.episodes.length > 0) {
     return t('common.episodesCount', { count: props.episodes.length })
   }
+  if (activeSheet.value === 'danmaku-match' && props.danmakuItems.length > 0) {
+    return globalT('interactions.danmakuCount', { count: props.danmakuItems.length })
+  }
   return ''
 })
+
+function toggleDanmakuEnabled(): void {
+  if (!props.danmakuSettings) return
+  const next = { ...props.danmakuSettings, enabled: !props.danmakuSettings.enabled }
+  emit('update:danmakuSettings', next)
+  showOsd(next.enabled ? globalT('interactions.danmakuOn') : globalT('interactions.danmakuOff'))
+}
+
+function injectDanmaku(item: UnifiedDanmakuItem): void {
+  danmakuRef.value?.inject(item)
+}
 
 function showOsd(text: string, icon?: Component): void {
   immersiveRef.value?.showOsd(text, { icon })
@@ -389,6 +432,7 @@ defineExpose({
   showOsd,
   toggleFullscreen,
   togglePip,
+  injectDanmaku,
 })
 </script>
 
@@ -414,7 +458,7 @@ defineExpose({
       :sheet-subtitle="sheetSubtitle"
       sheet-size="sm"
       :sheet-teleport-to="shellRootRef"
-      @update:active-sheet="activeSheet = ($event as 'settings' | 'episodes' | null)"
+      @update:active-sheet="activeSheet = ($event as 'settings' | 'episodes' | 'comments' | 'danmaku-match' | null)"
       @back="handleBack"
     >
       <template #default="{ hudVisible }">
@@ -453,7 +497,15 @@ defineExpose({
                 default
               />
             </video>
-          </slot><div
+          </slot><DanmakuOverlay
+            v-if="enableInteractions && danmakuSettings && !nativeMpvActive"
+            ref="danmakuRef"
+            :items="danmakuItems"
+            :current-time-secs="currentTime"
+            :is-playing="isPlaying && !loading && !buffering"
+            :playback-rate="playbackRate"
+            :settings="danmakuSettings"
+          /><div
             v-if="hudVisible && !loading && !buffering && !error && lastPointerType === 'touch'"
             class="pointer-events-none absolute inset-0 flex items-center justify-center"
           >
@@ -504,7 +556,56 @@ defineExpose({
                   />
                 </div>
               </div>
+            </div><div
+              v-if="enableInteractions && danmakuSettings?.enabled && !nativeMpvActive"
+              class="hidden min-w-0 flex-1 justify-center px-2 lg:flex"
+            >
+              <DanmakuComposerBar
+                :sending="danmakuSending"
+                :portal-to="shellRootRef ?? undefined"
+                @send="emit('send-danmaku', $event)"
+                @focus-change="danmakuInputFocused = $event"
+              />
             </div><div class="flex items-center gap-1">
+              <template v-if="enableInteractions && danmakuSettings && !nativeMpvActive">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :title="danmakuSettings.enabled ? globalT('interactions.danmakuOff') : globalT('interactions.danmakuOn')"
+                  :aria-label="danmakuSettings.enabled ? globalT('interactions.danmakuOff') : globalT('interactions.danmakuOn')"
+                  :class="danmakuSettings.enabled ? 'text-primary' : 'text-muted-foreground'"
+                  @click="toggleDanmakuEnabled"
+                >
+                  <component :is="danmakuSettings.enabled ? LuMessageSquareText : LuMessageSquareOff" class="size-4" aria-hidden="true" />
+                </Button>
+                <DanmakuSettingsPopover
+                  v-model:open="danmakuSettingsOpen"
+                  :model-value="danmakuSettings"
+                  :portal-to="shellRootRef ?? undefined"
+                  :count="danmakuItems.length"
+                  side="top"
+                  @update:model-value="emit('update:danmakuSettings', $event)"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :title="globalT('interactions.danmakuMatch')"
+                  :aria-label="globalT('interactions.danmakuMatch')"
+                  @click="activeSheet = activeSheet === 'danmaku-match' ? null : 'danmaku-match'"
+                >
+                  <LuSparkles class="size-4" aria-hidden="true" />
+                </Button>
+              </template>
+              <Button
+                v-if="enableInteractions"
+                variant="ghost"
+                size="icon-sm"
+                :title="globalT('interactions.commentsTitle')"
+                :aria-label="globalT('interactions.commentsTitle')"
+                @click="activeSheet = activeSheet === 'comments' ? null : 'comments'"
+              >
+                <LuMessageSquare class="size-4" aria-hidden="true" />
+              </Button>
               <DropdownMenu v-if="qualityOptions.length > 0" v-model:open="qualityMenuOpen">
                 <DropdownMenuTrigger as-child>
                   <Button
@@ -561,7 +662,21 @@ defineExpose({
             {{ error }}
           </p><DialogFooter><Button variant="outline" @click="handleBack"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ backLabel || t('player.back') }}</Button><Button v-if="showRetry" @click="emit('retry')"><component :is="LuRefreshCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.retry') }}</Button></DialogFooter></DialogContent></Dialog>
       </template><template #sheet="{ activeSheet: sheetKey }">
+        <div v-if="sheetKey === 'comments'" class="space-y-3">
+          <DanmakuComposerBar
+            v-if="enableInteractions && danmakuSettings?.enabled && !nativeMpvActive"
+            compact
+            :sending="danmakuSending"
+            :portal-to="shellRootRef ?? undefined"
+            class="lg:hidden"
+            @send="emit('send-danmaku', $event)"
+            @focus-change="danmakuInputFocused = $event"
+          />
+          <slot name="comments-sheet" />
+        </div>
+        <slot v-else-if="sheetKey === 'danmaku-match'" name="danmaku-match-sheet" />
         <VideoPlayerSheetContent
+          v-else
           :sheet-key="sheetKey"
           :teleport-to="shellRootRef"
           :playback-rate="playbackRate"

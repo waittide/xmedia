@@ -17,6 +17,7 @@ import {
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
+import { CommentsPanel } from '@/components/interactions'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
@@ -214,5 +215,12 @@ watch(() => route.params.id, loadAlbum)
         :group-by-disc="hasMultipleDiscs"
         @tags-updated="handleTagsUpdated"
       />
+      <section v-if="detail" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="music"
+          target-scope="local"
+          :target-key="`album:${detail.album.id}`"
+        />
+      </section>
     </MediaDetailTemplate>
   </div></template>

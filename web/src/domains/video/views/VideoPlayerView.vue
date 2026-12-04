@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { DanmakuMode } from '@/api/interactions'
+import { CommentsPanel, VideoDanmakuMatchPanel } from '@/components/interactions'
 import {
   type SelectOption,
 } from '@/components/ui'
@@ -25,6 +27,7 @@ import {
   useVideoPlaybackCore,
   type VideoSubtitleTrackSpec,
 } from '../composables/useVideoPlayerCore'
+import { useVideoInteractions } from '../composables/useVideoInteractions'
 import { useVideoI18n as useI18n } from '../i18n'
 import {
   getSavedOnlineVideoQuality,
@@ -130,6 +133,40 @@ watch(
     }
   },
 )
+
+const trackedOnlineInfo = computed(() => detail.value?.video.online_tracking ?? null)
+const interactionTargetScope = computed<'local' | 'online'>(() =>
+  trackedOnlineInfo.value ? 'online' : 'local',
+)
+const interactionTargetKey = computed(() => {
+  const tracked = trackedOnlineInfo.value
+  if (tracked) {
+    const refKey = tracked.video_id || tracked.detail_url || tracked.play_url
+    if (tracked.source_id && refKey) return `${tracked.source_id}::${refKey}`
+  }
+  return detail.value?.video.id ?? ''
+})
+const interactionSubKey = computed(() => trackedOnlineInfo.value?.play_url ?? '')
+
+const interactions = useVideoInteractions({
+  targetScope: interactionTargetScope,
+  targetKey: interactionTargetKey,
+  subKey: interactionSubKey,
+  localVideoId: computed(() => detail.value?.video.id ?? null),
+  onlineSourceId: computed(() => trackedOnlineInfo.value?.source_id ?? null),
+  onlinePlayUrl: computed(() => trackedOnlineInfo.value?.play_url ?? null),
+  onlineDetailUrl: computed(() => trackedOnlineInfo.value?.detail_url ?? null),
+  onlineTargetId: computed(() => trackedOnlineInfo.value?.video_id ?? null),
+  onlineGroupName: computed(() => trackedOnlineInfo.value?.group_name ?? null),
+  currentTimeSecs,
+})
+
+async function handleSendDanmaku(payload: { text: string; mode: DanmakuMode; color: string }): Promise<void> {
+  const created = await interactions.sendDanmaku(payload)
+  if (created) {
+    shellRef.value?.injectDanmaku(created)
+  }
+}
 
 const activeShelfId = computed(() => {
   const raw = route.query.shelf
@@ -905,6 +942,12 @@ watch(
     :video-bindings="videoBindings"
     :subtitle-track="activeSubtitleTrack"
     :native-mpv-active="mpvActive"
+    :enable-interactions="Boolean(interactionTargetKey)"
+    :danmaku-items="interactions.mergedDanmaku.value"
+    :danmaku-settings="interactions.danmakuSettings.value"
+    :danmaku-sending="interactions.sendingDanmaku.value"
+    @update:danmaku-settings="interactions.danmakuSettings.value = $event"
+    @send-danmaku="handleSendDanmaku"
     @back="goBack"
     @retry="initVideo"
     @toggle-play="togglePlay"
@@ -921,4 +964,28 @@ watch(
     @update:audio="onAudioStreamChange"
     @update:subtitle="onSubtitleChange"
     @select-episode="navigateToVideo"
-  /></template>
+  >
+    <template #comments-sheet>
+      <CommentsPanel
+        media-kind="video"
+        :target-scope="interactionTargetScope"
+        :target-key="interactionTargetKey"
+        :sub-key="interactionSubKey"
+        :plugin-loader="interactions.pluginCommentsLoader.value"
+        compact
+      />
+    </template>
+    <template #danmaku-match-sheet>
+      <VideoDanmakuMatchPanel
+        :default-query="detail?.video.show_title || detail?.video.title || headerTitle"
+        :episode-label="detail?.video.show_title ? detail.video.title : ''"
+        :local-video-id="detail?.video.id ?? null"
+        :has-uploaded-xml="interactions.hasUploadedXml.value"
+        :active-external-label="interactions.activeExternalLabel.value"
+        @loaded-external="interactions.applyExternalDanmaku"
+        @clear-external="interactions.clearExternalDanmaku"
+        @xml-updated="interactions.applyLocalXmlDanmaku"
+        @xml-deleted="interactions.clearLocalXmlDanmaku"
+      />
+    </template>
+  </VideoPlayerShell></template>

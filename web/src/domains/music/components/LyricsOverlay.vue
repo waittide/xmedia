@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   LuCheck,
@@ -9,6 +10,9 @@ import {
   LuLibrary,
   LuListMusic,
   LuLoader2,
+  LuMessageSquare,
+  LuMessageSquareOff,
+  LuMessageSquareText,
   LuMic2,
   LuPause,
   LuPlay,
@@ -23,6 +27,26 @@ import {
   LuX,
 } from 'vue-icons-plus/lu'
 import {
+  interactionsApi,
+  loadDanmakuSettings,
+  localDanmakuToUnified,
+  musicInteractionsApi,
+  pluginDanmakuToUnified,
+  saveDanmakuSettings,
+  type DanmakuMode,
+  type DanmakuSettings,
+  type InteractionTargetScope,
+  type PluginCommentItemDto,
+  type UnifiedDanmakuItem,
+} from '@/api/interactions'
+import {
+  CommentsPanel,
+  DanmakuComposerBar,
+  DanmakuOverlay,
+  DanmakuSettingsPopover,
+  type PluginCommentsLoader,
+} from '@/components/interactions'
+import {
   AppSlider,
   Button,
   DropdownMenu,
@@ -31,6 +55,7 @@ import {
   TabBar,
   type TabItem,
 } from '@/components/ui'
+import { useSnackbarStore } from '@/stores/snackbar'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
@@ -44,11 +69,13 @@ import MusicQualityPickerButton from './MusicQualityPickerButton.vue'
 import PlayerOptionsMenuContent from './PlayerOptionsMenuContent.vue'
 import QueueListContent from './QueueListContent.vue'
 
-type MobileStageTab = 'cover' | 'lyrics' | 'queue'
+type MobileStageTab = 'cover' | 'lyrics' | 'comments' | 'queue'
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const router = useRouter()
 const escapeStack = useEscapeStack()
+const snackbar = useSnackbarStore()
 
 const {
   playerStore,
@@ -66,17 +93,229 @@ const {
 } = usePlayerTransportControls()
 
 const overlayRef = ref<HTMLElement | null>(null)
+const danmakuRef = ref<InstanceType<typeof DanmakuOverlay> | null>(null)
 const showQueuePanel = ref(false)
+const showCommentsPanel = ref(false)
 const showTranslation = ref(true)
 const mobileTab = ref<MobileStageTab>('lyrics')
+
+const danmakuSettings = ref<DanmakuSettings>(loadDanmakuSettings('music'))
+const localMusicDanmaku = ref<UnifiedDanmakuItem[]>([])
+const pluginMusicDanmaku = ref<UnifiedDanmakuItem[]>([])
+const hotCommentBullets = ref<UnifiedDanmakuItem[]>([])
+const sendingDanmaku = ref(false)
+
+let musicDmAbort: AbortController | null = null
+let musicDmSeq = 0
+
+watch(
+  danmakuSettings,
+  (next) => {
+    saveDanmakuSettings('music', next)
+  },
+  { deep: true },
+)
+
+const musicInteractionTarget = computed(() => {
+  const item = playerStore.currentItem
+  if (!item) return null
+  if (item.kind === 'online') {
+    const refId = item.track.track_id || item.track.detail_url || item.key
+    return {
+      scope: 'online' as InteractionTargetScope,
+      targetKey: `${item.source_id}::${refId}`,
+      sourceId: item.source_id,
+      sourceName: item.source_name,
+      trackId: item.track.track_id || null,
+      detailUrl: item.track.detail_url || null,
+    }
+  }
+  if (item.kind === 'remote') {
+    return {
+      scope: 'remote' as InteractionTargetScope,
+      targetKey: item.key,
+      sourceId: null,
+      sourceName: '',
+      trackId: null,
+      detailUrl: null,
+    }
+  }
+  const tracked = item.track.online_tracking
+  if (tracked?.source_id && tracked.item_id) {
+    return {
+      scope: 'online' as InteractionTargetScope,
+      targetKey: `${tracked.source_id}::${tracked.item_id}`,
+      sourceId: tracked.source_id,
+      sourceName: '',
+      trackId: tracked.item_id,
+      detailUrl: null,
+    }
+  }
+  return {
+    scope: 'local' as InteractionTargetScope,
+    targetKey: item.track.id,
+    sourceId: null,
+    sourceName: '',
+    trackId: null,
+    detailUrl: null,
+  }
+})
+
+const musicPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const target = musicInteractionTarget.value
+  if (!target?.sourceId) return null
+  return ({ page, sort, signal }) =>
+    musicInteractionsApi.fetchOnlineComments(
+      {
+        source_id: target.sourceId!,
+        target_id: target.trackId,
+        track_id: target.trackId,
+        detail_url: target.detailUrl,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
+
+const mergedMusicDanmaku = computed<UnifiedDanmakuItem[]>(() => [
+  ...localMusicDanmaku.value,
+  ...pluginMusicDanmaku.value,
+  ...(pluginMusicDanmaku.value.length === 0 ? hotCommentBullets.value : []),
+])
+
+function synthesizeBulletsFromComments(comments: PluginCommentItemDto[]): void {
+  const durMs = Math.max(45_000, Math.round((playerStore.durationSecs || 180) * 1000))
+  const usable = comments
+    .map((c) => ({
+      id: c.id,
+      text: c.content.replace(/\s+/g, ' ').trim(),
+      author: c.author,
+    }))
+    .filter((c) => c.text.length > 0 && c.text.length <= 72)
+    .slice(0, 30)
+  if (usable.length === 0) {
+    hotCommentBullets.value = []
+    return
+  }
+  const step = Math.max(2500, Math.floor((durMs - 6000) / Math.max(1, usable.length)))
+  hotCommentBullets.value = usable.map((c, idx) => ({
+    id: `hot:${c.id}`,
+    timeMs: 3000 + idx * step,
+    mode: 'scroll',
+    color: '#FFFFFF',
+    text: c.text,
+    author: c.author,
+    source: 'plugin',
+  }))
+}
+
+async function loadMusicStageDanmaku(): Promise<void> {
+  const target = musicInteractionTarget.value
+  if (!playerStore.lyricsOpen || !danmakuSettings.value.enabled || !target) return
+  musicDmAbort?.abort()
+  const controller = new AbortController()
+  musicDmAbort = controller
+  const seq = ++musicDmSeq
+
+  localMusicDanmaku.value = []
+  pluginMusicDanmaku.value = []
+  hotCommentBullets.value = []
+
+  const tasks: Array<Promise<void>> = [
+    interactionsApi
+      .listDanmaku(
+        {
+          media_kind: 'music',
+          target_scope: target.scope,
+          target_key: target.targetKey,
+        },
+        { signal: controller.signal },
+      )
+      .then((res) => {
+        if (seq !== musicDmSeq) return
+        localMusicDanmaku.value = res.items.map(localDanmakuToUnified)
+      })
+      .catch(() => {}),
+  ]
+
+  if (target.sourceId) {
+    tasks.push(
+      musicInteractionsApi
+        .fetchOnlineDanmaku(
+          {
+            source_id: target.sourceId,
+            target_id: target.trackId,
+            detail_url: target.detailUrl,
+          },
+          { signal: controller.signal },
+        )
+        .then((res) => {
+          if (seq !== musicDmSeq) return
+          pluginMusicDanmaku.value = res.items.map(pluginDanmakuToUnified)
+          if (res.items.length === 0 && musicPluginCommentsLoader.value) {
+            return musicPluginCommentsLoader
+              .value({ page: 1, sort: 'hot', signal: controller.signal })
+              .then((cRes) => {
+                if (seq !== musicDmSeq) return
+                synthesizeBulletsFromComments(cRes.items)
+              })
+              .catch(() => {})
+          }
+        })
+        .catch(() => {}),
+    )
+  }
+
+  await Promise.allSettled(tasks)
+}
+
+async function handleSendMusicDanmaku(payload: {
+  text: string
+  mode: DanmakuMode
+  color: string
+}): Promise<void> {
+  const target = musicInteractionTarget.value
+  if (!target || sendingDanmaku.value) return
+  sendingDanmaku.value = true
+  try {
+    const created = await interactionsApi.createDanmaku({
+      media_kind: 'music',
+      target_scope: target.scope,
+      target_key: target.targetKey,
+      anchor_ms: Math.max(0, Math.round(playerStore.currentTimeSecs * 1000)),
+      mode: payload.mode,
+      color: payload.color,
+      text: payload.text,
+    })
+    const unified = localDanmakuToUnified(created)
+    localMusicDanmaku.value = [...localMusicDanmaku.value, unified]
+    danmakuRef.value?.inject(unified)
+    snackbar.show({ message: globalT('interactions.danmakuSentToast') })
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    sendingDanmaku.value = false
+  }
+}
+
+function toggleMusicDanmaku(): void {
+  danmakuSettings.value = {
+    ...danmakuSettings.value,
+    enabled: !danmakuSettings.value.enabled,
+  }
+}
 
 useFocusTrap(overlayRef, () => playerStore.lyricsOpen && Boolean(playerStore.currentTrack))
 
 escapeStack.register(
   () => playerStore.lyricsOpen && Boolean(playerStore.currentTrack),
   () => {
-    if (showQueuePanel.value) {
-      closeQueueStage()
+    if (showQueuePanel.value || showCommentsPanel.value) {
+      closeRightStage()
       return
     }
     playerStore.lyricsOpen = false
@@ -88,14 +327,23 @@ watch(
   (isOpen) => {
     if (!isOpen) {
       showQueuePanel.value = false
+      showCommentsPanel.value = false
       mobileTab.value = 'lyrics'
       scrubPreviewSecs.value = null
     }
   },
 )
 
+watch(
+  () => [playerStore.lyricsOpen, danmakuSettings.value.enabled, musicInteractionTarget.value?.targetKey],
+  () => {
+    void loadMusicStageDanmaku()
+  },
+)
+
 watch(mobileTab, (tab) => {
   showQueuePanel.value = tab === 'queue'
+  showCommentsPanel.value = tab === 'comments'
 })
 
 const backdropCoverUrl = computed(() => {
@@ -121,6 +369,7 @@ const backdropStyle = computed(() => {
 const mobileStageTabs = computed<TabItem<MobileStageTab>[]>(() => [
   { value: 'cover', label: t('player.tabCover') },
   { value: 'lyrics', label: t('player.tabLyrics') },
+  { value: 'comments', label: t('player.tabComments') },
   {
     value: 'queue',
     label: t('player.tabQueue'),
@@ -133,17 +382,29 @@ const hasTranslatedLyrics = computed(() => {
   return Boolean(tl && (tl.lines.length > 0 || tl.plain_text.trim().length > 0))
 })
 
-function closeQueueStage(): void {
+function closeRightStage(): void {
   showQueuePanel.value = false
+  showCommentsPanel.value = false
   mobileTab.value = 'lyrics'
 }
 
 function toggleQueueStage(): void {
   if (showQueuePanel.value) {
-    closeQueueStage()
+    closeRightStage()
   } else {
+    showCommentsPanel.value = false
     showQueuePanel.value = true
     mobileTab.value = 'queue'
+  }
+}
+
+function toggleCommentsStage(): void {
+  if (showCommentsPanel.value) {
+    closeRightStage()
+  } else {
+    showQueuePanel.value = false
+    showCommentsPanel.value = true
+    mobileTab.value = 'comments'
   }
 }
 
@@ -171,6 +432,13 @@ function navigateAndClose(path: string): void {
           :style="backdropStyle"
         /><div
           class="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/70 via-background/85 to-background/96"
+        /><DanmakuOverlay
+          v-if="danmakuSettings.enabled"
+          ref="danmakuRef"
+          :items="mergedMusicDanmaku"
+          :current-time-secs="playerStore.currentTimeSecs"
+          :is-playing="playerStore.isPlaying"
+          :settings="danmakuSettings"
         /><header
           class="relative z-10 flex shrink-0 items-center justify-between gap-3 pt-[calc(var(--safe-area-top)+0.75rem)] pb-3 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)] sm:pt-[calc(var(--safe-area-top)+1rem)] sm:pb-4 sm:pl-[calc(var(--safe-area-left)+2rem)] sm:pr-[calc(var(--safe-area-right)+2rem)]"
         >
@@ -189,7 +457,31 @@ function navigateAndClose(path: string): void {
               :active-quality-label="activeQualityLabel"
               side="bottom"
             />
-            <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showTranslation ? 'tonal' : 'standard')" size="icon-sm" v-if="hasTranslatedLyrics" :aria-label="t('player.translationToggle')" :title="t('player.translationToggle')" @click="showTranslation = !showTranslation" :class="(showTranslation) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLanguages" class="size-4" aria-hidden="true" /></Button><Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showQueuePanel ? 'tonal' : 'standard')" size="icon-sm" :aria-label="t('player.queueTitle')" :title="t('player.queueTitle')" @click="toggleQueueStage" class="hidden md:inline-flex" :class="(showQueuePanel) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><DropdownMenu v-if="playerStore.currentTrack"><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('player.optionsMenu')" :title="t('player.optionsMenu')"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><PlayerOptionsMenuContent
+            <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showTranslation ? 'tonal' : 'standard')" size="icon-sm" v-if="hasTranslatedLyrics" :aria-label="t('player.translationToggle')" :title="t('player.translationToggle')" @click="showTranslation = !showTranslation" :class="(showTranslation) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLanguages" class="size-4" aria-hidden="true" /></Button><Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="globalT('interactions.musicDanmakuToggle')"
+              :title="globalT('interactions.musicDanmakuToggle')"
+              :class="danmakuSettings.enabled ? 'bg-accent text-primary' : ''"
+              @click="toggleMusicDanmaku"
+            >
+              <component :is="danmakuSettings.enabled ? LuMessageSquareText : LuMessageSquareOff" class="size-4" aria-hidden="true" />
+            </Button><DanmakuSettingsPopover
+              v-if="danmakuSettings.enabled"
+              v-model="danmakuSettings"
+              :count="mergedMusicDanmaku.length"
+              side="bottom"
+            /><Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('player.tabComments')"
+              :title="t('player.tabComments')"
+              class="hidden md:inline-flex"
+              :class="showCommentsPanel ? 'bg-accent text-accent-foreground' : ''"
+              @click="toggleCommentsStage"
+            >
+              <component :is="LuMessageSquare" class="size-4" aria-hidden="true" />
+            </Button><Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(showQueuePanel ? 'tonal' : 'standard')" size="icon-sm" :aria-label="t('player.queueTitle')" :title="t('player.queueTitle')" @click="toggleQueueStage" class="hidden md:inline-flex" :class="(showQueuePanel) ? 'bg-accent text-accent-foreground' : ''"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button><DropdownMenu v-if="playerStore.currentTrack"><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('player.optionsMenu')" :title="t('player.optionsMenu')"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><PlayerOptionsMenuContent
                 :quality-options="qualityOptions"
                 :online-quality-options="onlineQualityOptions"
                 :has-quality-menu-items="hasQualityMenuItems"
@@ -343,15 +635,42 @@ function navigateAndClose(path: string): void {
                   </span><span class="text-xs font-medium text-muted-foreground">
                     {{ t('common.tracksCount', { count: playerStore.queue.length }) }}
                   </span>
-                </div><Button variant="ghost" @click="closeQueueStage" class="hidden md:inline-flex"><component :is="LuMic2" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.lyricsTitle') }}</Button>
+                </div><Button variant="ghost" @click="closeRightStage" class="hidden md:inline-flex"><component :is="LuMic2" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.lyricsTitle') }}</Button>
               </div><div class="min-h-0 flex-1 overflow-y-auto pb-4">
                 <QueueListContent :active="showQueuePanel" compact />
               </div>
-            </template><LyricsStageCanvas
-              v-else
-              :show-translation="showTranslation"
-              :active="playerStore.lyricsOpen && !showQueuePanel"
-            /><div
+            </template><template v-else-if="showCommentsPanel && musicInteractionTarget">
+              <div class="flex items-center justify-between py-3">
+                <div class="flex items-center gap-2">
+                  <LuMessageSquare class="h-4 w-4 text-primary" aria-hidden="true" /><span class="text-base font-semibold text-foreground">
+                    {{ t('player.tabComments') }}
+                  </span>
+                </div><Button variant="ghost" @click="closeRightStage" class="hidden md:inline-flex"><component :is="LuMic2" class="size-4 shrink-0" aria-hidden="true" />{{ t('player.lyricsTitle') }}</Button>
+              </div><div class="min-h-0 flex-1 overflow-y-auto pb-4">
+                <CommentsPanel
+                  media-kind="music"
+                  :target-scope="musicInteractionTarget.scope"
+                  :target-key="musicInteractionTarget.targetKey"
+                  :plugin-loader="musicPluginCommentsLoader"
+                  :plugin-source-name="musicInteractionTarget.sourceName"
+                  :active="showCommentsPanel"
+                  compact
+                  @plugin-comments-loaded="synthesizeBulletsFromComments"
+                />
+              </div>
+            </template><template v-else>
+              <LyricsStageCanvas
+                :show-translation="showTranslation"
+                :active="playerStore.lyricsOpen && !showQueuePanel && !showCommentsPanel"
+              />
+              <div v-if="danmakuSettings.enabled" class="mt-2 flex shrink-0 justify-center">
+                <DanmakuComposerBar
+                  compact
+                  :sending="sendingDanmaku"
+                  @send="handleSendMusicDanmaku"
+                />
+              </div>
+            </template><div
               class="mt-2 flex shrink-0 items-center justify-between gap-3 rounded-lg bg-card/80 px-3.5 py-2.5 md:hidden"
             >
               <div class="min-w-0 flex-1">

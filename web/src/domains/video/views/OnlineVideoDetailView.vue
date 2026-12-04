@@ -8,10 +8,12 @@ import {
   LuPlay,
   LuRefreshCw,
 } from 'vue-icons-plus/lu'
+import { videoInteractionsApi } from '@/api/interactions'
 import {
   MediaDetailTemplate,
   type MediaDetailSpec,
 } from '@/components/domain'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
   Button,
   DropdownMenuItem,
@@ -95,6 +97,23 @@ const displaySubtitle = computed(() =>
 )
 
 const displayDescription = computed(() => detail.value?.intro?.trim() || null)
+
+const commentsTargetKey = computed(() => {
+  const refKey = resolvedVideoId.value || resolvedDetailUrl.value
+  return resolvedSourceId.value && refKey ? `${resolvedSourceId.value}::${refKey}` : ''
+})
+
+const onlineCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  if (!resolvedSourceId.value) return null
+  const srcId = resolvedSourceId.value
+  const targetId = resolvedVideoId.value || null
+  const detailUrl = resolvedDetailUrl.value || null
+  return ({ page, sort, signal }) =>
+    videoInteractionsApi.fetchOnlineComments(
+      { source_id: srcId, target_id: targetId, detail_url: detailUrl, page, sort },
+      { signal },
+    )
+})
 
 const playGroups = computed<OnlineVideoPlayGroup[]>(() => detail.value?.play_groups ?? [])
 
@@ -461,6 +480,15 @@ watch(
             </button>
           </div>
         </template>
+      </section>
+      <section v-if="commentsTargetKey" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="video"
+          target-scope="online"
+          :target-key="commentsTargetKey"
+          :plugin-loader="onlineCommentsLoader"
+          :plugin-source-name="resolvedSourceName"
+        />
       </section>
     </MediaDetailTemplate>
   </div></template>

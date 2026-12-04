@@ -198,6 +198,7 @@ export default {
     lyricsTitle: '歌词',
     tabCover: '封面',
     tabLyrics: '歌词',
+    tabComments: '评论',
     tabQueue: '队列',
     syncedBadge: 'LRC 同步',
     unsyncedBadge: '纯文本歌词',

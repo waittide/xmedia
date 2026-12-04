@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { videoInteractionsApi } from '@/api/interactions'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import { libraryRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
@@ -43,6 +45,64 @@ const cachingVideoIds = ref<Set<string>>(new Set())
 let loadSeq = 0
 
 const itemId = computed(() => String(route.params.id || '').trim())
+
+const detailCommentTarget = computed(() => {
+  if (mode.value === 'movie' && movieDetail.value) {
+    const tr = movieDetail.value.video.online_tracking
+    if (tr?.source_id && (tr.video_id || tr.detail_url)) {
+      return {
+        scope: 'online' as const,
+        targetKey: `${tr.source_id}::${tr.video_id || tr.detail_url}`,
+        sourceId: tr.source_id,
+        targetId: tr.video_id || null,
+        detailUrl: tr.detail_url || null,
+      }
+    }
+    return {
+      scope: 'local' as const,
+      targetKey: movieDetail.value.video.id,
+      sourceId: null,
+      targetId: null,
+      detailUrl: null,
+    }
+  }
+  if (mode.value === 'show' && showDetail.value) {
+    const tr = showDetail.value.show.online_tracking
+    if (tr?.source_id && tr.item_key) {
+      return {
+        scope: 'online' as const,
+        targetKey: `${tr.source_id}::${tr.item_key}`,
+        sourceId: tr.source_id,
+        targetId: tr.item_key,
+        detailUrl: /^https?:\/\//i.test(tr.item_key) ? tr.item_key : null,
+      }
+    }
+    return {
+      scope: 'local' as const,
+      targetKey: `show:${showDetail.value.show.id}`,
+      sourceId: null,
+      targetId: null,
+      detailUrl: null,
+    }
+  }
+  return null
+})
+
+const detailPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const target = detailCommentTarget.value
+  if (!target?.sourceId) return null
+  return ({ page, sort, signal }) =>
+    videoInteractionsApi.fetchOnlineComments(
+      {
+        source_id: target.sourceId!,
+        target_id: target.targetId,
+        detail_url: target.detailUrl,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
 
 async function loadItem(): Promise<void> {
   const id = itemId.value
@@ -326,7 +386,17 @@ watch([itemId, isMovieQuery], () => {
       @refresh="loadItem"
       @unbind="handleUnbindCurrent"
       @delete-video="handleDeleteVideo"
-    /><ShowMetadataModal
+    /><section
+      v-if="detailCommentTarget"
+      class="mx-auto mt-8 max-w-5xl border-t border-border/60 pt-6"
+    >
+      <CommentsPanel
+        media-kind="video"
+        :target-scope="detailCommentTarget.scope"
+        :target-key="detailCommentTarget.targetKey"
+        :plugin-loader="detailPluginCommentsLoader"
+      />
+    </section><ShowMetadataModal
       v-if="showDetail"
       :open="editShowOpen"
       :show="showDetail.show"
