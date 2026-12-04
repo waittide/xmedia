@@ -24,9 +24,9 @@ use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
 use crate::application::dto::TrackDto;
 use crate::application::online::{
     MatchOnlineLyricsInput, MatchedOnlineLyricsDto, MusicOnlineService, MusicSourceTestInput,
-    OnlineMusicExploreResponseDto, OnlineMusicResolvedTrackDto, OnlineMusicSearchResponseDto,
-    OnlineMusicStreamResponseDto, StructuredLyricsDto, TrackOnlineMusicBatchInput,
-    TrackOnlineMusicInput,
+    OnlineMusicCommentsResponseDto, OnlineMusicDanmakuResponseDto, OnlineMusicExploreResponseDto,
+    OnlineMusicResolvedTrackDto, OnlineMusicSearchResponseDto, OnlineMusicStreamResponseDto,
+    StructuredLyricsDto, TrackOnlineMusicBatchInput, TrackOnlineMusicInput,
 };
 use crate::domain::catalog::TrackId;
 use crate::domain::online::MusicTrackContext;
@@ -61,6 +61,8 @@ pub fn router() -> Router<MusicHttpState> {
         .route("/online/stream", post(online_stream))
         .route("/online/lyrics", post(online_lyrics))
         .route("/online/lyrics-match", post(online_lyrics_match))
+        .route("/online/comments", post(online_comments))
+        .route("/online/danmaku", post(online_danmaku))
         .route("/online/track", post(track_online_track))
         .route("/online/track-batch", post(track_online_tracks_batch))
         .route("/tracks/{id}/online/cache", post(cache_tracked_track))
@@ -565,4 +567,63 @@ async fn online_audio_proxy(
         }),
     );
     Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineMusicCommentsRequest {
+    source_id: Uuid,
+    target_id: Option<String>,
+    track_id: Option<String>,
+    detail_url: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+    sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineMusicDanmakuRequest {
+    source_id: Uuid,
+    target_id: Option<String>,
+    detail_url: Option<String>,
+}
+
+async fn online_comments(
+    State(state): State<MusicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineMusicCommentsRequest>,
+) -> ApiResult<Json<OnlineMusicCommentsResponseDto>> {
+    Ok(Json(
+        state
+            .services
+            .online
+            .fetch_comments(
+                &user,
+                req.source_id,
+                req.target_id.as_deref(),
+                req.track_id.as_deref(),
+                req.detail_url.as_deref(),
+                req.page,
+                req.sort.as_deref(),
+            )
+            .await?,
+    ))
+}
+
+async fn online_danmaku(
+    State(state): State<MusicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineMusicDanmakuRequest>,
+) -> ApiResult<Json<OnlineMusicDanmakuResponseDto>> {
+    Ok(Json(
+        state
+            .services
+            .online
+            .fetch_danmaku(
+                &user,
+                req.source_id,
+                req.target_id.as_deref(),
+                req.detail_url.as_deref(),
+            )
+            .await?,
+    ))
 }

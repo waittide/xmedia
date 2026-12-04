@@ -12,7 +12,23 @@ use xmedia_core::domain::library::{Library, MediaKind};
 use xmedia_core::domain::repository::LibraryRepository;
 use xmedia_core::domain::user::{User, UserId, VideoQualityProfile};
 
+use bytes::Bytes;
+use serde::Serialize;
+use xmedia_source::plugin_v2::{PluginDanmakuItem, parse_bilibili_xml_danmaku};
+
 use crate::application::dto::SubtitleTrackDto;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalVideoXmlDanmakuDto {
+    pub has_uploaded: bool,
+    pub has_sidecar: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
+    pub items: Vec<PluginDanmakuItem>,
+    pub total: usize,
+}
 use crate::application::ports::{
     VideoMediaEnginePort, VideoStoragePort, VideoStreamTranscodeRequest,
 };
@@ -134,6 +150,91 @@ impl VideoStreamingService {
             .require_video_bound(user_id, video_id)
             .await?;
         Ok(SubtitleTrackDto::collect_from_video(&item))
+    }
+
+    pub async fn get_video_xml_danmaku(
+        &self,
+        user_id: UserId,
+        video_id: VideoId,
+    ) -> DomainResult<LocalVideoXmlDanmakuDto> {
+        let (video, library) = self.load_bound_video_and_library(user_id, video_id).await?;
+        let has_uploaded = self.storage.has_uploaded_danmaku_xml(video_id).await;
+        let Some((source_kind, source_label, bytes)) = self
+            .storage
+            .read_danmaku_xml_bytes(&library, &video)
+            .await?
+        else {
+            return Ok(LocalVideoXmlDanmakuDto {
+                has_uploaded,
+                has_sidecar: false,
+                source_kind: None,
+                source_label: None,
+                items: Vec::new(),
+                total: 0,
+            });
+        };
+        let mut items = parse_bilibili_xml_danmaku(&bytes).map_err(DomainError::Validation)?;
+        for item in &mut items {
+            item.source = "xml".to_string();
+        }
+        let total = items.len();
+        let has_sidecar = source_kind == "sidecar";
+        Ok(LocalVideoXmlDanmakuDto {
+            has_uploaded,
+            has_sidecar,
+            source_kind: Some(source_kind),
+            source_label: Some(source_label),
+            items,
+            total,
+        })
+    }
+
+    pub async fn upload_video_xml_danmaku(
+        &self,
+        user_id: UserId,
+        video_id: VideoId,
+        bytes: Bytes,
+    ) -> DomainResult<LocalVideoXmlDanmakuDto> {
+        let _ = self
+            .projector
+            .require_video_bound(user_id, video_id)
+            .await?;
+        if bytes.is_empty() {
+            return Err(DomainError::Validation("弹幕 XML 文件不能为空".into()));
+        }
+        if bytes.len() > xmedia_source::plugin_v2::MAX_DANMAKU_XML_DECOMPRESSED_BYTES {
+            return Err(DomainError::Validation(
+                "弹幕 XML 文件超过 12MB 限制".into(),
+            ));
+        }
+        let mut items = parse_bilibili_xml_danmaku(&bytes).map_err(DomainError::Validation)?;
+        self.storage
+            .save_uploaded_danmaku_xml(video_id, bytes)
+            .await?;
+        for item in &mut items {
+            item.source = "xml".to_string();
+        }
+        let total = items.len();
+        Ok(LocalVideoXmlDanmakuDto {
+            has_uploaded: true,
+            has_sidecar: false,
+            source_kind: Some("uploaded".to_string()),
+            source_label: Some("已导入 XML 弹幕".to_string()),
+            items,
+            total,
+        })
+    }
+
+    pub async fn delete_video_xml_danmaku(
+        &self,
+        user_id: UserId,
+        video_id: VideoId,
+    ) -> DomainResult<()> {
+        let _ = self
+            .projector
+            .require_video_bound(user_id, video_id)
+            .await?;
+        self.storage.delete_uploaded_danmaku_xml(video_id).await
     }
 
     pub async fn get_subtitle_webvtt(

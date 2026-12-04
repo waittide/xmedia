@@ -29,6 +29,7 @@ use crate::domain::video::{SidecarSubtitle, VideoContainer, VideoItem, VideoSour
 pub struct LocalVideoStorage {
     uploads_dir: PathBuf,
     subtitles_dir: PathBuf,
+    danmaku_dir: PathBuf,
     posters: ThumbnailStore,
 }
 
@@ -37,7 +38,8 @@ impl LocalVideoStorage {
         let base = data_dir.as_ref().join("video");
         let uploads_dir = base.join("uploads");
         let subtitles_dir = base.join("subtitles");
-        for dir in [&uploads_dir, &subtitles_dir] {
+        let danmaku_dir = base.join("danmaku");
+        for dir in [&uploads_dir, &subtitles_dir, &danmaku_dir] {
             std::fs::create_dir_all(dir).map_err(|e| {
                 DomainError::Storage(format!("failed to create video dir {}: {e}", dir.display()))
             })?;
@@ -46,6 +48,7 @@ impl LocalVideoStorage {
         Ok(Self {
             uploads_dir,
             subtitles_dir,
+            danmaku_dir,
             posters,
         })
     }
@@ -246,6 +249,68 @@ impl VideoStoragePort for LocalVideoStorage {
     ) -> DomainResult<ByteRangeStream> {
         let path = self.resolve_video_path(library, video)?;
         open_file_range_stream_spec(&path, spec).await
+    }
+
+    async fn read_danmaku_xml_bytes(
+        &self,
+        library: &Library,
+        video: &VideoItem,
+    ) -> DomainResult<Option<(String, String, Vec<u8>)>> {
+        let max_bytes = xmedia_source::plugin_v2::MAX_DANMAKU_XML_DECOMPRESSED_BYTES as u64;
+        let uploaded_path = self.danmaku_dir.join(format!("{}.xml", video.id.0));
+        if let Some(bytes) =
+            read_regular_bounded_async(&uploaded_path, Some(&self.danmaku_dir), max_bytes).await?
+        {
+            return Ok(Some((
+                "uploaded".to_string(),
+                "已导入 XML 弹幕".to_string(),
+                bytes,
+            )));
+        }
+
+        if let LibraryKind::LocalMount { root_path } = &library.kind
+            && let Ok(video_path) = self.resolve_video_path(library, video)
+            && let Some(parent) = video_path.parent()
+            && let Some(stem) = video_path.file_stem().and_then(|s| s.to_str())
+        {
+            let root = PathBuf::from(root_path);
+            for candidate_name in [format!("{stem}.xml"), format!("{stem}.danmaku.xml")] {
+                let candidate = parent.join(&candidate_name);
+                if let Some(bytes) =
+                    read_regular_bounded_async(&candidate, Some(&root), max_bytes).await?
+                {
+                    return Ok(Some(("sidecar".to_string(), candidate_name, bytes)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    async fn has_uploaded_danmaku_xml(&self, video_id: VideoId) -> bool {
+        let path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+        tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file())
+    }
+
+    async fn save_uploaded_danmaku_xml(&self, video_id: VideoId, bytes: Bytes) -> DomainResult<()> {
+        tokio::fs::create_dir_all(&self.danmaku_dir)
+            .await
+            .map_err(|e| DomainError::Storage(format!("failed to create danmaku dir: {e}")))?;
+        let dest = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+        tokio::fs::write(&dest, &bytes)
+            .await
+            .map_err(|e| DomainError::Storage(format!("failed to write danmaku xml: {e}")))?;
+        Ok(())
+    }
+
+    async fn delete_uploaded_danmaku_xml(&self, video_id: VideoId) -> DomainResult<()> {
+        let path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+        match tokio::fs::remove_file(&path).await {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(DomainError::Storage(format!(
+                "failed to delete danmaku xml: {e}"
+            ))),
+        }
     }
 }
 

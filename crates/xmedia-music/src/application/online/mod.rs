@@ -1,6 +1,7 @@
 mod browse;
 mod debug;
 mod dto;
+mod interactions;
 mod lyrics_match;
 mod proxy;
 mod resolve;
@@ -23,6 +24,7 @@ use xmedia_source::rate_limit::{RateLimiterMap, acquire_source_rate_slot};
 
 pub use crate::application::ports::AudioProxyResponse;
 pub use dto::*;
+pub use interactions::*;
 pub use proxy::MAX_AUDIO_PROXY_BYTES;
 
 use crate::application::ingest::MusicIngestService;

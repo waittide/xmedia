@@ -3,6 +3,7 @@ mod cache;
 mod debug;
 mod dto;
 mod hls_stage;
+mod interactions;
 mod playback;
 mod proxy;
 mod tracked;
@@ -35,6 +36,7 @@ use crate::domain::online::{SourceRuntimeState, VideoSourceSpec};
 use crate::domain::repository::VideoCatalogRepository;
 
 pub use dto::*;
+pub use interactions::*;
 
 const SEARCH_MAX_CONCURRENCY: usize = 16;
 const SEARCH_PER_SOURCE_TIMEOUT: Duration = Duration::from_secs(20);

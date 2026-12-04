@@ -19,8 +19,9 @@ use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
 use crate::application::dto::{ChapterItemDto, SeriesDetailDto};
 use crate::application::online::{
     ComicCacheReportDto, ComicOnlineService, ComicSourceTestInput, OnlineComicChaptersResponseDto,
-    OnlineComicDetailResponseDto, OnlineComicExploreResponseDto, OnlineComicPagesResponseDto,
-    OnlineComicSearchResponseDto, TrackOnlineComicInput,
+    OnlineComicCommentsResponseDto, OnlineComicDanmakuResponseDto, OnlineComicDetailResponseDto,
+    OnlineComicExploreResponseDto, OnlineComicPagesResponseDto, OnlineComicSearchResponseDto,
+    TrackOnlineComicInput,
 };
 use crate::domain::id::{ChapterId, SeriesId};
 use crate::domain::online::{ComicChapterJsContext, ComicJsContext};
@@ -54,6 +55,8 @@ pub fn router() -> Router<ComicHttpState> {
         .route("/online/detail", post(online_detail))
         .route("/online/chapters", post(online_chapters))
         .route("/online/pages", post(online_pages))
+        .route("/online/comments", post(online_comments))
+        .route("/online/danmaku", post(online_danmaku))
         .route("/online/image-proxy", get(online_image_proxy))
         // Online-tracked comic series (hybrid mode: track, refresh TOC, offline cache CBZ)
         .route("/online/track", post(track_online_comic))
@@ -303,4 +306,70 @@ async fn cache_tracked_chapter(
         .cache_tracked_chapter(&user, ChapterId(id))
         .await?;
     Ok(Json(ch))
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineComicCommentsRequest {
+    source_id: Uuid,
+    #[serde(default)]
+    target_id: Option<String>,
+    #[serde(default)]
+    detail_url: Option<String>,
+    #[serde(default)]
+    chapter_url: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default)]
+    sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineComicDanmakuRequest {
+    source_id: Uuid,
+    #[serde(default)]
+    target_id: Option<String>,
+    #[serde(default)]
+    detail_url: Option<String>,
+    #[serde(default)]
+    chapter_url: Option<String>,
+}
+
+async fn online_comments(
+    State(state): State<ComicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineComicCommentsRequest>,
+) -> ApiResult<Json<OnlineComicCommentsResponseDto>> {
+    let res = state
+        .services
+        .online
+        .fetch_comments(
+            &user,
+            req.source_id,
+            req.target_id.as_deref(),
+            req.detail_url.as_deref(),
+            req.chapter_url.as_deref(),
+            req.page,
+            req.sort.as_deref(),
+        )
+        .await?;
+    Ok(Json(res))
+}
+
+async fn online_danmaku(
+    State(state): State<ComicHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineComicDanmakuRequest>,
+) -> ApiResult<Json<OnlineComicDanmakuResponseDto>> {
+    let res = state
+        .services
+        .online
+        .fetch_danmaku(
+            &user,
+            req.source_id,
+            req.target_id.as_deref(),
+            req.detail_url.as_deref(),
+            req.chapter_url.as_deref(),
+        )
+        .await?;
+    Ok(Json(res))
 }

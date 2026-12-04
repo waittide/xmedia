@@ -352,6 +352,51 @@ pub trait MusicSourceEnginePort: Send + Sync {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_comments_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        params: serde_json::Value,
+        page: u32,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<xmedia_source::plugin_v2::PluginCommentsPage>, SourceCallError>
+    {
+        xmedia_source::plugin_v2::PluginV2Runner::fetch_comments_sync(
+            &source.js_code,
+            &source.manifest,
+            initial_state,
+            &self.http_config(),
+            params,
+            page,
+            op_timeout,
+            Duration::from_secs(45),
+            cancel_flag,
+        )
+    }
+
+    fn fetch_danmaku_sync_with_control(
+        &self,
+        source: &MusicSourceSpec,
+        initial_state: SourceRuntimeState,
+        params: serde_json::Value,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<xmedia_source::plugin_v2::PluginDanmakuResult>, SourceCallError>
+    {
+        xmedia_source::plugin_v2::PluginV2Runner::fetch_danmaku_sync(
+            &source.js_code,
+            &source.manifest,
+            initial_state,
+            &self.http_config(),
+            params,
+            op_timeout,
+            Duration::from_secs(45),
+            cancel_flag,
+        )
+    }
+
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()
     }

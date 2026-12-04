@@ -18,10 +18,10 @@ use xmedia_source::crud::{CrudPluginDomainHandler, PluginDomainHandler};
 
 use crate::application::dto::BookSummaryDto;
 use crate::application::online::{
-    AggregatedSearchResponseDto, BookOnlineService, OnlineBookDetailResponseDto,
-    OnlineBookExploreResponseDto, OnlineBookHomeResponseDto, OnlineContentResponseDto,
-    OnlineDownloadJobDto, OnlineTocResponseDto, SourceTestInput, StartDownloadInput,
-    SwitchTrackedSourceInput, TrackOnlineBookInput, TrackedChapterResponseDto,
+    AggregatedSearchResponseDto, BookOnlineService, OnlineBookCommentsResponseDto,
+    OnlineBookDetailResponseDto, OnlineBookExploreResponseDto, OnlineBookHomeResponseDto,
+    OnlineContentResponseDto, OnlineDownloadJobDto, OnlineTocResponseDto, SourceTestInput,
+    StartDownloadInput, SwitchTrackedSourceInput, TrackOnlineBookInput, TrackedChapterResponseDto,
     TrackedTocResponseDto,
 };
 use crate::domain::book::BookId;
@@ -56,6 +56,7 @@ pub fn router() -> Router<BookHttpState> {
         .route("/online/book-info", post(online_book_info))
         .route("/online/toc", post(online_toc))
         .route("/online/content", post(online_content))
+        .route("/online/comments", post(online_comments))
         .route("/online/cover-proxy", get(online_cover_proxy))
         // Unified Online-Tracked Books (BookModel + Incremental Chapters + EPUB 3.0)
         .route("/online/track", post(track_online_book))
@@ -418,4 +419,40 @@ async fn sync_tracked_epub(
         .sync_tracked_epub(book_id, q.force)
         .await?;
     Ok(Json(book))
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineBookCommentsRequest {
+    source_id: Uuid,
+    #[serde(default)]
+    target_id: Option<String>,
+    #[serde(default)]
+    detail_url: Option<String>,
+    #[serde(default)]
+    chapter_url: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default)]
+    sort: Option<String>,
+}
+
+async fn online_comments(
+    State(state): State<BookHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineBookCommentsRequest>,
+) -> ApiResult<Json<OnlineBookCommentsResponseDto>> {
+    let res = state
+        .services
+        .online
+        .fetch_comments(
+            &user,
+            req.source_id,
+            req.target_id.as_deref(),
+            req.detail_url.as_deref(),
+            req.chapter_url.as_deref(),
+            req.page,
+            req.sort.as_deref(),
+        )
+        .await?;
+    Ok(Json(res))
 }

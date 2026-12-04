@@ -1,6 +1,7 @@
 mod debug;
 mod dto;
 mod helpers;
+mod interactions;
 mod reader;
 mod tracked;
 
@@ -24,6 +25,7 @@ use crate::domain::repository::{ChapterRepository, ComicReadingRepository, Serie
 
 pub use dto::*;
 use helpers::{AsyncLockMap, RateLimiterMap, get_or_insert_rate_limiter};
+pub use interactions::{OnlineComicCommentsResponseDto, OnlineComicDanmakuResponseDto};
 pub use tracked::{ComicCacheReportDto, TrackOnlineComicInput};
 
 pub type ComicOnlineSourceDirectory = SourceCrudService<ComicSourceSpec>;

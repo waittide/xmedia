@@ -59,6 +59,13 @@ pub fn router() -> Router<VideoHttpState> {
         .route("/videos/{id}/stream", get(stream_video))
         .route("/videos/{id}/download", get(download_video))
         .route("/videos/{id}/subtitles", get(list_video_subtitles))
+        .route(
+            "/videos/{id}/danmaku",
+            get(get_video_xml_danmaku)
+                .post(upload_video_xml_danmaku)
+                .delete(delete_video_xml_danmaku)
+                .layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
         .route("/videos/{id}/subtitles/{sub_id}", get(get_subtitle_vtt))
         .route("/videos/{id}/subtitles/{sub_id}/raw", get(get_subtitle_raw))
         .route("/videos/{id}/progress", put(save_watch_progress))
@@ -368,6 +375,65 @@ async fn list_video_subtitles(
             .list_video_subtitles(user.id, VideoId(id))
             .await?,
     ))
+}
+
+async fn get_video_xml_danmaku(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<crate::application::streaming::LocalVideoXmlDanmakuDto>> {
+    Ok(Json(
+        state
+            .services
+            .streaming
+            .get_video_xml_danmaku(user.id, VideoId(id))
+            .await?,
+    ))
+}
+
+async fn upload_video_xml_danmaku(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Path(id): Path<Uuid>,
+    mut multipart: Multipart,
+) -> ApiResult<Json<crate::application::streaming::LocalVideoXmlDanmakuDto>> {
+    let mut payload: Option<bytes::Bytes> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| DomainError::Validation(format!("解析弹幕上传表单失败: {e}")))?
+    {
+        let data = field
+            .bytes()
+            .await
+            .map_err(|e| DomainError::Validation(format!("读取弹幕文件失败: {e}")))?;
+        if !data.is_empty() {
+            payload = Some(data);
+            break;
+        }
+    }
+    let bytes =
+        payload.ok_or_else(|| DomainError::Validation("请选择有效的 .xml 弹幕文件".into()))?;
+    Ok(Json(
+        state
+            .services
+            .streaming
+            .upload_video_xml_danmaku(user.id, VideoId(id), bytes)
+            .await?,
+    ))
+}
+
+async fn delete_video_xml_danmaku(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    state
+        .services
+        .streaming
+        .delete_video_xml_danmaku(user.id, VideoId(id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_subtitle_vtt(

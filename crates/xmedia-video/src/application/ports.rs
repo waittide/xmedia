@@ -155,6 +155,34 @@ pub trait VideoStoragePort: Send + Sync {
         video: &VideoItem,
         spec: ByteRangeSpec,
     ) -> DomainResult<ByteRangeStream>;
+
+    /// Reads uploaded or same-directory sidecar `.xml` danmaku bytes for a local video.
+    /// Returns `Some((source_kind, source_label, bytes))` where `source_kind` is `"uploaded"` or `"sidecar"`.
+    async fn read_danmaku_xml_bytes(
+        &self,
+        _library: &Library,
+        _video: &VideoItem,
+    ) -> DomainResult<Option<(String, String, Vec<u8>)>> {
+        Ok(None)
+    }
+
+    async fn has_uploaded_danmaku_xml(&self, _video_id: VideoId) -> bool {
+        false
+    }
+
+    async fn save_uploaded_danmaku_xml(
+        &self,
+        _video_id: VideoId,
+        _bytes: Bytes,
+    ) -> DomainResult<()> {
+        Err(xmedia_core::domain::error::DomainError::Storage(
+            "danmaku upload not supported by this storage backend".into(),
+        ))
+    }
+
+    async fn delete_uploaded_danmaku_xml(&self, _video_id: VideoId) -> DomainResult<()> {
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -317,6 +345,74 @@ pub trait VideoSourceEnginePort: Send + Sync {
         op_timeout: Duration,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<SourceCallOutput<OnlineVideoPlayResult>, SourceCallError>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_comments_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        params: serde_json::Value,
+        page: u32,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<xmedia_source::plugin_v2::PluginCommentsPage>, SourceCallError>
+    {
+        xmedia_source::plugin_v2::PluginV2Runner::fetch_comments_sync(
+            &source.js_code,
+            &source.manifest,
+            state,
+            &self.http_config(),
+            params,
+            page,
+            op_timeout,
+            Duration::from_secs(45),
+            cancel_flag,
+        )
+    }
+
+    fn fetch_danmaku_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        params: serde_json::Value,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<SourceCallOutput<xmedia_source::plugin_v2::PluginDanmakuResult>, SourceCallError>
+    {
+        xmedia_source::plugin_v2::PluginV2Runner::fetch_danmaku_sync(
+            &source.js_code,
+            &source.manifest,
+            state,
+            &self.http_config(),
+            params,
+            op_timeout,
+            Duration::from_secs(45),
+            cancel_flag,
+        )
+    }
+
+    fn search_danmaku_sync_with_control(
+        &self,
+        source: &VideoSourceSpec,
+        state: SourceRuntimeState,
+        params: serde_json::Value,
+        op_timeout: Duration,
+        cancel_flag: Arc<AtomicBool>,
+    ) -> Result<
+        SourceCallOutput<Vec<xmedia_source::plugin_v2::PluginDanmakuCandidate>>,
+        SourceCallError,
+    > {
+        xmedia_source::plugin_v2::PluginV2Runner::search_danmaku_sync(
+            &source.js_code,
+            &source.manifest,
+            state,
+            &self.http_config(),
+            params,
+            op_timeout,
+            Duration::from_secs(45),
+            cancel_flag,
+        )
+    }
 
     fn http_config(&self) -> xmedia_source::http::HttpClientConfig {
         xmedia_source::http::HttpClientConfig::default()

@@ -20,10 +20,11 @@ use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
 use crate::application::dto::{ShowDetailDto, VideoSummaryDto};
 use crate::application::online::{
     CacheTrackedShowInput, HlsProxyOutcome, OnlineVideoBrowseResponseDto,
-    OnlineVideoCategoriesResponseDto, OnlineVideoDetailResponseDto, OnlineVideoPlayResponseDto,
-    OnlineVideoSearchResponseDto, ProxyStreamOutcome, ProxyStreamPayload, TrackOnlineVideoInput,
-    TrackOnlineVideoResultDto, TrackedVideoPlayResponseDto, VideoCacheReportDto,
-    VideoOnlineService, VideoSourceTestInput,
+    OnlineVideoCategoriesResponseDto, OnlineVideoCommentsResponseDto,
+    OnlineVideoDanmakuResponseDto, OnlineVideoDanmakuSearchResponseDto,
+    OnlineVideoDetailResponseDto, OnlineVideoPlayResponseDto, OnlineVideoSearchResponseDto,
+    ProxyStreamOutcome, ProxyStreamPayload, TrackOnlineVideoInput, TrackOnlineVideoResultDto,
+    TrackedVideoPlayResponseDto, VideoCacheReportDto, VideoOnlineService, VideoSourceTestInput,
 };
 use crate::application::ports::VideoProxyUrlBuilder;
 use crate::domain::id::{ShowId, VideoId};
@@ -116,6 +117,9 @@ pub fn router() -> Router<VideoHttpState> {
         .route("/online/home", post(online_home))
         .route("/online/detail", post(online_detail))
         .route("/online/play", post(online_play))
+        .route("/online/comments", post(online_comments))
+        .route("/online/danmaku", post(online_danmaku))
+        .route("/online/danmaku/search", post(online_danmaku_search))
         .route("/online/track", post(track_online_video))
         .route("/shows/{id}/online/refresh", post(refresh_tracked_show))
         .route("/shows/{id}/online/cache", post(cache_tracked_show))
@@ -561,4 +565,105 @@ async fn online_subtitle_proxy(
         }),
     );
     Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineVideoCommentsRequest {
+    source_id: Uuid,
+    target_id: Option<String>,
+    detail_url: Option<String>,
+    play_url: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+    sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineVideoDanmakuRequest {
+    source_id: Uuid,
+    danmaku_id: Option<String>,
+    play_url: Option<String>,
+    detail_url: Option<String>,
+    target_id: Option<String>,
+    group_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OnlineVideoDanmakuSearchRequest {
+    #[serde(default)]
+    title: String,
+    keyword: Option<String>,
+    episode: Option<String>,
+    episode_number: Option<u32>,
+    file_name: Option<String>,
+    duration_secs: Option<u32>,
+    source_ids: Option<Vec<Uuid>>,
+}
+
+async fn online_comments(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineVideoCommentsRequest>,
+) -> ApiResult<Json<OnlineVideoCommentsResponseDto>> {
+    Ok(Json(
+        state
+            .services
+            .online
+            .fetch_comments(
+                &user,
+                req.source_id,
+                req.target_id.as_deref(),
+                req.detail_url.as_deref(),
+                req.play_url.as_deref(),
+                req.page,
+                req.sort.as_deref(),
+                &RestVideoProxyUrlBuilder,
+            )
+            .await?,
+    ))
+}
+
+async fn online_danmaku(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineVideoDanmakuRequest>,
+) -> ApiResult<Json<OnlineVideoDanmakuResponseDto>> {
+    Ok(Json(
+        state
+            .services
+            .online
+            .fetch_danmaku(
+                &user,
+                req.source_id,
+                req.danmaku_id.as_deref(),
+                req.play_url.as_deref(),
+                req.detail_url.as_deref(),
+                req.target_id.as_deref(),
+                req.group_name.as_deref(),
+            )
+            .await?,
+    ))
+}
+
+async fn online_danmaku_search(
+    State(state): State<VideoHttpState>,
+    WebAuth(user): WebAuth,
+    Json(req): Json<OnlineVideoDanmakuSearchRequest>,
+) -> ApiResult<Json<OnlineVideoDanmakuSearchResponseDto>> {
+    Ok(Json(
+        state
+            .services
+            .online
+            .search_danmaku(
+                &user,
+                &req.title,
+                req.keyword.as_deref(),
+                req.episode.as_deref(),
+                req.episode_number,
+                req.file_name.as_deref(),
+                req.duration_secs,
+                req.source_ids.as_deref(),
+            )
+            .await?,
+    ))
 }

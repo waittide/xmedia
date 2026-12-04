@@ -2,6 +2,7 @@ mod debug;
 mod downloads;
 mod dto;
 pub(crate) mod helpers;
+mod interactions;
 mod reader;
 mod tracked;
 
@@ -22,6 +23,7 @@ use crate::domain::online::BookPluginSpec;
 
 pub use dto::*;
 use helpers::{AsyncLockMap, StoredDownloadJob};
+pub use interactions::OnlineBookCommentsResponseDto;
 
 const SEARCH_MAX_CONCURRENCY: usize = 16;
 const SEARCH_PER_SOURCE_TIMEOUT: Duration = Duration::from_secs(20);

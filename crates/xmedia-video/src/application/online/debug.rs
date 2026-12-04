@@ -479,7 +479,99 @@ impl VideoOnlineService {
                     ctx.next_detail_url = raw_input.clone();
                 }
 
-                if mode == VideoSourceTestMode::Categories
+                let is_danmaku_only = !parsed.searchable
+                    && !parsed.manifest.has_explore
+                    && !parsed.manifest.has_detail
+                    && parsed.manifest.has_danmaku_search;
+
+                if is_danmaku_only && mode == VideoSourceTestMode::Full {
+                    let t0 = Instant::now();
+                    let search_params = serde_json::json!({
+                        "keyword": kw_clone,
+                        "title": kw_clone,
+                    });
+                    match engine.search_danmaku_sync_with_control(
+                        &parsed,
+                        ctx.state.clone(),
+                        search_params,
+                        remaining_budget(),
+                        cancel_worker.clone(),
+                    ) {
+                        Ok(out) => {
+                            ctx.state = out.state;
+                            merge_diagnostics(&mut ctx.all_diag, &out.diagnostics);
+                            let count = out.data.len();
+                            ctx.steps.push(VideoSourceTestStepDto {
+                                stage: "danmaku_search".into(),
+                                label: "第三方弹幕匹配 (searchDanmaku)".into(),
+                                ok: count > 0,
+                                elapsed_ms: t0.elapsed().as_millis() as u64,
+                                summary: if count > 0 {
+                                    format!("匹配到 {count} 条候选弹幕剧集")
+                                } else {
+                                    "弹幕匹配返回 0 条候选".into()
+                                },
+                                error: if count > 0 {
+                                    None
+                                } else {
+                                    Some("未匹配到任何候选弹幕剧集".into())
+                                },
+                                diagnostics: out.diagnostics,
+                            });
+                            if let Some(first) = out.data.first() {
+                                let t1 = Instant::now();
+                                let dm_params =
+                                    serde_json::json!({ "danmakuId": first.danmaku_id });
+                                match engine.fetch_danmaku_sync_with_control(
+                                    &parsed,
+                                    ctx.state.clone(),
+                                    dm_params,
+                                    remaining_budget(),
+                                    cancel_worker.clone(),
+                                ) {
+                                    Ok(dm_out) => {
+                                        ctx.state = dm_out.state;
+                                        merge_diagnostics(&mut ctx.all_diag, &dm_out.diagnostics);
+                                        let dm_count = dm_out.data.items.len();
+                                        ctx.steps.push(VideoSourceTestStepDto {
+                                            stage: "danmaku".into(),
+                                            label: "弹幕拉取 (getDanmaku)".into(),
+                                            ok: true,
+                                            elapsed_ms: t1.elapsed().as_millis() as u64,
+                                            summary: format!("成功获取 {dm_count} 条弹幕"),
+                                            error: None,
+                                            diagnostics: dm_out.diagnostics,
+                                        });
+                                    }
+                                    Err(err) => {
+                                        merge_diagnostics(&mut ctx.all_diag, &err.diagnostics);
+                                        ctx.steps.push(VideoSourceTestStepDto {
+                                            stage: "danmaku".into(),
+                                            label: "弹幕拉取 (getDanmaku)".into(),
+                                            ok: false,
+                                            elapsed_ms: t1.elapsed().as_millis() as u64,
+                                            summary: "弹幕拉取失败".into(),
+                                            error: Some(err.message),
+                                            diagnostics: err.diagnostics,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            merge_diagnostics(&mut ctx.all_diag, &err.diagnostics);
+                            ctx.steps.push(VideoSourceTestStepDto {
+                                stage: "danmaku_search".into(),
+                                label: "第三方弹幕匹配 (searchDanmaku)".into(),
+                                ok: false,
+                                elapsed_ms: t0.elapsed().as_millis() as u64,
+                                summary: "第三方弹幕匹配失败".into(),
+                                error: Some(err.message),
+                                diagnostics: err.diagnostics,
+                            });
+                        }
+                    }
+                } else if mode == VideoSourceTestMode::Categories
                     || (mode == VideoSourceTestMode::Full && !skip_search_for_url)
                 {
                     run_categories_stage(
@@ -492,14 +584,16 @@ impl VideoOnlineService {
                     );
                 }
 
-                let run_search = mode == VideoSourceTestMode::Search
-                    || (mode == VideoSourceTestMode::Full
-                        && !skip_search_for_url
-                        && parsed.searchable);
-                let run_browse = mode == VideoSourceTestMode::Browse
-                    || (mode == VideoSourceTestMode::Full
-                        && !skip_search_for_url
-                        && !parsed.searchable);
+                let run_search = !is_danmaku_only
+                    && (mode == VideoSourceTestMode::Search
+                        || (mode == VideoSourceTestMode::Full
+                            && !skip_search_for_url
+                            && parsed.searchable));
+                let run_browse = !is_danmaku_only
+                    && (mode == VideoSourceTestMode::Browse
+                        || (mode == VideoSourceTestMode::Full
+                            && !skip_search_for_url
+                            && !parsed.searchable));
 
                 if run_search {
                     run_search_stage(
