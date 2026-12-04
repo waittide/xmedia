@@ -1,0 +1,880 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  LuCheck,
+  LuDatabase,
+  LuImage,
+  LuLock,
+  LuPlay,
+  LuRefreshCw,
+  LuSave,
+  LuSlidersHorizontal,
+  LuSparkles,
+  LuTrash2,
+  LuX,
+} from 'vue-icons-plus/lu'
+import { api, withAuthToken } from '@/api/client'
+import {
+  resolveScraperPreviewImageUrl,
+  scraperApi,
+  type ProviderStatusDto,
+  type PublicScraperSettingsDto,
+  type ScrapeAuditItemDto,
+  type ScrapeAuditResponseDto,
+  type ScrapeCacheStatsDto,
+  type ScrapeEntityKind,
+  type ScrapeJobDto,
+  type ScrapeQueryDto,
+  type ScrapeReviewItemDto,
+} from '@/api/scraper'
+import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
+import {
+  Badge,
+  Button,
+  Card,
+  FormField,
+  Input,
+  MdEmptyState,
+  Progress,
+  RefreshButton,
+  SimpleSelect,
+  Switch,
+  TabBar,
+  type TabItem,
+} from '@/components/ui'
+import { useAuthStore } from '@/stores/auth'
+import { useEventsStore } from '@/stores/events'
+import { useSnackbarStore } from '@/stores/snackbar'
+import type { CoreLibraryDto, MediaKind } from '@/types/api'
+import { formatBytes } from '@/utils/format'
+
+const { t } = useI18n()
+const authStore = useAuthStore()
+const eventsStore = useEventsStore()
+const snackbar = useSnackbarStore()
+
+type ScraperTab = 'audit' | 'review' | 'settings'
+const activeTab = ref<ScraperTab>('audit')
+
+// Audit state
+const filterDomain = ref<'all' | MediaKind>('all')
+const filterLibraryId = ref<string>('')
+const filterStatus = ref<'incomplete' | 'missing_cover' | 'missing_summary' | 'complete' | 'all'>('incomplete')
+const searchText = ref('')
+const loadingAudit = ref(false)
+const auditData = ref<ScrapeAuditResponseDto | null>(null)
+const libraries = ref<CoreLibraryDto[]>([])
+const jobs = ref<ScrapeJobDto[]>([])
+const startingBatch = ref(false)
+
+// Review queue state
+const loadingReview = ref(false)
+const reviewItems = ref<ScrapeReviewItemDto[]>([])
+const busyReviewId = ref<string | null>(null)
+
+// Settings & providers state
+const loadingSettings = ref(false)
+const savingSettings = ref(false)
+const clearingCache = ref(false)
+const settingsDto = ref<PublicScraperSettingsDto | null>(null)
+const providers = ref<ProviderStatusDto[]>([])
+const cacheStats = ref<ScrapeCacheStatsDto | null>(null)
+const providerFilterDomain = ref<'all' | MediaKind>('all')
+
+const formTmdbKey = ref('')
+const formBangumiToken = ref('')
+const formHttpProxy = ref('')
+const formLocale = ref('zh-CN')
+const formAdult = ref(false)
+
+// In-place Scrape Modal state
+const modalOpen = ref(false)
+const modalTarget = ref<{
+  entityKind: ScrapeEntityKind
+  entityId: string
+  title: string
+  query: ScrapeQueryDto | null
+  writeSidecar: boolean
+} | null>(null)
+
+const tabItems = computed<TabItem<ScraperTab>[]>(() => [
+  { value: 'audit', label: t('scraper.tabAudit') },
+  {
+    value: 'review',
+    label: t('scraper.tabReview'),
+    badge: reviewItems.value.length > 0 ? reviewItems.value.length : undefined,
+  },
+  { value: 'settings', label: t('scraper.tabSettings') },
+])
+
+const domainOptions = computed(() => [
+  { value: 'all', label: t('scraper.filterAllDomains') },
+  ...authStore.enabledModules.map((k) => ({
+    value: k,
+    label: t(`app.domains.${k}`),
+  })),
+])
+
+const libraryOptions = computed(() => {
+  const list = libraries.value.filter(
+    (l) => filterDomain.value === 'all' || l.media_kind === filterDomain.value,
+  )
+  return [
+    { value: '', label: t('scraper.filterAllLibraries') },
+    ...list.map((l) => ({ value: l.id, label: l.name })),
+  ]
+})
+
+const statusOptions = computed(() => [
+  { value: 'incomplete', label: t('scraper.filterIncomplete') },
+  { value: 'missing_cover', label: t('scraper.filterMissingCover') },
+  { value: 'missing_summary', label: t('scraper.filterMissingSummary') },
+  { value: 'all', label: t('scraper.filterAll') },
+  { value: 'complete', label: t('scraper.filterComplete') },
+])
+
+const localeOptions = [
+  { value: 'zh-CN', label: '简体中文 (zh-CN)' },
+  { value: 'zh-TW', label: '繁體中文 (zh-TW)' },
+  { value: 'en-US', label: 'English (en-US)' },
+  { value: 'ja-JP', label: '日本語 (ja-JP)' },
+]
+
+const activeRunningJob = computed(() => {
+  const sse = eventsStore.latestScrapeJob
+  if (sse && sse.status === 'running') return sse
+  const running = jobs.value.find((j) => j.status === 'running')
+  if (running) {
+    return {
+      job_id: running.id,
+      status: running.status,
+      completed: running.completed,
+      total: running.total,
+      applied: running.applied,
+      review_queued: running.review_queued,
+      failed: running.failed,
+    }
+  }
+  return null
+})
+
+const filteredProviders = computed(() => {
+  if (providerFilterDomain.value === 'all') return providers.value
+  return providers.value.filter((p) =>
+    p.supported_targets.some((tgt) => {
+      if (providerFilterDomain.value === 'book') return tgt === 'book'
+      if (providerFilterDomain.value === 'comic') return tgt === 'comic'
+      if (providerFilterDomain.value === 'music') {
+        return tgt === 'music_track' || tgt === 'music_album' || tgt === 'lyrics'
+      }
+      return tgt === 'movie' || tgt === 'tv_show'
+    }),
+  )
+})
+
+function coverSrc(raw: string | null): string {
+  if (!raw) return ''
+  return raw.startsWith('/api/') ? withAuthToken(raw) : resolveScraperPreviewImageUrl(raw)
+}
+
+async function loadAudit(): Promise<void> {
+  if (!authStore.isAdmin) return
+  loadingAudit.value = true
+  try {
+    const [res, libs, jobList] = await Promise.all([
+      scraperApi.audit({
+        media_kind: filterDomain.value,
+        library_id: filterLibraryId.value || undefined,
+        filter: filterStatus.value,
+        search: searchText.value,
+        page: 1,
+        page_size: 80,
+      }),
+      api.listLibraries(),
+      scraperApi.listJobs(),
+    ])
+    auditData.value = res
+    libraries.value = libs
+    jobs.value = jobList
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    loadingAudit.value = false
+  }
+}
+
+async function loadReviewQueue(): Promise<void> {
+  if (!authStore.isAdmin) return
+  loadingReview.value = true
+  try {
+    reviewItems.value = await scraperApi.listReviewQueue()
+  } catch {
+    // non-fatal
+  } finally {
+    loadingReview.value = false
+  }
+}
+
+async function loadSettingsAndProviders(): Promise<void> {
+  if (!authStore.isAdmin) return
+  loadingSettings.value = true
+  try {
+    const [s, provs, c] = await Promise.all([
+      scraperApi.getSettings(),
+      scraperApi.listProviders(),
+      scraperApi.getCacheStats(),
+    ])
+    settingsDto.value = s
+    providers.value = provs
+    cacheStats.value = c
+    formHttpProxy.value = s.http_proxy ?? ''
+    formLocale.value = s.default_scrape_locale || 'zh-CN'
+    formAdult.value = s.enable_adult_scrapers
+    formTmdbKey.value = ''
+    formBangumiToken.value = ''
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    loadingSettings.value = false
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([loadAudit(), loadReviewQueue()])
+  if (activeTab.value === 'settings') {
+    await loadSettingsAndProviders()
+  }
+}
+
+function openScrapeModalForAudit(item: ScrapeAuditItemDto): void {
+  modalTarget.value = {
+    entityKind: item.entity_kind,
+    entityId: item.entity_id,
+    title: item.title,
+    query: item.suggested_query,
+    writeSidecar: item.write_sidecar_default,
+  }
+  modalOpen.value = true
+}
+
+function openScrapeModalForReview(item: ScrapeReviewItemDto): void {
+  modalTarget.value = {
+    entityKind: item.entity_kind,
+    entityId: item.entity_id,
+    title: item.current_title,
+    query: item.query,
+    writeSidecar: item.write_sidecar_default,
+  }
+  modalOpen.value = true
+}
+
+async function handleStartBatch(): Promise<void> {
+  if (startingBatch.value) return
+  startingBatch.value = true
+  try {
+    const job = await scraperApi.startBatch({
+      media_kind: filterDomain.value,
+      library_id: filterLibraryId.value || undefined,
+      only_fill_missing: true,
+      apply_cover: true,
+      limit: 100,
+    })
+    if (job.total === 0) {
+      snackbar.show(t('scraper.batchEmptyToast'))
+    } else {
+      snackbar.show(t('scraper.batchStartedToast', { total: job.total }))
+    }
+    await loadAudit()
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    startingBatch.value = false
+  }
+}
+
+async function handleApproveReview(item: ScrapeReviewItemDto): Promise<void> {
+  if (busyReviewId.value) return
+  busyReviewId.value = item.id
+  try {
+    const report = await scraperApi.approveReview(item.id, {
+      only_fill_missing: true,
+      apply_cover: true,
+      write_sidecar: item.write_sidecar_default,
+    })
+    eventsStore.bumpDomain(report.media_kind)
+    snackbar.show(
+      report.sidecar_written
+        ? t('scraper.appliedWithSidecarToast', { title: report.title })
+        : t('scraper.appliedToast', { title: report.title }),
+    )
+    await Promise.all([loadReviewQueue(), loadAudit()])
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    busyReviewId.value = null
+  }
+}
+
+async function handleDismissReview(item: ScrapeReviewItemDto): Promise<void> {
+  if (busyReviewId.value) return
+  busyReviewId.value = item.id
+  try {
+    await scraperApi.dismissReview(item.id)
+    await Promise.all([loadReviewQueue(), loadAudit()])
+  } finally {
+    busyReviewId.value = null
+  }
+}
+
+async function handleSaveSettings(): Promise<void> {
+  if (savingSettings.value) return
+  savingSettings.value = true
+  try {
+    const payload: Record<string, unknown> = {
+      http_proxy: formHttpProxy.value,
+      default_scrape_locale: formLocale.value,
+      enable_adult_scrapers: formAdult.value,
+    }
+    if (formTmdbKey.value.trim()) payload.tmdb_api_key = formTmdbKey.value.trim()
+    if (formBangumiToken.value.trim()) {
+      payload.bangumi_access_token = formBangumiToken.value.trim()
+    }
+    await scraperApi.updateSettings(payload)
+    snackbar.show(t('scraper.settingsSavedToast'))
+    await loadSettingsAndProviders()
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    savingSettings.value = false
+  }
+}
+
+async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Promise<void> {
+  try {
+    await scraperApi.updateSettings({
+      provider_configs: {
+        [prov.id]: { enabled: next },
+      },
+    })
+    await loadSettingsAndProviders()
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
+}
+
+async function handleClearCache(): Promise<void> {
+  if (clearingCache.value) return
+  clearingCache.value = true
+  try {
+    const res = await scraperApi.clearCache()
+    snackbar.show(t('scraper.cacheClearedToast', { count: res.cleared }))
+    cacheStats.value = await scraperApi.getCacheStats()
+  } finally {
+    clearingCache.value = false
+  }
+}
+
+watch([filterDomain, filterLibraryId, filterStatus], () => {
+  void loadAudit()
+})
+
+watch(activeTab, (tab) => {
+  if (tab === 'settings' && !settingsDto.value) {
+    void loadSettingsAndProviders()
+  } else if (tab === 'review') {
+    void loadReviewQueue()
+  }
+})
+
+watch(
+  () => eventsStore.latestScrapeJob?.status,
+  (st) => {
+    if (st === 'completed') {
+      void Promise.all([loadAudit(), loadReviewQueue()])
+    }
+  },
+)
+
+onMounted(() => {
+  if (authStore.isAdmin) {
+    void Promise.all([loadAudit(), loadReviewQueue()])
+  }
+})
+</script>
+
+<template>
+  <Card v-if="!authStore.isAdmin" class="p-6 py-14 text-center">
+    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+      <LuLock class="h-5 w-5" />
+    </div>
+    <p class="text-base font-semibold text-foreground">{{ t('settings.librariesAdminOnly') }}</p>
+  </Card>
+
+  <div v-else class="flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <TabBar v-model="activeTab" :tabs="tabItems" />
+      <RefreshButton :action="refreshAll" />
+    </div>
+
+    <!-- Live Batch Scrape Progress Banner -->
+    <Card v-if="activeRunningJob" class="border-primary/40 bg-primary/5 p-3.5">
+      <div class="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+        <span class="flex items-center gap-1.5">
+          <LuSparkles class="size-4 text-primary animate-pulse" />
+          {{
+            t('scraper.batchRunning', {
+              completed: activeRunningJob.completed,
+              total: activeRunningJob.total,
+            })
+          }}
+        </span>
+        <span class="text-muted-foreground tabular-nums">
+          {{
+            t('scraper.batchProgressSummary', {
+              applied: activeRunningJob.applied,
+              review: activeRunningJob.review_queued,
+              failed: activeRunningJob.failed,
+            })
+          }}
+        </span>
+      </div>
+      <Progress
+        class="mt-2 h-1.5"
+        :model-value="
+          activeRunningJob.total > 0
+            ? Math.round((activeRunningJob.completed / activeRunningJob.total) * 100)
+            : 0
+        "
+      />
+    </Card>
+
+    <!-- Tab 1: Audit & Batch Scrape -->
+    <template v-if="activeTab === 'audit'">
+      <!-- KPI Cards -->
+      <div v-if="auditData" class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        <Card class="p-3">
+          <div class="text-xs text-muted-foreground">{{ t('scraper.statTotal') }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums">{{ auditData.counts.total }}</div>
+        </Card>
+        <Card class="p-3">
+          <div class="text-xs text-muted-foreground">{{ t('scraper.statComplete') }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {{ auditData.counts.complete }}
+          </div>
+        </Card>
+        <Card class="p-3">
+          <div class="text-xs text-muted-foreground">{{ t('scraper.statIncomplete') }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+            {{ auditData.counts.incomplete }}
+          </div>
+        </Card>
+        <Card class="p-3">
+          <div class="text-xs text-muted-foreground">{{ t('scraper.statMissingCover') }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums">{{ auditData.counts.missing_cover }}</div>
+        </Card>
+        <Card
+          class="cursor-pointer p-3 transition-colors hover:border-primary/50"
+          @click="activeTab = 'review'"
+        >
+          <div class="text-xs text-muted-foreground">{{ t('scraper.statReview') }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums text-primary">
+            {{ reviewItems.length }}
+          </div>
+        </Card>
+      </div>
+
+      <!-- Filter & Batch Action Bar -->
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-12">
+        <div class="sm:col-span-2">
+          <SimpleSelect
+            :model-value="filterDomain"
+            :options="domainOptions"
+            @update:model-value="
+              filterDomain = $event as 'all' | MediaKind;
+              filterLibraryId = ''
+            "
+          />
+        </div>
+        <div class="sm:col-span-3">
+          <SimpleSelect
+            :model-value="filterLibraryId"
+            :options="libraryOptions"
+            @update:model-value="filterLibraryId = String($event)"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <SimpleSelect
+            :model-value="filterStatus"
+            :options="statusOptions"
+            @update:model-value="filterStatus = $event as typeof filterStatus"
+          />
+        </div>
+        <div class="sm:col-span-3">
+          <Input
+            v-model="searchText"
+            :placeholder="t('scraper.searchPlaceholder')"
+            @keydown.enter="loadAudit"
+          />
+        </div>
+        <div class="sm:col-span-2 flex justify-end">
+          <Button
+            class="w-full"
+            size="sm"
+            :loading="startingBatch"
+            :disabled="Boolean(activeRunningJob)"
+            @click="handleStartBatch"
+          >
+            <LuPlay v-if="!startingBatch" class="size-3.5 shrink-0" />
+            <span>{{ t('scraper.batchScrapeBtn') }}</span>
+          </Button>
+        </div>
+      </div>
+
+      <!-- Audit Entity List -->
+      <Card class="overflow-hidden p-0">
+        <MdEmptyState
+          v-if="!loadingAudit && (auditData?.items.length ?? 0) === 0"
+          compact
+          :icon="LuSparkles"
+          :title="t('scraper.emptyAuditTitle')"
+          :description="t('scraper.emptyAuditDesc')"
+        />
+        <ul v-else class="divide-y divide-border">
+          <li
+            v-for="item in auditData?.items ?? []"
+            :key="`${item.entity_kind}:${item.entity_id}`"
+            class="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
+          >
+            <img
+              v-if="item.cover_url"
+              :src="coverSrc(item.cover_url)"
+              :alt="item.title"
+              class="h-12 w-9 shrink-0 rounded object-cover bg-muted"
+              loading="lazy"
+            />
+            <div
+              v-else
+              class="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"
+            >
+              <LuImage class="size-4" />
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="truncate text-sm font-medium text-foreground">{{ item.title }}</span>
+                <span v-if="item.year" class="text-xs text-muted-foreground">({{ item.year }})</span>
+                <Badge variant="outline" class="text-[10px]">
+                  {{ t(`app.domains.${item.media_kind}`) }} · {{ item.library_name }}
+                </Badge>
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span
+                  class="rounded px-1.5 py-0.5"
+                  :class="
+                    item.completeness.has_cover
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-destructive/15 text-destructive'
+                  "
+                >
+                  {{ t('scraper.fieldCover') }}
+                </span>
+                <span
+                  v-if="item.media_kind !== 'music'"
+                  class="rounded px-1.5 py-0.5"
+                  :class="
+                    item.completeness.has_summary
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-destructive/15 text-destructive'
+                  "
+                >
+                  {{ t('scraper.fieldSummary') }}
+                </span>
+                <span
+                  v-if="item.media_kind !== 'video'"
+                  class="rounded px-1.5 py-0.5"
+                  :class="
+                    item.completeness.has_creator
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  "
+                >
+                  {{ t('scraper.fieldCreator') }}
+                </span>
+                <span
+                  class="rounded px-1.5 py-0.5"
+                  :class="
+                    item.completeness.has_year
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-muted text-muted-foreground'
+                  "
+                >
+                  {{ t('scraper.fieldYear') }}
+                </span>
+                <span
+                  class="rounded px-1.5 py-0.5"
+                  :class="
+                    item.completeness.has_tags
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-muted text-muted-foreground'
+                  "
+                >
+                  {{ t('scraper.fieldTags') }}
+                </span>
+              </div>
+            </div>
+
+            <Button size="sm" variant="outline" @click="openScrapeModalForAudit(item)">
+              <LuSparkles class="size-3.5 shrink-0" />
+              <span>{{ t('scraper.scrapeOneBtn') }}</span>
+            </Button>
+          </li>
+        </ul>
+      </Card>
+    </template>
+
+    <!-- Tab 2: Pending Review Queue -->
+    <template v-else-if="activeTab === 'review'">
+      <Card class="overflow-hidden p-0">
+        <MdEmptyState
+          v-if="!loadingReview && reviewItems.length === 0"
+          compact
+          :icon="LuCheck"
+          :title="t('scraper.emptyReviewTitle')"
+          :description="t('scraper.emptyReviewDesc')"
+        />
+        <ul v-else class="divide-y divide-border">
+          <li
+            v-for="item in reviewItems"
+            :key="item.id"
+            class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+          >
+            <img
+              v-if="item.proposed.cover_url"
+              :src="resolveScraperPreviewImageUrl(item.proposed.cover_url)"
+              :alt="item.proposed.title || item.current_title"
+              class="h-16 w-12 shrink-0 rounded object-cover bg-muted"
+              loading="lazy"
+            />
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-muted-foreground line-through">{{ item.current_title }}</span>
+                <span class="text-xs text-muted-foreground">→</span>
+                <span class="text-sm font-semibold text-foreground">
+                  {{ item.proposed.title || item.current_title }}
+                </span>
+                <span
+                  class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                  :class="
+                    item.confidence.tier === 'medium'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-destructive/15 text-destructive'
+                  "
+                >
+                  {{ item.confidence.score }}%
+                </span>
+              </div>
+              <p class="truncate text-xs text-muted-foreground">
+                {{ t(`app.domains.${item.media_kind}`) }} · {{ item.library_name }}
+                <template v-if="item.proposed.creators.length">
+                  · {{ item.proposed.creators.join(' / ') }}
+                </template>
+                <template v-if="item.proposed.year"> · {{ item.proposed.year }}</template>
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="sm"
+                :loading="busyReviewId === item.id"
+                @click="handleApproveReview(item)"
+              >
+                <LuCheck v-if="busyReviewId !== item.id" class="size-3.5 shrink-0" />
+                <span>{{ t('scraper.approveBtn') }}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                :disabled="busyReviewId === item.id"
+                @click="openScrapeModalForReview(item)"
+              >
+                <LuSlidersHorizontal class="size-3.5 shrink-0" />
+                <span>{{ t('scraper.adjustBtn') }}</span>
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                :title="t('scraper.dismissBtn')"
+                :disabled="busyReviewId === item.id"
+                @click="handleDismissReview(item)"
+              >
+                <LuX class="size-4" />
+              </Button>
+            </div>
+          </li>
+        </ul>
+      </Card>
+    </template>
+
+    <!-- Tab 3: Providers & Credentials -->
+    <template v-else>
+      <Card class="p-4 sm:p-5">
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-foreground">
+            {{ t('scraper.settingsCredentialsTitle') }}
+          </h3>
+          <Button size="sm" :loading="savingSettings" @click="handleSaveSettings">
+            <LuSave v-if="!savingSettings" class="size-3.5 shrink-0" />
+            <span>{{ t('scraper.saveSettingsBtn') }}</span>
+          </Button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            v-model="formTmdbKey"
+            type="password"
+            :label="t('scraper.tmdbKeyLabel')"
+            :placeholder="settingsDto?.tmdb_api_key_masked || t('scraper.tmdbKeyPlaceholder')"
+          />
+          <FormField
+            v-model="formBangumiToken"
+            type="password"
+            :label="t('scraper.bangumiTokenLabel')"
+            :placeholder="settingsDto?.bangumi_token_masked || t('scraper.bangumiTokenPlaceholder')"
+          />
+          <FormField
+            v-model="formHttpProxy"
+            :label="t('scraper.httpProxyLabel')"
+            :placeholder="t('scraper.httpProxyPlaceholder')"
+          />
+          <div>
+            <label class="mb-1.5 block text-xs font-medium text-muted-foreground">
+              {{ t('scraper.localeLabel') }}
+            </label>
+            <SimpleSelect
+              :model-value="formLocale"
+              :options="localeOptions"
+              @update:model-value="formLocale = String($event)"
+            />
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/50 px-3.5 py-2.5">
+          <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+            <Switch v-model="formAdult" />
+            <span>{{ t('scraper.adultLabel') }}</span>
+          </label>
+          <div v-if="cacheStats" class="flex items-center gap-2 text-xs text-muted-foreground">
+            <LuDatabase class="size-3.5 shrink-0" />
+            <span>
+              {{
+                t('scraper.cacheSummary', {
+                  valid: cacheStats.valid_entries,
+                  total: cacheStats.total_entries,
+                  size: formatBytes(cacheStats.total_bytes),
+                })
+              }}
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              :loading="clearingCache"
+              @click="handleClearCache"
+            >
+              <LuTrash2 v-if="!clearingCache" class="size-3 shrink-0" />
+              <span>{{ t('scraper.clearCacheBtn') }}</span>
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <!-- Provider Matrix -->
+      <Card class="overflow-hidden p-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <span class="text-sm font-semibold text-foreground">
+            {{ t('scraper.providersTitle', { count: filteredProviders.length }) }}
+          </span>
+          <div class="flex items-center gap-1.5">
+            <Button
+              v-for="opt in domainOptions"
+              :key="opt.value"
+              size="xs"
+              :variant="providerFilterDomain === opt.value ? 'default' : 'outline'"
+              @click="providerFilterDomain = opt.value as 'all' | MediaKind"
+            >
+              {{ opt.label }}
+            </Button>
+            <Button size="icon-sm" variant="ghost" @click="loadSettingsAndProviders">
+              <LuRefreshCw class="size-3.5" :class="loadingSettings ? 'animate-spin' : ''" />
+            </Button>
+          </div>
+        </div>
+        <ul class="divide-y divide-border">
+          <li
+            v-for="prov in filteredProviders"
+            :key="prov.id"
+            class="flex items-center justify-between gap-3 px-4 py-2.5"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-foreground">{{ prov.name }}</span>
+                <span class="font-mono text-[11px] text-muted-foreground">{{ prov.id }}</span>
+                <Badge
+                  :variant="
+                    !prov.enabled
+                      ? 'secondary'
+                      : prov.credentials_ready
+                        ? 'default'
+                        : 'destructive'
+                  "
+                  class="text-[10px]"
+                >
+                  {{
+                    !prov.enabled
+                      ? t('scraper.providerDisabled')
+                      : prov.credentials_ready
+                        ? t('scraper.providerReady')
+                        : t('scraper.providerNeedsKey')
+                  }}
+                </Badge>
+              </div>
+              <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ prov.description }}</p>
+            </div>
+            <Switch
+              :model-value="prov.enabled"
+              @update:model-value="toggleProviderEnabled(prov, Boolean($event))"
+            />
+          </li>
+        </ul>
+      </Card>
+    </template>
+
+    <MediaScrapeModal
+      v-if="modalTarget"
+      v-model:open="modalOpen"
+      :entity-kind="modalTarget.entityKind"
+      :entity-id="modalTarget.entityId"
+      :initial-title="modalTarget.title"
+      :initial-query="modalTarget.query"
+      :initial-write-sidecar="modalTarget.writeSidecar"
+      @applied="refreshAll"
+    />
+  </div>
+</template>

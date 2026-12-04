@@ -10,6 +10,7 @@ import {
   LuPencil,
   LuPlay,
   LuRefreshCw,
+  LuSparkles,
   LuTrash2,
   LuUpload,
   LuX,
@@ -17,6 +18,7 @@ import {
 import { canonicalComicTarget, comicInteractionsApi } from '@/api/interactions'
 import { MediaDetailTemplate } from '@/components/domain'
 import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
+import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
@@ -41,6 +43,7 @@ function handleBack(): void {
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 const chapterUploadRef = ref<HTMLInputElement | null>(null)
+const scrapeModalOpen = ref(false)
 
 const {
   detail,
@@ -187,6 +190,9 @@ const comicDetailInteraction = computed(() => {
             handleMarkSeriesRead(!allCompleted)
           "><component :is="LuCheckCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ allCompleted ? t('series.markAllUnread') : t('series.markAllRead') }}</span></DropdownMenuItem><DropdownMenuItem v-if="auth.isAdmin" @select="
             close();
+            scrapeModalOpen = true
+          "><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="auth.isAdmin" @select="
+            close();
             editSeriesOpen = true
           "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('series.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem v-if="auth.isAdmin" @select="
             close();
@@ -223,7 +229,14 @@ const comicDetailInteraction = computed(() => {
           :plugin-loader="comicDetailInteraction.pluginLoader"
         />
       </section>
-    </MediaDetailTemplate><SeriesMetadataModal
+    </MediaDetailTemplate><MediaScrapeModal
+      v-if="auth.isAdmin && detail"
+      v-model:open="scrapeModalOpen"
+      entity-kind="comic_series"
+      :entity-id="detail.series.id"
+      :initial-title="detail.series.title"
+      @applied="loadDetail"
+    /><SeriesMetadataModal
       :open="editSeriesOpen"
       :series="detail?.series ?? null"
       @close="editSeriesOpen = false"

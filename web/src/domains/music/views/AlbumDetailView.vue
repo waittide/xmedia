@@ -9,6 +9,7 @@ import {
   LuPlay,
   LuRefreshCw,
   LuShuffle,
+  LuSparkles,
   LuTag,
   LuTrash2,
 } from 'vue-icons-plus/lu'
@@ -18,10 +19,12 @@ import {
   type MediaDetailTag,
 } from '@/components/domain'
 import { CommentsPanel } from '@/components/interactions'
+import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
+import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildCoverUrl } from '../api'
@@ -35,12 +38,14 @@ const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const musicStore = useMusicStore()
 const playerStore = usePlayerStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
 
 const detail = ref<AlbumDetailDto | null>(null)
+const scrapeModalOpen = ref(false)
 const loading = ref(true)
 const error = ref<string | null>(null)
 let loadSeq = 0
@@ -204,7 +209,7 @@ watch(() => route.params.id, loadAlbum)
       @secondary-action="detail && playerStore.shuffleAndPlay(detail.tracks)"
     >
       <template #overflow-menu>
-        <DropdownMenuItem v-if="detail && detail.tracks.length > 0" @select="handleAddAlbumToQueue"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addAlbumToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.album_artist_id"><component :is="LuMic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewArtist') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.genre"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ detail.album.genre }}</span></DropdownMenuItem><DropdownMenuItem @select="loadAlbum"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ $t('common.refresh') }}</span></DropdownMenuItem>
+        <DropdownMenuItem v-if="authStore.isAdmin && detail" @select="scrapeModalOpen = true"><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail && detail.tracks.length > 0" @select="handleAddAlbumToQueue"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addAlbumToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.album_artist_id"><component :is="LuMic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewArtist') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.genre"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ detail.album.genre }}</span></DropdownMenuItem><DropdownMenuItem @select="loadAlbum"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ $t('common.refresh') }}</span></DropdownMenuItem>
       </template><template v-if="detail && detail.tracks.length > 0" #overflow-danger="{ close }">
         <DropdownMenuItem variant="destructive" @select="handleUnbindAlbum(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
       </template><TrackTable
@@ -222,5 +227,15 @@ watch(() => route.params.id, loadAlbum)
           :target-key="`album:${detail.album.id}`"
         />
       </section>
-    </MediaDetailTemplate>
+    </MediaDetailTemplate><MediaScrapeModal
+      v-if="authStore.isAdmin && detail"
+      v-model:open="scrapeModalOpen"
+      entity-kind="music_album"
+      :entity-id="detail.album.id"
+      :initial-title="detail.album.title"
+      @applied="
+        musicStore.bumpCatalogVersion();
+        void loadAlbum()
+      "
+    />
   </div></template>

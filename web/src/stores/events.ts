@@ -18,15 +18,34 @@ interface SseEventFrame {
     | 'library_scan_completed'
     | 'library_scan_failed'
     | 'media_changed'
+    | 'library_settings_updated'
+    | 'scrape_job_progress'
   library_id?: string
   library_name?: string
-  media_kind: MediaKind
+  media_kind?: MediaKind
   scanned?: number
   total?: number | null
   added?: number
   updated?: number
   missing?: number
   message?: string
+  job_id?: string
+  status?: string
+  completed?: number
+  applied?: number
+  review_queued?: number
+  failed?: number
+}
+
+export interface ScrapeJobProgressState {
+  job_id: string
+  status: string
+  completed: number
+  total: number
+  applied: number
+  review_queued: number
+  failed: number
+  updated_at: number
 }
 
 const RECONNECT_BASE_DELAY_MS = 2000
@@ -49,6 +68,7 @@ export interface ScanTaskState {
 export const useEventsStore = defineStore('events', () => {
   const connected = ref(false)
   const scanTasks = ref<Record<string, ScanTaskState>>({})
+  const latestScrapeJob = ref<ScrapeJobProgressState | null>(null)
   const domainRefreshTick = ref<Record<MediaKind, number>>({
     book: 0,
     comic: 0,
@@ -237,6 +257,19 @@ export const useEventsStore = defineStore('events', () => {
       if (eventSource !== es) return
       try {
         const msg = JSON.parse(String(ev.data)) as SseEventFrame
+        if (msg.event === 'scrape_job_progress' && msg.job_id) {
+          latestScrapeJob.value = {
+            job_id: msg.job_id,
+            status: msg.status ?? 'running',
+            completed: msg.completed ?? 0,
+            total: msg.total ?? 0,
+            applied: msg.applied ?? 0,
+            review_queued: msg.review_queued ?? 0,
+            failed: msg.failed ?? 0,
+            updated_at: Date.now(),
+          }
+          return
+        }
         if (!isValidMediaKind(msg.media_kind)) return
         if (msg.event === 'library_scan_started' && msg.library_id) {
           const prev = scanTasks.value[msg.library_id]
@@ -327,6 +360,7 @@ export const useEventsStore = defineStore('events', () => {
   return {
     connected,
     scanTasks,
+    latestScrapeJob,
     scanTaskList,
     activeScans,
     domainRefreshTick,

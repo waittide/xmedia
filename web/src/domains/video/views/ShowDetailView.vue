@@ -14,6 +14,7 @@ import MovieDetailSection from '../components/detail/MovieDetailSection.vue'
 import TvShowDetailSection from '../components/detail/TvShowDetailSection.vue'
 import ShowMetadataModal from '../components/ShowMetadataModal.vue'
 import VideoMetadataModal from '../components/VideoMetadataModal.vue'
+import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
 import { useVideoI18n as useI18n } from '../i18n'
 import { onlineVideoApi } from '../onlineApi'
 import { useVideoStore } from '../store'
@@ -37,6 +38,7 @@ const loading = ref(true)
 const errorMessage = ref<string | null>(null)
 
 const editShowOpen = ref(false)
+const scrapeModalOpen = ref(false)
 const editingVideo = ref<VideoSummaryDto | null>(null)
 const refreshingTrackedShow = ref(false)
 const cachingShow = ref(false)
@@ -360,6 +362,7 @@ watch([itemId, isMovieQuery], () => {
       @toggle-watched="handleToggleVideoWatched"
       @download-video="triggerVideoDownload"
       @edit-video="editingVideo = $event"
+      @scrape-movie="scrapeModalOpen = true"
       @refresh="loadItem"
       @unbind="handleUnbindCurrent"
       @delete-video="handleDeleteVideo"
@@ -382,6 +385,7 @@ watch([itemId, isMovieQuery], () => {
       @toggle-watched="handleToggleVideoWatched"
       @download-video="triggerVideoDownload"
       @edit-show="editShowOpen = true"
+      @scrape-show="scrapeModalOpen = true"
       @edit-video="editingVideo = $event"
       @refresh="loadItem"
       @unbind="handleUnbindCurrent"
@@ -407,5 +411,15 @@ watch([itemId, isMovieQuery], () => {
       :video="editingVideo"
       @close="editingVideo = null"
       @saved="loadItem"
+    /><MediaScrapeModal
+      v-if="authStore.isAdmin && ((mode === 'movie' && movieDetail) || (mode === 'show' && showDetail))"
+      v-model:open="scrapeModalOpen"
+      :entity-kind="mode === 'movie' ? 'video_movie' : 'video_show'"
+      :entity-id="mode === 'movie' ? movieDetail!.video.id : showDetail!.show.id"
+      :initial-title="mode === 'movie' ? movieDetail!.video.title : showDetail!.show.title"
+      @applied="
+        videoStore.bumpCatalogVersion();
+        void loadItem()
+      "
     />
   </div></template>

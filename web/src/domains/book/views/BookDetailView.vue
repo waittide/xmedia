@@ -11,6 +11,7 @@ import {
   LuPencil,
   LuRefreshCw,
   LuRepeat,
+  LuSparkles,
   LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
@@ -21,6 +22,7 @@ import {
   type MediaDetailTag,
 } from '@/components/domain'
 import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
+import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
@@ -180,6 +182,8 @@ const readRoute = computed(() =>
   book.value ? playRoute({ scope: 'local', domain: 'book', id: book.value.id }) : undefined,
 )
 
+const scrapeModalOpen = ref(false)
+
 const bookCoverUrl = computed(() =>
   book.value?.has_cover ? api.coverUrl(book.value.id, book.value.updated_at) : null,
 )
@@ -284,7 +288,7 @@ const bookDetailInteraction = computed(() => {
             <DropdownMenuItem @select="switchSourceOpen = true"><component :is="LuRepeat" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.switchSource') }}</span></DropdownMenuItem><DropdownMenuItem @select="openTrackedBatchDownload"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheChapters') }}</span></DropdownMenuItem>
           </template>
         </template><template v-if="authStore.isAdmin">
-          <DropdownMenuItem @select="editModalOpen = true"><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="coverInputRef?.click()"><component :is="LuImage" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.replaceCover') }}</span></DropdownMenuItem>
+          <DropdownMenuItem @select="scrapeModalOpen = true"><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem @select="editModalOpen = true"><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="coverInputRef?.click()"><component :is="LuImage" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.replaceCover') }}</span></DropdownMenuItem>
         </template>
       </template><template v-if="book" #overflow-danger>
         <DropdownMenuItem variant="destructive" :disabled="unbindingBook" @select="handleUnbindBook"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" :disabled="deletingBook" @select="handleDeleteBook"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('detail.deleteBook') }}</span></DropdownMenuItem>
@@ -313,6 +317,13 @@ const bookDetailInteraction = computed(() => {
       accept="image/*"
       class="hidden"
       @change="onCoverChange"
+    /><MediaScrapeModal
+      v-if="authStore.isAdmin && book"
+      v-model:open="scrapeModalOpen"
+      entity-kind="book"
+      :entity-id="book.id"
+      :initial-title="book.metadata.title"
+      @applied="loadDetail(book.id)"
     /><BookMetadataModal
       :open="editModalOpen"
       :book="book"

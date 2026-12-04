@@ -10,6 +10,7 @@ import {
   LuPencil,
   LuPlay,
   LuRefreshCw,
+  LuSparkles,
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import {
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   'toggle-watched': [video: VideoSummaryDto]
   'download-video': [videoId: string]
   'edit-video': [video: VideoSummaryDto]
+  'scrape-movie': []
   refresh: []
   unbind: []
   'delete-video': [video: VideoSummaryDto]
@@ -209,6 +211,9 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
           close();
           emit('download-video', video.id)
         "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
+          close();
+          emit('scrape-movie')
+        "><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
           close();
           emit('edit-video', video)
         "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="

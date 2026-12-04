@@ -6,6 +6,7 @@ import { LuAlertCircle, LuChevronRight } from 'vue-icons-plus/lu'
 import AppearanceSettingsPanel from '@/components/AppearanceSettingsPanel.vue'
 import SettingsAccountTab from '@/components/settings/SettingsAccountTab.vue'
 import SettingsGeneralTab from '@/components/settings/SettingsGeneralTab.vue'
+import SettingsScraperTab from '@/components/settings/SettingsScraperTab.vue'
 import SettingsSyncTab from '@/components/settings/SettingsSyncTab.vue'
 import SettingsUsersTab from '@/components/settings/SettingsUsersTab.vue'
 import {
@@ -173,6 +174,11 @@ function selectSection(section: SettingsSection): void {
             <SettingsAccountTab @error="errorMsg = $event" />
             <SettingsUsersTab v-if="authStore.isAdmin" @error="errorMsg = $event" />
           </div>
+
+          <!-- 2.5 Metadata Scraper Center (Admin only) -->
+          <SettingsScraperTab
+            v-else-if="activeSection === 'scraper'"
+          />
 
           <!-- 3. Server Sync (Standalone App mode only) -->
           <SettingsSyncTab

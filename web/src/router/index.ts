@@ -321,7 +321,7 @@ export const router = createRouter({
           },
         },
         {
-          path: 'settings/:section(appearance|account|sync|about)',
+          path: 'settings/:section(appearance|account|scraper|sync|about)',
           name: 'settings-section',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: (to) => {

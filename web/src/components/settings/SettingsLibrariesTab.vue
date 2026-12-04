@@ -9,6 +9,7 @@ import {
   LuPencil,
   LuPlus,
   LuRefreshCw,
+  LuSlidersHorizontal,
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
@@ -33,7 +34,12 @@ import { useDialogStore } from '@/stores/dialog'
 import { useDomainStore } from '@/stores/domain'
 import { useEventsStore } from '@/stores/events'
 import { useSnackbarStore } from '@/stores/snackbar'
-import type { CoreLibraryDto, MediaKind } from '@/types/api'
+import type {
+  CoreLibraryDto,
+  CoreLibrarySettingsDto,
+  LibraryWatchMode,
+  MediaKind,
+} from '@/types/api'
 import { DOMAIN_ICONS, resolveLibraryRoute } from './sections'
 
 const props = withDefaults(
@@ -87,6 +93,24 @@ const renameTarget = ref<CoreLibraryDto | null>(null)
 const renameValue = ref('')
 const renaming = ref(false)
 const renameError = ref('')
+
+// Library Policy Dialog state (sidecar write-back + NAS auto-discovery + auto-scrape)
+const policyDialogOpen = ref(false)
+const policyTarget = ref<CoreLibraryDto | null>(null)
+const savingPolicy = ref(false)
+const policyError = ref('')
+const policyWriteSidecar = ref(true)
+const policyWatchMode = ref<LibraryWatchMode>('manual')
+const policyDebounceSecs = ref('45')
+const policyIntervalHours = ref('12')
+const policyAutoScrape = ref(false)
+const policyAutoFillMissing = ref(true)
+
+const watchModeOptions = computed(() => [
+  { value: 'manual', label: t('scraper.libWatchManual') },
+  { value: 'realtime', label: t('scraper.libWatchRealtime') },
+  { value: 'periodic', label: t('scraper.libWatchPeriodic') },
+])
 
 const enabledDomains = computed<MediaKind[]>(() => authStore.enabledModules)
 
@@ -261,6 +285,47 @@ async function handleScanAll(): Promise<void> {
   }
 }
 
+function openPolicyDialog(lib: CoreLibraryDto): void {
+  const s = lib.settings
+  policyTarget.value = lib
+  policyWriteSidecar.value = s ? s.write_sidecar_on_scrape : true
+  policyWatchMode.value = s?.watch_mode ?? 'manual'
+  policyDebounceSecs.value = String(s?.watch_debounce_secs ?? 45)
+  policyIntervalHours.value = String(s?.scan_interval_hours ?? 12)
+  policyAutoScrape.value = s?.auto_scrape_on_scan ?? false
+  policyAutoFillMissing.value = s ? s.only_fill_missing_on_auto_scrape : true
+  policyError.value = ''
+  policyDialogOpen.value = true
+}
+
+async function handleSavePolicy(): Promise<void> {
+  const target = policyTarget.value
+  if (!target || savingPolicy.value) return
+  savingPolicy.value = true
+  policyError.value = ''
+  try {
+    const debounce = Math.max(5, Math.min(300, Number.parseInt(policyDebounceSecs.value, 10) || 45))
+    const interval = Math.max(1, Math.min(168, Number.parseInt(policyIntervalHours.value, 10) || 12))
+    const settings: CoreLibrarySettingsDto = {
+      write_sidecar_on_scrape: policyWriteSidecar.value,
+      watch_mode: target.kind.type === 'local_mount' ? policyWatchMode.value : 'manual',
+      watch_debounce_secs: debounce,
+      scan_interval_hours: interval,
+      auto_scrape_on_scan: target.kind.type === 'local_mount' ? policyAutoScrape.value : false,
+      only_fill_missing_on_auto_scrape: policyAutoFillMissing.value,
+    }
+    const updated = await api.updateLibrary(target.id, { settings })
+    policyDialogOpen.value = false
+    policyTarget.value = null
+    await refreshAdminLibraries()
+    snackbarStore.show(t('scraper.libPolicySavedToast', { name: updated.name }))
+  } catch (err) {
+    policyError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    savingPolicy.value = false
+  }
+}
+
 function openRenameDialog(lib: CoreLibraryDto): void {
   renameTarget.value = lib
   renameValue.value = lib.name
@@ -402,6 +467,21 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
             </button><span class="text-[11px] font-medium shrink-0 tabular-nums text-muted-foreground">
               {{ t('admin.itemsCountBadge', { count: lib.item_count }) }}
             </span><span
+              v-if="lib.settings?.watch_mode === 'realtime'"
+              class="hidden sm:inline-flex text-[10px] font-medium shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-primary"
+            >
+              {{ t('scraper.badgeWatchRealtime', { secs: lib.settings.watch_debounce_secs }) }}
+            </span><span
+              v-else-if="lib.settings?.watch_mode === 'periodic'"
+              class="hidden sm:inline-flex text-[10px] font-medium shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-primary"
+            >
+              {{ t('scraper.badgeWatchPeriodic', { hours: lib.settings.scan_interval_hours }) }}
+            </span><span
+              v-if="lib.settings?.auto_scrape_on_scan"
+              class="hidden md:inline-flex text-[10px] font-medium shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-300"
+            >
+              {{ t('scraper.badgeAutoScrape') }}
+            </span><span
               v-if="lib.scan_status.state === 'scanning' || lib.scan_status.state === 'failed'"
               :title="formatScanTooltip(lib)"
               class="text-[11px] font-medium shrink-0 rounded-full px-2 py-0.5 tabular-nums"
@@ -410,7 +490,7 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
               {{ formatCompactScanBadge(lib) }}
             </span>
           </div><div class="flex shrink-0 items-center gap-0.5">
-            <Button variant="ghost" size="icon-sm" :title="t('admin.rescanBtn')" v-if="lib.kind.type === 'local_mount'" :loading="scanningId === lib.id || lib.scan_status.state === 'scanning'" :aria-label="t('admin.rescanBtn')" @click="handleRescan(lib)"><component :is="LuRefreshCw" v-if="!(scanningId === lib.id || lib.scan_status.state === 'scanning')" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.renameLibrary')" :aria-label="t('admin.renameLibrary')" @click="openRenameDialog(lib)"><component :is="LuPencil" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.deleteLibrary')" v-if="lib.kind.type === 'local_mount'" :aria-label="t('admin.deleteLibrary')" @click="handleDeleteLibrary(lib)" class="hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
+            <Button variant="ghost" size="icon-sm" :title="t('admin.rescanBtn')" v-if="lib.kind.type === 'local_mount'" :loading="scanningId === lib.id || lib.scan_status.state === 'scanning'" :aria-label="t('admin.rescanBtn')" @click="handleRescan(lib)"><component :is="LuRefreshCw" v-if="!(scanningId === lib.id || lib.scan_status.state === 'scanning')" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('scraper.libPolicyBtn')" :aria-label="t('scraper.libPolicyBtn')" @click="openPolicyDialog(lib)"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.renameLibrary')" :aria-label="t('admin.renameLibrary')" @click="openRenameDialog(lib)"><component :is="LuPencil" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('admin.deleteLibrary')" v-if="lib.kind.type === 'local_mount'" :aria-label="t('admin.deleteLibrary')" @click="handleDeleteLibrary(lib)" class="hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
           </div>
         </li>
       </ul></Card><!-- Add Library Dialog --><Dialog :open="addDialogOpen" @update:open="(v: boolean) => { if (!v) { !mounting && (addDialogOpen = false) } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuLibrary class="h-5 w-5" /><span>{{ t('admin.mountLibraryTitle') }}</span></DialogTitle><DialogDescription>{{ t('admin.mountLibraryDesc') }}</DialogDescription></div></DialogHeader><form id="settings-add-library-form" class="flex flex-col gap-4 py-1" @submit.prevent="handleMountLibrary">
@@ -445,5 +525,5 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
         >
           {{ renameTarget.kind.root_path }}
         </p><FormField v-model="renameValue" required autofocus :maxlength="128" :disabled="renaming" :label="t('admin.libraryName')" :placeholder="t('admin.libraryNamePlaceholder')" />
-      </form><DialogFooter><Button variant="ghost" :disabled="renaming" @click="renameDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-rename-library-form" :loading="renaming" :disabled="!renameValue.trim()">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog>
+      </form><DialogFooter><Button variant="ghost" :disabled="renaming" @click="renameDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-rename-library-form" :loading="renaming" :disabled="!renameValue.trim()">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog><!-- Library Scrape & NAS Discovery Policy Dialog --><Dialog :open="policyDialogOpen" @update:open="(v: boolean) => { if (!v && !savingPolicy) policyDialogOpen = false }"><DialogContent class="flex flex-col sm:max-w-md"><DialogHeader class="pr-8"><DialogTitle class="flex items-center gap-2"><LuSlidersHorizontal class="h-5 w-5 text-primary" /><span class="truncate">{{ t('scraper.libPolicyTitle', { name: policyTarget?.name ?? '' }) }}</span></DialogTitle></DialogHeader><form id="settings-library-policy-form" class="flex flex-col gap-4 py-1" @submit.prevent="handleSavePolicy"><div v-if="policyError" role="alert" class="rounded-md bg-destructive/15 px-3.5 py-2 text-xs text-destructive">{{ policyError }}</div><div class="rounded-md bg-muted/60 p-3 space-y-1"><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="policyWriteSidecar" :disabled="savingPolicy" /><span>{{ t('scraper.libWriteSidecarLabel') }}</span></label><p class="text-xs text-muted-foreground pl-11">{{ t('scraper.libWriteSidecarHint') }}</p></div><template v-if="policyTarget?.kind.type === 'local_mount'"><div><label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('scraper.libWatchModeLabel') }}</label><SimpleSelect :model-value="policyWatchMode" :options="watchModeOptions" :disabled="savingPolicy" @update:model-value="policyWatchMode = $event as LibraryWatchMode" /></div><FormField v-if="policyWatchMode === 'realtime'" v-model="policyDebounceSecs" type="number" :disabled="savingPolicy" :label="t('scraper.libDebounceLabel')" :hint="t('scraper.libDebounceHint')" /><FormField v-if="policyWatchMode === 'periodic'" v-model="policyIntervalHours" type="number" :disabled="savingPolicy" :label="t('scraper.libIntervalLabel')" /><div class="rounded-md bg-muted/60 p-3 space-y-2.5"><div class="space-y-1"><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="policyAutoScrape" :disabled="savingPolicy" /><span>{{ t('scraper.libAutoScrapeLabel') }}</span></label><p class="text-xs text-muted-foreground pl-11">{{ t('scraper.libAutoScrapeHint') }}</p></div><label v-if="policyAutoScrape" class="inline-flex cursor-pointer items-center gap-2.5 text-xs font-medium text-foreground pl-1"><Switch v-model="policyAutoFillMissing" :disabled="savingPolicy" /><span>{{ t('scraper.libAutoFillMissingLabel') }}</span></label></div></template></form><DialogFooter><Button variant="ghost" :disabled="savingPolicy" @click="policyDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-library-policy-form" :loading="savingPolicy">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog>
   </div></template>

@@ -14,11 +14,12 @@ import {
   LuLayers,
   LuPalette,
   LuRefreshCw,
+  LuSparkles,
 } from 'vue-icons-plus/lu'
 import { isMediaKind, libraryRoute, type LibraryRouteParams } from '@/sources'
 import type { MediaKind } from '@/types/api'
 
-export type SettingsSection = 'appearance' | 'account' | 'sync' | 'about'
+export type SettingsSection = 'appearance' | 'account' | 'scraper' | 'sync' | 'about'
 
 export interface SettingsSectionDef {
   id: SettingsSection
@@ -44,6 +45,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     summaryKey: 'settings.summaryAccount',
     icon: LuKeyRound,
     testId: 'account',
+  },
+  {
+    id: 'scraper',
+    labelKey: 'scraper.navTitle',
+    summaryKey: 'scraper.navSummary',
+    icon: LuSparkles,
+    adminOnly: true,
+    testId: 'scraper',
   },
   {
     id: 'sync',

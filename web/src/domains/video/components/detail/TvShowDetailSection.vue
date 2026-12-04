@@ -11,6 +11,7 @@ import {
   LuPencil,
   LuPlay,
   LuRefreshCw,
+  LuSparkles,
   LuTrash2,
   LuTv,
 } from 'vue-icons-plus/lu'
@@ -53,6 +54,7 @@ const emit = defineEmits<{
   'toggle-watched': [video: VideoSummaryDto]
   'download-video': [videoId: string]
   'edit-show': []
+  'scrape-show': []
   'edit-video': [video: VideoSummaryDto]
   refresh: []
   unbind: []
@@ -246,6 +248,9 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
             emit('cache-tracked-show')
           "><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ cachingShow ? t('online.cachingAllEpisodes') : t('online.cacheAllEpisodes') }}</span></DropdownMenuItem>
       </template><DropdownMenuItem v-if="isAdmin" @select="
+          close();
+          emit('scrape-show')
+        "><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="isAdmin" @select="
           close();
           emit('edit-show')
         "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="

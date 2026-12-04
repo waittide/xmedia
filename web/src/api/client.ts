@@ -10,6 +10,7 @@ import type {
   BackupSnapshotDto,
   BackupStatusDto,
   CoreLibraryDto,
+  CoreLibrarySettingsDto,
   HostAddressesResponseDto,
   MediaKind,
   PairTicketDto,
@@ -296,6 +297,14 @@ export const api = {
     requestJson<CoreLibraryDto>(`/libraries/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
+    }),
+  updateLibrary: (
+    id: string,
+    payload: { name?: string; settings?: CoreLibrarySettingsDto },
+  ) =>
+    requestJson<CoreLibraryDto>(`/libraries/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     }),
   scanLibrary: (id: string) =>
     requestJson<CoreLibraryDto>(`/libraries/${encodeURIComponent(id)}/scan`, {

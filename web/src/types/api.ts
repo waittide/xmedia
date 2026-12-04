@@ -218,11 +218,23 @@ export type CoreScanStatus =
   | { state: 'completed'; scanned: number; added: number; updated: number; missing: number }
   | { state: 'failed'; message: string }
 
+export type LibraryWatchMode = 'manual' | 'realtime' | 'periodic'
+
+export interface CoreLibrarySettingsDto {
+  write_sidecar_on_scrape: boolean
+  watch_mode: LibraryWatchMode
+  watch_debounce_secs: number
+  scan_interval_hours: number
+  auto_scrape_on_scan: boolean
+  only_fill_missing_on_auto_scrape: boolean
+}
+
 export interface CoreLibraryDto {
   id: string
   name: string
   media_kind: MediaKind
   kind: CoreLibraryKind
+  settings?: CoreLibrarySettingsDto
   scan_status: CoreScanStatus
   item_count: number
   last_scanned_at: string | null
