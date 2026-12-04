@@ -252,6 +252,47 @@ impl SecurityManager {
             .map_err(|e| DomainError::Persistence(format!("password hashing task failed: {e}")))?
     }
 
+    /// Encrypts an arbitrary secret string using the server's AES-256-GCM key.
+    pub fn encrypt_secret(&self, plain: &str) -> DomainResult<String> {
+        let cipher = Aes256Gcm::new_from_slice(&self.cipher_key)
+            .map_err(|e| DomainError::Persistence(format!("cipher init error: {e}")))?;
+        let mut nonce_bytes = [0u8; 12];
+        fill_os_random(&mut nonce_bytes);
+        let nonce = nonce_bytes.into();
+        let ciphertext = cipher
+            .encrypt(&nonce, plain.as_bytes())
+            .map_err(|e| DomainError::Persistence(format!("encryption failed: {e}")))?;
+        Ok(format!(
+            "{}:{}",
+            hex::encode(nonce_bytes),
+            hex::encode(ciphertext)
+        ))
+    }
+
+    /// Decrypts a secret produced by [`Self::encrypt_secret`].
+    pub fn decrypt_secret(&self, encoded: &str) -> DomainResult<String> {
+        self.decrypt_subsonic_secret(encoded)
+    }
+
+    /// Encrypts an optional credential using the `enc:v1:` envelope prefix.
+    pub fn encrypt_optional_secret(&self, value: Option<&str>) -> DomainResult<Option<String>> {
+        match value.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(raw) if raw.starts_with("enc:v1:") => Ok(Some(raw.to_string())),
+            Some(plain) => Ok(Some(format!("enc:v1:{}", self.encrypt_secret(plain)?))),
+        }
+    }
+
+    /// Decrypts an optional credential, transparently accepting legacy plaintext values.
+    pub fn decrypt_optional_secret(&self, value: Option<&str>) -> Option<String> {
+        let raw = value.map(str::trim).filter(|s| !s.is_empty())?;
+        if let Some(enc) = raw.strip_prefix("enc:v1:") {
+            self.decrypt_secret(enc).ok()
+        } else {
+            Some(raw.to_string())
+        }
+    }
+
     pub fn decrypt_subsonic_secret(&self, encoded: &str) -> DomainResult<String> {
         let (nonce_hex, ct_hex) = encoded
             .split_once(':')

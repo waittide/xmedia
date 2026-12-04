@@ -11,6 +11,8 @@ pub mod preferences;
 #[cfg(feature = "server")]
 pub mod repository;
 #[cfg(feature = "server")]
+pub mod scrape_state;
+#[cfg(feature = "server")]
 pub mod sync;
 #[cfg(feature = "server")]
 pub mod user;

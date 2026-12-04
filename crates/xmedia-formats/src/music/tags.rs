@@ -101,10 +101,7 @@ pub fn ensure_mutable_primary_tag(tagged: &mut TaggedFile) -> &mut Tag {
 /// Applies `patch` directly onto `path` (which may be a staging file in an atomic write workflow).
 /// Properly writes `ItemKey::UnsyncLyrics` (`USLT`) on ID3v2 containers (MP3/WAV/AIFF) and `ItemKey::Lyrics`
 /// on Vorbis/MP4/APE containers.
-pub fn apply_audio_patch_in_place(path: &Path, patch: &AudioMetaPatch) -> FormatResult<()> {
-    let mut tagged = open_tagged_path(path)?;
-    let tag = ensure_mutable_primary_tag(&mut tagged);
-
+fn apply_patch_to_tag(tag: &mut Tag, patch: &AudioMetaPatch) {
     if let Some(ref v) = patch.title {
         let clean = v.trim();
         if clean.is_empty() {
@@ -205,10 +202,56 @@ pub fn apply_audio_patch_in_place(path: &Path, patch: &AudioMetaPatch) -> Format
     if let Some(ref rg) = patch.replay_gain {
         apply_replaygain_to_tag(tag, rg);
     }
+}
 
+fn embed_cover_into_tag(tag: &mut Tag, bytes: &[u8], mime_hint: &str) {
+    let effective_mime = if mime_hint.trim().is_empty() {
+        sniff_image_mime(bytes).to_string()
+    } else {
+        mime_hint.trim().to_string()
+    };
+    let pic = Picture::unchecked(bytes.to_vec())
+        .pic_type(PictureType::CoverFront)
+        .mime_type(MimeType::from_str(&effective_mime))
+        .build();
+
+    let preserved: Vec<Picture> = tag
+        .pictures()
+        .iter()
+        .filter(|existing| existing.pic_type() != PictureType::CoverFront)
+        .cloned()
+        .collect();
+    while !tag.pictures().is_empty() {
+        tag.remove_picture(0);
+    }
+    tag.push_picture(pic);
+    for other in preserved {
+        tag.push_picture(other);
+    }
+}
+
+/// Applies text metadata tags AND optional `CoverFront` artwork in ONE single `lofty` read/write pass.
+/// Eliminates double file rewrites for large lossless FLAC/ALAC/WAV files.
+pub fn apply_audio_patch_and_cover_in_place(
+    path: &Path,
+    patch: &AudioMetaPatch,
+    cover: Option<(&[u8], &str)>,
+) -> FormatResult<()> {
+    let mut tagged = open_tagged_path(path)?;
+    let tag = ensure_mutable_primary_tag(&mut tagged);
+    apply_patch_to_tag(tag, patch);
+    if let Some((bytes, mime)) = cover
+        && !bytes.is_empty()
+    {
+        embed_cover_into_tag(tag, bytes, mime);
+    }
     tagged
         .save_to_path(path, WriteOptions::default())
         .map_err(|e| FormatError::Io(format!("failed encoding audio tags via lofty: {e}")))
+}
+
+pub fn apply_audio_patch_in_place(path: &Path, patch: &AudioMetaPatch) -> FormatResult<()> {
+    apply_audio_patch_and_cover_in_place(path, patch, None)
 }
 
 fn apply_replaygain_to_tag(tag: &mut Tag, rg: &ReplayGainInfo) {
@@ -274,31 +317,9 @@ pub fn write_embedded_cover_in_place(
     bytes: &[u8],
     mime_hint: &str,
 ) -> FormatResult<()> {
-    let effective_mime = if mime_hint.trim().is_empty() {
-        sniff_image_mime(bytes).to_string()
-    } else {
-        mime_hint.trim().to_string()
-    };
     let mut tagged = open_tagged_path(path)?;
     let tag = ensure_mutable_primary_tag(&mut tagged);
-    let pic = Picture::unchecked(bytes.to_vec())
-        .pic_type(PictureType::CoverFront)
-        .mime_type(MimeType::from_str(&effective_mime))
-        .build();
-
-    let preserved: Vec<Picture> = tag
-        .pictures()
-        .iter()
-        .filter(|existing| existing.pic_type() != PictureType::CoverFront)
-        .cloned()
-        .collect();
-    while !tag.pictures().is_empty() {
-        tag.remove_picture(0);
-    }
-    tag.push_picture(pic);
-    for other in preserved {
-        tag.push_picture(other);
-    }
+    embed_cover_into_tag(tag, bytes, mime_hint);
     tagged
         .save_to_path(path, WriteOptions::default())
         .map_err(|e| FormatError::Io(format!("failed saving embedded audio cover: {e}")))

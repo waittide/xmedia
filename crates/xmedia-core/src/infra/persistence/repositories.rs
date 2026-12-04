@@ -1,4 +1,5 @@
 mod interaction;
+mod scrape_store;
 mod user_data;
 
 use async_trait::async_trait;
@@ -15,6 +16,7 @@ use crate::domain::user::{User, UserId, UserRole};
 use super::models::{LibraryModel, UserModel};
 
 pub use interaction::ToastyInteractionRepository;
+pub use scrape_store::ToastyScrapeStoreRepository;
 pub use user_data::{
     ToastyOnlineLibraryItemRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
     ToastyUserMediaBindingRepository, ToastyUserPluginRepository,

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use uuid::Uuid;
 
@@ -275,4 +277,62 @@ pub(crate) struct MediaDanmakuModel {
 
     pub author_name: String,
     pub created_at: Timestamp,
+}
+
+#[derive(Debug, toasty::Model)]
+#[table = "scrape_review_items"]
+pub(crate) struct ScrapeReviewItemModel {
+    #[key]
+    pub id: Uuid,
+
+    #[index]
+    pub media_kind: String,
+
+    #[index]
+    pub entity_key: String,
+
+    pub entity_kind: String,
+    pub entity_id: Uuid,
+
+    #[index]
+    pub library_id: Uuid,
+
+    pub library_name: String,
+    pub current_title: String,
+    pub current_subtitle: Option<String>,
+
+    #[column(type = text)]
+    pub payload_json: String,
+
+    pub confidence_score: i64,
+    pub confidence_tier: String,
+    pub write_sidecar_default: bool,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, toasty::Model)]
+#[table = "media_scrape_states"]
+pub(crate) struct MediaScrapeStateModel {
+    #[key]
+    pub entity_key: String,
+
+    #[index]
+    pub media_kind: String,
+
+    pub entity_kind: String,
+
+    #[index]
+    pub entity_id: Uuid,
+
+    #[index]
+    pub library_id: Uuid,
+
+    #[column(type = text)]
+    pub external_ids: toasty::Json<BTreeMap<String, String>>,
+
+    #[column(type = text)]
+    pub locked_fields: toasty::Json<Vec<String>>,
+
+    pub last_scraped_at: Option<Timestamp>,
+    pub updated_at: Timestamp,
 }

@@ -1,4 +1,82 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Tracks filesystem paths recently written by XMedia itself (sidecars, covers, in-place EPUB/audio tags)
+/// so the realtime filesystem watcher does not self-trigger redundant rescans or HDD spin-ups.
+#[derive(Debug, Default)]
+pub struct WriteSuppressionTracker {
+    entries: Mutex<HashMap<PathBuf, Instant>>,
+}
+
+impl WriteSuppressionTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn normalize(path: &Path) -> PathBuf {
+        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    pub fn suppress_path(&self, path: &Path, ttl: Duration) {
+        let deadline = Instant::now() + ttl;
+        let norm = Self::normalize(path);
+        let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(norm, deadline);
+        if !path.as_os_str().is_empty() {
+            guard.insert(path.to_path_buf(), deadline);
+        }
+        if guard.len() > 2048 {
+            let now = Instant::now();
+            guard.retain(|_, exp| *exp > now);
+        }
+    }
+
+    pub fn suppress_paths(&self, paths: &[PathBuf], ttl: Duration) {
+        if paths.is_empty() {
+            return;
+        }
+        let deadline = Instant::now() + ttl;
+        let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        for p in paths {
+            guard.insert(Self::normalize(p), deadline);
+            guard.insert(p.clone(), deadline);
+        }
+        if guard.len() > 2048 {
+            let now = Instant::now();
+            guard.retain(|_, exp| *exp > now);
+        }
+    }
+
+    /// Zero-syscall exact-path lookup suitable for hot async loops.
+    pub fn is_suppressed_exact(&self, path: &Path) -> bool {
+        let now = Instant::now();
+        let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        guard.get(path).is_some_and(|exp| *exp > now)
+    }
+
+    pub fn is_suppressed(&self, path: &Path) -> bool {
+        let now = Instant::now();
+        {
+            let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_empty() {
+                return false;
+            }
+            if guard.get(path).is_some_and(|exp| *exp > now) {
+                return true;
+            }
+        }
+        // Perform filesystem canonicalize outside the mutex so slow NAS mounts never contend.
+        if let Ok(canon) = path.canonicalize() {
+            let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.get(&canon).is_some_and(|exp| *exp > now) {
+                return true;
+            }
+        }
+        false
+    }
+}
 
 /// Directory names commonly produced by NAS systems, OS indexers, or trash bins.
 const IGNORED_NAS_DIR_NAMES: &[&str] = &[
@@ -145,5 +223,24 @@ mod tests {
         assert!(should_descend_nas_dir(&ok_sub));
         assert!(!should_descend_nas_dir(&skipped_sub));
         assert!(!should_descend_nas_dir(&skipped_sub2));
+    }
+
+    #[test]
+    fn write_suppression_tracker_suppresses_recent_self_writes_and_expires() {
+        let tracker = WriteSuppressionTracker::new();
+        let tmp = TempDir::new().unwrap();
+        let nfo = tmp.path().join("movie.nfo");
+        std::fs::write(&nfo, b"<movie/>").unwrap();
+
+        assert!(!tracker.is_suppressed(&nfo));
+        tracker.suppress_path(&nfo, Duration::from_secs(30));
+        assert!(tracker.is_suppressed(&nfo));
+
+        let other = tmp.path().join("other.mkv");
+        assert!(!tracker.is_suppressed(&other));
+
+        tracker.suppress_path(&other, Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(15));
+        assert!(!tracker.is_suppressed(&other));
     }
 }

@@ -10,6 +10,7 @@ use crate::application::ports::{MediaDomainLifecycle, RealtimeEventPort, SystemE
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::library::{Library, LibraryId, LibraryKind, MediaKind, ScanStatus};
 use crate::domain::repository::{LibraryMutation, LibraryRepository};
+use crate::domain::scrape_state::ScrapeStoreRepository;
 use crate::domain::user::User;
 
 pub use crate::application::scan_reporter::ScanProgressReporter;
@@ -74,6 +75,7 @@ pub struct LibraryService {
     active_scans: Arc<Mutex<HashMap<LibraryId, ActiveScanEntry>>>,
     next_scan_seq: Arc<AtomicU64>,
     mount_lock: Arc<tokio::sync::Mutex<()>>,
+    scrape_store: Option<Arc<dyn ScrapeStoreRepository>>,
 }
 
 impl LibraryService {
@@ -95,7 +97,13 @@ impl LibraryService {
             active_scans: Arc::new(Mutex::new(HashMap::new())),
             next_scan_seq: Arc::new(AtomicU64::new(1)),
             mount_lock: Arc::new(tokio::sync::Mutex::new(())),
+            scrape_store: None,
         }
+    }
+
+    pub fn with_scrape_store(mut self, scrape_store: Arc<dyn ScrapeStoreRepository>) -> Self {
+        self.scrape_store = Some(scrape_store);
+        self
     }
 
     pub fn with_mount_policy(
@@ -467,7 +475,16 @@ impl LibraryService {
         if let Some(handler) = self.get_handler(lib.media_kind) {
             handler.on_library_deleted(id).await?;
         }
-        self.libraries.delete(id).await
+        if let Some(ref store) = self.scrape_store {
+            let _ = store.delete_reviews_by_library(id).await;
+            let _ = store.delete_states_by_library(id).await;
+        }
+        let res = self.libraries.delete(id).await;
+        if res.is_ok() {
+            self.events
+                .publish(SystemEvent::LibrarySettingsUpdated { library_id: id });
+        }
+        res
     }
 
     fn remove_active_scan_if_seq(&self, id: LibraryId, scan_seq: u64) {

@@ -9,8 +9,9 @@ use tracing::info;
 
 use crate::domain::error::{DomainError, DomainResult};
 use models::{
-    LibraryModel, MediaCommentModel, MediaDanmakuModel, OnlineLibraryItemModel, SyncRecordModel,
-    UserActivityDailyModel, UserMediaBindingModel, UserModel, UserPluginModel,
+    LibraryModel, MediaCommentModel, MediaDanmakuModel, MediaScrapeStateModel,
+    OnlineLibraryItemModel, ScrapeReviewItemModel, SyncRecordModel, UserActivityDailyModel,
+    UserMediaBindingModel, UserModel, UserPluginModel,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub fn register_core_models(set: &mut ModelSet) {
     <SyncRecordModel as Model>::register(set);
     <MediaCommentModel as Model>::register(set);
     <MediaDanmakuModel as Model>::register(set);
+    <ScrapeReviewItemModel as Model>::register(set);
+    <MediaScrapeStateModel as Model>::register(set);
 }
 
 pub async fn is_core_schema_initialized(db: &mut Db) -> bool {
@@ -205,6 +208,14 @@ async fn collect_missing_core_tables(
     if !sql_table_exists(db, "media_danmaku").await {
         <MediaDanmakuModel as Model>::register(&mut missing);
         labels.push("media_danmaku");
+    }
+    if !sql_table_exists(db, "scrape_review_items").await {
+        <ScrapeReviewItemModel as Model>::register(&mut missing);
+        labels.push("scrape_review_items");
+    }
+    if !sql_table_exists(db, "media_scrape_states").await {
+        <MediaScrapeStateModel as Model>::register(&mut missing);
+        labels.push("media_scrape_states");
     }
     (missing, labels, report)
 }
