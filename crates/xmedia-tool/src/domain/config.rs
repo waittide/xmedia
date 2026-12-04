@@ -2,102 +2,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use xmedia_core::domain::error::{DomainError, DomainResult};
-use xmedia_core::domain::library::MediaKind;
+pub use xmedia_scraper::config::{
+    DEFAULT_SCRAPE_CACHE_TTL_MS, FieldGroupPriorities, ProviderConfigOverride, ProviderCredentials,
+    ScraperPriorities, ScraperSettings, default_scrape_cache_ttl_ms, default_scrape_locale,
+};
 
 use crate::domain::workspace::{ManagedRoot, RootId};
-
-/// Credentials and network options passed to pluggable scraper providers.
-/// Includes both well-known fields and a flexible `extra` map so newly added providers
-/// can read custom keys without changing core config schema.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ProviderCredentials {
-    #[serde(default)]
-    pub tmdb_api_key: Option<String>,
-    #[serde(default)]
-    pub bangumi_access_token: Option<String>,
-    #[serde(default)]
-    pub http_proxy: Option<String>,
-    #[serde(default)]
-    pub user_agent: Option<String>,
-    /// Optional per-request timeout in seconds (clamped to 5..=120; default 20).
-    #[serde(default)]
-    pub timeout_secs: Option<u64>,
-    /// Opt-in gate for adult/R18 metadata scrapers (e.g. nhentai, Hanime1). Default: false.
-    #[serde(default)]
-    pub enable_adult_scrapers: bool,
-    #[serde(default)]
-    pub extra: BTreeMap<String, String>,
-}
-
-/// Per-scraper independent configuration overrides (enable/disable + network/locale overrides).
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-pub struct ProviderConfigOverride {
-    /// Explicit enable/disable switch (`None` uses default: adult scrapers false, others true).
-    #[serde(default)]
-    pub enabled: Option<bool>,
-    /// Independent HTTP/SOCKS5 proxy override (empty inherits global proxy).
-    #[serde(default)]
-    pub http_proxy: Option<String>,
-    /// Independent scrape locale override (empty inherits global default locale).
-    #[serde(default)]
-    pub locale: Option<String>,
-    /// Independent request timeout in seconds (empty inherits default 20s).
-    #[serde(default)]
-    pub timeout_secs: Option<u64>,
-    /// Independent User-Agent header override.
-    #[serde(default)]
-    pub user_agent: Option<String>,
-}
-
-impl ProviderConfigOverride {
-    fn normalized(mut self) -> Self {
-        let trim_opt = |opt: Option<String>| {
-            opt.and_then(|s| {
-                let t = s.trim();
-                (!t.is_empty()).then(|| t.to_string())
-            })
-        };
-        self.http_proxy = trim_opt(self.http_proxy);
-        self.locale = trim_opt(self.locale);
-        self.user_agent = trim_opt(self.user_agent);
-        self.timeout_secs = self
-            .timeout_secs
-            .filter(|&v| v > 0)
-            .map(|v| v.clamp(5, 120));
-        self
-    }
-
-    fn is_empty(&self) -> bool {
-        self.enabled.is_none()
-            && self.http_proxy.is_none()
-            && self.locale.is_none()
-            && self.timeout_secs.is_none()
-            && self.user_agent.is_none()
-    }
-}
-
-fn is_adult_provider_id(provider_id: &str) -> bool {
-    matches!(provider_id, "nhentai" | "hanime1")
-}
-
-impl ProviderCredentials {
-    pub fn has_tmdb_key(&self) -> bool {
-        self.tmdb_api_key
-            .as_deref()
-            .is_some_and(|k| !k.trim().is_empty())
-    }
-
-    pub fn adult_scrapers_enabled(&self) -> bool {
-        self.enable_adult_scrapers
-    }
-
-    pub fn get_extra(&self, key: &str) -> Option<&str> {
-        self.extra
-            .get(key)
-            .map(String::as_str)
-            .filter(|v| !v.trim().is_empty())
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenameTemplates {
@@ -150,7 +60,7 @@ impl RenameTemplates {
             self.video_movie = "{title} ({year})/{title} ({year})".to_string();
             changed = true;
         }
-        if self.video_episode == "{show} - S{season}E{episode} - {title}" {
+        if self.video_episode == "{show} - S{season:2}E{episode:2} - {title}" {
             self.video_episode =
                 "{show} ({year})/Season {season:2}/{show} - S{season:2}E{episode:2} - {title}"
                     .to_string();
@@ -158,147 +68,6 @@ impl RenameTemplates {
         }
         changed
     }
-}
-
-/// Per-domain scraper provider priority order (first = highest priority during field-level waterfall merge).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScraperPriorities {
-    #[serde(default = "default_book_priority")]
-    pub book: Vec<String>,
-    #[serde(default = "default_comic_priority")]
-    pub comic: Vec<String>,
-    #[serde(default = "default_music_priority")]
-    pub music: Vec<String>,
-    #[serde(default = "default_video_priority")]
-    pub video: Vec<String>,
-}
-
-fn default_book_priority() -> Vec<String> {
-    vec![
-        "douban".to_string(),
-        "neodb".to_string(),
-        "xinhua".to_string(),
-        "qidian".to_string(),
-        "fanqie".to_string(),
-        "qimao".to_string(),
-        "17k".to_string(),
-        "ciweimao".to_string(),
-        "sfacg".to_string(),
-        "faloo".to_string(),
-        "jjwxc".to_string(),
-        "bangumi".to_string(),
-        "anilist".to_string(),
-        "openlibrary".to_string(),
-    ]
-}
-
-fn default_comic_priority() -> Vec<String> {
-    vec![
-        "bangumi".to_string(),
-        "douban".to_string(),
-        "neodb".to_string(),
-        "anilist".to_string(),
-        "mangadex".to_string(),
-        "nhentai".to_string(),
-    ]
-}
-
-fn default_music_priority() -> Vec<String> {
-    vec![
-        "qq".to_string(),
-        "netease".to_string(),
-        "kugou".to_string(),
-        "kuwo".to_string(),
-        "migu".to_string(),
-        "taihe".to_string(),
-        "qishui".to_string(),
-        "itunes".to_string(),
-        "bangumi".to_string(),
-        "musicbrainz".to_string(),
-        "lrclib".to_string(),
-    ]
-}
-
-fn default_video_priority() -> Vec<String> {
-    vec![
-        "tmdb".to_string(),
-        "bangumi".to_string(),
-        "hanime1".to_string(),
-    ]
-}
-
-impl Default for ScraperPriorities {
-    fn default() -> Self {
-        Self {
-            book: default_book_priority(),
-            comic: default_comic_priority(),
-            music: default_music_priority(),
-            video: default_video_priority(),
-        }
-    }
-}
-
-impl ScraperPriorities {
-    /// Upgrades untouched legacy book/music priority lists so newly added Chinese webnovel
-    /// and Chinese music scrapers take precedence in the configured default order.
-    pub(in crate::domain) fn upgrade_legacy_defaults(&mut self) -> bool {
-        let mut changed = false;
-        if self.book == ["bangumi", "openlibrary"]
-            || self.book
-                == [
-                    "qidian",
-                    "fanqie",
-                    "qimao",
-                    "17k",
-                    "ciweimao",
-                    "sfacg",
-                    "faloo",
-                    "jjwxc",
-                    "bangumi",
-                    "openlibrary",
-                ]
-        {
-            self.book = default_book_priority();
-            changed = true;
-        }
-        if self.comic == ["bangumi"] {
-            self.comic = default_comic_priority();
-            changed = true;
-        }
-        if self.music == ["itunes", "musicbrainz", "lrclib"]
-            || self.music == ["musicbrainz", "lrclib"]
-            || self.music
-                == [
-                    "qq",
-                    "netease",
-                    "kugou",
-                    "kuwo",
-                    "itunes",
-                    "musicbrainz",
-                    "lrclib",
-                ]
-        {
-            self.music = default_music_priority();
-            changed = true;
-        }
-        changed
-    }
-
-    pub fn order_for(&self, kind: MediaKind) -> &[String] {
-        match kind {
-            MediaKind::Book => &self.book,
-            MediaKind::Comic => &self.comic,
-            MediaKind::Music => &self.music,
-            MediaKind::Video => &self.video,
-        }
-    }
-}
-
-/// Default scrape metadata cache TTL: 7 days in milliseconds (604,800,000 ms).
-pub const DEFAULT_SCRAPE_CACHE_TTL_MS: u64 = 7 * 24 * 3_600_000;
-
-fn default_scrape_cache_ttl_ms() -> u64 {
-    DEFAULT_SCRAPE_CACHE_TTL_MS
 }
 
 fn default_true() -> bool {
@@ -384,8 +153,10 @@ pub struct ToolSettings {
     #[serde(default)]
     pub scraper_priorities: ScraperPriorities,
     #[serde(default)]
+    pub field_group_priorities: FieldGroupPriorities,
+    #[serde(default)]
     pub provider_configs: BTreeMap<String, ProviderConfigOverride>,
-    #[serde(default = "default_locale")]
+    #[serde(default = "default_scrape_locale")]
     pub default_scrape_locale: String,
     /// Metadata cache TTL in milliseconds (`0` disables caching).
     #[serde(default = "default_scrape_cache_ttl_ms")]
@@ -403,8 +174,9 @@ impl Default for ToolSettings {
             credentials: ProviderCredentials::default(),
             rename_templates: RenameTemplates::default(),
             scraper_priorities: ScraperPriorities::default(),
+            field_group_priorities: FieldGroupPriorities::default(),
             provider_configs: BTreeMap::new(),
-            default_scrape_locale: default_locale(),
+            default_scrape_locale: default_scrape_locale(),
             scrape_cache_ttl_ms: default_scrape_cache_ttl_ms(),
             inbox: InboxConfig::default(),
             xmedia_webhook: XmediaWebhookConfig::default(),
@@ -412,19 +184,25 @@ impl Default for ToolSettings {
     }
 }
 
-fn default_locale() -> String {
-    "zh-CN".to_string()
-}
-
 impl ToolSettings {
-    /// Upgrades legacy untouched template and scraper priority defaults in-place.
+    /// Projects scraper-specific fields into a shared `ScraperSettings` for `ScraperEngine`.
+    pub fn to_scraper_settings(&self) -> ScraperSettings {
+        ScraperSettings {
+            credentials: self.credentials.clone(),
+            scraper_priorities: self.scraper_priorities.clone(),
+            field_group_priorities: self.field_group_priorities.clone(),
+            provider_configs: self.provider_configs.clone(),
+            default_scrape_locale: self.default_scrape_locale.clone(),
+            scrape_cache_ttl_ms: self.scrape_cache_ttl_ms,
+        }
+    }
+
     pub fn upgrade_legacy_defaults(&mut self) -> bool {
         let tpl = self.rename_templates.upgrade_legacy_defaults();
         let prio = self.scraper_priorities.upgrade_legacy_defaults();
         tpl || prio
     }
 
-    /// Looks up a configured `ManagedRoot` by ID.
     pub fn find_root(&self, root_id: RootId) -> DomainResult<&ManagedRoot> {
         self.roots
             .iter()
@@ -432,7 +210,6 @@ impl ToolSettings {
             .ok_or_else(|| DomainError::NotFound(format!("root '{root_id}' not found")))
     }
 
-    /// Normalizes and merges per-provider configuration overrides into `self.provider_configs`.
     pub fn set_provider_overrides(&mut self, cfgs: BTreeMap<String, ProviderConfigOverride>) {
         for (provider_id, raw_cfg) in cfgs {
             let id = provider_id.trim().to_string();
@@ -448,56 +225,17 @@ impl ToolSettings {
         }
     }
 
-    /// Returns whether a scraper provider is enabled (explicit per-provider switch takes priority).
     pub fn is_provider_enabled(&self, provider_id: &str) -> bool {
-        if let Some(enabled) = self
-            .provider_configs
-            .get(provider_id)
-            .and_then(|cfg| cfg.enabled)
-        {
-            return enabled;
-        }
-        if is_adult_provider_id(provider_id) {
-            return self.credentials.enable_adult_scrapers;
-        }
-        true
+        self.to_scraper_settings().is_provider_enabled(provider_id)
     }
 
-    /// Builds effective credentials for a specific scraper provider by merging per-provider overrides.
     pub fn credentials_for_provider(&self, provider_id: &str) -> ProviderCredentials {
-        let mut creds = self.credentials.clone();
-        if is_adult_provider_id(provider_id) && self.is_provider_enabled(provider_id) {
-            creds.enable_adult_scrapers = true;
-        }
-        if let Some(cfg) = self.provider_configs.get(provider_id) {
-            if let Some(ref proxy) = cfg.http_proxy
-                && !proxy.trim().is_empty()
-            {
-                creds.http_proxy = Some(proxy.trim().to_string());
-            }
-            if let Some(ref ua) = cfg.user_agent
-                && !ua.trim().is_empty()
-            {
-                creds.user_agent = Some(ua.trim().to_string());
-            }
-            if let Some(secs) = cfg.timeout_secs {
-                creds.timeout_secs = Some(secs.clamp(5, 120));
-            }
-        }
-        creds
+        self.to_scraper_settings()
+            .credentials_for_provider(provider_id)
     }
 
-    /// Resolves effective locale for a specific scraper provider (per-provider override > fallback).
     pub fn locale_for_provider(&self, provider_id: &str, fallback_locale: &str) -> String {
-        if let Some(loc) = self
-            .provider_configs
-            .get(provider_id)
-            .and_then(|cfg| cfg.locale.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return loc.to_string();
-        }
-        fallback_locale.to_string()
+        self.to_scraper_settings()
+            .locale_for_provider(provider_id, fallback_locale)
     }
 }

@@ -1,0 +1,34 @@
+pub mod audit;
+pub mod cache;
+pub mod config;
+pub mod engine;
+pub mod ports;
+pub mod providers;
+pub mod types;
+
+pub use audit::{
+    DomainScrapeApplyInput, ScrapeApplyReport, ScrapeAuditItemDto, ScrapeCompletenessDto,
+    ScrapeEntityKind, image_ext_for_mime, write_file_atomic,
+};
+pub use cache::ScrapeMetadataCache;
+pub use config::{
+    DEFAULT_SCRAPE_CACHE_TTL_MS, FieldGroupPriorities, ProviderConfigOverride, ProviderCredentials,
+    PublicScraperSettingsDto, ScraperPriorities, ScraperSettings, UpdateScraperSettingsInput,
+    default_scrape_cache_ttl_ms, default_scrape_locale, is_adult_provider_id,
+    is_webnovel_serial_only_provider, mask_secret,
+};
+pub use engine::{ScraperEngine, interleave_provider_candidates, select_best_provider_candidate};
+pub use ports::{
+    ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
+    ScraperTransportPort,
+};
+pub use providers::artwork_downloader::ReqwestScraperTransport;
+pub use providers::build_default_scraper_providers;
+pub use types::{
+    AggregateScrapeResponse, ArtworkCandidate, ConfidenceTier, FieldSourceBadge,
+    MergedScrapedResult, ProviderBriefDto, ProviderDescriptor, ProviderStatusDto,
+    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeConfidence, ScrapeQuery, ScrapeTargetKind,
+    ScrapedMetadata, compute_match_confidence, fallback_metadata_from_candidate,
+    filter_scraped_metadata_by_groups, is_compatible_secondary_source, merge_scraped_by_priority,
+    merge_scraped_with_field_priorities, promote_exact_match_anchor, score_candidate_relevance,
+};

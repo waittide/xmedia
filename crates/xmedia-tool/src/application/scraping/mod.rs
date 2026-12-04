@@ -100,9 +100,7 @@ pub enum CacheManagementResult {
 #[derive(Clone)]
 pub struct ScraperCatalogService {
     pub(super) settings: ToolSettingsService,
-    pub(super) providers: Arc<Vec<Arc<dyn ScraperProviderPort>>>,
-    pub(super) cache: Arc<dyn ScrapeCachePort>,
-    pub(super) transport: Arc<dyn ScraperTransportPort>,
+    pub(super) engine: xmedia_scraper::ScraperEngine,
 }
 
 impl ScraperCatalogService {
@@ -114,18 +112,18 @@ impl ScraperCatalogService {
     ) -> Self {
         Self {
             settings,
-            providers: Arc::new(providers),
-            cache,
-            transport,
+            engine: xmedia_scraper::ScraperEngine::new(providers, cache, transport),
         }
     }
 
     pub async fn manage_cache(&self, clear: bool) -> DomainResult<CacheManagementResult> {
         if clear {
-            Ok(CacheManagementResult::Cleared(self.cache.clear()?))
+            Ok(CacheManagementResult::Cleared(self.engine.clear_cache()?))
         } else {
             let ttl_ms = self.settings.get_raw().await?.scrape_cache_ttl_ms;
-            Ok(CacheManagementResult::Stats(self.cache.stats(ttl_ms)))
+            Ok(CacheManagementResult::Stats(
+                self.engine.cache_stats(ttl_ms),
+            ))
         }
     }
 }

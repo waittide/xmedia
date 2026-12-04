@@ -31,6 +31,7 @@ fn compute_confidence_rewards_exact_title_creator_and_year() {
                 ..Default::default()
             },
             field_sources: BTreeMap::new(),
+            ..Default::default()
         },
     };
     assert!(compute_scrape_confidence(&query, &agg) >= 90);
@@ -42,6 +43,7 @@ fn compute_confidence_rewards_exact_title_creator_and_year() {
                 ..Default::default()
             },
             field_sources: BTreeMap::new(),
+            ..Default::default()
         },
         ..agg
     };

@@ -5,15 +5,14 @@ use xmedia_core::application::ports::BinaryPayload;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::MediaKind;
 
-use crate::application::ops::{
-    ScrapeCacheStatsDto, ToolboxCommand, ToolboxOutput, WebhookTestReportDto,
-};
-use crate::domain::config::{ProviderCredentials, ToolSettings, XmediaWebhookConfig};
+use crate::application::ops::{ToolboxCommand, ToolboxOutput, WebhookTestReportDto};
+use crate::domain::config::{ToolSettings, XmediaWebhookConfig};
 use crate::domain::media::{CompletenessFlags, MediaMetadataPatch, MediaMetadataPayload};
-use crate::domain::scraper::{
-    ProviderDescriptor, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
-};
 use crate::domain::workspace::{ManagedRoot, SandboxPath};
+pub use xmedia_scraper::ports::{
+    ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
+    ScraperTransportPort,
+};
 
 /// Port for persisting `ToolSettings` (roots, provider API keys, rename templates).
 #[async_trait]
@@ -111,62 +110,6 @@ pub trait MediaToolboxPort: Send + Sync {
     fn execute(&self, cmd: ToolboxCommand) -> DomainResult<ToolboxOutput>;
 }
 
-pub enum ScrapeCacheLookup<'a> {
-    Search {
-        provider_id: &'a str,
-        query: &'a ScrapeQuery,
-        locale: &'a str,
-    },
-    Detail {
-        provider_id: &'a str,
-        target: ScrapeTargetKind,
-        external_id: &'a str,
-        locale: &'a str,
-    },
-}
-
-pub enum ScrapeCacheValue {
-    Search(Vec<ScrapeCandidate>),
-    Detail(Box<ScrapedMetadata>),
-}
-
-pub enum ScrapeCacheWrite<'a> {
-    Search {
-        provider_id: &'a str,
-        query: &'a ScrapeQuery,
-        locale: &'a str,
-        items: &'a [ScrapeCandidate],
-    },
-    Detail {
-        provider_id: &'a str,
-        target: ScrapeTargetKind,
-        external_id: &'a str,
-        locale: &'a str,
-        detail: &'a ScrapedMetadata,
-    },
-}
-
-/// Port for persistent/in-memory scraper response caching.
-pub trait ScrapeCachePort: Send + Sync {
-    fn get(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue>;
-    fn put(&self, entry: ScrapeCacheWrite<'_>, ttl_ms: u64);
-    fn stats(&self, ttl_ms: u64) -> ScrapeCacheStatsDto;
-    fn clear(&self) -> DomainResult<usize>;
-}
-
-/// Port for rate-limited outbound scraper HTTP transport & SSRF-guarded artwork downloads.
-#[async_trait]
-pub trait ScraperTransportPort: Send + Sync {
-    async fn acquire_rate_slot(&self, provider_id: &str);
-
-    async fn download_artwork(
-        &self,
-        creds: &ProviderCredentials,
-        url: &str,
-        allow_private_ips: bool,
-    ) -> DomainResult<(Vec<u8>, String)>;
-}
-
 /// Port for testing connectivity and triggering incremental library scans on a linked `xmedia` server.
 #[async_trait]
 pub trait HttpWebhookPort: Send + Sync {
@@ -178,29 +121,4 @@ pub trait HttpWebhookPort: Send + Sync {
         changed_root_path: Option<&Path>,
         trigger_scans: bool,
     ) -> DomainResult<WebhookTestReportDto>;
-}
-
-/// Pluggable Scraper Provider Port (Hexagonal Architecture).
-#[async_trait]
-pub trait ScraperProviderPort: Send + Sync {
-    fn descriptor(&self) -> ProviderDescriptor;
-
-    fn is_configured(&self, creds: &ProviderCredentials) -> bool {
-        let _ = creds;
-        !self.descriptor().requires_api_key
-    }
-
-    async fn search(
-        &self,
-        query: &ScrapeQuery,
-        creds: &ProviderCredentials,
-    ) -> DomainResult<Vec<ScrapeCandidate>>;
-
-    async fn fetch_detail(
-        &self,
-        external_id: &str,
-        target: ScrapeTargetKind,
-        locale: &str,
-        creds: &ProviderCredentials,
-    ) -> DomainResult<ScrapedMetadata>;
 }

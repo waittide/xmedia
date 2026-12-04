@@ -37,11 +37,11 @@ use crate::http::{ToolHttpState, ToolRequestSecurityPolicy};
 use crate::infra::config_store::JsonFileConfigRepository;
 use crate::infra::inspectors::build_default_inspectors;
 use crate::infra::inspectors::toolbox::DefaultMediaToolbox;
-use crate::infra::scrape_cache::ScrapeMetadataCache;
-use crate::infra::scrapers::artwork_downloader::ReqwestScraperTransport;
-use crate::infra::scrapers::build_default_scraper_providers;
 use crate::infra::webhook_client::ReqwestWebhookClient;
 use crate::infra::workspace_fs::LocalWorkspaceFs;
+use xmedia_scraper::{
+    ReqwestScraperTransport, ScrapeMetadataCache, build_default_scraper_providers,
+};
 
 #[derive(Debug, Clone)]
 pub struct XMediaToolConfig {

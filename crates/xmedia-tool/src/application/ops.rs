@@ -48,12 +48,7 @@ fn default_one() -> u32 {
     1
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ScrapeCacheStatsDto {
-    pub total_entries: usize,
-    pub valid_entries: usize,
-    pub total_bytes: u64,
-}
+pub use xmedia_scraper::types::ScrapeCacheStatsDto;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebhookTestReportDto {

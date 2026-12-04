@@ -13,7 +13,7 @@ use xmedia_core::domain::error::{DomainError, DomainResult};
 use crate::application::ops::WebhookTestReportDto;
 use crate::application::ports::HttpWebhookPort;
 use crate::domain::config::XmediaWebhookConfig;
-use crate::infra::scrapers::http_client::{
+use xmedia_scraper::providers::http_client::{
     DEFAULT_TOOL_USER_AGENT, is_blocked_metadata_or_link_local_ip,
 };
 

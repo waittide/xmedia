@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use xmedia_core::domain::library::MediaKind;
 
 use crate::domain::media::{
@@ -7,93 +5,22 @@ use crate::domain::media::{
     MusicMetaPatch, VideoMetaPatch,
 };
 use crate::domain::scraper::{
-    AggregateScrapeResponse, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
+    AggregateScrapeResponse, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
 };
+#[cfg(test)]
+pub(super) use xmedia_scraper::fallback_metadata_from_candidate;
+pub(super) use xmedia_scraper::filter_scraped_metadata_by_groups;
 
 pub(super) fn compute_scrape_confidence(query: &ScrapeQuery, agg: &AggregateScrapeResponse) -> u8 {
-    let meta = &agg.merged.metadata;
-    let matched = meta.title.as_deref().is_some_and(|s| !s.trim().is_empty());
-    let mut score: i32 = if matched { 45 } else { 0 };
-    let kw = query.keyword.trim().to_lowercase();
-    if let Some(ref mt) = meta.title {
-        let b = mt.trim().to_lowercase();
-        if !kw.is_empty() && !b.is_empty() {
-            if kw == b {
-                score += 35;
-            } else if b.contains(&kw) || kw.contains(&b) {
-                score += 22;
-            }
-        }
+    if let Some(ref c) = agg.merged.confidence {
+        return c.score;
     }
-    if let Some(qa) = query.artist_or_author.as_deref().map(str::trim)
-        && !qa.is_empty()
-    {
-        let qa_low = qa.to_lowercase();
-        let creator_match = meta.creators.iter().any(|c| {
-            let cl = c.trim().to_lowercase();
-            !cl.is_empty() && (cl == qa_low || cl.contains(&qa_low) || qa_low.contains(&cl))
-        });
-        if creator_match {
-            score += 12;
-        }
-    }
-    if let (Some(qy), Some(my)) = (query.year, meta.year)
-        && (qy - my).abs() <= 1
-    {
-        score += 10;
-    }
-    if agg.details_by_provider.len() >= 2 {
-        score += 10;
-    }
-    score.clamp(0, 100) as u8
-}
-
-pub(super) fn filter_scraped_metadata_by_groups(
-    mut meta: ScrapedMetadata,
-    groups: &[String],
-) -> ScrapedMetadata {
-    if groups.is_empty() {
-        return meta;
-    }
-    let has = |g: &str| groups.iter().any(|item| item.eq_ignore_ascii_case(g));
-    if !has("basic") {
-        meta.title = None;
-        meta.original_title = None;
-        meta.series_or_album = None;
-        meta.creators.clear();
-        meta.illustrators_or_directors.clear();
-        meta.cast.clear();
-        meta.publisher_or_studio = None;
-        meta.year = None;
-        meta.published_date = None;
-        meta.language = None;
-        meta.isbn = None;
-        meta.rating = None;
-        meta.track_or_episode_number = None;
-        meta.disc_or_season_number = None;
-    }
-    if !has("summary") {
-        meta.summary = None;
-        meta.show_summary = None;
-        meta.season_title = None;
-        meta.season_summary = None;
-    }
-    if !has("tags") {
-        meta.genres.clear();
-        meta.tags.clear();
-    }
-    if !has("lyrics") {
-        meta.synced_lyrics = None;
-        meta.plain_lyrics = None;
-    }
-    meta
-}
-
-pub(super) fn is_webnovel_serial_only_provider(id: &str) -> bool {
-    matches!(
-        id,
-        "qidian" | "fanqie" | "qimao" | "17k" | "ciweimao" | "sfacg" | "faloo" | "jjwxc"
+    xmedia_scraper::compute_match_confidence(
+        query,
+        &agg.merged.metadata,
+        agg.details_by_provider.len(),
     )
+    .score
 }
 
 fn has_lrc_timestamps(text: &str) -> bool {
@@ -391,110 +318,5 @@ pub(super) fn build_auto_query_from_detail(d: &MediaFileDetail) -> ScrapeQuery {
                 ..Default::default()
             }
         }
-    }
-}
-
-pub(super) fn fallback_metadata_from_candidate(cand: &ScrapeCandidate) -> ScrapedMetadata {
-    let mut creators: Vec<String> = Vec::new();
-    let mut genres: Vec<String> = Vec::new();
-    let mut series_or_album: Option<String> = None;
-    let mut publisher_or_studio: Option<String> = None;
-    let mut language: Option<String> = None;
-
-    const CN_NOVEL_PROVIDERS: &[&str] = &[
-        "qidian", "fanqie", "qimao", "17k", "ciweimao", "sfacg", "faloo", "jjwxc",
-    ];
-    const MUSIC_PROVIDERS: &[&str] = &[
-        "qq",
-        "netease",
-        "kugou",
-        "kuwo",
-        "migu",
-        "taihe",
-        "qishui",
-        "musicbrainz",
-        "itunes",
-        "lrclib",
-    ];
-
-    if let Some(sub) = cand
-        .subtitle
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let parts: Vec<&str> = sub
-            .split(" · ")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
-        if CN_NOVEL_PROVIDERS.contains(&cand.provider_id.as_str()) {
-            if let Some(first) = parts.first() {
-                creators.push((*first).to_string());
-            }
-            if let Some(second) = parts.get(1) {
-                genres.push((*second).to_string());
-            }
-        } else if MUSIC_PROVIDERS.contains(&cand.provider_id.as_str()) {
-            if let Some(first) = parts.first() {
-                for artist in first
-                    .split(['/', '、'])
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    if !creators.iter().any(|c| c == artist) {
-                        creators.push(artist.to_string());
-                    }
-                }
-            }
-            if let Some(second) = parts.get(1) {
-                series_or_album = Some((*second).to_string());
-            }
-        } else if matches!(
-            cand.target,
-            ScrapeTargetKind::Book | ScrapeTargetKind::Comic
-        ) {
-            if let Some(first) = parts.first() {
-                for author in first.split(" / ").map(str::trim).filter(|s| !s.is_empty()) {
-                    if !creators.iter().any(|c| c == author) {
-                        creators.push(author.to_string());
-                    }
-                }
-            }
-            if let Some(second) = parts.get(1) {
-                publisher_or_studio = Some((*second).to_string());
-            }
-        }
-    }
-
-    if CN_NOVEL_PROVIDERS.contains(&cand.provider_id.as_str()) {
-        if publisher_or_studio.is_none() && !cand.provider_name.trim().is_empty() {
-            publisher_or_studio = Some(cand.provider_name.clone());
-        }
-        language = Some("zh-CN".to_string());
-    }
-
-    let mut external_ids = BTreeMap::new();
-    if !cand.provider_id.trim().is_empty() && !cand.external_id.trim().is_empty() {
-        external_ids.insert(cand.provider_id.clone(), cand.external_id.clone());
-    }
-
-    ScrapedMetadata {
-        provider_id: cand.provider_id.clone(),
-        external_id: cand.external_id.clone(),
-        target: Some(cand.target),
-        title: Some(cand.title.clone()),
-        series_or_album,
-        creators,
-        publisher_or_studio,
-        year: cand.year,
-        language,
-        summary: cand.summary.clone(),
-        genres,
-        cover_url: cand.cover_url.clone(),
-        synced_lyrics: cand.synced_lyrics.clone(),
-        plain_lyrics: cand.plain_lyrics.clone(),
-        external_ids,
-        ..Default::default()
     }
 }

@@ -1,0 +1,89 @@
+use async_trait::async_trait;
+use xmedia_core::domain::error::DomainResult;
+
+use crate::config::ProviderCredentials;
+use crate::types::{
+    ProviderDescriptor, ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind,
+    ScrapedMetadata,
+};
+
+pub enum ScrapeCacheLookup<'a> {
+    Search {
+        provider_id: &'a str,
+        query: &'a ScrapeQuery,
+        locale: &'a str,
+    },
+    Detail {
+        provider_id: &'a str,
+        target: ScrapeTargetKind,
+        external_id: &'a str,
+        locale: &'a str,
+    },
+}
+
+pub enum ScrapeCacheValue {
+    Search(Vec<ScrapeCandidate>),
+    Detail(Box<ScrapedMetadata>),
+}
+
+pub enum ScrapeCacheWrite<'a> {
+    Search {
+        provider_id: &'a str,
+        query: &'a ScrapeQuery,
+        locale: &'a str,
+        items: &'a [ScrapeCandidate],
+    },
+    Detail {
+        provider_id: &'a str,
+        target: ScrapeTargetKind,
+        external_id: &'a str,
+        locale: &'a str,
+        detail: &'a ScrapedMetadata,
+    },
+}
+
+/// Port for persistent/in-memory scraper response caching.
+pub trait ScrapeCachePort: Send + Sync {
+    fn get(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue>;
+    fn put(&self, entry: ScrapeCacheWrite<'_>, ttl_ms: u64);
+    fn stats(&self, ttl_ms: u64) -> ScrapeCacheStatsDto;
+    fn clear(&self) -> DomainResult<usize>;
+}
+
+/// Port for rate-limited outbound scraper HTTP transport & SSRF-guarded artwork downloads.
+#[async_trait]
+pub trait ScraperTransportPort: Send + Sync {
+    async fn acquire_rate_slot(&self, provider_id: &str);
+
+    async fn download_artwork(
+        &self,
+        creds: &ProviderCredentials,
+        url: &str,
+        allow_private_ips: bool,
+    ) -> DomainResult<(Vec<u8>, String)>;
+}
+
+/// Pluggable Scraper Provider Port (Hexagonal Architecture).
+#[async_trait]
+pub trait ScraperProviderPort: Send + Sync {
+    fn descriptor(&self) -> ProviderDescriptor;
+
+    fn is_configured(&self, creds: &ProviderCredentials) -> bool {
+        let _ = creds;
+        !self.descriptor().requires_api_key
+    }
+
+    async fn search(
+        &self,
+        query: &ScrapeQuery,
+        creds: &ProviderCredentials,
+    ) -> DomainResult<Vec<ScrapeCandidate>>;
+
+    async fn fetch_detail(
+        &self,
+        external_id: &str,
+        target: ScrapeTargetKind,
+        locale: &str,
+        creds: &ProviderCredentials,
+    ) -> DomainResult<ScrapedMetadata>;
+}

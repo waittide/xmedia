@@ -4,6 +4,7 @@ members = [
     "crates/xmedia-formats",
     "crates/xmedia-core",
     "crates/xmedia-source",
+    "crates/xmedia-scraper",
     "crates/xmedia-book",
     "crates/xmedia-comic",
     "crates/xmedia-music",
@@ -22,6 +23,7 @@ license = "MIT"
 xmedia-formats = { path = "crates/xmedia-formats" }
 xmedia-core = { path = "crates/xmedia-core" }
 xmedia-source = { path = "crates/xmedia-source" }
+xmedia-scraper = { path = "crates/xmedia-scraper" }
 xmedia-book = { path = "crates/xmedia-book" }
 xmedia-comic = { path = "crates/xmedia-comic" }
 xmedia-music = { path = "crates/xmedia-music" }
@@ -55,6 +57,7 @@ lofty = "0.25.5"
 lopdf = "0.47.0"
 md-5 = "0.11.0"
 mime_guess = "2.0.5"
+notify = "8.0.0"
 quick-xml = "0.42.0"
 regex = "1.13.1"
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls", "socks", "blocking"] }
