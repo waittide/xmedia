@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::application::ports::{RealtimeEventPort, SystemEvent};
 use crate::domain::error::{DomainError, DomainResult};
+use crate::domain::interaction::{InteractionRepository, InteractionTargetScope};
 use crate::domain::library::MediaKind;
 use crate::domain::repository::{
     BindingCountQuery, BindingDeleteScope, UserMediaBindingRepository,
@@ -39,6 +40,7 @@ pub struct UnbindMediaItemResultDto {
 pub struct MediaBindingService {
     repo: Arc<dyn UserMediaBindingRepository>,
     events: Option<Arc<dyn RealtimeEventPort>>,
+    interactions: Option<Arc<dyn InteractionRepository>>,
     write_lock: Mutex<()>,
 }
 
@@ -50,7 +52,29 @@ impl MediaBindingService {
         Self {
             repo,
             events,
+            interactions: None,
             write_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn with_interactions_cleanup(mut self, repo: Arc<dyn InteractionRepository>) -> Self {
+        self.interactions = Some(repo);
+        self
+    }
+
+    async fn cleanup_local_interactions(&self, media_kind: MediaKind, item_id: Uuid) {
+        let Some(ref interactions) = self.interactions else {
+            return;
+        };
+        let id_str = item_id.to_string();
+        let _ = interactions
+            .delete_all_by_item(media_kind, InteractionTargetScope::Local, &id_str)
+            .await;
+        if media_kind == MediaKind::Video {
+            let show_key = format!("show:{id_str}");
+            let _ = interactions
+                .delete_all_by_item(media_kind, InteractionTargetScope::Local, &show_key)
+                .await;
         }
     }
 
@@ -182,6 +206,9 @@ impl MediaBindingService {
         } else {
             false
         };
+        if gc_deleted {
+            self.cleanup_local_interactions(media_kind, item_id).await;
+        }
         if deleted || gc_deleted {
             self.emit_changed(media_kind);
         }
@@ -204,6 +231,7 @@ impl MediaBindingService {
         }
         let gc_deleted = gc_if_orphaned().await?;
         if gc_deleted {
+            self.cleanup_local_interactions(media_kind, item_id).await;
             self.emit_changed(media_kind);
         }
         Ok(gc_deleted)
@@ -211,6 +239,17 @@ impl MediaBindingService {
 
     pub async fn purge(&self, scope: BindingDeleteScope) -> DomainResult<Vec<Uuid>> {
         let _guard = self.write_lock.lock().await;
-        self.repo.delete_scope(scope).await
+        let item_cleanup = match &scope {
+            BindingDeleteScope::Item {
+                media_kind,
+                item_id,
+            } => Some((*media_kind, *item_id)),
+            _ => None,
+        };
+        let removed = self.repo.delete_scope(scope).await?;
+        if let Some((media_kind, item_id)) = item_cleanup {
+            self.cleanup_local_interactions(media_kind, item_id).await;
+        }
+        Ok(removed)
     }
 }

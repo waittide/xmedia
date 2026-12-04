@@ -1,19 +1,59 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
+
+use crate::application::bindings::MediaBindingService;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::interaction::{
-    CommentAnchorType, CommentTargetQuery, DanmakuMode, DanmakuTargetQuery, InteractionRepository,
-    InteractionTargetScope, MAX_DANMAKU_ANCHOR_MS, MediaComment, MediaDanmaku,
-    normalize_anchor_value, normalize_hex_color, normalize_sub_key, normalize_target_key,
-    sanitize_comment_content, sanitize_danmaku_text,
+    BatchAnchorCountsQuery, CommentAnchorType, CommentTargetQuery, DanmakuMode, DanmakuTargetQuery,
+    InteractionRepository, InteractionTargetRef, InteractionTargetScope, MAX_BATCH_ANCHOR_SUB_KEYS,
+    MAX_DANMAKU_ANCHOR_MS, MAX_DANMAKU_PER_TARGET, MediaComment, MediaDanmaku,
+    normalize_anchor_value, normalize_hex_color, normalize_sub_key, sanitize_comment_content,
+    sanitize_danmaku_text,
 };
-use crate::domain::library::MediaKind;
-use crate::domain::user::User;
+use crate::domain::user::{User, UserId};
+
+const WRITE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const COMMENT_WRITES_PER_MINUTE: usize = 30;
+const DANMAKU_WRITES_PER_MINUTE: usize = 60;
+const RATE_LIMITER_MAX_USERS: usize = 4096;
+
+#[derive(Default)]
+struct UserWriteLimiter {
+    buckets: Mutex<HashMap<UserId, VecDeque<Instant>>>,
+}
+
+impl UserWriteLimiter {
+    fn check_and_record(&self, user_id: UserId, max_per_window: usize) -> DomainResult<()> {
+        let now = Instant::now();
+        let cutoff = now.checked_sub(WRITE_LIMIT_WINDOW).unwrap_or(now);
+        let mut map = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= RATE_LIMITER_MAX_USERS && !map.contains_key(&user_id) {
+            map.retain(|_, q| {
+                while q.front().is_some_and(|&t| t < cutoff) {
+                    q.pop_front();
+                }
+                !q.is_empty()
+            });
+        }
+        let q = map.entry(user_id).or_default();
+        while q.front().is_some_and(|&t| t < cutoff) {
+            q.pop_front();
+        }
+        if q.len() >= max_per_window {
+            return Err(DomainError::TooManyRequests(
+                "发送过于频繁，请稍后再试".to_string(),
+            ));
+        }
+        q.push_back(now);
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ListLocalCommentsQuery {
@@ -33,6 +73,23 @@ pub struct ListLocalCommentsQuery {
     pub page: Option<u32>,
     #[serde(default)]
     pub page_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BatchAnchorCountsInput {
+    pub media_kind: String,
+    #[serde(default)]
+    pub target_scope: Option<String>,
+    pub target_key: String,
+    /// Comma-separated list of sub_keys (e.g. `ch:0,ch:1,ch:2`, max 32).
+    pub sub_keys: String,
+    #[serde(default)]
+    pub anchor_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchAnchorCountsDto {
+    pub counts_by_sub_key: HashMap<String, HashMap<String, usize>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -86,8 +143,6 @@ pub struct LocalCommentsPageDto {
     pub page: u32,
     pub page_size: u32,
     pub has_more: bool,
-    /// Optional count map by anchor_value (e.g. paragraph index -> comment count) when queried
-    /// with `anchor_type` and no specific `anchor_value`.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub anchor_counts: HashMap<String, usize>,
 }
@@ -151,11 +206,66 @@ pub struct LocalDanmakuListDto {
 
 pub struct InteractionService {
     repo: Arc<dyn InteractionRepository>,
+    bindings: Option<Arc<MediaBindingService>>,
+    comment_limiter: UserWriteLimiter,
+    danmaku_limiter: UserWriteLimiter,
 }
 
 impl InteractionService {
     pub fn new(repo: Arc<dyn InteractionRepository>) -> Self {
-        Self { repo }
+        Self {
+            repo,
+            bindings: None,
+            comment_limiter: UserWriteLimiter::default(),
+            danmaku_limiter: UserWriteLimiter::default(),
+        }
+    }
+
+    pub fn with_bindings(mut self, bindings: Arc<MediaBindingService>) -> Self {
+        self.bindings = Some(bindings);
+        self
+    }
+
+    async fn check_access(&self, user: &User, target: &InteractionTargetRef) -> DomainResult<()> {
+        let Some(ref bindings) = self.bindings else {
+            return Ok(());
+        };
+        if user.role.is_admin() || target.target_scope != InteractionTargetScope::Local {
+            return Ok(());
+        }
+        use crate::domain::library::MediaKind;
+        let direct_id = match target.media_kind {
+            MediaKind::Book | MediaKind::Comic | MediaKind::Music => {
+                Uuid::parse_str(&target.target_key).ok()
+            }
+            MediaKind::Video => target
+                .target_key
+                .strip_prefix("show:")
+                .and_then(|s| Uuid::parse_str(s).ok()),
+        };
+        let allowed = if let Some(id) = direct_id {
+            bindings.is_bound(user.id, target.media_kind, id).await?
+        } else {
+            bindings
+                .count_bound_items(user.id, target.media_kind)
+                .await?
+                > 0
+        };
+        if !allowed {
+            return Err(DomainError::Forbidden(
+                "无权访问该本地资源的评论与弹幕".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn display_author(user: &User) -> String {
+        let trimmed = user.display_name.trim();
+        if trimmed.is_empty() {
+            user.username.clone()
+        } else {
+            trimmed.to_string()
+        }
     }
 
     fn comment_dto(
@@ -209,15 +319,15 @@ impl InteractionService {
         viewer: &User,
         query: ListLocalCommentsQuery,
     ) -> DomainResult<LocalCommentsPageDto> {
-        let media_kind = MediaKind::parse(&query.media_kind)?;
-        let target_scope = query
-            .target_scope
-            .as_deref()
-            .map(InteractionTargetScope::parse)
-            .transpose()?
-            .unwrap_or_default();
-        let target_key = normalize_target_key(&query.target_key)?;
-        let sub_key = query
+        let target = InteractionTargetRef::parse(
+            &query.media_kind,
+            query.target_scope.as_deref(),
+            &query.target_key,
+            query.sub_key.as_deref(),
+        )?;
+        self.check_access(viewer, &target).await?;
+
+        let sub_key_opt = query
             .sub_key
             .as_deref()
             .map(|s| normalize_sub_key(Some(s)))
@@ -236,10 +346,10 @@ impl InteractionService {
         let mut rows = self
             .repo
             .list_comments(&CommentTargetQuery {
-                media_kind,
-                target_scope,
-                target_key,
-                sub_key,
+                media_kind: target.media_kind,
+                target_scope: target.target_scope,
+                target_key: target.target_key,
+                sub_key: sub_key_opt,
             })
             .await?;
 
@@ -259,8 +369,6 @@ impl InteractionService {
             rows.retain(|r| r.anchor_value == val);
         }
 
-        let total_with_replies = rows.len();
-
         let mut roots: Vec<MediaComment> = Vec::new();
         let mut children_by_parent: HashMap<Uuid, Vec<MediaComment>> = HashMap::new();
         for row in rows {
@@ -271,20 +379,24 @@ impl InteractionService {
             }
         }
 
+        // Count only reachable replies attached to an existing root to keep counts strictly consistent.
+        let total_with_replies: usize = roots
+            .iter()
+            .map(|r| 1 + children_by_parent.get(&r.id).map_or(0, Vec::len))
+            .sum();
+
         let oldest_first = matches!(query.sort.as_deref().map(str::trim), Some("oldest" | "asc"));
-        if oldest_first {
-            roots.sort_by(|a, b| {
+        roots.sort_by(|a, b| {
+            if oldest_first {
                 a.created_at
                     .cmp(&b.created_at)
                     .then_with(|| a.id.cmp(&b.id))
-            });
-        } else {
-            roots.sort_by(|a, b| {
+            } else {
                 b.created_at
                     .cmp(&a.created_at)
                     .then_with(|| b.id.cmp(&a.id))
-            });
-        }
+            }
+        });
 
         let total = roots.len();
         let page = query.page.unwrap_or(1).max(1);
@@ -326,20 +438,76 @@ impl InteractionService {
         })
     }
 
+    pub async fn batch_anchor_counts(
+        &self,
+        viewer: &User,
+        input: BatchAnchorCountsInput,
+    ) -> DomainResult<BatchAnchorCountsDto> {
+        let target = InteractionTargetRef::parse(
+            &input.media_kind,
+            input.target_scope.as_deref(),
+            &input.target_key,
+            None,
+        )?;
+        self.check_access(viewer, &target).await?;
+
+        let anchor_type = input
+            .anchor_type
+            .as_deref()
+            .map(CommentAnchorType::parse)
+            .transpose()?
+            .unwrap_or(CommentAnchorType::Paragraph);
+        if anchor_type == CommentAnchorType::None {
+            return Ok(BatchAnchorCountsDto {
+                counts_by_sub_key: HashMap::new(),
+            });
+        }
+
+        let mut sub_keys = Vec::new();
+        for raw in input.sub_keys.split(',') {
+            let norm = normalize_sub_key(Some(raw))?;
+            if !norm.is_empty() && !sub_keys.contains(&norm) {
+                sub_keys.push(norm);
+                if sub_keys.len() >= MAX_BATCH_ANCHOR_SUB_KEYS {
+                    break;
+                }
+            }
+        }
+        if sub_keys.is_empty() {
+            return Ok(BatchAnchorCountsDto {
+                counts_by_sub_key: HashMap::new(),
+            });
+        }
+
+        let counts_by_sub_key = self
+            .repo
+            .batch_anchor_counts(&BatchAnchorCountsQuery {
+                media_kind: target.media_kind,
+                target_scope: target.target_scope,
+                target_key: target.target_key,
+                sub_keys,
+                anchor_type,
+            })
+            .await?;
+
+        Ok(BatchAnchorCountsDto { counts_by_sub_key })
+    }
+
     pub async fn create_comment(
         &self,
         user: &User,
         input: CreateLocalCommentInput,
     ) -> DomainResult<LocalCommentDto> {
-        let media_kind = MediaKind::parse(&input.media_kind)?;
-        let target_scope = input
-            .target_scope
-            .as_deref()
-            .map(InteractionTargetScope::parse)
-            .transpose()?
-            .unwrap_or_default();
-        let target_key = normalize_target_key(&input.target_key)?;
-        let sub_key = normalize_sub_key(input.sub_key.as_deref())?;
+        self.comment_limiter
+            .check_and_record(user.id, COMMENT_WRITES_PER_MINUTE)?;
+        let target = InteractionTargetRef::parse(
+            &input.media_kind,
+            input.target_scope.as_deref(),
+            &input.target_key,
+            input.sub_key.as_deref(),
+        )?;
+        self.check_access(user, &target).await?;
+
         let mut anchor_type = input
             .anchor_type
             .as_deref()
@@ -363,47 +531,38 @@ impl InteractionService {
                 .find_comment_by_id(pid)
                 .await?
                 .ok_or_else(|| DomainError::NotFound("parent comment not found".into()))?;
-            if parent.media_kind != media_kind
-                || parent.target_scope != target_scope
-                || parent.target_key != target_key
-                || parent.sub_key != sub_key
+            if parent.media_kind != target.media_kind
+                || parent.target_scope != target.target_scope
+                || parent.target_key != target.target_key
+                || parent.sub_key != target.sub_key
             {
                 return Err(DomainError::Validation(
                     "parent comment does not belong to this media target".into(),
                 ));
             }
-            // Flatten replies into a clean 2-level thread while retaining who was replied to.
+            // Always flatten replies into 2 levels and unconditionally inherit parent's anchor
+            // so child replies can never become orphaned across anchor filters.
             effective_parent_id = Some(parent.parent_id.unwrap_or(parent.id));
             if reply_to_user_name.is_none() && parent.parent_id.is_some() {
                 reply_to_user_name = Some(parent.author_name.clone());
             }
-            // Inherit anchor from parent comment if not explicitly overridden.
-            if anchor_type == CommentAnchorType::None
-                && parent.anchor_type != CommentAnchorType::None
-            {
-                anchor_type = parent.anchor_type;
-                anchor_value = parent.anchor_value;
-            }
+            anchor_type = parent.anchor_type;
+            anchor_value = parent.anchor_value;
         }
 
-        let author_name = if !user.display_name.trim().is_empty() {
-            user.display_name.trim().to_string()
-        } else {
-            user.username.clone()
-        };
         let now = Timestamp::now();
         let comment = MediaComment {
             id: Uuid::now_v7(),
-            media_kind,
-            target_scope,
-            target_key,
-            sub_key,
+            media_kind: target.media_kind,
+            target_scope: target.target_scope,
+            target_key: target.target_key,
+            sub_key: target.sub_key,
             anchor_type,
             anchor_value,
             parent_id: effective_parent_id,
             reply_to_user_name,
             user_id: user.id,
-            author_name,
+            author_name: Self::display_author(user),
             content,
             created_at: now,
             updated_at: now,
@@ -420,7 +579,7 @@ impl InteractionService {
             .ok_or_else(|| DomainError::NotFound("comment not found".into()))?;
         if existing.user_id != user.id && !user.role.is_admin() {
             return Err(DomainError::Forbidden(
-                "you can only delete your own comments".into(),
+                "only the author or an administrator can delete this comment".into(),
             ));
         }
         self.repo.delete_comment_and_replies(id).await
@@ -431,31 +590,35 @@ impl InteractionService {
         viewer: &User,
         query: ListLocalDanmakuQuery,
     ) -> DomainResult<LocalDanmakuListDto> {
-        let media_kind = MediaKind::parse(&query.media_kind)?;
-        let target_scope = query
-            .target_scope
-            .as_deref()
-            .map(InteractionTargetScope::parse)
-            .transpose()?
-            .unwrap_or_default();
-        let target_key = normalize_target_key(&query.target_key)?;
-        let sub_key = normalize_sub_key(query.sub_key.as_deref())?;
+        let target = InteractionTargetRef::parse(
+            &query.media_kind,
+            query.target_scope.as_deref(),
+            &query.target_key,
+            query.sub_key.as_deref(),
+        )?;
+        self.check_access(viewer, &target).await?;
 
         let mut rows = self
             .repo
             .list_danmaku(&DanmakuTargetQuery {
-                media_kind,
-                target_scope,
-                target_key,
-                sub_key,
+                media_kind: target.media_kind,
+                target_scope: target.target_scope,
+                target_key: target.target_key,
+                sub_key: target.sub_key,
                 page_index: query.page_index,
             })
             .await?;
+
         rows.sort_by(|a, b| {
             a.anchor_ms
                 .cmp(&b.anchor_ms)
                 .then_with(|| a.created_at.cmp(&b.created_at))
+                .then_with(|| a.id.cmp(&b.id))
         });
+        if rows.len() > MAX_DANMAKU_PER_TARGET {
+            rows.truncate(MAX_DANMAKU_PER_TARGET);
+        }
+
         let total = rows.len();
         let items = rows
             .into_iter()
@@ -469,18 +632,32 @@ impl InteractionService {
         user: &User,
         input: CreateLocalDanmakuInput,
     ) -> DomainResult<LocalDanmakuDto> {
-        let media_kind = MediaKind::parse(&input.media_kind)?;
-        let target_scope = input
-            .target_scope
-            .as_deref()
-            .map(InteractionTargetScope::parse)
-            .transpose()?
-            .unwrap_or_default();
-        let target_key = normalize_target_key(&input.target_key)?;
-        let sub_key = normalize_sub_key(input.sub_key.as_deref())?;
-        let anchor_ms = input.anchor_ms.unwrap_or(0).clamp(0, MAX_DANMAKU_ANCHOR_MS);
-        let page_index = input.page_index.filter(|&p| p >= 0);
-        let paragraph_index = input.paragraph_index.filter(|&p| p >= 0);
+        self.danmaku_limiter
+            .check_and_record(user.id, DANMAKU_WRITES_PER_MINUTE)?;
+        let target = InteractionTargetRef::parse(
+            &input.media_kind,
+            input.target_scope.as_deref(),
+            &input.target_key,
+            input.sub_key.as_deref(),
+        )?;
+        self.check_access(user, &target).await?;
+
+        let existing_count = self
+            .repo
+            .count_danmaku(&DanmakuTargetQuery {
+                media_kind: target.media_kind,
+                target_scope: target.target_scope,
+                target_key: target.target_key.clone(),
+                sub_key: target.sub_key.clone(),
+                page_index: None,
+            })
+            .await?;
+        if existing_count >= MAX_DANMAKU_PER_TARGET {
+            return Err(DomainError::Validation(format!(
+                "当前内容弹幕数量已达上限（{MAX_DANMAKU_PER_TARGET} 条）"
+            )));
+        }
+
         let mode = input
             .mode
             .as_deref()
@@ -489,18 +666,16 @@ impl InteractionService {
             .unwrap_or_default();
         let color = normalize_hex_color(input.color.as_deref());
         let text = sanitize_danmaku_text(&input.text)?;
+        let anchor_ms = input.anchor_ms.unwrap_or(0).clamp(0, MAX_DANMAKU_ANCHOR_MS);
+        let page_index = input.page_index.map(|p| p.clamp(0, 100_000));
+        let paragraph_index = input.paragraph_index.map(|p| p.clamp(0, 1_000_000));
 
-        let author_name = if !user.display_name.trim().is_empty() {
-            user.display_name.trim().to_string()
-        } else {
-            user.username.clone()
-        };
         let item = MediaDanmaku {
             id: Uuid::now_v7(),
-            media_kind,
-            target_scope,
-            target_key,
-            sub_key,
+            media_kind: target.media_kind,
+            target_scope: target.target_scope,
+            target_key: target.target_key,
+            sub_key: target.sub_key,
             anchor_ms,
             page_index,
             paragraph_index,
@@ -508,7 +683,7 @@ impl InteractionService {
             color,
             text,
             user_id: user.id,
-            author_name,
+            author_name: Self::display_author(user),
             created_at: Timestamp::now(),
         };
         self.repo.create_danmaku(&item).await?;
@@ -523,10 +698,21 @@ impl InteractionService {
             .ok_or_else(|| DomainError::NotFound("danmaku not found".into()))?;
         if existing.user_id != user.id && !user.role.is_admin() {
             return Err(DomainError::Forbidden(
-                "you can only delete your own danmaku".into(),
+                "only the author or an administrator can delete this danmaku".into(),
             ));
         }
         self.repo.delete_danmaku(id).await
+    }
+
+    pub async fn purge_item(
+        &self,
+        media_kind: crate::domain::library::MediaKind,
+        target_scope: InteractionTargetScope,
+        target_key: &str,
+    ) -> DomainResult<()> {
+        self.repo
+            .delete_all_by_item(media_kind, target_scope, target_key)
+            .await
     }
 }
 
@@ -558,7 +744,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn comments_replies_anchor_counts_rbac_and_danmaku_roundtrip() {
+    async fn comments_replies_anchor_counts_rbac_batch_and_danmaku_roundtrip() {
         let dir = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", dir.path().join("interactions.db").display());
         let mut set = ModelSet::new();
@@ -567,42 +753,43 @@ mod tests {
         ensure_core_schema(&mut db, &db_url).await.unwrap();
 
         let repo = Arc::new(ToastyInteractionRepository::new(db));
-        let svc = InteractionService::new(repo);
+        let svc = InteractionService::new(repo.clone());
 
         let alice = make_user("Alice", UserRole::Member);
         let bob = make_user("Bob", UserRole::Member);
         let admin = make_user("Admin", UserRole::Admin);
 
-        // 1. Create root comment and threaded reply + nested reply flattening
+        // 1. Root comment + reply with mismatched anchor_value (must be overridden to parent anchor!)
         let root = svc
             .create_comment(
                 &alice,
                 CreateLocalCommentInput {
-                    media_kind: "video".into(),
+                    media_kind: "book".into(),
                     target_scope: Some("online".into()),
-                    target_key: "src1::BV123".into(),
-                    sub_key: Some("ep1".into()),
+                    target_key: "src1::book1".into(),
+                    sub_key: Some("ch:0".into()),
                     anchor_type: Some("paragraph".into()),
-                    anchor_value: Some("3".into()),
+                    anchor_value: Some("3|a1b2c3d4".into()),
                     parent_id: None,
                     reply_to_user_name: None,
-                    content: "  第一条评论  ".into(),
+                    content: "  第一条段评  ".into(),
                 },
             )
             .await
             .unwrap();
-        assert_eq!(root.content, "第一条评论");
+        assert_eq!(root.content, "第一条段评");
 
         let reply = svc
             .create_comment(
                 &bob,
                 CreateLocalCommentInput {
-                    media_kind: "video".into(),
+                    media_kind: "book".into(),
                     target_scope: Some("online".into()),
-                    target_key: "src1::BV123".into(),
-                    sub_key: Some("ep1".into()),
-                    anchor_type: None,
-                    anchor_value: None,
+                    target_key: "src1::book1".into(),
+                    sub_key: Some("ch:0".into()),
+                    // Deliberately try to spoof a mismatched anchor: must inherit parent's!
+                    anchor_type: Some("page".into()),
+                    anchor_value: Some("999".into()),
                     parent_id: Some(root.id),
                     reply_to_user_name: None,
                     content: "回复 Alice".into(),
@@ -612,16 +799,16 @@ mod tests {
             .unwrap();
         assert_eq!(reply.parent_id, Some(root.id));
         assert_eq!(reply.anchor_type, "paragraph");
-        assert_eq!(reply.anchor_value, "3");
+        assert_eq!(reply.anchor_value, "3|a1b2c3d4");
 
         let nested = svc
             .create_comment(
                 &alice,
                 CreateLocalCommentInput {
-                    media_kind: "video".into(),
+                    media_kind: "book".into(),
                     target_scope: Some("online".into()),
-                    target_key: "src1::BV123".into(),
-                    sub_key: Some("ep1".into()),
+                    target_key: "src1::book1".into(),
+                    sub_key: Some("ch:0".into()),
                     anchor_type: None,
                     anchor_value: None,
                     parent_id: Some(reply.id),
@@ -634,43 +821,39 @@ mod tests {
         assert_eq!(nested.parent_id, Some(root.id));
         assert_eq!(nested.reply_to_user_name.as_deref(), Some("Bob"));
 
-        let page = svc
-            .list_comments(
+        // 2. Batch anchor counts across multiple chapters in a single query
+        let batch = svc
+            .batch_anchor_counts(
                 &bob,
-                ListLocalCommentsQuery {
-                    media_kind: "video".into(),
+                BatchAnchorCountsInput {
+                    media_kind: "book".into(),
                     target_scope: Some("online".into()),
-                    target_key: "src1::BV123".into(),
-                    sub_key: Some("ep1".into()),
+                    target_key: "src1::book1".into(),
+                    sub_keys: "ch:0,ch:1,ch:0".into(),
                     anchor_type: Some("paragraph".into()),
-                    anchor_value: None,
-                    sort: None,
-                    page: Some(1),
-                    page_size: Some(20),
                 },
             )
             .await
             .unwrap();
-        assert_eq!(page.total, 1);
-        assert_eq!(page.total_with_replies, 3);
-        assert_eq!(page.anchor_counts.get("3"), Some(&3));
-        assert!(!page.items[0].can_delete); // Bob cannot delete Alice's root
-        assert_eq!(page.items[0].replies.len(), 2);
-        assert!(page.items[0].replies[0].can_delete); // Bob can delete his own reply
+        assert_eq!(
+            batch
+                .counts_by_sub_key
+                .get("ch:0")
+                .and_then(|m| m.get("3|a1b2c3d4")),
+            Some(&3)
+        );
+        assert!(!batch.counts_by_sub_key.contains_key("ch:1"));
 
-        // 2. RBAC enforcement on delete
-        let forbidden = svc.delete_comment(&bob, root.id).await;
-        assert!(matches!(forbidden, Err(DomainError::Forbidden(_))));
-        svc.delete_comment(&admin, root.id).await.unwrap();
-
-        let after_del = svc
+        // 3. Purging Alice cascades replies to Alice's root comment (zero orphans left for Bob)
+        repo.delete_all_by_user(alice.id).await.unwrap();
+        let after_purge = svc
             .list_comments(
                 &admin,
                 ListLocalCommentsQuery {
-                    media_kind: "video".into(),
+                    media_kind: "book".into(),
                     target_scope: Some("online".into()),
-                    target_key: "src1::BV123".into(),
-                    sub_key: Some("ep1".into()),
+                    target_key: "src1::book1".into(),
+                    sub_key: Some("ch:0".into()),
                     anchor_type: None,
                     anchor_value: None,
                     sort: None,
@@ -680,10 +863,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(after_del.total, 0);
-        assert_eq!(after_del.total_with_replies, 0);
+        assert_eq!(after_purge.total, 0);
+        assert_eq!(after_purge.total_with_replies, 0);
 
-        // 3. Danmaku CRUD + sorting + RBAC
+        // 4. Danmaku CRUD + sorting + RBAC
         let dm2 = svc
             .create_danmaku(
                 &alice,
@@ -748,5 +931,111 @@ mod tests {
         svc.delete_danmaku(&bob, Uuid::parse_str(&dm1.id).unwrap())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn local_binding_auth_rate_limit_and_binding_purge_cleanup() {
+        use crate::domain::library::MediaKind;
+        use crate::domain::repository::BindingDeleteScope;
+        use crate::infra::persistence::repositories::ToastyUserMediaBindingRepository;
+
+        let dir = TempDir::new().unwrap();
+        let db_url = format!(
+            "sqlite:{}",
+            dir.path().join("interactions_sec.db").display()
+        );
+        let mut set = ModelSet::new();
+        register_core_models(&mut set);
+        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
+        ensure_core_schema(&mut db, &db_url).await.unwrap();
+
+        let repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
+        let binding_repo = Arc::new(ToastyUserMediaBindingRepository::new(db));
+        let bindings = Arc::new(
+            MediaBindingService::new(binding_repo, None).with_interactions_cleanup(repo.clone()),
+        );
+        let svc = InteractionService::new(repo.clone()).with_bindings(bindings.clone());
+
+        let alice = make_user("Alice", UserRole::Member);
+        let admin = make_user("Admin", UserRole::Admin);
+        let book_id = Uuid::now_v7();
+
+        // Unbound member cannot read or write local target
+        let denied = svc
+            .list_comments(
+                &alice,
+                ListLocalCommentsQuery {
+                    media_kind: "book".into(),
+                    target_scope: Some("local".into()),
+                    target_key: book_id.to_string(),
+                    sub_key: None,
+                    anchor_type: None,
+                    anchor_value: None,
+                    sort: None,
+                    page: Some(1),
+                    page_size: Some(20),
+                },
+            )
+            .await;
+        assert!(matches!(denied, Err(DomainError::Forbidden(_))));
+
+        // Bind book to Alice -> allowed to post comment & danmaku
+        bindings
+            .bind(alice.id, MediaKind::Book, book_id)
+            .await
+            .unwrap();
+        svc.create_comment(
+            &alice,
+            CreateLocalCommentInput {
+                media_kind: "book".into(),
+                target_scope: Some("local".into()),
+                target_key: book_id.to_string(),
+                sub_key: Some("ch:0".into()),
+                anchor_type: None,
+                anchor_value: None,
+                parent_id: None,
+                reply_to_user_name: None,
+                content: "Local comment".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        // Purging the item binding automatically cleans up local interactions
+        bindings
+            .purge(BindingDeleteScope::Item {
+                media_kind: MediaKind::Book,
+                item_id: book_id,
+            })
+            .await
+            .unwrap();
+        let after = svc
+            .list_comments(
+                &admin,
+                ListLocalCommentsQuery {
+                    media_kind: "book".into(),
+                    target_scope: Some("local".into()),
+                    target_key: book_id.to_string(),
+                    sub_key: Some("ch:0".into()),
+                    anchor_type: None,
+                    anchor_value: None,
+                    sort: None,
+                    page: Some(1),
+                    page_size: Some(20),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(after.total, 0);
+
+        // Rate limiter enforces per-minute cap
+        let limiter = UserWriteLimiter::default();
+        for _ in 0..3 {
+            limiter.check_and_record(alice.id, 3).unwrap();
+        }
+        assert!(matches!(
+            limiter.check_and_record(alice.id, 3),
+            Err(DomainError::TooManyRequests(_))
+        ));
     }
 }

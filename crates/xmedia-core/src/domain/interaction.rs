@@ -17,6 +17,8 @@ pub const MAX_ANCHOR_VALUE_CHARS: usize = 128;
 pub const MAX_COMMENT_CONTENT_CHARS: usize = 2000;
 pub const MAX_DANMAKU_TEXT_CHARS: usize = 160;
 pub const MAX_DANMAKU_ANCHOR_MS: i64 = 86_400_000; // 24 hours
+pub const MAX_DANMAKU_PER_TARGET: usize = 5_000;
+pub const MAX_BATCH_ANCHOR_SUB_KEYS: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -304,17 +306,65 @@ pub struct DanmakuTargetQuery {
     pub page_index: Option<i64>,
 }
 
+/// Normalized target coordinate shared across comments, anchor counts, and danmaku.
+#[derive(Debug, Clone)]
+pub struct InteractionTargetRef {
+    pub media_kind: MediaKind,
+    pub target_scope: InteractionTargetScope,
+    pub target_key: String,
+    pub sub_key: String,
+}
+
+impl InteractionTargetRef {
+    pub fn parse(
+        media_kind: &str,
+        target_scope: Option<&str>,
+        target_key: &str,
+        sub_key: Option<&str>,
+    ) -> DomainResult<Self> {
+        Ok(Self {
+            media_kind: MediaKind::parse(media_kind)?,
+            target_scope: target_scope
+                .map(InteractionTargetScope::parse)
+                .transpose()?
+                .unwrap_or_default(),
+            target_key: normalize_target_key(target_key)?,
+            sub_key: normalize_sub_key(sub_key)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BatchAnchorCountsQuery {
+    pub media_kind: MediaKind,
+    pub target_scope: InteractionTargetScope,
+    pub target_key: String,
+    pub sub_keys: Vec<String>,
+    pub anchor_type: CommentAnchorType,
+}
+
 #[async_trait]
 pub trait InteractionRepository: Send + Sync {
     async fn list_comments(&self, query: &CommentTargetQuery) -> DomainResult<Vec<MediaComment>>;
+    async fn batch_anchor_counts(
+        &self,
+        query: &BatchAnchorCountsQuery,
+    ) -> DomainResult<std::collections::HashMap<String, std::collections::HashMap<String, usize>>>;
     async fn find_comment_by_id(&self, id: Uuid) -> DomainResult<Option<MediaComment>>;
     async fn create_comment(&self, comment: &MediaComment) -> DomainResult<()>;
     async fn delete_comment_and_replies(&self, id: Uuid) -> DomainResult<()>;
 
     async fn list_danmaku(&self, query: &DanmakuTargetQuery) -> DomainResult<Vec<MediaDanmaku>>;
+    async fn count_danmaku(&self, query: &DanmakuTargetQuery) -> DomainResult<usize>;
     async fn find_danmaku_by_id(&self, id: Uuid) -> DomainResult<Option<MediaDanmaku>>;
     async fn create_danmaku(&self, item: &MediaDanmaku) -> DomainResult<()>;
     async fn delete_danmaku(&self, id: Uuid) -> DomainResult<()>;
 
     async fn delete_all_by_user(&self, user_id: UserId) -> DomainResult<()>;
+    async fn delete_all_by_item(
+        &self,
+        media_kind: MediaKind,
+        target_scope: InteractionTargetScope,
+        target_key: &str,
+    ) -> DomainResult<()>;
 }

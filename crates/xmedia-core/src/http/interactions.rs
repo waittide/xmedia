@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use crate::application::auth::AuthService;
 use crate::application::interactions::{
-    CreateLocalCommentInput, CreateLocalDanmakuInput, InteractionService, ListLocalCommentsQuery,
-    ListLocalDanmakuQuery, LocalCommentDto, LocalCommentsPageDto, LocalDanmakuDto,
-    LocalDanmakuListDto,
+    BatchAnchorCountsDto, BatchAnchorCountsInput, CreateLocalCommentInput, CreateLocalDanmakuInput,
+    InteractionService, ListLocalCommentsQuery, ListLocalDanmakuQuery, LocalCommentDto,
+    LocalCommentsPageDto, LocalDanmakuDto, LocalDanmakuListDto,
 };
 use crate::http::{ApiResult, WebAuth};
 
@@ -44,6 +44,7 @@ pub fn interactions_router(auth: Arc<AuthService>, service: Arc<InteractionServi
     let state = InteractionsHttpState { auth, service };
     Router::new()
         .route("/comments", get(list_comments).post(create_comment))
+        .route("/comments/anchor-counts", get(batch_anchor_counts))
         .route("/comments/{id}", delete(delete_comment))
         .route("/danmaku", get(list_danmaku).post(create_danmaku))
         .route("/danmaku/{id}", delete(delete_danmaku))
@@ -56,6 +57,14 @@ async fn list_comments(
     Query(query): Query<ListLocalCommentsQuery>,
 ) -> ApiResult<Json<LocalCommentsPageDto>> {
     Ok(Json(svc.list_comments(&user, query).await?))
+}
+
+async fn batch_anchor_counts(
+    State(svc): State<Arc<InteractionService>>,
+    WebAuth(user): WebAuth,
+    Query(query): Query<BatchAnchorCountsInput>,
+) -> ApiResult<Json<BatchAnchorCountsDto>> {
+    Ok(Json(svc.batch_anchor_counts(&user, query).await?))
 }
 
 async fn create_comment(

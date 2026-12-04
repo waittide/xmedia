@@ -53,6 +53,7 @@ pub struct AuthService {
     online_items: Option<Arc<dyn OnlineLibraryItemRepository>>,
     bindings: Option<Arc<MediaBindingService>>,
     plugins: Option<Arc<dyn UserPluginRepository>>,
+    interactions: Option<Arc<dyn crate::domain::interaction::InteractionRepository>>,
     setup_lock: Arc<Mutex<()>>,
     throttled_verify_lock: Arc<Mutex<()>>,
     dummy_password_hash: Arc<OnceCell<String>>,
@@ -77,6 +78,7 @@ impl AuthService {
             online_items: None,
             bindings: None,
             plugins: None,
+            interactions: None,
             setup_lock: Arc::new(Mutex::new(())),
             throttled_verify_lock: Arc::new(Mutex::new(())),
             dummy_password_hash: Arc::new(OnceCell::new()),
@@ -103,6 +105,14 @@ impl AuthService {
 
     pub fn with_plugins_cleanup(mut self, plugins: Arc<dyn UserPluginRepository>) -> Self {
         self.plugins = Some(plugins);
+        self
+    }
+
+    pub fn with_interactions_cleanup(
+        mut self,
+        interactions: Arc<dyn crate::domain::interaction::InteractionRepository>,
+    ) -> Self {
+        self.interactions = Some(interactions);
         self
     }
 
@@ -715,6 +725,9 @@ impl AuthService {
         }
         if let Some(ref activity) = self.activity {
             activity.purge_user(target_id).await?;
+        }
+        if let Some(ref interactions) = self.interactions {
+            interactions.delete_all_by_user(target_id).await?;
         }
         Ok(())
     }

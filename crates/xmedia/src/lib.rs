@@ -203,11 +203,15 @@ impl XMediaApp {
                 cfg.data_dir.join("online_book_cache"),
             ));
         let activity_repo = Arc::new(ToastyUserActivityRepository::new(db.clone()));
+        let interactions_repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
         let sync_records_repo = Arc::new(ToastySyncRecordRepository::new(db.clone()));
         let activity = Arc::new(ActivityService::new(activity_repo.clone()));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let events = Arc::new(BroadcastEventHub::default());
-        let bindings = Arc::new(MediaBindingService::new(binding_repo, Some(events.clone())));
+        let bindings = Arc::new(
+            MediaBindingService::new(binding_repo, Some(events.clone()))
+                .with_interactions_cleanup(interactions_repo.clone()),
+        );
         let security = Arc::new(SecurityManager::new(&cfg.secret));
         let host_id = derive_host_id(&cfg.secret);
         let tokens = Arc::new(
@@ -223,7 +227,8 @@ impl XMediaApp {
                     Some(online_items_repo.clone()),
                     Some(bindings.clone()),
                 )
-                .with_plugins_cleanup(plugins_repo.clone()),
+                .with_plugins_cleanup(plugins_repo.clone())
+                .with_interactions_cleanup(interactions_repo.clone()),
         );
         let libraries = Arc::new(
             LibraryService::new(libraries_repo.clone(), events.clone(), lifecycles)
@@ -430,8 +435,8 @@ impl XMediaApp {
 
         let plugin_registry = Arc::new(PluginRegistry::new(plugin_handlers));
         api_v1 = api_v1.nest("/plugins", plugins_router(auth.clone(), plugin_registry));
-        let interactions_repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
-        let interactions = Arc::new(InteractionService::new(interactions_repo));
+        let interactions =
+            Arc::new(InteractionService::new(interactions_repo).with_bindings(bindings.clone()));
         api_v1 = api_v1.nest(
             "/interactions",
             interactions_router(auth.clone(), interactions),
