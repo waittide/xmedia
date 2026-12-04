@@ -10,11 +10,13 @@ import {
   LuPlay,
   LuRefreshCw,
 } from 'vue-icons-plus/lu'
+import { bookInteractionsApi } from '@/api/interactions'
 import {
   MediaDetailTemplate,
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
   Button,
   Card,
@@ -431,6 +433,28 @@ function handleJobUpdated(job: OnlineDownloadJobDto): void {
   onlineDownloadsStore.trackJob(job)
 }
 
+const bookInteractionKey = computed(() => {
+  const url = detail.value?.book_url || resolvedBookUrl.value
+  if (!resolvedSourceId.value || !url) return ''
+  return `${resolvedSourceId.value}::${url}`
+})
+
+const bookPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const srcId = resolvedSourceId.value
+  const url = detail.value?.book_url || resolvedBookUrl.value
+  if (!srcId || !url) return null
+  return ({ page, sort, signal }) =>
+    bookInteractionsApi.fetchOnlineComments(
+      {
+        source_id: srcId,
+        detail_url: url,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
+
 function closeDownloadModal(): void {
   downloadTarget.value = null
   modalTrackedJobId.value = null
@@ -553,6 +577,14 @@ watch(
               </span>
             </button>
           </div></Card>
+      </section><section v-if="bookInteractionKey" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="book"
+          target-scope="online"
+          :target-key="bookInteractionKey"
+          :plugin-loader="bookPluginCommentsLoader"
+          :plugin-source-name="effectiveSourceName"
+        />
       </section>
     </MediaDetailTemplate><OnlineDownloadModal
       :open="downloadTarget !== null"

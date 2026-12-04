@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LuBookmark,
@@ -8,6 +9,7 @@ import {
   LuImage,
   LuList,
   LuMaximize2,
+  LuMessageSquare,
   LuMoveHorizontal,
   LuRepeat,
   LuSlidersHorizontal,
@@ -16,11 +18,13 @@ import {
   LuZoomIn,
   LuZoomOut,
 } from 'vue-icons-plus/lu'
+import type { InteractionTargetScope } from '@/api/interactions'
 import {
   ImmersiveMediaTemplate,
   MediaErrorState,
   type ImmersiveTapMode,
 } from '@/components/domain'
+import { CommentsPanel } from '@/components/interactions'
 import {
   Button,
   FormField,
@@ -43,6 +47,7 @@ import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
 import BookTtsBar from '@/domains/book/components/reader/BookTtsBar.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
+import { useBookReaderComments } from '@/domains/book/composables/useBookReaderComments'
 import { useBookTts } from '@/domains/book/composables/useBookTts'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
@@ -50,6 +55,7 @@ import { onlineBookApi, type AggregatedSearchItemDto } from '@/domains/book/onli
 import type { ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import type { EpubIllustrationItem } from '@/domains/book/readers/EpubReader.vue'
 import type { PdfFitMode, PdfReaderState } from '@/domains/book/readers/PdfReader.vue'
+import type { ContinuousChapterSection } from '@/domains/book/readers/useContinuousChapterReader'
 import {
   isTextChapterBookFormat,
   type Bookmark,
@@ -97,9 +103,10 @@ interface TrackedReaderHandle extends BasicReaderHandle {
   reload: () => Promise<void>
 }
 
-type ReaderSheet = 'toc' | 'bookmarks' | 'illustrations' | 'typography' | null
+type ReaderSheet = 'toc' | 'bookmarks' | 'illustrations' | 'typography' | 'comments' | null
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -275,6 +282,79 @@ function handleChildStatusUpdate(patch: Partial<ReaderLiveStatus>): void {
   childStatus.value = { ...childStatus.value, ...patch }
 }
 
+const isContinuousTextReader = computed(() =>
+  Boolean(book.value && (book.value.online_tracking || isTextChapterBookFormat(book.value.format))),
+)
+
+const readerInteractionScope = computed<InteractionTargetScope>(() =>
+  book.value?.online_tracking?.source_id && book.value.online_tracking.book_url ? 'online' : 'local',
+)
+
+const readerInteractionKey = computed(() => {
+  const b = book.value
+  if (!b) return ''
+  const tracked = b.online_tracking
+  if (tracked?.source_id && tracked.book_url) {
+    return `${tracked.source_id}::${tracked.book_url}`
+  }
+  return b.id
+})
+
+const latestLoadedTextChapters = ref<readonly ContinuousChapterSection[]>([])
+
+const bookComments = useBookReaderComments({
+  getScope: () => readerInteractionScope.value,
+  getTargetKey: () => readerInteractionKey.value,
+  getSubKeyForChapter: (_pos, chapterIndex) => `ch:${chapterIndex}`,
+  getPluginSourceId: () => book.value?.online_tracking?.source_id ?? null,
+  getDetailUrl: () => book.value?.online_tracking?.book_url ?? null,
+})
+
+watch(
+  () => [latestLoadedTextChapters.value, readerInteractionKey.value, bookComments.showParagraphBadges.value],
+  () => {
+    bookComments.syncLoadedChapters(latestLoadedTextChapters.value)
+  },
+)
+
+function handleLoadedChaptersChange(chapters: readonly ContinuousChapterSection[]): void {
+  latestLoadedTextChapters.value = chapters
+}
+
+function openActiveBookComments(): void {
+  if (activeSheet.value === 'comments') {
+    activeSheet.value = null
+    return
+  }
+  const chIdx = liveReaderStatus.value.chapterIndex ?? currentLocation.value?.chapter_index ?? 0
+  bookComments.openChapterComments({
+    pos: chIdx,
+    chapterIndex: chIdx,
+    chapterTitle: liveReaderStatus.value.chapterTitle || book.value?.metadata.title || '',
+  })
+  activeSheet.value = 'comments'
+}
+
+function handleOpenParagraphComments(payload: {
+  pos: number
+  chapterIndex: number
+  chapterTitle: string
+  paragraphIndex: number
+  paragraphText: string
+}): void {
+  bookComments.openParagraphComments(payload)
+  activeSheet.value = 'comments'
+}
+
+function handleOpenSectionChapterComments(payload: {
+  pos: number
+  chapterIndex: number
+  chapterTitle: string
+}): void {
+  bookComments.openChapterComments(payload)
+  activeSheet.value = 'comments'
+}
+
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'toc') return `${t('reader.toc')} (${toc.value.length})`
   if (activeSheet.value === 'bookmarks') return `${t('reader.bookmarks')} (${bookmarks.value.length})`
@@ -284,12 +364,22 @@ const sheetTitle = computed(() => {
       : t('reader.illustrations')
   }
   if (activeSheet.value === 'typography') return t('reader.typography')
+  if (activeSheet.value === 'comments') {
+    const target = bookComments.drawerTarget.value
+    if (target?.mode === 'paragraph' && target.paragraphIndex !== undefined) {
+      return `${globalT('interactions.bookParagraphComments')} · ${globalT('interactions.bookParagraphLabel', { index: target.paragraphIndex + 1 })}`
+    }
+    return globalT('interactions.bookChapterComments')
+  }
   return ''
 })
 
 const sheetSubtitle = computed(() => {
   if (activeSheet.value === 'typography') return t('reader.typographySubtitle')
   if (activeSheet.value === 'illustrations') return t('reader.illustrationsSubtitle')
+  if (activeSheet.value === 'comments') {
+    return bookComments.drawerTarget.value?.chapterTitle || liveReaderStatus.value.chapterTitle || ''
+  }
   return ''
 })
 
@@ -695,7 +785,7 @@ onBeforeUnmount(() => {
     @tap-next="handleTapNext"
   >
     <!-- Top HUD Right Controls (<= 4 controls + built-in Back = <= 5 total) --><template #header-controls>
-      <Button variant="ghost" size="icon-sm" :title="t('reader.toc')" :aria-label="t('reader.toc')" @click="toggleSheet('toc')" :class="(activeSheet === 'toc') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuList" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.bookmarks')" :aria-label="t('reader.bookmarks')" @click="toggleSheet('bookmarks')" :class="(activeSheet === 'bookmarks') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuBookmark" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.illustrations')" v-if="isLocalEpub" :aria-label="t('reader.illustrations')" @click="toggleSheet('illustrations')" :class="(activeSheet === 'illustrations') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuImage" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" v-if="!isPdf && tts.isAvailable.value" :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" @click="toggleTts" :class="(tts.isActive.value) ? 'bg-accent text-accent-foreground' : ''"><component :is="tts.isActive.value ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.typography')" v-if="!isPdf" :aria-label="t('reader.typography')" @click="toggleSheet('typography')" :class="(activeSheet === 'typography') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button>
+      <Button variant="ghost" size="icon-sm" :title="t('reader.toc')" :aria-label="t('reader.toc')" @click="toggleSheet('toc')" :class="(activeSheet === 'toc') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuList" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.bookmarks')" :aria-label="t('reader.bookmarks')" @click="toggleSheet('bookmarks')" :class="(activeSheet === 'bookmarks') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuBookmark" class="size-4" aria-hidden="true" /></Button><Button v-if="readerInteractionKey" variant="ghost" size="icon-sm" :title="globalT('interactions.bookChapterComments')" :aria-label="globalT('interactions.bookChapterComments')" @click="openActiveBookComments" :class="(activeSheet === 'comments') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuMessageSquare" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.illustrations')" v-if="isLocalEpub" :aria-label="t('reader.illustrations')" @click="toggleSheet('illustrations')" :class="(activeSheet === 'illustrations') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuImage" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" v-if="!isPdf && tts.isAvailable.value" :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" @click="toggleTts" :class="(tts.isActive.value) ? 'bg-accent text-accent-foreground' : ''"><component :is="tts.isActive.value ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.typography')" v-if="!isPdf" :aria-label="t('reader.typography')" @click="toggleSheet('typography')" :class="(activeSheet === 'typography') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button>
     </template><!-- Main Reader Stage --><div v-if="loading" class="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
       <Spinner  /><span class="text-xs">{{ t('reader.loadingBook') }}</span>
     </div><div v-else-if="loadError" class="flex h-full items-center justify-center px-6">
@@ -727,11 +817,16 @@ onBeforeUnmount(() => {
             ref="trackedRef"
             :book-id="bookId"
             :initial-location="initialLocation"
+            :enable-paragraph-comments="bookComments.showParagraphBadges.value"
+            :paragraph-counts-by-pos="bookComments.paragraphCountsByPos.value"
             @progress="handleProgressUpdate"
             @status="handleChildStatusUpdate"
             @toc-loaded="toc = $event"
             @switch-source="switchSourceOpen = true"
             @hide-hud="!activeSheet && !switchSourceOpen && immersiveRef?.hideHud()"
+            @loaded-chapters-change="handleLoadedChaptersChange"
+            @open-paragraph-comments="handleOpenParagraphComments"
+            @open-chapter-comments="handleOpenSectionChapterComments"
           /><EpubReader
             v-else-if="book.format === 'epub'"
             :key="`epub-${bookId}`"
@@ -750,9 +845,14 @@ onBeforeUnmount(() => {
             ref="txtRef"
             :book-id="bookId"
             :initial-location="initialLocation"
+            :enable-paragraph-comments="bookComments.showParagraphBadges.value"
+            :paragraph-counts-by-pos="bookComments.paragraphCountsByPos.value"
             @progress="handleProgressUpdate"
             @status="handleChildStatusUpdate"
             @hide-hud="!activeSheet && immersiveRef?.hideHud()"
+            @loaded-chapters-change="handleLoadedChaptersChange"
+            @open-paragraph-comments="handleOpenParagraphComments"
+            @open-chapter-comments="handleOpenSectionChapterComments"
           />
         </div><div
           v-if="tts.isActive.value"
@@ -789,13 +889,13 @@ onBeforeUnmount(() => {
         </div><SegmentedControl size="sm" :model-value="pdfState.fitMode === 'page' ? 'page' : 'width'" :options="pdfFitOptions" @update:model-value="handlePdfFitChange" />
       </div>
     </template><!-- Single Mutually-Exclusive Sheet (TOC / Bookmarks / Typography) --><template
-      v-if="activeSheet === 'toc' && book?.online_tracking && authStore.isAdmin"
+      v-if="(activeSheet === 'toc' && book?.online_tracking && authStore.isAdmin) || (activeSheet === 'comments' && isContinuousTextReader)"
       #sheet-header-actions
     >
-      <Button variant="secondary" @click="
+      <Button v-if="activeSheet === 'toc'" variant="secondary" @click="
           activeSheet = null;
           switchSourceOpen = true
-        "><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.switchSource') }}</Button>
+        "><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.switchSource') }}</Button><Button v-else-if="activeSheet === 'comments'" variant="ghost" size="sm" @click="bookComments.toggleParagraphBadges()">{{ bookComments.showParagraphBadges.value ? globalT('interactions.bookHideParagraphBadges') : globalT('interactions.bookShowParagraphBadges') }}</Button>
     </template><template #sheet>
       <BookTocDrawer
         v-if="activeSheet === 'toc'"
@@ -818,6 +918,19 @@ onBeforeUnmount(() => {
       /><BookTypographySheet
         v-else-if="activeSheet === 'typography'"
         :show-flow-mode="Boolean(book && book.format === 'epub' && !book.online_tracking)"
+      /><CommentsPanel
+        v-else-if="activeSheet === 'comments' && readerInteractionKey && bookComments.drawerTarget.value"
+        media-kind="book"
+        :target-scope="readerInteractionScope"
+        :target-key="readerInteractionKey"
+        :sub-key="bookComments.drawerTarget.value.subKey"
+        :anchor-type="bookComments.drawerTarget.value.mode === 'paragraph' ? 'paragraph' : 'none'"
+        :anchor-value="bookComments.drawerTarget.value.mode === 'paragraph' && bookComments.drawerTarget.value.paragraphIndex !== undefined ? String(bookComments.drawerTarget.value.paragraphIndex) : ''"
+        :quote-snippet="bookComments.drawerTarget.value.mode === 'paragraph' ? (bookComments.drawerTarget.value.paragraphText ?? '') : ''"
+        :plugin-loader="bookComments.chapterPluginCommentsLoader.value"
+        :active="activeSheet === 'comments'"
+        compact
+        @local-count-change="bookComments.handleLocalCountChange"
       />
     </template><template #overlay>
       <div

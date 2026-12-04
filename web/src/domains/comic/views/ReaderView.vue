@@ -15,6 +15,8 @@ import ComicReaderShell, {
 import { useComicReaderSession } from '@/domains/comic/composables/useComicReaderSession'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { useSidebarStore } from '@/domains/comic/store'
+import { comicInteractionsApi } from '@/api/interactions'
+import type { PluginCommentsLoader } from '@/components/interactions'
 import type { ComicBookmark, ReaderContextDto } from '@/domains/comic/types'
 import { sendKeepalivePutJson } from '@/domains/shared/keepalive'
 import { itemRoute, libraryRoute, playRoute } from '@/sources'
@@ -191,6 +193,21 @@ function handleBack(): void {
   )
 }
 
+const localPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const tracked = ctx.value?.chapter.online_tracking
+  if (!tracked?.source_id || !tracked.chapter_url) return null
+  return ({ page, sort, signal }) =>
+    comicInteractionsApi.fetchOnlineComments(
+      {
+        source_id: tracked.source_id,
+        chapter_url: tracked.chapter_url,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
+
 const currentPageBookmark = computed<ComicBookmark | null>(
   () => chapterBookmarks.value.find((b) => b.page_number === currentPage.value) ?? null,
 )
@@ -264,6 +281,10 @@ async function deleteBookmarkById(id: string): Promise<void> {
     :loading="loading"
     :load-error="loadError"
     :has-content="Boolean(ctx)"
+    interaction-scope="local"
+    :interaction-target-key="ctx?.series_id ?? ''"
+    :interaction-sub-key="ctx?.chapter.id ?? ''"
+    :plugin-comments-loader="localPluginCommentsLoader"
     @update:reader-mode="session.changeMode"
     @update:fit-mode="session.changeFit"
     @update:offset-cover-page="session.toggleOffsetCover"

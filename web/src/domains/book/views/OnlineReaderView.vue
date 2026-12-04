@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookMarked,
   LuDownload,
   LuList,
+  LuMessageSquare,
   LuMoreVertical,
   LuRefreshCw,
   LuRepeat,
@@ -13,6 +14,7 @@ import {
   LuVolumeX,
 } from 'vue-icons-plus/lu'
 import { ImmersiveMediaTemplate } from '@/components/domain'
+import { CommentsPanel } from '@/components/interactions'
 import {
   Button,
   DropdownMenu,
@@ -27,6 +29,7 @@ import BookTocDrawer from '@/domains/book/components/reader/BookTocDrawer.vue'
 import BookTtsBar from '@/domains/book/components/reader/BookTtsBar.vue'
 import BookTypographySheet from '@/domains/book/components/reader/BookTypographySheet.vue'
 import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
+import { useBookReaderComments } from '@/domains/book/composables/useBookReaderComments'
 import { useBookTts } from '@/domains/book/composables/useBookTts'
 import { useReaderAppearance } from '@/domains/book/composables/useReaderAppearance'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -80,15 +83,75 @@ const {
   handleBackToCatalog,
 } = useOnlineReader(contentScrollRef)
 
+const bookInteractionKey = computed(() => {
+  const ctx = readerCtx.value
+  if (!ctx?.sourceId || !ctx.bookUrl) return ''
+  return `${ctx.sourceId}::${ctx.bookUrl}`
+})
+
+const bookComments = useBookReaderComments({
+  getScope: () => 'online',
+  getTargetKey: () => bookInteractionKey.value,
+  getSubKeyForChapter: (_pos, chapterIndex) => `ch:${chapterIndex}`,
+  getPluginSourceId: () => readerCtx.value?.sourceId ?? null,
+  getPluginSourceName: () => readerCtx.value?.sourceName ?? '',
+  getDetailUrl: () => readerCtx.value?.bookUrl ?? null,
+  getChapterUrlForPos: (pos) => chapters.value[pos]?.url ?? null,
+})
+
+watch(
+  () => [loadedChapters.value, bookInteractionKey.value, bookComments.showParagraphBadges.value],
+  () => {
+    bookComments.syncLoadedChapters(loadedChapters.value)
+  },
+  { immediate: true },
+)
+
+function openActiveChapterComments(): void {
+  const active = loadedChapters.value.find((c) => c.pos === activeIndex.value) ?? loadedChapters.value[0]
+  bookComments.openChapterComments({
+    pos: active?.pos ?? activeIndex.value,
+    chapterIndex: active?.chapterIndex ?? activeIndex.value,
+    chapterTitle: active?.title || chapterTitle.value || readerCtx.value?.name || '',
+  })
+  openOverlay('comments')
+}
+
+function handleOpenParagraphComments(payload: {
+  pos: number
+  chapterIndex: number
+  chapterTitle: string
+  paragraphIndex: number
+  paragraphText: string
+}): void {
+  bookComments.openParagraphComments(payload)
+  openOverlay('comments')
+}
+
+function handleOpenSectionChapterComments(payload: {
+  pos: number
+  chapterIndex: number
+  chapterTitle: string
+}): void {
+  bookComments.openChapterComments(payload)
+  openOverlay('comments')
+}
+
 const activeSheet = computed<string | null>({
   get: () =>
-    activeOverlay.value === 'toc' || activeOverlay.value === 'typography'
+    activeOverlay.value === 'toc' ||
+    activeOverlay.value === 'typography' ||
+    activeOverlay.value === 'comments'
       ? activeOverlay.value
       : null,
   set: (val) => {
-    if (val === 'toc' || val === 'typography') {
+    if (val === 'toc' || val === 'typography' || val === 'comments') {
       activeOverlay.value = val
-    } else if (activeOverlay.value === 'toc' || activeOverlay.value === 'typography') {
+    } else if (
+      activeOverlay.value === 'toc' ||
+      activeOverlay.value === 'typography' ||
+      activeOverlay.value === 'comments'
+    ) {
       activeOverlay.value = null
     }
   },
@@ -106,12 +169,23 @@ const headerSubtitle = computed(() => {
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'toc') return `${t('reader.toc')} (${chapters.value.length})`
   if (activeSheet.value === 'typography') return t('reader.typography')
+  if (activeSheet.value === 'comments') {
+    const target = bookComments.drawerTarget.value
+    if (target?.mode === 'paragraph' && target.paragraphIndex !== undefined) {
+      return `${globalT('interactions.bookParagraphComments')} · ${globalT('interactions.bookParagraphLabel', { index: target.paragraphIndex + 1 })}`
+    }
+    return globalT('interactions.bookChapterComments')
+  }
   return ''
 })
 
-const sheetSubtitle = computed(() =>
-  activeSheet.value === 'typography' ? t('reader.typographySubtitle') : '',
-)
+const sheetSubtitle = computed(() => {
+  if (activeSheet.value === 'typography') return t('reader.typographySubtitle')
+  if (activeSheet.value === 'comments') {
+    return bookComments.drawerTarget.value?.chapterTitle || chapterTitle.value || ''
+  }
+  return ''
+})
 
 const prevChapterTitle = computed(() =>
   prevReadableIndex.value !== null ? (chapters.value[prevReadableIndex.value]?.title ?? null) : null,
@@ -201,7 +275,7 @@ function handleRetryPrimary(): void {
     @back="handleBackToCatalog"
   >
     <template #header-controls>
-      <Button variant="secondary" size="sm" v-if="readerCtx" :loading="savingShelf" :aria-label="globalT('pool.bindBtn')" :title="globalT('pool.bindBtn')" @click="handleSaveToShelf" class="px-2.5 sm:px-4"><component :is="LuBookMarked" v-if="!(savingShelf)" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('reader.toc')" :aria-label="t('reader.toc')" @click="openOverlay('toc')" :class="(activeOverlay === 'toc') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuList" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" v-if="tts.isAvailable.value" :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" @click="toggleTts" :class="(tts.isActive.value) ? 'bg-accent text-accent-foreground' : ''"><component :is="tts.isActive.value ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.typography')" :aria-label="t('reader.typography')" @click="openOverlay('typography')" :class="(activeOverlay === 'typography') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :title="t('detail.moreActions')" :aria-label="t('detail.moreActions')"><component :is="LuMoreVertical" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem :disabled="loadingContent" @select="openChapter(activeIndex, true)"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.refreshChapter') }}</span></DropdownMenuItem><DropdownMenuItem @select="openOverlay('switch-source')"><component :is="LuRepeat" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.switchSource') }}</span></DropdownMenuItem><DropdownMenuItem @select="openOverlay('download')"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.downloadPack') }}</span></DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+      <Button variant="secondary" size="sm" v-if="readerCtx" :loading="savingShelf" :aria-label="globalT('pool.bindBtn')" :title="globalT('pool.bindBtn')" @click="handleSaveToShelf" class="px-2.5 sm:px-4"><component :is="LuBookMarked" v-if="!(savingShelf)" class="size-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">{{ globalT('pool.bindBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('reader.toc')" :aria-label="t('reader.toc')" @click="openOverlay('toc')" :class="(activeOverlay === 'toc') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuList" class="size-4" aria-hidden="true" /></Button><Button v-if="bookInteractionKey" variant="ghost" size="icon-sm" :title="globalT('interactions.bookChapterComments')" :aria-label="globalT('interactions.bookChapterComments')" @click="openActiveChapterComments" :class="(activeOverlay === 'comments') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuMessageSquare" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" v-if="tts.isAvailable.value" :aria-label="tts.isActive.value ? t('reader.ttsStop') : t('reader.ttsStart')" @click="toggleTts" :class="(tts.isActive.value) ? 'bg-accent text-accent-foreground' : ''"><component :is="tts.isActive.value ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.typography')" :aria-label="t('reader.typography')" @click="openOverlay('typography')" :class="(activeOverlay === 'typography') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :title="t('detail.moreActions')" :aria-label="t('detail.moreActions')"><component :is="LuMoreVertical" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem :disabled="loadingContent" @select="openChapter(activeIndex, true)"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.refreshChapter') }}</span></DropdownMenuItem><DropdownMenuItem @select="openOverlay('switch-source')"><component :is="LuRepeat" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.switchSource') }}</span></DropdownMenuItem><DropdownMenuItem @select="bookComments.toggleParagraphBadges()"><component :is="LuMessageSquare" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ bookComments.showParagraphBadges.value ? globalT('interactions.bookHideParagraphBadges') : globalT('interactions.bookShowParagraphBadges') }}</span></DropdownMenuItem><DropdownMenuItem @select="openOverlay('download')"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.downloadPack') }}</span></DropdownMenuItem></DropdownMenuContent></DropdownMenu>
     </template><div class="flex h-full w-full flex-col overflow-hidden">
       <ReaderStatusToolbar
         v-if="readerCtx && !combinedLoading && !errorMsg"
@@ -224,6 +298,8 @@ function handleRetryPrimary(): void {
           :next-chapter-title="nextChapterTitle"
           show-toc-button
           show-switch-source-on-error
+          :enable-paragraph-comments="Boolean(bookInteractionKey) && bookComments.showParagraphBadges.value"
+          :paragraph-counts-by-pos="bookComments.paragraphCountsByPos.value"
           @scroll="handleContentScroll"
           @hide-hud="!activeOverlay && !combinedLoading && !errorMsg && (hudVisible = false)"
           @retry="handleRetryPrimary"
@@ -232,6 +308,8 @@ function handleRetryPrimary(): void {
           @next-chapter="nextAppendableIndex !== null && openChapter(nextAppendableIndex)"
           @open-toc="openOverlay('toc')"
           @switch-source="openOverlay('switch-source')"
+          @open-paragraph-comments="handleOpenParagraphComments"
+          @open-chapter-comments="handleOpenSectionChapterComments"
         />
       </div><div
         v-if="tts.isActive.value"
@@ -254,8 +332,8 @@ function handleRetryPrimary(): void {
         position="bottom"
         :status="liveStatus"
       />
-    </div><template v-if="activeSheet === 'toc'" #sheet-header-actions>
-      <Button variant="secondary" @click="openOverlay('switch-source')"><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.switchSource') }}</Button>
+    </div><template v-if="activeSheet === 'toc' || activeSheet === 'comments'" #sheet-header-actions>
+      <Button v-if="activeSheet === 'toc'" variant="secondary" @click="openOverlay('switch-source')"><component :is="LuRepeat" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.switchSource') }}</Button><Button v-else-if="activeSheet === 'comments'" variant="ghost" size="sm" @click="bookComments.toggleParagraphBadges()">{{ bookComments.showParagraphBadges.value ? globalT('interactions.bookHideParagraphBadges') : globalT('interactions.bookShowParagraphBadges') }}</Button>
     </template><template #sheet>
       <BookTocDrawer
         v-if="activeSheet === 'toc'"
@@ -263,7 +341,21 @@ function handleRetryPrimary(): void {
         :active-href="activeTocHref"
         searchable
         @select="selectTocHref"
-      /><BookTypographySheet v-else-if="activeSheet === 'typography'" />
+      /><BookTypographySheet v-else-if="activeSheet === 'typography'" /><CommentsPanel
+        v-else-if="activeSheet === 'comments' && bookInteractionKey && bookComments.drawerTarget.value"
+        media-kind="book"
+        target-scope="online"
+        :target-key="bookInteractionKey"
+        :sub-key="bookComments.drawerTarget.value.subKey"
+        :anchor-type="bookComments.drawerTarget.value.mode === 'paragraph' ? 'paragraph' : 'none'"
+        :anchor-value="bookComments.drawerTarget.value.mode === 'paragraph' && bookComments.drawerTarget.value.paragraphIndex !== undefined ? String(bookComments.drawerTarget.value.paragraphIndex) : ''"
+        :quote-snippet="bookComments.drawerTarget.value.mode === 'paragraph' ? (bookComments.drawerTarget.value.paragraphText ?? '') : ''"
+        :plugin-loader="bookComments.chapterPluginCommentsLoader.value"
+        :plugin-source-name="readerCtx?.sourceName ?? ''"
+        :active="activeSheet === 'comments'"
+        compact
+        @local-count-change="bookComments.handleLocalCountChange"
+      />
     </template><template #overlay>
       <BookSourceSwitchDialog
         :open="activeOverlay === 'switch-source'"

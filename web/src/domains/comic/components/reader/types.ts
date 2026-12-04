@@ -12,5 +12,5 @@ export interface ComicReaderBookmarkItem {
   note?: string | null
 }
 
-export type ReaderSheetId = 'chapters' | 'settings'
+export type ReaderSheetId = 'chapters' | 'settings' | 'comments'
 export type ChaptersSheetTab = 'chapters' | 'bookmarks'

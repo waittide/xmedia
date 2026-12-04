@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuChevronLeft,
   LuChevronRight,
   LuList,
+  LuMessageSquare,
   LuRefreshCw,
   LuRepeat,
 } from 'vue-icons-plus/lu'
@@ -33,6 +35,8 @@ const props = withDefaults(
     showChapterRefetch?: boolean
     showSwitchSourceOnError?: boolean
     showTocButton?: boolean
+    enableParagraphComments?: boolean
+    paragraphCountsByPos?: Record<number, Record<string, number>>
   }>(),
   {
     loading: false,
@@ -47,6 +51,8 @@ const props = withDefaults(
     showChapterRefetch: false,
     showSwitchSourceOnError: false,
     showTocButton: false,
+    enableParagraphComments: false,
+    paragraphCountsByPos: () => ({}),
   },
 )
 
@@ -60,9 +66,24 @@ const emit = defineEmits<{
   'refetch-chapter': [pos: number]
   'open-toc': []
   'switch-source': []
+  'open-paragraph-comments': [
+    payload: {
+      pos: number
+      chapterIndex: number
+      chapterTitle: string
+      paragraphIndex: number
+      paragraphText: string
+    },
+  ]
+  'open-chapter-comments': [payload: { pos: number; chapterIndex: number; chapterTitle: string }]
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
+
+function paragraphCommentCount(pos: number, idx: number): number {
+  return props.paragraphCountsByPos?.[pos]?.[String(idx)] ?? 0
+}
 const appearance = useReaderAppearance()
 
 const scrollContainerRef = ref<HTMLElement | null>(null)
@@ -195,11 +216,67 @@ defineExpose({
             <p
               v-for="(para, idx) in item.paragraphs"
               :key="`p-${item.pos}-${idx}`"
-              class="break-words last:!mb-0"
+              class="group/p break-words last:!mb-0"
               :style="paragraphItemStyle"
             >
-              {{ para }}
+              <span>{{ para }}</span><button
+                v-if="enableParagraphComments"
+                type="button"
+                data-immersive-ignore
+                style="text-indent: 0"
+                :aria-label="
+                  paragraphCommentCount(item.pos, idx) > 0
+                    ? globalT('interactions.bookParagraphBadgeAria', {
+                        count: paragraphCommentCount(item.pos, idx),
+                      })
+                    : globalT('interactions.bookParagraphAddAria')
+                "
+                :title="
+                  paragraphCommentCount(item.pos, idx) > 0
+                    ? globalT('interactions.bookParagraphBadgeAria', {
+                        count: paragraphCommentCount(item.pos, idx),
+                      })
+                    : globalT('interactions.bookParagraphAddAria')
+                "
+                class="ml-1.5 inline-flex cursor-pointer items-center gap-0.5 align-middle select-none transition-opacity"
+                :class="
+                  paragraphCommentCount(item.pos, idx) > 0
+                    ? 'rounded-full border border-current/25 bg-current/[0.08] px-1.5 py-0.5 font-sans text-[11px] leading-none font-medium tabular-nums opacity-80 hover:opacity-100'
+                    : 'rounded-full p-0.5 opacity-18 hover:opacity-85 group-hover/p:opacity-55 focus-visible:opacity-100'
+                "
+                @click.stop="
+                  emit('open-paragraph-comments', {
+                    pos: item.pos,
+                    chapterIndex: item.chapterIndex,
+                    chapterTitle: item.title,
+                    paragraphIndex: idx,
+                    paragraphText: para,
+                  })
+                "
+              >
+                <LuMessageSquare class="size-2.5 shrink-0" aria-hidden="true" /><span
+                  v-if="paragraphCommentCount(item.pos, idx) > 0"
+                >
+                  {{ paragraphCommentCount(item.pos, idx) }}
+                </span>
+              </button>
             </p>
+            <div v-if="enableParagraphComments" class="mt-4 flex justify-end select-none" data-immersive-ignore>
+              <button
+                type="button"
+                data-immersive-ignore
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-current/15 bg-current/[0.04] px-3 py-1 font-sans text-xs font-medium opacity-65 transition-opacity hover:opacity-100"
+                @click.stop="
+                  emit('open-chapter-comments', {
+                    pos: item.pos,
+                    chapterIndex: item.chapterIndex,
+                    chapterTitle: item.title,
+                  })
+                "
+              >
+                <LuMessageSquare class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ globalT('interactions.bookChapterComments') }}</span>
+              </button>
+            </div>
           </div><p
             v-else
             class="text-xs py-12 text-center text-muted-foreground"

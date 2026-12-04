@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { LuLibrary } from 'vue-icons-plus/lu'
+import { comicInteractionsApi } from '@/api/interactions'
+import type { PluginCommentsLoader } from '@/components/interactions'
 import {
   Button,
 } from '@/components/ui'
@@ -702,6 +704,44 @@ function handleBack(): void {
   navigateBackOrFallback(router, fallback, { replaceFallback: true })
 }
 
+const readerInteractionTargetKey = computed(() => {
+  const c = ctx.value
+  if (!c?.sourceId || !c.comicUrl) return ''
+  return `${c.sourceId}::${c.comicUrl}`
+})
+
+const readerPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const c = ctx.value
+  if (!c?.sourceId || !c.comicUrl) return null
+  const chUrl = activeChapterUrl.value || c.chapterUrl || null
+  return ({ page, sort, signal }) =>
+    comicInteractionsApi.fetchOnlineComments(
+      {
+        source_id: c.sourceId,
+        detail_url: c.comicUrl,
+        chapter_url: chUrl,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
+
+const readerPluginDanmakuLoader = computed(() => {
+  const c = ctx.value
+  if (!c?.sourceId || !c.comicUrl) return null
+  const chUrl = activeChapterUrl.value || c.chapterUrl || null
+  return (signal: AbortSignal) =>
+    comicInteractionsApi.fetchOnlineDanmaku(
+      {
+        source_id: c.sourceId,
+        detail_url: c.comicUrl,
+        chapter_url: chUrl,
+      },
+      { signal },
+    )
+})
+
 onMounted(() => {
   unmounted = false
   void initReader()
@@ -749,6 +789,12 @@ watch(
     :loading="loading"
     :load-error="loadError"
     :has-content="hasContent"
+    interaction-scope="online"
+    :interaction-target-key="readerInteractionTargetKey"
+    :interaction-sub-key="activeChapterUrl"
+    :plugin-comments-loader="readerPluginCommentsLoader"
+    :plugin-source-name="activeSourceName"
+    :plugin-danmaku-loader="readerPluginDanmakuLoader"
     @update:reader-mode="session.changeMode"
     @update:fit-mode="session.changeFit"
     @update:offset-cover-page="session.toggleOffsetCover"

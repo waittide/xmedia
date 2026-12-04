@@ -13,10 +13,18 @@ import {
 
 const MAX_CACHED_CHAPTERS = 24
 
-const props = defineProps<{
-  bookId: string
-  initialLocation: ReadingLocation | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    bookId: string
+    initialLocation: ReadingLocation | null
+    enableParagraphComments?: boolean
+    paragraphCountsByPos?: Record<number, Record<string, number>>
+  }>(),
+  {
+    enableParagraphComments: false,
+    paragraphCountsByPos: () => ({}),
+  },
+)
 
 const emit = defineEmits<{
   progress: [
@@ -30,6 +38,17 @@ const emit = defineEmits<{
   ]
   status: [payload: Partial<ReaderLiveStatus>]
   'hide-hud': []
+  'loaded-chapters-change': [chapters: readonly ContinuousChapterSection[]]
+  'open-paragraph-comments': [
+    payload: {
+      pos: number
+      chapterIndex: number
+      chapterTitle: string
+      paragraphIndex: number
+      paragraphText: string
+    },
+  ]
+  'open-chapter-comments': [payload: { pos: number; chapterIndex: number; chapterTitle: string }]
 }>()
 
 const { t } = useI18n()
@@ -212,6 +231,14 @@ async function goNextChapter(): Promise<boolean> {
   return true
 }
 
+watch(
+  () => reader.loadedChapters.value,
+  (chs) => {
+    emit('loaded-chapters-change', chs)
+  },
+  { immediate: true },
+)
+
 defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
 </script>
 
@@ -229,6 +256,8 @@ defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
     :has-next="reader.nextAppendablePos.value !== null"
     :prev-chapter-title="prevChapterTitle"
     :next-chapter-title="nextChapterTitle"
+    :enable-paragraph-comments="enableParagraphComments"
+    :paragraph-counts-by-pos="paragraphCountsByPos"
     @scroll="reader.handleScroll()"
     @hide-hud="emit('hide-hud')"
     @retry="openAt(reader.activePos.value)"
@@ -237,4 +266,6 @@ defineExpose({ navigateTo, getSpeakableParagraphs, goNextChapter })
     @next-chapter="
       reader.nextAppendablePos.value !== null && openAt(reader.nextAppendablePos.value, 0)
     "
+    @open-paragraph-comments="emit('open-paragraph-comments', $event)"
+    @open-chapter-comments="emit('open-chapter-comments', $event)"
   /></template>

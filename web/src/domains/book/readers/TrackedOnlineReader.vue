@@ -20,10 +20,18 @@ import {
   type ContinuousChapterSection,
 } from './useContinuousChapterReader'
 
-const props = defineProps<{
-  bookId: string
-  initialLocation: ReadingLocation | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    bookId: string
+    initialLocation: ReadingLocation | null
+    enableParagraphComments?: boolean
+    paragraphCountsByPos?: Record<number, Record<string, number>>
+  }>(),
+  {
+    enableParagraphComments: false,
+    paragraphCountsByPos: () => ({}),
+  },
+)
 
 const emit = defineEmits<{
   progress: [
@@ -38,6 +46,17 @@ const emit = defineEmits<{
   'toc-loaded': [items: TocItem[]]
   'switch-source': []
   'hide-hud': []
+  'loaded-chapters-change': [chapters: readonly ContinuousChapterSection[]]
+  'open-paragraph-comments': [
+    payload: {
+      pos: number
+      chapterIndex: number
+      chapterTitle: string
+      paragraphIndex: number
+      paragraphText: string
+    },
+  ]
+  'open-chapter-comments': [payload: { pos: number; chapterIndex: number; chapterTitle: string }]
 }>()
 
 const { t } = useI18n()
@@ -274,6 +293,14 @@ async function goNextChapter(): Promise<boolean> {
   return true
 }
 
+watch(
+  () => reader.loadedChapters.value,
+  (chs) => {
+    emit('loaded-chapters-change', chs)
+  },
+  { immediate: true },
+)
+
 defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
 </script>
 
@@ -291,6 +318,8 @@ defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
     :has-next="reader.nextAppendablePos.value !== null"
     :prev-chapter-title="prevChapterTitle"
     :next-chapter-title="nextChapterTitle"
+    :enable-paragraph-comments="enableParagraphComments"
+    :paragraph-counts-by-pos="paragraphCountsByPos"
     show-chapter-refetch
     :show-switch-source-on-error="authStore.isAdmin"
     @scroll="reader.handleScroll()"
@@ -303,4 +332,6 @@ defineExpose({ navigateTo, reload, getSpeakableParagraphs, goNextChapter })
     "
     @refetch-chapter="reader.openChapter($event, { forceRefresh: true })"
     @switch-source="emit('switch-source')"
+    @open-paragraph-comments="emit('open-paragraph-comments', $event)"
+    @open-chapter-comments="emit('open-chapter-comments', $event)"
   /></template>

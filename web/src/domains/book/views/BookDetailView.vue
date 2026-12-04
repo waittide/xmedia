@@ -14,11 +14,13 @@ import {
   LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
+import { bookInteractionsApi, type InteractionTargetScope } from '@/api/interactions'
 import {
   MediaDetailTemplate,
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
@@ -181,6 +183,33 @@ const readRoute = computed(() =>
 const bookCoverUrl = computed(() =>
   book.value?.has_cover ? api.coverUrl(book.value.id, book.value.updated_at) : null,
 )
+
+const bookDetailInteraction = computed(() => {
+  const b = book.value
+  if (!b) return null
+  const tracked = b.online_tracking
+  if (tracked?.source_id && tracked.book_url) {
+    return {
+      scope: 'online' as InteractionTargetScope,
+      targetKey: `${tracked.source_id}::${tracked.book_url}`,
+      pluginLoader: (({ page, sort, signal }) =>
+        bookInteractionsApi.fetchOnlineComments(
+          {
+            source_id: tracked.source_id,
+            detail_url: tracked.book_url,
+            page,
+            sort,
+          },
+          { signal },
+        )) as PluginCommentsLoader,
+    }
+  }
+  return {
+    scope: 'local' as InteractionTargetScope,
+    targetKey: b.id,
+    pluginLoader: null as PluginCommentsLoader | null,
+  }
+})
 </script>
 
 <template><div class="px-4 py-5 sm:px-6 sm:py-6">
@@ -269,7 +298,14 @@ const bookCoverUrl = computed(() =>
         @select-toc="openTocTargetInReader"
         @open-bookmark="openBookmarkInReader"
         @delete-bookmark="deleteBookmark"
-      />
+      /><section v-if="bookDetailInteraction" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="book"
+          :target-scope="bookDetailInteraction.scope"
+          :target-key="bookDetailInteraction.targetKey"
+          :plugin-loader="bookDetailInteraction.pluginLoader"
+        />
+      </section>
     </MediaDetailTemplate><input
       v-if="authStore.isAdmin"
       ref="coverInputRef"

@@ -43,7 +43,7 @@ import {
   type ReaderContext,
 } from './chapterMatch'
 
-export type OnlineReaderOverlay = 'toc' | 'typography' | 'switch-source' | 'download' | null
+export type OnlineReaderOverlay = 'toc' | 'typography' | 'comments' | 'switch-source' | 'download' | null
 
 export function useOnlineReader(contentScrollRef: Ref<HTMLElement | null>) {
   const { t } = useI18n()

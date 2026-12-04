@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
@@ -14,7 +14,9 @@ import {
   LuUpload,
   LuX,
 } from 'vue-icons-plus/lu'
+import { comicInteractionsApi, type InteractionTargetScope } from '@/api/interactions'
 import { MediaDetailTemplate } from '@/components/domain'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
@@ -76,6 +78,34 @@ const {
   handleUnbindSeries,
   handleCacheChapter,
 } = useComicSeriesDetail()
+
+const comicDetailInteraction = computed(() => {
+  const d = detail.value
+  const s = d?.series
+  if (!d || !s) return null
+  const tracked = d.online_tracking
+  if (tracked?.source_id && tracked.comic_url) {
+    return {
+      scope: 'online' as InteractionTargetScope,
+      targetKey: `${tracked.source_id}::${tracked.comic_url}`,
+      pluginLoader: (({ page, sort, signal }) =>
+        comicInteractionsApi.fetchOnlineComments(
+          {
+            source_id: tracked.source_id,
+            detail_url: tracked.comic_url,
+            page,
+            sort,
+          },
+          { signal },
+        )) as PluginCommentsLoader,
+    }
+  }
+  return {
+    scope: 'local' as InteractionTargetScope,
+    targetKey: s.id,
+    pluginLoader: null as PluginCommentsLoader | null,
+  }
+})
 </script>
 
 <template><div class="px-4 py-6 sm:px-6 md:px-8">
@@ -187,7 +217,14 @@ const {
         @mark-volume-read="handleMarkVolumeRead"
         @edit-chapter="editingChapter = $event"
         @delete-chapter="handleDeleteChapter"
-      />
+      /><section v-if="comicDetailInteraction" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="comic"
+          :target-scope="comicDetailInteraction.scope"
+          :target-key="comicDetailInteraction.targetKey"
+          :plugin-loader="comicDetailInteraction.pluginLoader"
+        />
+      </section>
     </MediaDetailTemplate><SeriesMetadataModal
       :open="editSeriesOpen"
       :series="detail?.series ?? null"

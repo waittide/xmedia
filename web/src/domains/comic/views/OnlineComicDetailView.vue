@@ -9,11 +9,13 @@ import {
   LuPlay,
   LuRefreshCw,
 } from 'vue-icons-plus/lu'
+import { comicInteractionsApi } from '@/api/interactions'
 import {
   MediaDetailTemplate,
   type MediaDetailSpec,
   type MediaDetailTag,
 } from '@/components/domain'
+import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
   Button,
   Card,
@@ -379,6 +381,28 @@ function handlePrimaryRead(): void {
   }
 }
 
+const comicInteractionKey = computed(() => {
+  const url = detail.value?.comic_url || resolvedComicUrl.value
+  if (!resolvedSourceId.value || !url) return ''
+  return `${resolvedSourceId.value}::${url}`
+})
+
+const comicPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
+  const srcId = resolvedSourceId.value
+  const url = detail.value?.comic_url || resolvedComicUrl.value
+  if (!srcId || !url) return null
+  return ({ page, sort, signal }) =>
+    comicInteractionsApi.fetchOnlineComments(
+      {
+        source_id: srcId,
+        detail_url: url,
+        page,
+        sort,
+      },
+      { signal },
+    )
+})
+
 function handleBack(): void {
   navigateBackOrFallback(router, backRoute.value)
 }
@@ -487,6 +511,14 @@ async function handleTrackToLibrary(): Promise<void> {
               @open="openChapter(ch, 1)"
             />
           </div></Card>
+      </section><section v-if="comicInteractionKey" class="mt-8 border-t border-border/60 pt-6">
+        <CommentsPanel
+          media-kind="comic"
+          target-scope="online"
+          :target-key="comicInteractionKey"
+          :plugin-loader="comicPluginCommentsLoader"
+          :plugin-source-name="effectiveSourceName"
+        />
       </section>
     </MediaDetailTemplate>
   </div></template>

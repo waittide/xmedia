@@ -1,14 +1,38 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuLayers,
   LuMaximize,
+  LuMessageSquare,
+  LuMessageSquareOff,
+  LuMessageSquareText,
   LuMinimize,
   LuSkipBack,
   LuSkipForward,
   LuSlidersHorizontal,
 } from 'vue-icons-plus/lu'
+import {
+  interactionsApi,
+  loadDanmakuSettings,
+  normalizeDanmakuMode,
+  saveDanmakuSettings,
+  type DanmakuMode,
+  type DanmakuSettings,
+  type InteractionTargetScope,
+  type LocalDanmakuDto,
+  type PluginDanmakuItemDto,
+  type PluginDanmakuResponseDto,
+} from '@/api/interactions'
 import { ImmersiveMediaTemplate } from '@/components/domain'
+import {
+  ComicPageDanmakuLayer,
+  CommentsPanel,
+  DanmakuComposerBar,
+  DanmakuSettingsPopover,
+  type ComicPageDanmakuBullet,
+  type PluginCommentsLoader,
+} from '@/components/interactions'
 import {
   AppSlider,
   Button,
@@ -73,6 +97,12 @@ const props = withDefaults(
     loading: boolean
     loadError: string | null
     hasContent: boolean
+    interactionScope?: InteractionTargetScope
+    interactionTargetKey?: string
+    interactionSubKey?: string
+    pluginCommentsLoader?: PluginCommentsLoader | null
+    pluginSourceName?: string
+    pluginDanmakuLoader?: ((signal: AbortSignal) => Promise<PluginDanmakuResponseDto>) | null
   }>(),
   {
     initialPage: 1,
@@ -80,6 +110,12 @@ const props = withDefaults(
     showBookmarksTab: false,
     nextChapterToastLabel: '',
     preloadPages: 3,
+    interactionScope: 'local',
+    interactionTargetKey: '',
+    interactionSubKey: '',
+    pluginCommentsLoader: null,
+    pluginSourceName: '',
+    pluginDanmakuLoader: null,
   },
 )
 
@@ -100,6 +136,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const snackbar = useSnackbarStore()
 const preferencesStore = usePreferencesStore()
 const turnGate = useHeldTurnGate(95)
@@ -110,7 +147,23 @@ const stageRef = ref<InstanceType<typeof ComicReaderStage> | null>(null)
 const hudVisible = ref(true)
 const activeSheet = ref<ReaderSheetId | null>(null)
 const chaptersSheetTab = ref<ChaptersSheetTab>('chapters')
+const commentsSheetTab = ref<'chapter' | 'page'>('chapter')
 const chapterFilter = ref('')
+
+const danmakuSettings = ref<DanmakuSettings>(loadDanmakuSettings('comic'))
+const localChapterDanmaku = ref<LocalDanmakuDto[]>([])
+const pluginChapterDanmaku = ref<PluginDanmakuItemDto[]>([])
+const sendingDanmaku = ref(false)
+let dmAbort: AbortController | null = null
+let dmSeq = 0
+
+watch(
+  danmakuSettings,
+  (next) => {
+    saveDanmakuSettings('comic', next)
+  },
+  { deep: true },
+)
 
 const tapZonePreset = computed<ComicTapZonePreset>(
   () => preferencesStore.comic.tap_zone_preset ?? 'standard',
@@ -172,13 +225,147 @@ const {
   onPageChange: (payload) => emit('page-change', payload),
 })
 
+const hasInteractions = computed(() => Boolean(props.interactionTargetKey && props.hasContent))
+
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'settings') return t('reader.settings')
   if (activeSheet.value === 'chapters') return t('reader.chapterList')
+  if (activeSheet.value === 'comments') return globalT('interactions.comicCommentsTitle')
   return ''
 })
 
-const sheetSubtitle = computed(() => (activeSheet.value === 'chapters' ? props.title : ''))
+const sheetSubtitle = computed(() => {
+  if (activeSheet.value === 'chapters') return props.title
+  if (activeSheet.value === 'comments') return props.subtitle || props.title
+  return ''
+})
+
+const commentsSheetTabs = computed<TabItem<'chapter' | 'page'>[]>(() => [
+  { value: 'chapter', label: globalT('interactions.comicTabChapterComments') },
+  {
+    value: 'page',
+    label: globalT('interactions.comicTabPageComments', { page: currentPage.value }),
+  },
+])
+
+const currentPageDanmaku = computed<ComicPageDanmakuBullet[]>(() => {
+  const pageNum = currentPage.value
+  const localBullets: ComicPageDanmakuBullet[] = localChapterDanmaku.value
+    .filter((d) => d.page_index === pageNum || (d.page_index == null && pageNum === 1))
+    .map((d) => ({
+      id: `local:${d.id}`,
+      text: d.text,
+      color: d.color || '#FFFFFF',
+      mode: normalizeDanmakuMode(d.mode),
+    }))
+  const pluginBullets: ComicPageDanmakuBullet[] = pluginChapterDanmaku.value
+    .filter((d) => {
+      const mappedPage = Math.max(1, Math.round(d.time_ms / 1000) || 1)
+      return mappedPage === pageNum
+    })
+    .map((d) => ({
+      id: `plugin:${d.id}`,
+      text: d.text,
+      color: d.color || '#FFFFFF',
+      mode: normalizeDanmakuMode(d.mode),
+    }))
+  return [...localBullets, ...pluginBullets]
+})
+
+async function loadComicChapterDanmaku(): Promise<void> {
+  if (!danmakuSettings.value.enabled || !props.interactionTargetKey) return
+  dmAbort?.abort()
+  const controller = new AbortController()
+  dmAbort = controller
+  const seq = ++dmSeq
+  localChapterDanmaku.value = []
+  pluginChapterDanmaku.value = []
+
+  const tasks: Array<Promise<void>> = [
+    interactionsApi
+      .listDanmaku(
+        {
+          media_kind: 'comic',
+          target_scope: props.interactionScope,
+          target_key: props.interactionTargetKey,
+          sub_key: props.interactionSubKey || undefined,
+        },
+        { signal: controller.signal },
+      )
+      .then((res) => {
+        if (seq !== dmSeq) return
+        localChapterDanmaku.value = res.items
+      })
+      .catch(() => {}),
+  ]
+  if (props.pluginDanmakuLoader) {
+    tasks.push(
+      props
+        .pluginDanmakuLoader(controller.signal)
+        .then((res) => {
+          if (seq !== dmSeq) return
+          pluginChapterDanmaku.value = res.items
+        })
+        .catch(() => {}),
+    )
+  }
+  await Promise.allSettled(tasks)
+}
+
+watch(
+  () => [
+    danmakuSettings.value.enabled,
+    props.interactionScope,
+    props.interactionTargetKey,
+    props.interactionSubKey,
+  ],
+  () => {
+    void loadComicChapterDanmaku()
+  },
+  { immediate: true },
+)
+
+function toggleComicDanmaku(): void {
+  danmakuSettings.value = {
+    ...danmakuSettings.value,
+    enabled: !danmakuSettings.value.enabled,
+  }
+}
+
+async function handleSendComicDanmaku(payload: {
+  text: string
+  mode: DanmakuMode
+  color: string
+}): Promise<void> {
+  if (!props.interactionTargetKey || sendingDanmaku.value) return
+  sendingDanmaku.value = true
+  try {
+    const created = await interactionsApi.createDanmaku({
+      media_kind: 'comic',
+      target_scope: props.interactionScope,
+      target_key: props.interactionTargetKey,
+      sub_key: props.interactionSubKey || undefined,
+      anchor_ms: currentPage.value * 1000,
+      page_index: currentPage.value,
+      mode: payload.mode,
+      color: payload.color,
+      text: payload.text,
+    })
+    localChapterDanmaku.value = [...localChapterDanmaku.value, created]
+    snackbar.show({ message: globalT('interactions.danmakuSentToast') })
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    sendingDanmaku.value = false
+  }
+}
+
+function handleCommentsTabUpdate(next: string): void {
+  commentsSheetTab.value = next === 'page' ? 'page' : 'chapter'
+}
 
 const chaptersSheetTabs = computed<TabItem<ChaptersSheetTab>[]>(() => [
   {
@@ -204,7 +391,8 @@ watch(activeSheet, (sheet) => {
 })
 
 function handleSheetModelUpdate(next: string | null): void {
-  activeSheet.value = next === 'chapters' || next === 'settings' ? next : null
+  activeSheet.value =
+    next === 'chapters' || next === 'settings' || next === 'comments' ? next : null
 }
 
 function handleChaptersTabUpdate(next: string): void {
@@ -461,6 +649,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearPendingSingleTap()
+  dmAbort?.abort()
+  dmAbort = null
   window.removeEventListener('keydown', onKeydown)
 })
 
@@ -492,7 +682,7 @@ defineExpose({
     <template #header-meta>
       <slot name="header-meta" />
     </template><template #header-controls>
-      <slot name="toolbar-actions" /><Button variant="ghost" size="icon-sm" :title="t('reader.chapterList')" v-if="hasChaptersButton" :aria-label="t('reader.chapterList')" @click="toggleSheet('chapters')" :class="(activeSheet === 'chapters') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLayers" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.settings')" v-if="hasContent" :aria-label="t('reader.settings')" @click="toggleSheet('settings')" :class="(activeSheet === 'settings') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" :aria-label="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" @click="toggleFullscreen" class="hidden sm:inline-flex"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
+      <slot name="toolbar-actions" /><template v-if="hasInteractions"><Button variant="ghost" size="icon-sm" :title="globalT('interactions.comicPageDanmakuToggle')" :aria-label="globalT('interactions.comicPageDanmakuToggle')" :class="danmakuSettings.enabled ? 'bg-accent text-primary' : ''" @click="toggleComicDanmaku"><component :is="danmakuSettings.enabled ? LuMessageSquareText : LuMessageSquareOff" class="size-4" aria-hidden="true" /></Button><DanmakuSettingsPopover v-if="danmakuSettings.enabled" v-model="danmakuSettings" :count="currentPageDanmaku.length" side="bottom" /><Button variant="ghost" size="icon-sm" :title="globalT('interactions.comicCommentsTitle')" :aria-label="globalT('interactions.comicCommentsTitle')" :class="(activeSheet === 'comments') ? 'bg-accent text-accent-foreground' : ''" @click="toggleSheet('comments')"><component :is="LuMessageSquare" class="size-4" aria-hidden="true" /></Button></template><Button variant="ghost" size="icon-sm" :title="t('reader.chapterList')" v-if="hasChaptersButton" :aria-label="t('reader.chapterList')" @click="toggleSheet('chapters')" :class="(activeSheet === 'chapters') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuLayers" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('reader.settings')" v-if="hasContent" :aria-label="t('reader.settings')" @click="toggleSheet('settings')" :class="(activeSheet === 'settings') ? 'bg-accent text-accent-foreground' : ''"><component :is="LuSlidersHorizontal" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" :aria-label="isFullscreen ? t('reader.fullscreenExit') : t('reader.fullscreenEnter')" @click="toggleFullscreen" class="hidden sm:inline-flex"><component :is="isFullscreen ? LuMinimize : LuMaximize" class="size-4" aria-hidden="true" /></Button>
     </template><div class="h-full w-full" @click="handleStageTap">
       <ComicReaderStage
         ref="stageRef"
@@ -527,7 +717,12 @@ defineExpose({
         </template>
       </ComicReaderStage>
     </div><template #overlay>
-      <div
+      <ComicPageDanmakuLayer
+        v-if="hasInteractions && !loading && !loadError && danmakuSettings.enabled"
+        :items="currentPageDanmaku"
+        :page-key="`${chapterKey}:${currentPage}`"
+        :settings="danmakuSettings"
+      /><div
         v-if="hasContent && !loading && !loadError && !hudVisible && showPageBadge"
         aria-hidden="true"
         class="pointer-events-none fixed right-3 bottom-3 z-10 rounded-full bg-black/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
@@ -535,7 +730,14 @@ defineExpose({
         {{ pageCounterText }}
       </div>
     </template><template v-if="hasContent && !loading && !loadError" #footer>
-      <div
+      <div v-if="hasInteractions && danmakuSettings.enabled" class="mb-2 flex justify-center" data-immersive-ignore>
+        <DanmakuComposerBar
+          compact
+          :sending="sendingDanmaku"
+          :placeholder="globalT('interactions.comicPageDanmakuPlaceholder', { page: currentPage })"
+          @send="handleSendComicDanmaku"
+        />
+      </div><div
         class="flex items-center gap-2 sm:gap-3"
         :class="isRtl ? 'flex-row-reverse' : 'flex-row'"
       >
@@ -561,9 +763,11 @@ defineExpose({
             <component :is="isRtl ? LuSkipBack : LuSkipForward" class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
           </template></Button>
       </div>
-    </template><template v-if="activeSheet === 'chapters'" #sheet-subheader>
-      <div class="space-y-2.5 pb-2">
+    </template><template v-if="activeSheet === 'chapters' || activeSheet === 'comments'" #sheet-subheader>
+      <div v-if="activeSheet === 'chapters'" class="space-y-2.5 pb-2">
         <TabBar v-if="showBookmarksTab || bookmarks.length > 0" :model-value="chaptersSheetTab" :tabs="chaptersSheetTabs" @update:model-value="handleChaptersTabUpdate" /><FormField size="sm" v-if="chaptersSheetTab === 'chapters' && chapters.length > 10" v-model="chapterFilter" type="search" clearable :placeholder="t('reader.filterChaptersPlaceholder')" />
+      </div><div v-else-if="activeSheet === 'comments'" class="pb-2">
+        <TabBar :model-value="commentsSheetTab" :tabs="commentsSheetTabs" @update:model-value="handleCommentsTabUpdate" />
       </div>
     </template><template #sheet>
       <ComicReaderSettingsSheet
@@ -598,6 +802,18 @@ defineExpose({
         @select-chapter="handleSelectChapter"
         @jump-to-page="jumpToPage"
         @delete-bookmark="emit('delete-bookmark', $event)"
+      /><CommentsPanel
+        v-else-if="activeSheet === 'comments' && interactionTargetKey"
+        media-kind="comic"
+        :target-scope="interactionScope"
+        :target-key="interactionTargetKey"
+        :sub-key="interactionSubKey"
+        :anchor-type="commentsSheetTab === 'page' ? 'page' : 'none'"
+        :anchor-value="commentsSheetTab === 'page' ? String(currentPage) : ''"
+        :plugin-loader="commentsSheetTab === 'chapter' ? pluginCommentsLoader : null"
+        :plugin-source-name="pluginSourceName"
+        :active="activeSheet === 'comments'"
+        compact
       />
     </template>
   </ImmersiveMediaTemplate></template>
