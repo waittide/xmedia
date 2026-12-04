@@ -31,10 +31,11 @@ use xmedia_core::http::interactions::interactions_router;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
+use xmedia_core::infra::fs_filter::WriteSuppressionTracker;
 use xmedia_core::infra::persistence::repositories::{
     ToastyInteractionRepository, ToastyLibraryRepository, ToastyOnlineLibraryItemRepository,
-    ToastySyncRecordRepository, ToastyUserActivityRepository, ToastyUserMediaBindingRepository,
-    ToastyUserPluginRepository, ToastyUserRepository,
+    ToastyScrapeStoreRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
+    ToastyUserMediaBindingRepository, ToastyUserPluginRepository, ToastyUserRepository,
 };
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
@@ -225,19 +226,28 @@ impl XMediaApp {
         );
         let ffmpeg = FfmpegToolkit::from_ffmpeg_bin(&cfg.ffmpeg_bin);
 
+        let scrape_store = Arc::new(ToastyScrapeStoreRepository::new(db.clone()));
+        let write_suppress = Arc::new(WriteSuppressionTracker::new());
+
         let auth = Arc::new(
-            AuthService::new(users_repo.clone(), security, tokens, lifecycles.clone())
-                .with_cleanup(
-                    Some(activity.clone()),
-                    Some(online_items_repo.clone()),
-                    Some(bindings.clone()),
-                )
-                .with_plugins_cleanup(plugins_repo.clone())
-                .with_interactions_cleanup(interactions_repo.clone()),
+            AuthService::new(
+                users_repo.clone(),
+                security.clone(),
+                tokens,
+                lifecycles.clone(),
+            )
+            .with_cleanup(
+                Some(activity.clone()),
+                Some(online_items_repo.clone()),
+                Some(bindings.clone()),
+            )
+            .with_plugins_cleanup(plugins_repo.clone())
+            .with_interactions_cleanup(interactions_repo.clone()),
         );
         let libraries = Arc::new(
             LibraryService::new(libraries_repo.clone(), events.clone(), lifecycles)
-                .with_mount_policy(Some(cfg.data_dir.clone()), None),
+                .with_mount_policy(Some(cfg.data_dir.clone()), None)
+                .with_scrape_store(scrape_store.clone()),
         );
         libraries
             .recover_interrupted_scans()
@@ -450,11 +460,17 @@ impl XMediaApp {
             interactions_router(auth.clone(), interactions),
         );
 
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
         let scraper = Arc::new(ServerScraperService::new(ServerScraperDeps {
             data_dir: cfg.data_dir.clone(),
+            security,
             users_repo: users_repo.clone(),
             libraries_repo: libraries_repo.clone(),
+            scrape_store,
             events: events.clone(),
+            write_suppress: write_suppress.clone(),
+            shutdown_rx: shutdown_rx.clone(),
             allow_private_ips: opts.allow_private_ips,
             providers: opts.scraper_providers.clone(),
             #[cfg(feature = "book")]
@@ -466,6 +482,7 @@ impl XMediaApp {
             #[cfg(feature = "video")]
             video_ingest: video_ingest.clone(),
         }));
+        scraper.migrate_legacy_review_queue().await;
         api_v1 = api_v1.nest("/scraper", scraper_router(auth.clone(), scraper.clone()));
 
         if bindings_table_created {
@@ -502,13 +519,12 @@ impl XMediaApp {
             video_watch_repo: Arc::new(xmedia_video::infra::persistence::repositories::ToastyVideoWatchRepository::new(db.clone())),
         }));
 
-        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-
         watcher::spawn_library_watcher(
             libraries_repo.clone(),
             libraries.clone(),
             events.clone(),
             scraper.clone(),
+            write_suppress,
             shutdown_rx.clone(),
         );
 

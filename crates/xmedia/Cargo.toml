@@ -23,6 +23,7 @@ db-mysql = ["xmedia-core/db-mysql", "toasty/mysql"]
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
 axum.workspace = true
 bytes.workspace = true
 clap.workspace = true
@@ -50,7 +51,6 @@ xmedia-music = { workspace = true, optional = true }
 xmedia-video = { workspace = true, optional = true }
 
 [dev-dependencies]
-async-trait.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 zip.workspace = true

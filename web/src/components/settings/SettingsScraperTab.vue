@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  LuArrowDown,
+  LuArrowUp,
   LuCheck,
+  LuChevronLeft,
+  LuChevronRight,
   LuDatabase,
   LuImage,
   LuLock,
@@ -27,6 +31,7 @@ import {
   type ScrapeJobDto,
   type ScrapeQueryDto,
   type ScrapeReviewItemDto,
+  type ScraperPrioritiesDto,
 } from '@/api/scraper'
 import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
 import {
@@ -57,16 +62,24 @@ const snackbar = useSnackbarStore()
 type ScraperTab = 'audit' | 'review' | 'settings'
 const activeTab = ref<ScraperTab>('audit')
 
-// Audit state
+// Audit state + pagination + debounced search
 const filterDomain = ref<'all' | MediaKind>('all')
 const filterLibraryId = ref<string>('')
-const filterStatus = ref<'incomplete' | 'missing_cover' | 'missing_summary' | 'complete' | 'all'>('incomplete')
+const filterStatus = ref<'incomplete' | 'missing_cover' | 'missing_summary' | 'complete' | 'all'>(
+  'incomplete',
+)
 const searchText = ref('')
+const currentPage = ref(1)
+const pageSize = 50
 const loadingAudit = ref(false)
 const auditData = ref<ScrapeAuditResponseDto | null>(null)
 const libraries = ref<CoreLibraryDto[]>([])
 const jobs = ref<ScrapeJobDto[]>([])
 const startingBatch = ref(false)
+const cancellingBatch = ref(false)
+
+let auditAbort: AbortController | null = null
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
 // Review queue state
 const loadingReview = ref(false)
@@ -141,6 +154,11 @@ const localeOptions = [
   { value: 'ja-JP', label: '日本語 (ja-JP)' },
 ]
 
+const totalPages = computed(() => {
+  const total = auditData.value?.total ?? 0
+  return Math.max(1, Math.ceil(total / pageSize))
+})
+
 const activeRunningJob = computed(() => {
   const sse = eventsStore.latestScrapeJob
   if (sse && sse.status === 'running') return sse
@@ -161,16 +179,24 @@ const activeRunningJob = computed(() => {
 
 const filteredProviders = computed(() => {
   if (providerFilterDomain.value === 'all') return providers.value
-  return providers.value.filter((p) =>
+  const dom = providerFilterDomain.value
+  const list = providers.value.filter((p) =>
     p.supported_targets.some((tgt) => {
-      if (providerFilterDomain.value === 'book') return tgt === 'book'
-      if (providerFilterDomain.value === 'comic') return tgt === 'comic'
-      if (providerFilterDomain.value === 'music') {
+      if (dom === 'book') return tgt === 'book'
+      if (dom === 'comic') return tgt === 'comic'
+      if (dom === 'music') {
         return tgt === 'music_track' || tgt === 'music_album' || tgt === 'lyrics'
       }
       return tgt === 'movie' || tgt === 'tv_show'
     }),
   )
+  const order = settingsDto.value?.scraper_priorities?.[dom] ?? []
+  if (order.length === 0) return list
+  return [...list].sort((a, b) => {
+    const ia = order.indexOf(a.id)
+    const ib = order.indexOf(b.id)
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
+  })
 })
 
 function coverSrc(raw: string | null): string {
@@ -180,30 +206,38 @@ function coverSrc(raw: string | null): string {
 
 async function loadAudit(): Promise<void> {
   if (!authStore.isAdmin) return
+  auditAbort?.abort()
+  auditAbort = new AbortController()
+  const signal = auditAbort.signal
   loadingAudit.value = true
   try {
     const [res, libs, jobList] = await Promise.all([
-      scraperApi.audit({
-        media_kind: filterDomain.value,
-        library_id: filterLibraryId.value || undefined,
-        filter: filterStatus.value,
-        search: searchText.value,
-        page: 1,
-        page_size: 80,
-      }),
+      scraperApi.audit(
+        {
+          media_kind: filterDomain.value,
+          library_id: filterLibraryId.value || undefined,
+          filter: filterStatus.value,
+          search: searchText.value,
+          page: currentPage.value,
+          page_size: pageSize,
+        },
+        { signal },
+      ),
       api.listLibraries(),
       scraperApi.listJobs(),
     ])
+    if (signal.aborted) return
     auditData.value = res
     libraries.value = libs
     jobs.value = jobList
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
       tone: 'error',
     })
   } finally {
-    loadingAudit.value = false
+    if (!signal.aborted) loadingAudit.value = false
   }
 }
 
@@ -302,6 +336,18 @@ async function handleStartBatch(): Promise<void> {
   }
 }
 
+async function handleCancelBatch(): Promise<void> {
+  const job = activeRunningJob.value
+  if (!job || cancellingBatch.value) return
+  cancellingBatch.value = true
+  try {
+    await scraperApi.cancelJob(job.job_id)
+    snackbar.show(t('scraper.batchCancelledToast'))
+  } finally {
+    cancellingBatch.value = false
+  }
+}
+
 async function handleApproveReview(item: ScrapeReviewItemDto): Promise<void> {
   if (busyReviewId.value) return
   busyReviewId.value = item.id
@@ -365,6 +411,19 @@ async function handleSaveSettings(): Promise<void> {
   }
 }
 
+async function clearCredentialField(field: 'tmdb_api_key' | 'bangumi_access_token'): Promise<void> {
+  try {
+    await scraperApi.updateSettings({ [field]: '' })
+    snackbar.show(t('scraper.secretClearedToast'))
+    await loadSettingsAndProviders()
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
+}
+
 async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Promise<void> {
   try {
     await scraperApi.updateSettings({
@@ -373,6 +432,31 @@ async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Pr
       },
     })
     await loadSettingsAndProviders()
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
+}
+
+async function moveProviderPriority(provId: string, delta: -1 | 1): Promise<void> {
+  if (providerFilterDomain.value === 'all' || !settingsDto.value) return
+  const dom = providerFilterDomain.value
+  const currentIds = filteredProviders.value.map((p) => p.id)
+  const idx = currentIds.indexOf(provId)
+  const target = idx + delta
+  if (idx < 0 || target < 0 || target >= currentIds.length) return
+  const swapped = [...currentIds]
+  ;[swapped[idx], swapped[target]] = [swapped[target]!, swapped[idx]!]
+  const nextPriorities: ScraperPrioritiesDto = {
+    ...settingsDto.value.scraper_priorities,
+    [dom]: swapped,
+  }
+  try {
+    settingsDto.value = await scraperApi.updateSettings({
+      scraper_priorities: nextPriorities,
+    })
   } catch (err) {
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
@@ -393,8 +477,24 @@ async function handleClearCache(): Promise<void> {
   }
 }
 
-watch([filterDomain, filterLibraryId, filterStatus], () => {
+function goPage(next: number): void {
+  const clamped = Math.max(1, Math.min(totalPages.value, next))
+  if (clamped === currentPage.value) return
+  currentPage.value = clamped
   void loadAudit()
+}
+
+watch([filterDomain, filterLibraryId, filterStatus], () => {
+  currentPage.value = 1
+  void loadAudit()
+})
+
+watch(searchText, () => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = setTimeout(() => {
+    currentPage.value = 1
+    void loadAudit()
+  }, 300)
 })
 
 watch(activeTab, (tab) => {
@@ -405,10 +505,11 @@ watch(activeTab, (tab) => {
   }
 })
 
+// Track both job_id AND status so consecutive completed/cancelled batch jobs always refresh
 watch(
-  () => eventsStore.latestScrapeJob?.status,
-  (st) => {
-    if (st === 'completed') {
+  () => [eventsStore.latestScrapeJob?.job_id, eventsStore.latestScrapeJob?.status] as const,
+  ([, st]) => {
+    if (st === 'completed' || st === 'cancelled') {
       void Promise.all([loadAudit(), loadReviewQueue()])
     }
   },
@@ -419,11 +520,18 @@ onMounted(() => {
     void Promise.all([loadAudit(), loadReviewQueue()])
   }
 })
+
+onBeforeUnmount(() => {
+  auditAbort?.abort()
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+})
 </script>
 
 <template>
   <Card v-if="!authStore.isAdmin" class="p-6 py-14 text-center">
-    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+    <div
+      class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+    >
       <LuLock class="h-5 w-5" />
     </div>
     <p class="text-base font-semibold text-foreground">{{ t('settings.librariesAdminOnly') }}</p>
@@ -437,7 +545,7 @@ onMounted(() => {
 
     <!-- Live Batch Scrape Progress Banner -->
     <Card v-if="activeRunningJob" class="border-primary/40 bg-primary/5 p-3.5">
-      <div class="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-foreground">
         <span class="flex items-center gap-1.5">
           <LuSparkles class="size-4 text-primary animate-pulse" />
           {{
@@ -447,15 +555,25 @@ onMounted(() => {
             })
           }}
         </span>
-        <span class="text-muted-foreground tabular-nums">
-          {{
-            t('scraper.batchProgressSummary', {
-              applied: activeRunningJob.applied,
-              review: activeRunningJob.review_queued,
-              failed: activeRunningJob.failed,
-            })
-          }}
-        </span>
+        <div class="flex items-center gap-3">
+          <span class="text-muted-foreground tabular-nums">
+            {{
+              t('scraper.batchProgressSummary', {
+                applied: activeRunningJob.applied,
+                review: activeRunningJob.review_queued,
+                failed: activeRunningJob.failed,
+              })
+            }}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            :loading="cancellingBatch"
+            @click="handleCancelBatch"
+          >
+            {{ t('scraper.cancelBatchBtn') }}
+          </Button>
+        </div>
       </div>
       <Progress
         class="mt-2 h-1.5"
@@ -489,7 +607,9 @@ onMounted(() => {
         </Card>
         <Card class="p-3">
           <div class="text-xs text-muted-foreground">{{ t('scraper.statMissingCover') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums">{{ auditData.counts.missing_cover }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums">
+            {{ auditData.counts.missing_cover }}
+          </div>
         </Card>
         <Card
           class="cursor-pointer p-3 transition-colors hover:border-primary/50"
@@ -648,6 +768,42 @@ onMounted(() => {
             </Button>
           </li>
         </ul>
+
+        <!-- Pagination Footer -->
+        <div
+          v-if="auditData && auditData.total > pageSize"
+          class="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
+        >
+          <span class="tabular-nums">
+            {{
+              t('scraper.paginationInfo', {
+                page: currentPage,
+                totalPages,
+                total: auditData.total,
+              })
+            }}
+          </span>
+          <div class="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              :disabled="currentPage <= 1 || loadingAudit"
+              @click="goPage(currentPage - 1)"
+            >
+              <LuChevronLeft class="size-3.5" />
+              <span>{{ t('scraper.prevPageBtn') }}</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              :disabled="currentPage >= totalPages || loadingAudit"
+              @click="goPage(currentPage + 1)"
+            >
+              <span>{{ t('scraper.nextPageBtn') }}</span>
+              <LuChevronRight class="size-3.5" />
+            </Button>
+          </div>
+        </div>
       </Card>
     </template>
 
@@ -676,7 +832,9 @@ onMounted(() => {
             />
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs text-muted-foreground line-through">{{ item.current_title }}</span>
+                <span class="text-xs text-muted-foreground line-through">
+                  {{ item.current_title }}
+                </span>
                 <span class="text-xs text-muted-foreground">→</span>
                 <span class="text-sm font-semibold text-foreground">
                   {{ item.proposed.title || item.current_title }}
@@ -747,18 +905,46 @@ onMounted(() => {
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField
-            v-model="formTmdbKey"
-            type="password"
-            :label="t('scraper.tmdbKeyLabel')"
-            :placeholder="settingsDto?.tmdb_api_key_masked || t('scraper.tmdbKeyPlaceholder')"
-          />
-          <FormField
-            v-model="formBangumiToken"
-            type="password"
-            :label="t('scraper.bangumiTokenLabel')"
-            :placeholder="settingsDto?.bangumi_token_masked || t('scraper.bangumiTokenPlaceholder')"
-          />
+          <div class="flex items-end gap-1.5">
+            <div class="min-w-0 flex-1">
+              <FormField
+                v-model="formTmdbKey"
+                type="password"
+                :label="t('scraper.tmdbKeyLabel')"
+                :placeholder="settingsDto?.tmdb_api_key_masked || t('scraper.tmdbKeyPlaceholder')"
+              />
+            </div>
+            <Button
+              v-if="settingsDto?.has_tmdb_api_key"
+              size="sm"
+              variant="ghost"
+              class="mb-0.5 shrink-0 text-muted-foreground hover:text-destructive"
+              @click="clearCredentialField('tmdb_api_key')"
+            >
+              {{ t('scraper.clearSecretBtn') }}
+            </Button>
+          </div>
+          <div class="flex items-end gap-1.5">
+            <div class="min-w-0 flex-1">
+              <FormField
+                v-model="formBangumiToken"
+                type="password"
+                :label="t('scraper.bangumiTokenLabel')"
+                :placeholder="
+                  settingsDto?.bangumi_token_masked || t('scraper.bangumiTokenPlaceholder')
+                "
+              />
+            </div>
+            <Button
+              v-if="settingsDto?.has_bangumi_token"
+              size="sm"
+              variant="ghost"
+              class="mb-0.5 shrink-0 text-muted-foreground hover:text-destructive"
+              @click="clearCredentialField('bangumi_access_token')"
+            >
+              {{ t('scraper.clearSecretBtn') }}
+            </Button>
+          </div>
           <FormField
             v-model="formHttpProxy"
             :label="t('scraper.httpProxyLabel')"
@@ -776,7 +962,9 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/50 px-3.5 py-2.5">
+        <div
+          class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/50 px-3.5 py-2.5"
+        >
           <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
             <Switch v-model="formAdult" />
             <span>{{ t('scraper.adultLabel') }}</span>
@@ -798,20 +986,27 @@ onMounted(() => {
               :loading="clearingCache"
               @click="handleClearCache"
             >
-              <LuTrash2 v-if="!clearingCache" class="size-3 shrink-0" />
+              <LuTrash2 v-if="!clearingCache" class="size-3.5 shrink-0" />
               <span>{{ t('scraper.clearCacheBtn') }}</span>
             </Button>
           </div>
         </div>
       </Card>
 
-      <!-- Provider Matrix -->
+      <!-- Provider Matrix with Per-Domain Priority Reordering -->
       <Card class="overflow-hidden p-0">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <span class="text-sm font-semibold text-foreground">
-            {{ t('scraper.providersTitle', { count: filteredProviders.length }) }}
-          </span>
-          <div class="flex items-center gap-1.5">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"
+        >
+          <div>
+            <span class="text-sm font-semibold text-foreground">
+              {{ t('scraper.providersTitle', { count: filteredProviders.length }) }}
+            </span>
+            <p v-if="providerFilterDomain === 'all'" class="text-[11px] text-muted-foreground">
+              {{ t('scraper.priorityHint') }}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
             <Button
               v-for="opt in domainOptions"
               :key="opt.value"
@@ -828,7 +1023,7 @@ onMounted(() => {
         </div>
         <ul class="divide-y divide-border">
           <li
-            v-for="prov in filteredProviders"
+            v-for="(prov, idx) in filteredProviders"
             :key="prov.id"
             class="flex items-center justify-between gap-3 px-4 py-2.5"
           >
@@ -857,10 +1052,32 @@ onMounted(() => {
               </div>
               <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ prov.description }}</p>
             </div>
-            <Switch
-              :model-value="prov.enabled"
-              @update:model-value="toggleProviderEnabled(prov, Boolean($event))"
-            />
+            <div class="flex shrink-0 items-center gap-1">
+              <template v-if="providerFilterDomain !== 'all'">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  :title="t('scraper.priorityMoveUp')"
+                  :disabled="idx === 0"
+                  @click="moveProviderPriority(prov.id, -1)"
+                >
+                  <LuArrowUp class="size-3.5" />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  :title="t('scraper.priorityMoveDown')"
+                  :disabled="idx === filteredProviders.length - 1"
+                  @click="moveProviderPriority(prov.id, 1)"
+                >
+                  <LuArrowDown class="size-3.5" />
+                </Button>
+              </template>
+              <Switch
+                :model-value="prov.enabled"
+                @update:model-value="toggleProviderEnabled(prov, Boolean($event))"
+              />
+            </div>
           </li>
         </ul>
       </Card>

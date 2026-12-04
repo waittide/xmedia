@@ -230,6 +230,23 @@ export interface EntityScrapeQueryDto {
   library_name: string
   write_sidecar_default: boolean
   query: ScrapeQueryDto
+  external_ids?: Record<string, string>
+  locked_fields?: string[]
+}
+
+export interface EntityScrapeStateDto {
+  entity_kind: ScrapeEntityKind
+  entity_id: string
+  external_ids: Record<string, string>
+  locked_fields: string[]
+  last_scraped_at: string | null
+}
+
+export interface ScrapeShowEpisodesReportDto {
+  show_id: string
+  seasons_fetched: number
+  episodes_updated: number
+  sidecar_warning: string | null
 }
 
 export interface ServerApplyScrapeInput {
@@ -256,7 +273,7 @@ export interface ScrapeApplyReportDto {
 
 export interface ScrapeJobDto {
   id: string
-  status: 'running' | 'completed' | 'failed'
+  status: 'running' | 'completed' | 'cancelled' | 'failed'
   total: number
   completed: number
   applied: number
@@ -330,14 +347,17 @@ export const scraperApi = {
   },
   getCacheStats: () => requestJson<ScrapeCacheStatsDto>('/scraper/cache'),
   clearCache: () => requestJson<{ cleared: number }>('/scraper/cache', { method: 'DELETE' }),
-  audit: (params: {
-    media_kind?: MediaKind | 'all'
-    library_id?: string
-    filter?: 'all' | 'incomplete' | 'missing_cover' | 'missing_summary' | 'complete'
-    search?: string
-    page?: number
-    page_size?: number
-  }) => {
+  audit: (
+    params: {
+      media_kind?: MediaKind | 'all'
+      library_id?: string
+      filter?: 'all' | 'incomplete' | 'missing_cover' | 'missing_summary' | 'complete'
+      search?: string
+      page?: number
+      page_size?: number
+    },
+    opts?: { signal?: AbortSignal },
+  ) => {
     const qs = new URLSearchParams()
     if (params.media_kind && params.media_kind !== 'all') qs.set('media_kind', params.media_kind)
     if (params.library_id) qs.set('library_id', params.library_id)
@@ -346,37 +366,80 @@ export const scraperApi = {
     if (params.page) qs.set('page', String(params.page))
     if (params.page_size) qs.set('page_size', String(params.page_size))
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return requestJson<ScrapeAuditResponseDto>(`/scraper/audit${suffix}`)
+    return requestJson<ScrapeAuditResponseDto>(`/scraper/audit${suffix}`, {
+      signal: opts?.signal,
+    })
   },
-  resolveEntityQuery: (entity_kind: ScrapeEntityKind, entity_id: string) =>
+  resolveEntityQuery: (
+    entity_kind: ScrapeEntityKind,
+    entity_id: string,
+    opts?: { signal?: AbortSignal },
+  ) =>
     requestJson<EntityScrapeQueryDto>(
       `/scraper/entity-query?entity_kind=${encodeURIComponent(entity_kind)}&entity_id=${encodeURIComponent(entity_id)}`,
+      { signal: opts?.signal },
     ),
-  search: (query: ScrapeQueryDto) =>
+  getEntityState: (entity_kind: ScrapeEntityKind, entity_id: string) =>
+    requestJson<EntityScrapeStateDto>(
+      `/scraper/entity-state?entity_kind=${encodeURIComponent(entity_kind)}&entity_id=${encodeURIComponent(entity_id)}`,
+    ),
+  updateEntityState: (payload: {
+    entity_kind: ScrapeEntityKind
+    entity_id: string
+    locked_fields?: string[]
+    external_ids?: Record<string, string>
+  }) =>
+    requestJson<EntityScrapeStateDto>('/scraper/entity-state', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  search: (query: ScrapeQueryDto, opts?: { signal?: AbortSignal }) =>
     requestJson<ScrapeCandidateDto[]>('/scraper/search', {
       method: 'POST',
       body: JSON.stringify(query),
+      signal: opts?.signal,
     }),
-  aggregate: (query: ScrapeQueryDto) =>
+  aggregate: (query: ScrapeQueryDto, opts?: { signal?: AbortSignal }) =>
     requestJson<AggregateScrapeResponseDto>('/scraper/aggregate', {
       method: 'POST',
       body: JSON.stringify(query),
+      signal: opts?.signal,
     }),
-  fetchDetail: (payload: {
-    provider_id: string
-    external_id: string
-    target: ScrapeTargetKind
-    locale?: string | null
-  }) =>
+  fetchDetail: (
+    payload: {
+      provider_id: string
+      external_id: string
+      target: ScrapeTargetKind
+      locale?: string | null
+    },
+    opts?: { signal?: AbortSignal },
+  ) =>
     requestJson<ScrapedMetadataDto>('/scraper/detail', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal: opts?.signal,
     }),
   apply: (payload: ServerApplyScrapeInput) =>
     requestJson<ScrapeApplyReportDto>('/scraper/apply', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  scrapeShowEpisodes: (
+    showId: string,
+    payload?: {
+      provider_id?: string
+      external_id?: string
+      only_fill_missing?: boolean
+      write_sidecar?: boolean | null
+    },
+  ) =>
+    requestJson<ScrapeShowEpisodesReportDto>(
+      `/scraper/shows/${encodeURIComponent(showId)}/scrape-episodes`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      },
+    ),
   startBatch: (payload: {
     media_kind?: MediaKind | 'all'
     library_id?: string
@@ -392,6 +455,10 @@ export const scraperApi = {
       body: JSON.stringify(payload),
     }),
   listJobs: () => requestJson<ScrapeJobDto[]>('/scraper/jobs'),
+  cancelJob: (jobId: string) =>
+    requestJson<{ removed: boolean }>(`/scraper/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+    }),
   listReviewQueue: () => requestJson<ScrapeReviewItemDto[]>('/scraper/review-queue'),
   approveReview: (
     id: string,

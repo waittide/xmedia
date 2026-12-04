@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   LuCheck,
   LuImage,
+  LuLayers,
   LuLoader2,
+  LuLock,
   LuSearch,
   LuSparkles,
   LuStar,
+  LuUnlock,
 } from 'vue-icons-plus/lu'
 import {
   resolveScraperPreviewImageUrl,
@@ -68,6 +71,8 @@ const writeSidecar = ref(true)
 const searching = ref(false)
 const loadingDetail = ref(false)
 const applying = ref(false)
+const scrapingEpisodes = ref(false)
+const savingLocks = ref(false)
 const errorMsg = ref('')
 
 const candidates = ref<ScrapeCandidateDto[]>([])
@@ -78,17 +83,58 @@ const activeConfidence = ref<ScrapeConfidenceDto | null>(null)
 const artworkPool = ref<ArtworkCandidateDto[]>([])
 const selectedCoverUrl = ref<string | null>(null)
 const selectedCandidateKey = ref<string>('__merged__')
+const savedExternalIds = ref<Record<string, string>>({})
+const lockedFields = ref<string[]>([])
+
+// Monotonic request sequence & AbortController prevent stale async responses from overwriting newer UI state
+let requestSeq = 0
+let activeAbort: AbortController | null = null
+
+function nextAbortSignal(): { seq: number; signal: AbortSignal } {
+  activeAbort?.abort()
+  activeAbort = new AbortController()
+  return { seq: ++requestSeq, signal: activeAbort.signal }
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError'
+}
 
 const isBook = computed(() => props.entityKind === 'book')
+const isVideoShow = computed(() => props.entityKind === 'video_show')
 
-const coverCandidates = computed(() =>
-  artworkPool.value.filter((a) => a.slot === 'cover'),
-)
+const lockableFieldDefs = computed(() => {
+  const base = [
+    { key: 'title', label: t('scraper.fieldTitle') },
+    { key: 'cover', label: t('scraper.fieldCover') },
+    { key: 'year', label: t('scraper.fieldYear') },
+    { key: 'tags', label: t('scraper.fieldTags') },
+  ]
+  if (props.entityKind !== 'music_album' && props.entityKind !== 'music_track') {
+    base.splice(1, 0, { key: 'summary', label: t('scraper.fieldSummary') })
+  }
+  if (
+    props.entityKind !== 'video_movie' &&
+    props.entityKind !== 'video_show' &&
+    props.entityKind !== 'video_episode'
+  ) {
+    base.splice(1, 0, { key: 'creators', label: t('scraper.fieldCreator') })
+  }
+  return base
+})
+
+const resolvedTmdbId = computed(() => {
+  if (activeMetadata.value?.external_ids?.tmdb) return activeMetadata.value.external_ids.tmdb
+  if (activeMetadata.value?.provider_id === 'tmdb' && activeMetadata.value.external_id) {
+    return activeMetadata.value.external_id
+  }
+  return savedExternalIds.value.tmdb || null
+})
+
+const coverCandidates = computed(() => artworkPool.value.filter((a) => a.slot === 'cover'))
 
 const effectiveCoverPreview = computed(() =>
-  resolveScraperPreviewImageUrl(
-    selectedCoverUrl.value || activeMetadata.value?.cover_url || null,
-  ),
+  resolveScraperPreviewImageUrl(selectedCoverUrl.value || activeMetadata.value?.cover_url || null),
 )
 
 const confidenceBadgeClass = computed(() => {
@@ -144,6 +190,7 @@ function applyQueryFields(q: ScrapeQueryDto): void {
 }
 
 async function initModal(): Promise<void> {
+  const { seq, signal } = nextAbortSignal()
   errorMsg.value = ''
   candidates.value = []
   mergedResult.value = null
@@ -153,38 +200,51 @@ async function initModal(): Promise<void> {
   artworkPool.value = []
   selectedCoverUrl.value = null
   selectedCandidateKey.value = '__merged__'
+  savedExternalIds.value = {}
+  lockedFields.value = []
   targetKind.value = defaultTargetForEntity(props.entityKind)
   onlyFillMissing.value = false
   applyCover.value = true
   writeSidecar.value = props.initialWriteSidecar ?? true
 
-  if (props.initialQuery) {
-    applyQueryFields(props.initialQuery)
-    await runAggregate()
-    return
-  }
-
   try {
-    const resolved = await scraperApi.resolveEntityQuery(props.entityKind, props.entityId)
+    const resolved = await scraperApi.resolveEntityQuery(props.entityKind, props.entityId, {
+      signal,
+    })
+    if (seq !== requestSeq) return
     writeSidecar.value = resolved.write_sidecar_default
-    applyQueryFields(resolved.query)
+    savedExternalIds.value = resolved.external_ids ?? {}
+    lockedFields.value = resolved.locked_fields ?? []
+    if (props.initialQuery) {
+      applyQueryFields(props.initialQuery)
+    } else {
+      applyQueryFields(resolved.query)
+    }
     if (keyword.value.trim() || isbn.value.trim()) {
       await runAggregate()
     }
   } catch (err) {
+    if (isAbortError(err) || seq !== requestSeq) return
+    if (props.initialQuery) {
+      applyQueryFields(props.initialQuery)
+      await runAggregate()
+      return
+    }
     keyword.value = props.initialTitle ?? ''
     errorMsg.value = err instanceof Error ? err.message : String(err)
   }
 }
 
 async function runAggregate(): Promise<void> {
-  if (searching.value) return
   const q = buildQuery()
   if (!q.keyword && !q.isbn) return
+  const { seq, signal } = nextAbortSignal()
   searching.value = true
+  loadingDetail.value = false
   errorMsg.value = ''
   try {
-    const agg = await scraperApi.aggregate(q)
+    const agg = await scraperApi.aggregate(q, { signal })
+    if (seq !== requestSeq) return
     mergedResult.value = agg
     candidates.value = agg.candidates
     activeMetadata.value = agg.merged.metadata
@@ -194,9 +254,10 @@ async function runAggregate(): Promise<void> {
     selectedCoverUrl.value = agg.merged.metadata.cover_url
     selectedCandidateKey.value = '__merged__'
   } catch (err) {
+    if (isAbortError(err) || seq !== requestSeq) return
     errorMsg.value = err instanceof Error ? err.message : String(err)
   } finally {
-    searching.value = false
+    if (seq === requestSeq) searching.value = false
   }
 }
 
@@ -212,14 +273,19 @@ function selectMerged(): void {
 async function selectCandidate(cand: ScrapeCandidateDto): Promise<void> {
   const key = `${cand.provider_id}::${cand.external_id}`
   selectedCandidateKey.value = key
+  const { seq, signal } = nextAbortSignal()
   loadingDetail.value = true
   errorMsg.value = ''
   try {
-    const detail = await scraperApi.fetchDetail({
-      provider_id: cand.provider_id,
-      external_id: cand.external_id,
-      target: cand.target,
-    })
+    const detail = await scraperApi.fetchDetail(
+      {
+        provider_id: cand.provider_id,
+        external_id: cand.external_id,
+        target: cand.target,
+      },
+      { signal },
+    )
+    if (seq !== requestSeq) return
     activeMetadata.value = detail
     activeFieldSources.value = {}
     activeConfidence.value = null
@@ -239,9 +305,34 @@ async function selectCandidate(cand: ScrapeCandidateDto): Promise<void> {
       ]
     }
   } catch (err) {
+    if (isAbortError(err) || seq !== requestSeq) return
     errorMsg.value = err instanceof Error ? err.message : String(err)
   } finally {
-    loadingDetail.value = false
+    if (seq === requestSeq) loadingDetail.value = false
+  }
+}
+
+async function toggleLockedField(field: string): Promise<void> {
+  if (savingLocks.value) return
+  const exists = lockedFields.value.includes(field)
+  const next = exists
+    ? lockedFields.value.filter((f) => f !== field)
+    : [...lockedFields.value, field]
+  savingLocks.value = true
+  try {
+    const updated = await scraperApi.updateEntityState({
+      entity_kind: props.entityKind,
+      entity_id: props.entityId,
+      locked_fields: next,
+    })
+    lockedFields.value = updated.locked_fields
+  } catch (err) {
+    snackbar.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    savingLocks.value = false
   }
 }
 
@@ -278,20 +369,64 @@ async function handleApply(): Promise<void> {
   }
 }
 
+async function handleScrapeShowEpisodes(): Promise<void> {
+  if (!isVideoShow.value || scrapingEpisodes.value) return
+  scrapingEpisodes.value = true
+  errorMsg.value = ''
+  try {
+    const report = await scraperApi.scrapeShowEpisodes(props.entityId, {
+      provider_id: resolvedTmdbId.value ? 'tmdb' : undefined,
+      external_id: resolvedTmdbId.value ?? undefined,
+      only_fill_missing: onlyFillMissing.value,
+      write_sidecar: writeSidecar.value,
+    })
+    eventsStore.bumpDomain('video')
+    snackbar.show(
+      t('scraper.scrapeEpisodesDoneToast', {
+        seasons: report.seasons_fetched,
+        episodes: report.episodes_updated,
+      }),
+    )
+    emit('applied', {
+      media_kind: 'video',
+      entity_kind: 'video_show',
+      entity_id: props.entityId,
+      title: activeMetadata.value?.title || props.initialTitle || '',
+      db_updated: report.episodes_updated > 0,
+      cover_updated: false,
+      sidecar_written: !report.sidecar_warning && report.episodes_updated > 0,
+      sidecar_warning: report.sidecar_warning,
+    })
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    scrapingEpisodes.value = false
+  }
+}
+
 watch(
   () => [props.open, props.entityKind, props.entityId] as const,
   ([isOpen]) => {
     if (isOpen && props.entityId) {
       void initModal()
+    } else {
+      activeAbort?.abort()
     }
   },
   { immediate: true },
 )
+
+onBeforeUnmount(() => {
+  activeAbort?.abort()
+})
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="(v: boolean) => { if (!applying) emit('update:open', v) }">
-    <DialogContent class="flex max-h-[90vh] flex-col gap-4 overflow-hidden sm:max-w-4xl">
+  <Dialog
+    :open="open"
+    @update:open="(v: boolean) => { if (!applying && !scrapingEpisodes) emit('update:open', v) }"
+  >
+    <DialogContent class="flex max-h-[90vh] flex-col gap-3.5 overflow-hidden sm:max-w-4xl">
       <DialogHeader class="pr-8">
         <DialogTitle class="flex items-center gap-2">
           <LuSparkles class="size-5 text-primary" />
@@ -300,37 +435,18 @@ watch(
       </DialogHeader>
 
       <!-- Search Form -->
-      <form
-        class="grid grid-cols-1 gap-2 sm:grid-cols-12"
-        @submit.prevent="runAggregate"
-      >
+      <form class="grid grid-cols-1 gap-2 sm:grid-cols-12" @submit.prevent="runAggregate">
         <div class="sm:col-span-5">
-          <Input
-            v-model="keyword"
-            :placeholder="t('scraper.keywordLabel')"
-            :disabled="searching"
-          />
+          <Input v-model="keyword" :placeholder="t('scraper.keywordLabel')" :disabled="searching" />
         </div>
         <div class="sm:col-span-3">
-          <Input
-            v-model="creator"
-            :placeholder="t('scraper.creatorLabel')"
-            :disabled="searching"
-          />
+          <Input v-model="creator" :placeholder="t('scraper.creatorLabel')" :disabled="searching" />
         </div>
         <div class="sm:col-span-2">
-          <Input
-            v-model="yearText"
-            :placeholder="t('scraper.yearLabel')"
-            :disabled="searching"
-          />
+          <Input v-model="yearText" :placeholder="t('scraper.yearLabel')" :disabled="searching" />
         </div>
         <div v-if="isBook" class="sm:col-span-2">
-          <Input
-            v-model="isbn"
-            :placeholder="t('scraper.isbnLabel')"
-            :disabled="searching"
-          />
+          <Input v-model="isbn" :placeholder="t('scraper.isbnLabel')" :disabled="searching" />
         </div>
         <div :class="isBook ? 'sm:col-span-12 flex justify-end' : 'sm:col-span-2'">
           <Button
@@ -356,7 +472,7 @@ watch(
       <!-- Two-pane Results: Candidates List + Detail & Artwork Pool -->
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-12">
         <!-- Left: Candidates -->
-        <div class="flex flex-col gap-2 md:col-span-5 md:max-h-[46vh] md:overflow-y-auto md:pr-1">
+        <div class="flex flex-col gap-2 md:col-span-5 md:max-h-[44vh] md:overflow-y-auto md:pr-1">
           <div class="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>{{ t('scraper.candidatesTitle', { count: candidates.length }) }}</span>
           </div>
@@ -378,7 +494,8 @@ watch(
                 <span class="truncate">{{ mergedResult.merged.metadata.title }}</span>
               </div>
               <p class="mt-0.5 truncate text-xs text-muted-foreground">
-                {{ t('scraper.mergedPreviewTitle') }} · {{ Object.keys(mergedResult.details_by_provider).length }}
+                {{ t('scraper.mergedPreviewTitle') }} ·
+                {{ Object.keys(mergedResult.details_by_provider).length }}
               </p>
             </div>
             <span
@@ -418,7 +535,9 @@ watch(
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm font-medium text-foreground">{{ cand.title }}</span>
-                <span v-if="cand.year" class="shrink-0 text-xs text-muted-foreground">({{ cand.year }})</span>
+                <span v-if="cand.year" class="shrink-0 text-xs text-muted-foreground">
+                  ({{ cand.year }})
+                </span>
               </div>
               <p v-if="cand.subtitle" class="mt-0.5 truncate text-xs text-muted-foreground">
                 {{ cand.subtitle }}
@@ -436,8 +555,13 @@ watch(
         </div>
 
         <!-- Right: Selected Preview + Artwork Candidate Pool -->
-        <div class="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 p-3.5 md:col-span-7 md:max-h-[46vh] md:overflow-y-auto">
-          <div v-if="searching || loadingDetail" class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+        <div
+          class="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 p-3.5 md:col-span-7 md:max-h-[44vh] md:overflow-y-auto"
+        >
+          <div
+            v-if="searching || loadingDetail"
+            class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+          >
             <LuLoader2 class="size-4 animate-spin" />
             <span>{{ t('common.loading') }}</span>
           </div>
@@ -474,14 +598,24 @@ watch(
                   {{ activeMetadata.original_title }}
                 </p>
                 <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span v-if="activeMetadata.creators.length">{{ activeMetadata.creators.join(' / ') }}</span>
+                  <span v-if="activeMetadata.creators.length">
+                    {{ activeMetadata.creators.join(' / ') }}
+                  </span>
                   <span v-if="activeMetadata.year">· {{ activeMetadata.year }}</span>
-                  <span v-if="activeMetadata.publisher_or_studio">· {{ activeMetadata.publisher_or_studio }}</span>
-                  <span v-if="activeMetadata.rating" class="inline-flex items-center gap-0.5 text-amber-500">
+                  <span v-if="activeMetadata.publisher_or_studio">
+                    · {{ activeMetadata.publisher_or_studio }}
+                  </span>
+                  <span
+                    v-if="activeMetadata.rating"
+                    class="inline-flex items-center gap-0.5 text-amber-500"
+                  >
                     <LuStar class="size-3" /> {{ activeMetadata.rating.toFixed(1) }}
                   </span>
                 </div>
-                <div v-if="activeMetadata.genres.length || activeMetadata.tags.length" class="flex flex-wrap gap-1 pt-0.5">
+                <div
+                  v-if="activeMetadata.genres.length || activeMetadata.tags.length"
+                  class="flex flex-wrap gap-1 pt-0.5"
+                >
                   <Badge
                     v-for="tag in [...activeMetadata.genres, ...activeMetadata.tags].slice(0, 8)"
                     :key="tag"
@@ -499,13 +633,20 @@ watch(
                     {{ activeFieldSources.title.provider_name }}
                   </span>
                   <span
-                    v-if="activeFieldSources.summary && activeFieldSources.summary.provider_id !== activeFieldSources.title?.provider_id"
+                    v-if="
+                      activeFieldSources.summary &&
+                      activeFieldSources.summary.provider_id !== activeFieldSources.title?.provider_id
+                    "
                     class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                   >
                     {{ t('scraper.fieldSummary') }}: {{ activeFieldSources.summary.provider_name }}
                   </span>
                   <span
-                    v-if="activeFieldSources.cover_url && activeFieldSources.cover_url.provider_id !== activeFieldSources.title?.provider_id"
+                    v-if="
+                      activeFieldSources.cover_url &&
+                      activeFieldSources.cover_url.provider_id !==
+                        activeFieldSources.title?.provider_id
+                    "
                     class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                   >
                     {{ t('scraper.fieldCover') }}: {{ activeFieldSources.cover_url.provider_name }}
@@ -546,7 +687,9 @@ watch(
                     class="h-20 w-14 object-cover bg-muted"
                     loading="lazy"
                   />
-                  <span class="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1 py-0.5 text-[9px] text-white">
+                  <span
+                    class="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1 py-0.5 text-[9px] text-white"
+                  >
                     {{ art.provider_name }}
                   </span>
                   <span
@@ -566,9 +709,43 @@ watch(
         </div>
       </div>
 
-      <!-- Apply Policy Switches -->
-      <div class="flex flex-col gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs">
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <!-- Field Locks + Saved External IDs + Apply Switches -->
+      <div class="flex flex-col gap-2.5 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] font-medium text-muted-foreground">
+            {{ t('scraper.lockedFieldsTitle') }}:
+          </span>
+          <button
+            v-for="f in lockableFieldDefs"
+            :key="f.key"
+            type="button"
+            :disabled="savingLocks"
+            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors"
+            :class="
+              lockedFields.includes(f.key)
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
+            "
+            @click="toggleLockedField(f.key)"
+          >
+            <component :is="lockedFields.includes(f.key) ? LuLock : LuUnlock" class="size-3" />
+            <span>{{ f.label }}</span>
+          </button>
+          <template v-if="Object.keys(savedExternalIds).length">
+            <span class="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
+              {{ t('scraper.externalIdsTitle') }}:
+              <span
+                v-for="(val, key) in savedExternalIds"
+                :key="key"
+                class="ml-1 rounded bg-background px-1.5 py-0.5 font-mono"
+              >
+                {{ key }}:{{ val }}
+              </span>
+            </span>
+          </template>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 pt-2">
           <label class="inline-flex cursor-pointer items-center gap-2 text-foreground">
             <Switch v-model="onlyFillMissing" :disabled="applying" />
             <span>{{ t('scraper.onlyFillMissingLabel') }}</span>
@@ -577,20 +754,37 @@ watch(
             <Switch v-model="applyCover" :disabled="applying" />
             <span>{{ t('scraper.applyCoverLabel') }}</span>
           </label>
+          <label class="inline-flex cursor-pointer items-center gap-2 text-foreground">
+            <Switch v-model="writeSidecar" :disabled="applying" />
+            <span>{{ t('scraper.writeSidecarLabel') }}</span>
+          </label>
         </div>
-        <label class="inline-flex cursor-pointer items-center gap-2 text-foreground">
-          <Switch v-model="writeSidecar" :disabled="applying" />
-          <span>{{ t('scraper.writeSidecarLabel') }}</span>
-        </label>
       </div>
 
-      <DialogFooter>
-        <Button variant="ghost" :disabled="applying" @click="emit('update:open', false)">
+      <DialogFooter class="flex-wrap gap-2">
+        <Button
+          v-if="isVideoShow && resolvedTmdbId"
+          variant="outline"
+          class="mr-auto"
+          :loading="scrapingEpisodes"
+          :disabled="applying"
+          @click="handleScrapeShowEpisodes"
+        >
+          <LuLayers v-if="!scrapingEpisodes" class="size-4 shrink-0" />
+          <span>{{ t('scraper.scrapeEpisodesBtn') }}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          :disabled="applying || scrapingEpisodes"
+          @click="emit('update:open', false)"
+        >
           {{ t('common.cancel') }}
         </Button>
         <Button
           :loading="applying"
-          :disabled="!activeMetadata || (!activeMetadata.title && !activeMetadata.cover_url)"
+          :disabled="
+            scrapingEpisodes || !activeMetadata || (!activeMetadata.title && !activeMetadata.cover_url)
+          "
           @click="handleApply"
         >
           <LuCheck v-if="!applying" class="size-4 shrink-0" />

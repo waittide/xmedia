@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
-use axum::extract::{FromRef, Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::extract::{FromRef, FromRequestParts, Path, Query, State};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -10,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::domain::library::MediaKind;
-use xmedia_core::http::{ApiResult, WebAuth};
+use xmedia_core::domain::user::User;
+use xmedia_core::http::{ApiError, ApiResult, WebAuth};
 use xmedia_scraper::{
     AggregateScrapeResponse, ProviderStatusDto, PublicScraperSettingsDto, ScrapeApplyReport,
     ScrapeCacheStatsDto, ScrapeCandidate, ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind,
@@ -18,9 +22,10 @@ use xmedia_scraper::{
 };
 
 use super::{
-    ApproveReviewInput, BatchScrapeInput, DetailFetchInput, EntityScrapeQueryDto, ScrapeAuditQuery,
-    ScrapeAuditResponseDto, ScrapeJobDto, ScrapeReviewItemDto, ServerApplyScrapeInput,
-    ServerScraperService,
+    ApproveReviewInput, BatchScrapeInput, DetailFetchInput, EntityScrapeQueryDto,
+    EntityScrapeStateDto, ScrapeAuditQuery, ScrapeAuditResponseDto, ScrapeJobDto,
+    ScrapeReviewItemDto, ScrapeShowEpisodesInput, ScrapeShowEpisodesReportDto,
+    ServerApplyScrapeInput, ServerScraperService, UpdateEntityScrapeStateInput,
 };
 
 #[derive(Clone)]
@@ -35,6 +40,22 @@ impl FromRef<ScraperHttpState> for Arc<AuthService> {
     }
 }
 
+/// Admin-only extractor replacing 18 repetitive `user.ensure_admin()?` checks.
+struct AdminAuth(User);
+
+impl FromRequestParts<ScraperHttpState> for AdminAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &ScraperHttpState,
+    ) -> Result<Self, Self::Rejection> {
+        let WebAuth(user) = WebAuth::from_request_parts(parts, state).await?;
+        user.ensure_admin()?;
+        Ok(Self(user))
+    }
+}
+
 pub fn scraper_router(auth: Arc<AuthService>, scraper: Arc<ServerScraperService>) -> Router {
     let state = ScraperHttpState { auth, scraper };
     Router::new()
@@ -44,31 +65,37 @@ pub fn scraper_router(auth: Arc<AuthService>, scraper: Arc<ServerScraperService>
         .route("/image-proxy", get(image_proxy))
         .route("/audit", get(audit_catalog))
         .route("/entity-query", get(resolve_entity_query))
+        .route(
+            "/entity-state",
+            get(get_entity_state).put(update_entity_state),
+        )
         .route("/search", post(search_metadata))
         .route("/aggregate", post(aggregate_metadata))
         .route("/detail", post(fetch_detail))
         .route("/apply", post(apply_metadata))
+        .route("/shows/{id}/scrape-episodes", post(scrape_show_episodes))
         .route("/batch", post(start_batch_scrape))
         .route("/jobs", get(list_jobs))
+        .route("/jobs/{id}", delete(cancel_job))
         .route("/review-queue", get(list_review_queue))
         .route("/review-queue/{id}/approve", post(approve_review_item))
         .route("/review-queue/{id}", delete(dismiss_review_item))
         .with_state(state)
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct ProvidersQuery {
     target: Option<ScrapeTargetKind>,
     media_kind: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct ImageProxyQuery {
     url: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct EntityQueryParams {
     entity_kind: ScrapeEntityKind,
     entity_id: Uuid,
@@ -80,33 +107,30 @@ struct ClearCacheDto {
 }
 
 #[derive(Serialize)]
-struct DismissDto {
+struct BoolOutcomeDto {
     removed: bool,
 }
 
 async fn get_settings(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
 ) -> ApiResult<Json<PublicScraperSettingsDto>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.get_settings().await))
 }
 
 async fn update_settings(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Json(input): Json<UpdateScraperSettingsInput>,
 ) -> ApiResult<Json<PublicScraperSettingsDto>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.update_settings(input).await?))
 }
 
 async fn list_providers(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Query(q): Query<ProvidersQuery>,
 ) -> ApiResult<Json<Vec<ProviderStatusDto>>> {
-    user.ensure_admin()?;
     let domain = match q.media_kind.as_deref().map(str::trim) {
         Some(raw) if !raw.is_empty() && !raw.eq_ignore_ascii_case("all") => {
             Some(MediaKind::parse(raw)?)
@@ -118,32 +142,35 @@ async fn list_providers(
 
 async fn get_cache_stats(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
 ) -> ApiResult<Json<ScrapeCacheStatsDto>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.cache_stats().await))
 }
 
 async fn clear_cache(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
 ) -> ApiResult<Json<ClearCacheDto>> {
-    user.ensure_admin()?;
     let cleared = state.scraper.clear_cache()?;
     Ok(Json(ClearCacheDto { cleared }))
 }
 
 async fn image_proxy(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Query(q): Query<ImageProxyQuery>,
 ) -> ApiResult<Response> {
-    user.ensure_admin()?;
     let (bytes, mime) = state.scraper.proxy_image(&q.url).await?;
     let mut res = (StatusCode::OK, bytes).into_response();
     if let Ok(hv) = HeaderValue::from_str(&mime) {
         res.headers_mut().insert(CONTENT_TYPE, hv);
     }
+    res.headers_mut()
+        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    res.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
     res.headers_mut().insert(
         CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=86400"),
@@ -153,19 +180,17 @@ async fn image_proxy(
 
 async fn audit_catalog(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Query(q): Query<ScrapeAuditQuery>,
 ) -> ApiResult<Json<ScrapeAuditResponseDto>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.audit(q).await?))
 }
 
 async fn resolve_entity_query(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Query(q): Query<EntityQueryParams>,
 ) -> ApiResult<Json<EntityScrapeQueryDto>> {
-    user.ensure_admin()?;
     Ok(Json(
         state
             .scraper
@@ -174,30 +199,48 @@ async fn resolve_entity_query(
     ))
 }
 
+async fn get_entity_state(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Query(q): Query<EntityQueryParams>,
+) -> ApiResult<Json<EntityScrapeStateDto>> {
+    Ok(Json(
+        state
+            .scraper
+            .get_entity_state(q.entity_kind, q.entity_id)
+            .await?,
+    ))
+}
+
+async fn update_entity_state(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Json(input): Json<UpdateEntityScrapeStateInput>,
+) -> ApiResult<Json<EntityScrapeStateDto>> {
+    Ok(Json(state.scraper.update_entity_state(input).await?))
+}
+
 async fn search_metadata(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Json(query): Json<ScrapeQuery>,
 ) -> ApiResult<Json<Vec<ScrapeCandidate>>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.search(query).await?))
 }
 
 async fn aggregate_metadata(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Json(query): Json<ScrapeQuery>,
 ) -> ApiResult<Json<AggregateScrapeResponse>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.aggregate(query).await?))
 }
 
 async fn fetch_detail(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Json(input): Json<DetailFetchInput>,
 ) -> ApiResult<Json<ScrapedMetadata>> {
-    user.ensure_admin()?;
     Ok(Json(
         state
             .scraper
@@ -213,45 +256,61 @@ async fn fetch_detail(
 
 async fn apply_metadata(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(user): AdminAuth,
     Json(input): Json<ServerApplyScrapeInput>,
 ) -> ApiResult<Json<ScrapeApplyReport>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.apply(&user, input).await?))
+}
+
+async fn scrape_show_episodes(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(user): AdminAuth,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ScrapeShowEpisodesInput>,
+) -> ApiResult<Json<ScrapeShowEpisodesReportDto>> {
+    Ok(Json(
+        state.scraper.scrape_show_episodes(&user, id, input).await?,
+    ))
 }
 
 async fn start_batch_scrape(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(user): AdminAuth,
     Json(input): Json<BatchScrapeInput>,
 ) -> ApiResult<Json<ScrapeJobDto>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.start_batch_scrape(user, input).await?))
 }
 
 async fn list_jobs(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
 ) -> ApiResult<Json<Vec<ScrapeJobDto>>> {
-    user.ensure_admin()?;
     Ok(Json(state.scraper.list_jobs().await))
+}
+
+async fn cancel_job(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<BoolOutcomeDto>> {
+    Ok(Json(BoolOutcomeDto {
+        removed: state.scraper.cancel_job(&id),
+    }))
 }
 
 async fn list_review_queue(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
 ) -> ApiResult<Json<Vec<ScrapeReviewItemDto>>> {
-    user.ensure_admin()?;
-    Ok(Json(state.scraper.list_review_queue().await))
+    Ok(Json(state.scraper.list_review_queue().await?))
 }
 
 async fn approve_review_item(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(user): AdminAuth,
     Path(id): Path<Uuid>,
     Json(input): Json<ApproveReviewInput>,
 ) -> ApiResult<Json<ScrapeApplyReport>> {
-    user.ensure_admin()?;
     Ok(Json(
         state.scraper.approve_review_item(&user, id, input).await?,
     ))
@@ -259,10 +318,9 @@ async fn approve_review_item(
 
 async fn dismiss_review_item(
     State(state): State<ScraperHttpState>,
-    WebAuth(user): WebAuth,
+    AdminAuth(_): AdminAuth,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<DismissDto>> {
-    user.ensure_admin()?;
+) -> ApiResult<Json<BoolOutcomeDto>> {
     let removed = state.scraper.dismiss_review_item(id).await?;
-    Ok(Json(DismissDto { removed }))
+    Ok(Json(BoolOutcomeDto { removed }))
 }

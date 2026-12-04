@@ -16,7 +16,7 @@ use xmedia_core::domain::error::DomainResult;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_scraper::{
     ProviderCredentials, ProviderDescriptor, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind,
-    ScrapedMetadata, ScraperProviderPort,
+    ScrapedMetadata, ScraperProviderPort, SeasonEpisodeMetadata,
 };
 
 use crate::{XMediaApp, XMediaConfig, XMediaInitOptions};
@@ -187,6 +187,37 @@ impl ScraperProviderPort for MockUniversalProvider {
             plain_lyrics: None,
             external_ids,
         })
+    }
+
+    async fn fetch_season_episodes(
+        &self,
+        _external_id: &str,
+        season: u32,
+        _locale: &str,
+        _creds: &ProviderCredentials,
+    ) -> DomainResult<Vec<SeasonEpisodeMetadata>> {
+        Ok(vec![
+            SeasonEpisodeMetadata {
+                season_number: season,
+                episode_number: 1,
+                title: Some("Good News About Hell".into()),
+                summary: Some("Mark gets promoted.".into()),
+                air_date: Some("2022-02-18".into()),
+                rating: Some(8.7),
+                still_url: Some(self.cover_url.clone()),
+                external_id: Some(format!("tv:424242:s{season}:e1")),
+            },
+            SeasonEpisodeMetadata {
+                season_number: season,
+                episode_number: 2,
+                title: Some("Half Loop".into()),
+                summary: Some("Helly starts orientation.".into()),
+                air_date: Some("2022-02-18".into()),
+                rating: Some(8.5),
+                still_url: Some(self.cover_url.clone()),
+                external_id: Some(format!("tv:424242:s{season}:e2")),
+            },
+        ])
     }
 }
 
@@ -841,27 +872,38 @@ async fn batch_confidence_routing_review_queue_library_settings_and_rbac() {
     assert_eq!(rq_items.len(), 1);
     let review_id = rq_items[0]["id"].as_str().unwrap().to_string();
     assert_eq!(rq_items[0]["current_title"], "Mystery Draft");
-    assert!(tmp.path().join("data/scrape-review-queue.json").exists());
 
-    let approve_res = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/api/v1/scraper/review-queue/{review_id}/approve"))
-                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    r#"{"only_fill_missing":true,"apply_cover":true,"write_sidecar":true}"#,
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(approve_res.status(), StatusCode::OK);
+    // Approve concurrently twice -> exactly ONE succeeds (200) and the second gets 404 (no TOCTOU race!)
+    let approve_req = || {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/scraper/review-queue/{review_id}/approve"))
+            .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"only_fill_missing":true,"apply_cover":true,"write_sidecar":true}"#,
+            ))
+            .unwrap()
+    };
+    let (r_a, r_b) = tokio::join!(
+        router.clone().oneshot(approve_req()),
+        router.clone().oneshot(approve_req()),
+    );
+    let r_a = r_a.unwrap();
+    let r_b = r_b.unwrap();
+    let (ok_res, not_found_res) = if r_a.status() == StatusCode::OK {
+        (r_a, r_b)
+    } else {
+        (r_b, r_a)
+    };
+    assert_eq!(ok_res.status(), StatusCode::OK);
+    assert_eq!(
+        not_found_res.status(),
+        StatusCode::NOT_FOUND,
+        "second concurrent approve must fail with 404 (TOCTOU eliminated)"
+    );
     let approve_report: serde_json::Value =
-        serde_json::from_slice(&to_bytes(approve_res.into_body(), usize::MAX).await.unwrap())
-            .unwrap();
+        serde_json::from_slice(&to_bytes(ok_res.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(approve_report["db_updated"], true);
     assert_eq!(approve_report["sidecar_written"], true);
     assert!(book_dir.join("Mystery Draft.opf").exists());
@@ -885,4 +927,248 @@ async fn batch_confidence_routing_review_queue_library_settings_and_rbac() {
     )
     .unwrap();
     assert!(rq_after.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn encrypted_settings_0600_locked_fields_and_show_season_episode_batch_scrape() {
+    let tmp = TempDir::new().unwrap();
+    let (cover_url, _server_handle) = spawn_artwork_server().await;
+    let (app, admin_token, _member_token) = setup_app_with_mock(&tmp, cover_url.clone()).await;
+    let router = app.router.clone();
+
+    // 1. Update TMDB API key -> persisted encrypted with enc:v1: and 0600 mode (never plaintext on disk)
+    let upd_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/v1/scraper/settings")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"tmdb_api_key":"super-secret-tmdb-key-999"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(upd_res.status(), StatusCode::OK);
+    let settings_file = tmp.path().join("data/scraper-settings.json");
+    let raw_on_disk = std::fs::read_to_string(&settings_file).unwrap();
+    assert!(
+        !raw_on_disk.contains("super-secret-tmdb-key-999"),
+        "secret must NEVER be stored in plaintext on disk"
+    );
+    assert!(
+        raw_on_disk.contains("enc:v1:"),
+        "expected AES-256-GCM enc:v1: ciphertext on disk"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&settings_file)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            mode, 0o600,
+            "scraper-settings.json must have 0600 permissions"
+        );
+    }
+
+    // 2. Mount a book, lock `title` and `summary`, apply metadata -> locked fields preserved, external_ids persisted!
+    let book_dir = tmp.path().join("locked_books");
+    std::fs::create_dir_all(&book_dir).unwrap();
+    std::fs::write(book_dir.join("Handcrafted Title.txt"), b"Custom book").unwrap();
+    mount_and_wait_scan(
+        &router,
+        &app.events,
+        &admin_token,
+        "book",
+        "Locked Books",
+        &book_dir,
+    )
+    .await;
+
+    let audit_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/audit?media_kind=book&filter=all")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let audit_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(audit_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    let book_id = audit_json["items"][0]["entity_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let lock_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/v1/scraper/entity-state")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "entity_kind": "book",
+                        "entity_id": book_id,
+                        "locked_fields": ["title", "summary"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(lock_res.status(), StatusCode::OK);
+
+    let apply_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/apply")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "entity_kind": "book",
+                        "entity_id": book_id,
+                        "metadata": {
+                            "provider_id": "mock_primary",
+                            "external_id": "exact:Overwrite Attempt",
+                            "title": "SHOULD NOT OVERWRITE",
+                            "summary": "SHOULD NOT OVERWRITE SUMMARY",
+                            "creators": ["Frank Herbert"],
+                            "year": 2024,
+                            "cover_url": cover_url,
+                            "external_ids": { "douban": "1234567" }
+                        },
+                        "only_fill_missing": false,
+                        "apply_cover": true,
+                        "write_sidecar": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(apply_res.status(), StatusCode::OK);
+    let report: serde_json::Value =
+        serde_json::from_slice(&to_bytes(apply_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        report["title"], "Handcrafted Title",
+        "locked title must NOT be overwritten"
+    );
+    assert_eq!(report["cover_updated"], true);
+
+    let state_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/scraper/entity-state?entity_kind=book&entity_id={book_id}"
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let state_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(state_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(state_json["external_ids"]["douban"], "1234567");
+    assert_eq!(state_json["locked_fields"], json!(["title", "summary"]));
+
+    // 3. TV Show 1-call-per-season batch episode enrichment!
+    let tv_dir = tmp.path().join("tv_shows");
+    let s1_dir = tv_dir.join("Severance/Season 01");
+    std::fs::create_dir_all(&s1_dir).unwrap();
+    std::fs::write(s1_dir.join("Severance S01E01.mp4"), b"ep1").unwrap();
+    std::fs::write(s1_dir.join("Severance S01E02.mp4"), b"ep2").unwrap();
+    mount_and_wait_scan(
+        &router,
+        &app.events,
+        &admin_token,
+        "video",
+        "TV Shows",
+        &tv_dir,
+    )
+    .await;
+
+    let tv_audit_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/audit?media_kind=video&filter=all")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let tv_audit: serde_json::Value = serde_json::from_slice(
+        &to_bytes(tv_audit_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let show_id = tv_audit["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["entity_kind"] == "video_show")
+        .unwrap()["entity_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let ep_scrape_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/scraper/shows/{show_id}/scrape-episodes"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "provider_id": "mock_primary",
+                        "external_id": "tv:424242",
+                        "only_fill_missing": false,
+                        "write_sidecar": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_scrape_res.status(), StatusCode::OK);
+    let ep_report: serde_json::Value = serde_json::from_slice(
+        &to_bytes(ep_scrape_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ep_report["seasons_fetched"], 1);
+    assert_eq!(ep_report["episodes_updated"], 2);
+    let ep1_nfo = std::fs::read_to_string(s1_dir.join("Severance S01E01.nfo")).unwrap();
+    let ep2_nfo = std::fs::read_to_string(s1_dir.join("Severance S01E02.nfo")).unwrap();
+    assert!(ep1_nfo.contains("Good News About Hell"));
+    assert!(ep2_nfo.contains("Half Loop"));
+    assert!(s1_dir.join("Severance S01E01-thumb.png").exists());
 }
