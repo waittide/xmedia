@@ -28,6 +28,7 @@ bytes.workspace = true
 clap.workspace = true
 futures-core.workspace = true
 mime_guess.workspace = true
+notify.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -40,6 +41,7 @@ uuid.workspace = true
 jiff.workspace = true
 xmedia-core.workspace = true
 xmedia-formats.workspace = true
+xmedia-scraper.workspace = true
 xmedia-source.workspace = true
 
 xmedia-book = { workspace = true, optional = true }
@@ -48,6 +50,7 @@ xmedia-music = { workspace = true, optional = true }
 xmedia-video = { workspace = true, optional = true }
 
 [dev-dependencies]
+async-trait.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 zip.workspace = true

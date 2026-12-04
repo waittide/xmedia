@@ -156,6 +156,7 @@ async fn main() -> anyhow::Result<()> {
             cors_allow_origins: cli.cors_allow_origins,
             allow_private_ips,
             disable_open_protocols: false,
+            ..Default::default()
         },
     )
     .await?;

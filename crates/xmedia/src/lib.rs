@@ -1,6 +1,8 @@
 mod gateway;
+pub mod scraper;
 mod static_files;
 pub mod sync;
+mod watcher;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -42,6 +44,7 @@ use xmedia_core::{
 use xmedia_source::crud::{PluginDomainHandler, PluginRegistry, plugins_router};
 
 use gateway::{FfmpegStatusCache, GatewayState, SseConnectionLimiter, core_api_router};
+use scraper::{ServerScraperDeps, ServerScraperService, http::scraper_router};
 use sync::{SyncService, SyncServiceDeps};
 
 pub const DEFAULT_DEV_SECRET: &str = "xmedia-change-this-secret-in-production";
@@ -75,12 +78,13 @@ pub struct XMediaConfig {
     pub external_web_dir: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub struct XMediaInitOptions {
     pub allow_permissive_cors: bool,
     pub cors_allow_origins: Vec<String>,
     pub allow_private_ips: bool,
     pub disable_open_protocols: bool,
+    pub scraper_providers: Option<Vec<Arc<dyn xmedia_scraper::ScraperProviderPort>>>,
 }
 
 pub struct XMediaApp {
@@ -88,6 +92,7 @@ pub struct XMediaApp {
     pub libraries: Arc<LibraryService>,
     pub events: Arc<BroadcastEventHub>,
     pub sync: Arc<SyncService>,
+    pub scraper: Arc<ServerScraperService>,
     enabled_modules: Vec<MediaKind>,
     router: Router,
     temp_dir: PathBuf,
@@ -255,6 +260,8 @@ impl XMediaApp {
         let comic_catalog;
         #[cfg(feature = "music")]
         let music_ingest;
+        #[cfg(feature = "video")]
+        let video_ingest;
 
         #[cfg(feature = "book")]
         {
@@ -400,6 +407,7 @@ impl XMediaApp {
                 opts.allow_private_ips,
             )
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            video_ingest = video_services.ingest.clone();
             libraries
                 .ensure_managed_library(MediaKind::Video)
                 .await
@@ -442,6 +450,24 @@ impl XMediaApp {
             interactions_router(auth.clone(), interactions),
         );
 
+        let scraper = Arc::new(ServerScraperService::new(ServerScraperDeps {
+            data_dir: cfg.data_dir.clone(),
+            users_repo: users_repo.clone(),
+            libraries_repo: libraries_repo.clone(),
+            events: events.clone(),
+            allow_private_ips: opts.allow_private_ips,
+            providers: opts.scraper_providers.clone(),
+            #[cfg(feature = "book")]
+            book_catalog: book_catalog.clone(),
+            #[cfg(feature = "comic")]
+            comic_catalog: comic_catalog.clone(),
+            #[cfg(feature = "music")]
+            music_ingest: music_ingest.clone(),
+            #[cfg(feature = "video")]
+            video_ingest: video_ingest.clone(),
+        }));
+        api_v1 = api_v1.nest("/scraper", scraper_router(auth.clone(), scraper.clone()));
+
         if bindings_table_created {
             backfill_admin_bindings(users_repo.as_ref(), &bindings, &backfill_batches).await?;
         }
@@ -478,6 +504,14 @@ impl XMediaApp {
 
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
+        watcher::spawn_library_watcher(
+            libraries_repo.clone(),
+            libraries.clone(),
+            events.clone(),
+            scraper.clone(),
+            shutdown_rx.clone(),
+        );
+
         let gateway_state = GatewayState {
             host_id,
             auth: auth.clone(),
@@ -506,6 +540,7 @@ impl XMediaApp {
             libraries,
             events,
             sync,
+            scraper,
             enabled_modules,
             router,
             temp_dir,
