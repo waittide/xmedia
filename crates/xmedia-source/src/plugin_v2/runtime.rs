@@ -387,6 +387,9 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
                 hasLyrics: typeof p.getLyrics === 'function' || typeof p.searchLyrics === 'function',
                 hasLyricsSearch: typeof p.searchLyrics === 'function',
                 hasCoverResolver: typeof p.getCover === 'function',
+                hasComments: typeof p.getComments === 'function',
+                hasDanmaku: typeof p.getDanmaku === 'function',
+                hasDanmakuSearch: typeof p.searchDanmaku === 'function',
                 auth: authCaps,
                 settings: settings,
                 enabled: p.enabled !== undefined ? Boolean(p.enabled) : true,
@@ -593,6 +596,18 @@ fn inspect_js_plugin_manifest_uncached(js_code: &str) -> Result<PluginV2Manifest
             .unwrap_or(false),
         has_cover_resolver: obj
             .get("hasCoverResolver")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_comments: obj
+            .get("hasComments")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_danmaku: obj
+            .get("hasDanmaku")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        has_danmaku_search: obj
+            .get("hasDanmakuSearch")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         auth,

@@ -39,6 +39,9 @@ pub struct ParsedSourceSummaryMeta {
     pub has_home: bool,
     pub has_url_resolver: bool,
     pub has_media_modifier: bool,
+    pub has_comments: bool,
+    pub has_danmaku: bool,
+    pub has_danmaku_search: bool,
     pub cover_aspect: Option<String>,
 }
 
@@ -90,6 +93,9 @@ pub fn build_source_summary(
         has_home: meta.has_home,
         has_url_resolver: meta.has_url_resolver,
         has_media_modifier: meta.has_media_modifier,
+        has_comments: meta.has_comments,
+        has_danmaku: meta.has_danmaku,
+        has_danmaku_search: meta.has_danmaku_search,
         cover_aspect: meta.cover_aspect,
         settings_values,
         cookie_hosts,

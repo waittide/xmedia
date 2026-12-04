@@ -388,6 +388,12 @@ pub struct PluginV2Manifest {
     #[serde(default)]
     pub has_cover_resolver: bool,
     #[serde(default)]
+    pub has_comments: bool,
+    #[serde(default)]
+    pub has_danmaku: bool,
+    #[serde(default)]
+    pub has_danmaku_search: bool,
+    #[serde(default)]
     pub auth: PluginAuthCapsDto,
     #[serde(default)]
     pub settings: Vec<PluginSettingFieldDto>,

@@ -726,6 +726,23 @@ pub fn random_bytes_encoded(length: usize, output_enc: Option<&str>) -> Result<S
     encode_bytes(&buf, out_enc)
 }
 
+pub fn decompress_encoded(
+    encoding: &str,
+    data: &str,
+    input_enc: Option<&str>,
+    output_enc: Option<&str>,
+) -> Result<String, String> {
+    let in_enc = ByteEncoding::parse(input_enc, ByteEncoding::Base64)?;
+    let out_enc = ByteEncoding::parse(output_enc, ByteEncoding::Utf8)?;
+    let raw = decode_bytes(data, in_enc)?;
+    let out = crate::plugin_v2::decompress_bounded(
+        &raw,
+        encoding,
+        crate::plugin_v2::MAX_DANMAKU_XML_DECOMPRESSED_BYTES,
+    )?;
+    encode_bytes(&out, out_enc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

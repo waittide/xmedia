@@ -9,8 +9,8 @@ use rquickjs::{Ctx, Exception, Function};
 use xmedia_core::infra::thumbnail::sniff_raster_image_mime;
 
 use crate::crypto::{
-    AesRequest, HmacOptions, RsaEncryptRequest, aes_decrypt, aes_encrypt, hash_digest, hmac_digest,
-    random_bytes_encoded, rsa_encrypt,
+    AesRequest, HmacOptions, RsaEncryptRequest, aes_decrypt, aes_encrypt, decompress_encoded,
+    hash_digest, hmac_digest, random_bytes_encoded, rsa_encrypt,
 };
 use crate::html::{select_list_bounded, select_text_bounded};
 use crate::http::{HttpFetchResult, LegadoHttpClient};
@@ -280,6 +280,25 @@ pub(super) fn install_native_bridges(
         .map_err(|e| e.to_string())?;
         globals
             .set("__x_crypto_rand", f)
+            .map_err(|e| e.to_string())?;
+    }
+
+    {
+        let f = Function::new(
+            ctx.clone(),
+            |ctx_js: Ctx<'_>,
+             alg: String,
+             data: String,
+             in_enc: Option<String>,
+             out_enc: Option<String>|
+             -> rquickjs::Result<String> {
+                decompress_encoded(&alg, &data, in_enc.as_deref(), out_enc.as_deref())
+                    .map_err(|e| Exception::throw_message(&ctx_js, &e))
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        globals
+            .set("__x_crypto_decompress", f)
             .map_err(|e| e.to_string())?;
     }
 

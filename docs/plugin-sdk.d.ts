@@ -98,6 +98,10 @@ export interface PluginCrypto {
   base64Decode(base64: string): string;
   hexEncode(text: string): string;
   hexDecode(hex: string): string;
+  /** Inflates a raw RFC 1951 deflate payload (e.g. Bilibili XML danmaku). */
+  inflateRaw(data: string, inputEncoding?: ByteEncoding, outputEncoding?: ByteEncoding): string;
+  /** Decompresses a gzip payload. */
+  gunzip(data: string, inputEncoding?: ByteEncoding, outputEncoding?: ByteEncoding): string;
 }
 
 export interface PluginCookies {
@@ -351,6 +355,83 @@ export interface PluginAuthSpec<S extends Record<string, any> = Record<string, a
   logout?(ctx: PluginContext<S>): { ok?: boolean } | void | Promise<{ ok?: boolean } | void>;
 }
 
+export interface PluginCommentItem {
+  id?: string;
+  author: string;
+  avatarUrl?: string | null;
+  content: string;
+  createdAt?: string | number | null;
+  likes?: number;
+  replyCount?: number;
+  location?: string | null;
+  replyTo?: string | null;
+  replies?: PluginCommentItem[];
+}
+
+export interface PluginCommentsResult {
+  items: PluginCommentItem[];
+  total?: number;
+  hasMore?: boolean;
+}
+
+export interface PluginCommentsParams {
+  targetId?: string | null;
+  detailUrl?: string | null;
+  playUrl?: string | null;
+  chapterUrl?: string | null;
+  trackId?: string | null;
+  page: number;
+  sort?: "hot" | "latest";
+}
+
+export interface PluginDanmakuItem {
+  id?: string;
+  /** Position along the media timeline in milliseconds. */
+  timeMs?: number;
+  /** Alternative position in seconds (converted to timeMs). */
+  time?: number;
+  mode?: "scroll" | "top" | "bottom" | 1 | 2 | 3 | 4 | 5;
+  /** Hex color ("#FFFFFF") or Bilibili decimal RGB integer (16777215). */
+  color?: string | number;
+  text: string;
+  author?: string | null;
+}
+
+export interface PluginDanmakuResult {
+  items?: PluginDanmakuItem[];
+  /** Optional raw Bilibili-format XML string parsed natively. */
+  xml?: string;
+  sourceLabel?: string;
+}
+
+export interface PluginDanmakuParams {
+  danmakuId?: string | null;
+  playUrl?: string | null;
+  detailUrl?: string | null;
+  targetId?: string | null;
+  groupName?: string | null;
+  chapterUrl?: string | null;
+  pageIndex?: number | null;
+}
+
+export interface PluginDanmakuSearchParams {
+  keyword?: string | null;
+  title: string;
+  episode?: string | null;
+  episodeNumber?: number | null;
+  fileName?: string | null;
+  durationSecs?: number | null;
+}
+
+export interface PluginDanmakuCandidate {
+  danmakuId: string;
+  title: string;
+  episodeTitle?: string | null;
+  episodeNumber?: number | null;
+  sourceName?: string | null;
+  danmakuCount?: number | null;
+}
+
 export interface BasePluginManifest<S extends Record<string, any> = Record<string, any>> {
   id?: string;
   name: string;
@@ -386,6 +467,21 @@ export interface BasePluginManifest<S extends Record<string, any> = Record<strin
     | null
     | void
     | Promise<PluginMediaRequestModification | null | void>;
+  /** Optional read-only comments loader shared across all 4 domains. */
+  getComments?(
+    ctx: PluginContext<S>,
+    params: PluginCommentsParams
+  ): PluginCommentsResult | PluginCommentItem[] | Promise<PluginCommentsResult | PluginCommentItem[]>;
+  /** Optional danmaku loader for native sources or matched third-party danmaku candidates. */
+  getDanmaku?(
+    ctx: PluginContext<S>,
+    params: PluginDanmakuParams
+  ): PluginDanmakuResult | PluginDanmakuItem[] | string | Promise<PluginDanmakuResult | PluginDanmakuItem[] | string>;
+  /** Optional third-party danmaku matcher (supports standalone danmaku-only video plugins). */
+  searchDanmaku?(
+    ctx: PluginContext<S>,
+    params: PluginDanmakuSearchParams
+  ): PluginDanmakuCandidate[] | { items: PluginDanmakuCandidate[] } | Promise<PluginDanmakuCandidate[] | { items: PluginDanmakuCandidate[] }>;
 }
 
 // Music Domain Contracts
@@ -731,7 +827,7 @@ export interface VideoPluginDefinition<S extends Record<string, any> = Record<st
     | Promise<
         PluginHomeSection<VideoSearchItem>[] | { sections: PluginHomeSection<VideoSearchItem>[] }
       >;
-  getDetail(
+  getDetail?(
     ctx: PluginContext<S>,
     params: { vodId?: string | null; detailUrl?: string | null }
   ): VideoDetailResult | Promise<VideoDetailResult>;

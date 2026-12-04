@@ -366,7 +366,9 @@ impl JsExecutionContext {
                     base64Encode: function(s) {{ return __x_b64_enc(String(s == null ? '' : s)); }},
                     base64Decode: function(s) {{ return __x_b64_dec(String(s == null ? '' : s)); }},
                     hexEncode: function(s) {{ return __x_hex_enc(String(s == null ? '' : s)); }},
-                    hexDecode: function(s) {{ return __x_hex_dec(String(s == null ? '' : s)); }}
+                    hexDecode: function(s) {{ return __x_hex_dec(String(s == null ? '' : s)); }},
+                    inflateRaw: function(data, inEnc, outEnc) {{ return __x_crypto_decompress('deflate-raw', String(data == null ? '' : data), inEnc, outEnc); }},
+                    gunzip: function(data, inEnc, outEnc) {{ return __x_crypto_decompress('gzip', String(data == null ? '' : data), inEnc, outEnc); }}
                 }};
                 var cookiesApi = {{
                     get: function(url, name) {{

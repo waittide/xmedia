@@ -43,6 +43,12 @@ pub struct SourceSummaryDto {
     pub has_url_resolver: bool,
     #[serde(default)]
     pub has_media_modifier: bool,
+    #[serde(default)]
+    pub has_comments: bool,
+    #[serde(default)]
+    pub has_danmaku: bool,
+    #[serde(default)]
+    pub has_danmaku_search: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_aspect: Option<String>,
     #[serde(default)]

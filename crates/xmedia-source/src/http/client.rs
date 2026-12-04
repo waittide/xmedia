@@ -836,6 +836,17 @@ impl LegadoHttpClient {
             ));
         }
 
+        if let Some(enc) = resp_headers
+            .get("content-encoding")
+            .map(|s| s.trim().to_ascii_lowercase())
+            && matches!(enc.as_str(), "gzip" | "x-gzip" | "deflate")
+            && !raw_bytes.is_empty()
+            && let Ok(decompressed) =
+                crate::plugin_v2::decompress_bounded(&raw_bytes, &enc, MAX_RESPONSE_BODY_BYTES)
+        {
+            raw_bytes = decompressed;
+        }
+
         let body = decode_response_bytes(
             &raw_bytes,
             parsed.options.charset.as_deref(),
