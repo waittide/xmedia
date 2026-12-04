@@ -8492,7 +8492,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "axum",
@@ -8521,7 +8521,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-app"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
@@ -8564,7 +8564,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-book"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "axum",
@@ -8590,7 +8590,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-comic"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "axum",
@@ -8612,7 +8612,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-core"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -8644,7 +8644,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-formats"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -8666,7 +8666,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-music"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "axum",
@@ -8688,7 +8688,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-source"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -8701,6 +8701,7 @@ dependencies = [
  "cipher 0.5.2",
  "ecb",
  "encoding_rs",
+ "flate2",
  "form_urlencoded",
  "futures-core",
  "getrandom 0.4.3",
@@ -8708,6 +8709,7 @@ dependencies = [
  "hmac",
  "jiff 0.2.46",
  "md-5",
+ "quick-xml",
  "regex",
  "reqwest 0.12.28",
  "rquickjs",
@@ -8725,7 +8727,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-video"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "axum",
