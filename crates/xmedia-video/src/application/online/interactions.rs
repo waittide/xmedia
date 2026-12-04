@@ -6,39 +6,18 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::User;
-use xmedia_source::model::ExecutionDiagnostics;
 use xmedia_source::plugin_v2::{
-    PluginCommentItem, PluginCommentsPage, PluginDanmakuCandidate, PluginDanmakuItem,
+    OnlineCommentsResponseDto, OnlineDanmakuResponseDto, PluginDanmakuCandidate,
+    execute_plugin_comments, execute_plugin_danmaku,
 };
 
 use crate::application::ports::VideoProxyUrlBuilder;
 use crate::domain::online::VideoSourceSpec;
 
-use super::{CancelOnDrop, CancelTasksOnDrop, SEARCH_MAX_CONCURRENCY, VideoOnlineService};
+use super::{CancelTasksOnDrop, SEARCH_MAX_CONCURRENCY, VideoOnlineService};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OnlineVideoCommentsResponseDto {
-    pub source_id: Uuid,
-    pub source_name: String,
-    pub supported: bool,
-    #[serde(flatten)]
-    pub page: PluginCommentsPage,
-    #[serde(default)]
-    pub diagnostics: ExecutionDiagnostics,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OnlineVideoDanmakuResponseDto {
-    pub source_id: Uuid,
-    pub source_name: String,
-    pub supported: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_label: Option<String>,
-    pub items: Vec<PluginDanmakuItem>,
-    pub total: usize,
-    #[serde(default)]
-    pub diagnostics: ExecutionDiagnostics,
-}
+pub type OnlineVideoCommentsResponseDto = OnlineCommentsResponseDto;
+pub type OnlineVideoDanmakuResponseDto = OnlineDanmakuResponseDto;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoDanmakuSearchCandidateDto {
@@ -63,21 +42,6 @@ pub struct OnlineVideoDanmakuSearchResponseDto {
     pub errors: Vec<VideoDanmakuSearchErrorDto>,
 }
 
-fn rewrite_comment_avatars(
-    items: &mut [PluginCommentItem],
-    source_id: Uuid,
-    url_builder: &dyn VideoProxyUrlBuilder,
-) {
-    for item in items {
-        if let Some(ref raw) = item.avatar_url {
-            item.proxy_avatar_url = Some(url_builder.poster_proxy_url(raw, Some(source_id)));
-        }
-        if !item.replies.is_empty() {
-            rewrite_comment_avatars(&mut item.replies, source_id, url_builder);
-        }
-    }
-}
-
 impl VideoOnlineService {
     #[allow(clippy::too_many_arguments)]
     pub async fn fetch_comments(
@@ -97,23 +61,14 @@ impl VideoOnlineService {
         )
         .map_err(DomainError::Validation)?;
         let effective_page = page.max(1);
-        if !parsed.manifest.has_comments {
-            return Ok(OnlineVideoCommentsResponseDto {
-                source_id,
-                source_name: parsed.source_name,
-                supported: false,
-                page: PluginCommentsPage {
-                    page: effective_page,
-                    ..Default::default()
-                },
-                diagnostics: ExecutionDiagnostics::default(),
-            });
-        }
-
+        let supported = parsed.manifest.has_comments;
+        let source_name = parsed.source_name.clone();
         let op_timeout = self.op_timeout;
-        self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
-            .await
-            .map_err(DomainError::Validation)?;
+        if supported {
+            self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
+                .await
+                .map_err(DomainError::Validation)?;
+        }
 
         let clean_detail_url = detail_url
             .map(str::trim)
@@ -140,75 +95,37 @@ impl VideoOnlineService {
             "page": effective_page,
             "sort": clean_sort,
         });
-
+        let cache_key = Some(format!("video:comments:{source_id}:{params}"));
         let engine = self.engine.clone();
-        let prev_state = rec.runtime_state.clone();
-        let prev_state_cmp = prev_state.clone();
-        let source_name = parsed.source_name.clone();
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        let cancel_worker = cancel_flag.clone();
-        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
 
-        let timed = tokio::time::timeout(
-            op_timeout,
-            tokio::task::spawn_blocking(move || {
-                engine
-                    .fetch_comments_sync_with_control(
-                        &parsed,
-                        prev_state,
-                        params,
-                        effective_page,
-                        op_timeout,
-                        cancel_worker,
-                    )
-                    .map_err(|e| e.message)
-            }),
-        )
-        .await;
-
-        let mut out = match timed {
-            Ok(Ok(Ok(res))) => {
-                cancel_guard.disarm();
-                res
-            }
-            Ok(Ok(Err(err))) => {
-                cancel_guard.disarm();
-                return Err(DomainError::Validation(err));
-            }
-            Ok(Err(e)) => {
-                cancel_guard.disarm();
-                return Err(DomainError::Storage(format!(
-                    "拉取在线视频评论任务失败: {e}"
-                )));
-            }
-            Err(_) => {
-                cancel_flag.store(true, Ordering::Relaxed);
-                return Err(DomainError::Validation(format!(
-                    "拉取在线视频评论超时（超过 {} 秒）",
-                    op_timeout.as_secs()
-                )));
-            }
-        };
-
-        if out.state != prev_state_cmp
-            && let Err(err) = self
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
-                .await
-        {
-            tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after video comments");
-        }
-        if !actor.role.is_admin() {
-            out.diagnostics.logs.clear();
-        }
-        rewrite_comment_avatars(&mut out.data.items, source_id, url_builder);
-
-        Ok(OnlineVideoCommentsResponseDto {
+        execute_plugin_comments(
+            "视频",
+            actor,
             source_id,
             source_name,
-            supported: true,
-            page: out.data,
-            diagnostics: out.diagnostics,
-        })
+            supported,
+            effective_page,
+            cache_key,
+            rec.runtime_state,
+            op_timeout,
+            move |state, cancel| {
+                engine.fetch_comments_sync_with_control(
+                    &parsed,
+                    state,
+                    params,
+                    effective_page,
+                    op_timeout,
+                    cancel,
+                )
+            },
+            |prev, next| async move {
+                self.persist_runtime_state_with_base(source_id, &prev, next)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            |raw| Some(url_builder.poster_proxy_url(raw, Some(source_id))),
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -227,22 +144,15 @@ impl VideoOnlineService {
             &rec.raw_source,
         )
         .map_err(DomainError::Validation)?;
-        if !parsed.manifest.has_danmaku {
-            return Ok(OnlineVideoDanmakuResponseDto {
-                source_id,
-                source_name: parsed.source_name,
-                supported: false,
-                source_label: None,
-                items: Vec::new(),
-                total: 0,
-                diagnostics: ExecutionDiagnostics::default(),
-            });
-        }
-
+        let supported = parsed.manifest.has_danmaku;
+        let source_name = parsed.source_name.clone();
+        let is_third_party = !parsed.searchable && parsed.manifest.has_danmaku_search;
         let op_timeout = self.op_timeout;
-        self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
-            .await
-            .map_err(DomainError::Validation)?;
+        if supported {
+            self.acquire_rate_slot(source_id, parsed.parse_concurrent_rate(), op_timeout)
+                .await
+                .map_err(DomainError::Validation)?;
+        }
 
         let clean_play_url = play_url
             .map(str::trim)
@@ -265,82 +175,29 @@ impl VideoOnlineService {
             "targetId": target_id.map(str::trim).filter(|s| !s.is_empty()),
             "groupName": group_name.map(str::trim).filter(|s| !s.is_empty()),
         });
-
+        let cache_key = Some(format!("video:danmaku:{source_id}:{params}"));
         let engine = self.engine.clone();
-        let prev_state = rec.runtime_state.clone();
-        let prev_state_cmp = prev_state.clone();
-        let source_name = parsed.source_name.clone();
-        let is_third_party = !parsed.searchable && parsed.manifest.has_danmaku_search;
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        let cancel_worker = cancel_flag.clone();
-        let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
 
-        let timed = tokio::time::timeout(
-            op_timeout,
-            tokio::task::spawn_blocking(move || {
-                engine
-                    .fetch_danmaku_sync_with_control(
-                        &parsed,
-                        prev_state,
-                        params,
-                        op_timeout,
-                        cancel_worker,
-                    )
-                    .map_err(|e| e.message)
-            }),
-        )
-        .await;
-
-        let mut out = match timed {
-            Ok(Ok(Ok(res))) => {
-                cancel_guard.disarm();
-                res
-            }
-            Ok(Ok(Err(err))) => {
-                cancel_guard.disarm();
-                return Err(DomainError::Validation(err));
-            }
-            Ok(Err(e)) => {
-                cancel_guard.disarm();
-                return Err(DomainError::Storage(format!(
-                    "拉取在线视频弹幕任务失败: {e}"
-                )));
-            }
-            Err(_) => {
-                cancel_flag.store(true, Ordering::Relaxed);
-                return Err(DomainError::Validation(format!(
-                    "拉取在线视频弹幕超时（超过 {} 秒）",
-                    op_timeout.as_secs()
-                )));
-            }
-        };
-
-        if out.state != prev_state_cmp
-            && let Err(err) = self
-                .persist_runtime_state_with_base(source_id, &prev_state_cmp, out.state)
-                .await
-        {
-            tracing::warn!(source_id = %source_id, error = %err, "failed to persist runtime state after video danmaku");
-        }
-        if !actor.role.is_admin() {
-            out.diagnostics.logs.clear();
-        }
-        if is_third_party {
-            for item in &mut out.data.items {
-                item.source = "external".to_string();
-            }
-        }
-        let total = out.data.items.len();
-
-        Ok(OnlineVideoDanmakuResponseDto {
+        execute_plugin_danmaku(
+            "视频",
+            actor,
             source_id,
             source_name,
-            supported: true,
-            source_label: out.data.source_label,
-            items: out.data.items,
-            total,
-            diagnostics: out.diagnostics,
-        })
+            supported,
+            is_third_party.then_some("external"),
+            cache_key,
+            rec.runtime_state,
+            op_timeout,
+            move |state, cancel| {
+                engine.fetch_danmaku_sync_with_control(&parsed, state, params, op_timeout, cancel)
+            },
+            |prev, next| async move {
+                self.persist_runtime_state_with_base(source_id, &prev, next)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -366,24 +223,22 @@ impl VideoOnlineService {
             ));
         }
 
-        let all_records = self.source_crud.select_sources(actor, source_ids).await?;
+        let records = self.source_crud.select_sources(actor, source_ids).await?;
         let mut eligible = Vec::new();
-        for rec in all_records {
+        for rec in records {
             if !rec.enabled {
                 continue;
             }
-            let Ok(parsed) =
+            if let Ok(parsed) =
                 <VideoSourceSpec as xmedia_source::crud::SourceSpecAdapter>::parse_single(
                     &rec.raw_source,
                 )
-            else {
-                continue;
-            };
-            if parsed.manifest.has_danmaku_search && parsed.manifest.has_danmaku {
+                && parsed.manifest.has_danmaku_search
+                && parsed.manifest.has_danmaku
+            {
                 eligible.push((rec, parsed));
             }
         }
-
         let sources_queried = eligible.len();
         if sources_queried == 0 {
             return Ok(OnlineVideoDanmakuSearchResponseDto {
@@ -393,7 +248,7 @@ impl VideoOnlineService {
             });
         }
 
-        let params = serde_json::json!({
+        let base_params = serde_json::json!({
             "keyword": effective_kw,
             "title": if effective_title.is_empty() { effective_kw } else { effective_title },
             "episode": episode.map(str::trim).filter(|s| !s.is_empty()),
@@ -401,68 +256,42 @@ impl VideoOnlineService {
             "fileName": file_name.map(str::trim).filter(|s| !s.is_empty()),
             "durationSecs": duration_secs,
         });
+        let sem = Arc::new(Semaphore::new(SEARCH_MAX_CONCURRENCY.min(6)));
         let op_timeout = self.op_timeout;
-        let sem = Arc::new(Semaphore::new(SEARCH_MAX_CONCURRENCY));
-        let mut handles = Vec::with_capacity(sources_queried);
-        let mut cancel_all = CancelTasksOnDrop::new();
 
+        let mut cancel_all = CancelTasksOnDrop::new();
+        let mut handles = Vec::with_capacity(sources_queried);
         for (rec, parsed) in eligible {
-            let sem = sem.clone();
+            let permit_sem = sem.clone();
             let engine = self.engine.clone();
-            let rate_limiters = self.rate_limiters.clone();
-            let params = params.clone();
             let source_id = rec.id;
             let source_name = parsed.source_name.clone();
-            let prev_state = rec.runtime_state.clone();
-            let rate = parsed.parse_concurrent_rate();
+            let state = rec.runtime_state.clone();
+            let params = base_params.clone();
             let flag = Arc::new(AtomicBool::new(false));
             let flag_for_task = flag.clone();
             let handle = tokio::spawn(async move {
-                let Ok(_permit) = sem.acquire_owned().await else {
-                    return (source_id, source_name, Err("任务已取消".into()));
+                let Ok(_permit) = permit_sem.acquire_owned().await else {
+                    return (source_id, source_name, Err("并发调度已取消".into()));
                 };
-                if let Some(spec) = rate
-                    && let Err(err) = xmedia_source::rate_limit::acquire_source_rate_slot(
-                        &rate_limiters,
-                        source_id,
-                        Some(spec),
-                        op_timeout,
-                    )
-                    .await
-                {
-                    return (source_id, source_name, Err(err));
-                }
                 let flag_worker = flag_for_task.clone();
-                let mut cancel_guard = CancelOnDrop::new(flag_for_task.clone());
-                let timed = tokio::time::timeout(
+                let res = tokio::time::timeout(
                     op_timeout,
                     tokio::task::spawn_blocking(move || {
-                        engine
-                            .search_danmaku_sync_with_control(
-                                &parsed,
-                                prev_state,
-                                params,
-                                op_timeout,
-                                flag_worker,
-                            )
-                            .map(|out| out.data)
-                            .map_err(|e| e.message)
+                        engine.search_danmaku_sync_with_control(
+                            &parsed,
+                            state,
+                            params,
+                            op_timeout,
+                            flag_worker,
+                        )
                     }),
                 )
                 .await;
-                match timed {
-                    Ok(Ok(Ok(items))) => {
-                        cancel_guard.disarm();
-                        (source_id, source_name, Ok(items))
-                    }
-                    Ok(Ok(Err(err))) => {
-                        cancel_guard.disarm();
-                        (source_id, source_name, Err(err))
-                    }
-                    Ok(Err(e)) => {
-                        cancel_guard.disarm();
-                        (source_id, source_name, Err(format!("任务失败: {e}")))
-                    }
+                match res {
+                    Ok(Ok(Ok(out))) => (source_id, source_name, Ok(out.data)),
+                    Ok(Ok(Err(e))) => (source_id, source_name, Err(e.message)),
+                    Ok(Err(e)) => (source_id, source_name, Err(format!("任务失败: {e}"))),
                     Err(_) => {
                         flag_for_task.store(true, Ordering::Relaxed);
                         (source_id, source_name, Err("搜索弹幕超时".into()))
@@ -473,36 +302,29 @@ impl VideoOnlineService {
             handles.push(handle);
         }
 
-        let mut outcomes = Vec::with_capacity(sources_queried);
-        for handle in handles {
-            if let Ok(item) = handle.await {
-                outcomes.push(item);
-            }
-        }
-        cancel_all.disarm();
-
         let mut candidates = Vec::new();
         let mut errors = Vec::new();
-        for (source_id, source_name, res) in outcomes {
-            match res {
-                Ok(list) => {
-                    for candidate in list {
-                        candidates.push(VideoDanmakuSearchCandidateDto {
-                            source_id,
-                            source_name: source_name.clone(),
-                            candidate,
-                        });
+        for handle in handles {
+            if let Ok((source_id, source_name, res)) = handle.await {
+                match res {
+                    Ok(list) => {
+                        for candidate in list {
+                            candidates.push(VideoDanmakuSearchCandidateDto {
+                                source_id,
+                                source_name: source_name.clone(),
+                                candidate,
+                            });
+                        }
                     }
-                }
-                Err(error) => {
-                    errors.push(VideoDanmakuSearchErrorDto {
+                    Err(error) => errors.push(VideoDanmakuSearchErrorDto {
                         source_id,
                         source_name,
                         error,
-                    });
+                    }),
                 }
             }
         }
+        cancel_all.disarm();
 
         Ok(OnlineVideoDanmakuSearchResponseDto {
             sources_queried,

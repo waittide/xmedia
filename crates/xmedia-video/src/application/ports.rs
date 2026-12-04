@@ -76,6 +76,14 @@ pub struct VideoStreamTranscodeRequest {
     pub start_secs: Option<u32>,
 }
 
+#[derive(Debug, Clone)]
+pub struct DanmakuXmlPayload {
+    pub source_kind: String,
+    pub source_label: String,
+    pub cache_key: String,
+    pub bytes: Vec<u8>,
+}
+
 #[async_trait]
 pub trait VideoStoragePort: Send + Sync {
     async fn save_managed_video(
@@ -156,22 +164,27 @@ pub trait VideoStoragePort: Send + Sync {
         spec: ByteRangeSpec,
     ) -> DomainResult<ByteRangeStream>;
 
-    /// Reads uploaded or same-directory sidecar `.xml` danmaku bytes for a local video.
-    /// Returns `Some((source_kind, source_label, bytes))` where `source_kind` is `"uploaded"` or `"sidecar"`.
+    /// Reads user-uploaded, legacy global uploaded, or same-directory sidecar `.xml` danmaku bytes.
     async fn read_danmaku_xml_bytes(
         &self,
+        _user_id: xmedia_core::domain::user::UserId,
         _library: &Library,
         _video: &VideoItem,
-    ) -> DomainResult<Option<(String, String, Vec<u8>)>> {
+    ) -> DomainResult<Option<DanmakuXmlPayload>> {
         Ok(None)
     }
 
-    async fn has_uploaded_danmaku_xml(&self, _video_id: VideoId) -> bool {
+    async fn has_uploaded_danmaku_xml(
+        &self,
+        _user_id: xmedia_core::domain::user::UserId,
+        _video_id: VideoId,
+    ) -> bool {
         false
     }
 
     async fn save_uploaded_danmaku_xml(
         &self,
+        _user_id: xmedia_core::domain::user::UserId,
         _video_id: VideoId,
         _bytes: Bytes,
     ) -> DomainResult<()> {
@@ -180,7 +193,23 @@ pub trait VideoStoragePort: Send + Sync {
         ))
     }
 
-    async fn delete_uploaded_danmaku_xml(&self, _video_id: VideoId) -> DomainResult<()> {
+    async fn delete_uploaded_danmaku_xml(
+        &self,
+        _user_id: xmedia_core::domain::user::UserId,
+        _video_id: VideoId,
+        _also_delete_legacy_global: bool,
+    ) -> DomainResult<()> {
+        Ok(())
+    }
+
+    async fn delete_all_video_danmaku_xml(&self, _video_id: VideoId) -> DomainResult<()> {
+        Ok(())
+    }
+
+    async fn delete_user_danmaku_xmls(
+        &self,
+        _user_id: xmedia_core::domain::user::UserId,
+    ) -> DomainResult<()> {
         Ok(())
     }
 }

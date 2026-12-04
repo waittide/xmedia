@@ -713,6 +713,7 @@ impl VideoIngestService {
         for key in item.source.managed_file_keys() {
             let _ = self.storage.delete_managed_file(key).await;
         }
+        let _ = self.storage.delete_all_video_danmaku_xml(video_id).await;
         self.watch
             .purge(VideoWatchPurge::VideoProgress(video_id))
             .await?;

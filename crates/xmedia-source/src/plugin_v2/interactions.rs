@@ -1,16 +1,22 @@
+use std::collections::HashMap;
+use std::future::Future;
 use std::io::Read;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use flate2::read::{DeflateDecoder, GzDecoder, ZlibDecoder};
 use jiff::Timestamp;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use xmedia_core::domain::error::{DomainError, DomainResult};
+use xmedia_core::domain::user::User;
 
+use crate::concurrency::CancelOnDrop;
 use crate::http::{HttpClientConfig, resolve_relative_url};
-use crate::model::{SourceCallError, SourceCallOutput, SourceRuntimeState};
+use crate::model::{ExecutionDiagnostics, SourceCallError, SourceCallOutput, SourceRuntimeState};
 
 use super::runtime::PluginV2Runner;
 use super::schema::PluginV2Manifest;
@@ -284,10 +290,12 @@ pub fn parse_bilibili_xml_danmaku(raw: &[u8]) -> Result<Vec<PluginDanmakuItem>, 
             }
             Ok(Event::End(e)) if e.name().as_ref().eq_ignore_ascii_case("d") => {
                 if let Some(p_attr) = current_p.take()
-                    && items.len() < MAX_DANMAKU_ITEMS
                     && let Some(item) = parse_xml_d_entry(&p_attr, &current_text, items.len())
                 {
                     items.push(item);
+                    if items.len() >= MAX_DANMAKU_ITEMS {
+                        break;
+                    }
                 }
                 current_text.clear();
             }
@@ -308,26 +316,28 @@ pub fn parse_bilibili_xml_danmaku(raw: &[u8]) -> Result<Vec<PluginDanmakuItem>, 
 
 fn parse_xml_d_entry(p_attr: &str, raw_text: &str, idx: usize) -> Option<PluginDanmakuItem> {
     let text = sanitize_single_line(raw_text, 200)?;
-    let parts: Vec<&str> = p_attr.split(',').collect();
-    let time_secs = parts.first()?.trim().parse::<f64>().ok()?;
+    let mut parts = p_attr.split(',');
+    let time_secs = parts.next()?.trim().parse::<f64>().ok()?;
     if !time_secs.is_finite() || time_secs < 0.0 {
         return None;
     }
     let time_ms = ((time_secs * 1000.0).round() as i64).clamp(0, MAX_DANMAKU_TIME_MS);
-    let mode_raw = parts.get(1).copied().unwrap_or("1").trim();
+    let mode_raw = parts.next().unwrap_or("1").trim();
     let mode = match mode_raw {
         "1" | "2" | "3" => "scroll",
         "4" => "bottom",
         "5" => "top",
         _ => return None,
     };
+    let _font_size = parts.next();
     let color = parts
-        .get(3)
-        .map(|c| normalize_danmaku_color_str(c))
+        .next()
+        .map(normalize_danmaku_color_str)
         .unwrap_or_else(|| "#FFFFFF".to_string());
+    // Skip timestamp (4), pool (5), sender hash (6) to reach dmid (7)
     let id = parts
-        .get(7)
-        .map(|s| s.trim())
+        .nth(3)
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
         .unwrap_or_else(|| format!("xml-{idx}-{time_ms}"));
@@ -822,6 +832,344 @@ impl PluginV2Runner {
     }
 }
 
+/// Unified online plugin comments response DTO shared by all four media domains.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnlineCommentsResponseDto {
+    pub source_id: Uuid,
+    pub source_name: String,
+    pub supported: bool,
+    #[serde(flatten)]
+    pub page: PluginCommentsPage,
+    #[serde(default)]
+    pub diagnostics: ExecutionDiagnostics,
+}
+
+/// Unified online plugin danmaku response DTO shared by media domains.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnlineDanmakuResponseDto {
+    pub source_id: Uuid,
+    pub source_name: String,
+    pub supported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
+    pub items: Vec<PluginDanmakuItem>,
+    pub total: usize,
+    #[serde(default)]
+    pub diagnostics: ExecutionDiagnostics,
+}
+
+pub fn rewrite_comment_avatars<F>(items: &mut [PluginCommentItem], build_proxy: &F)
+where
+    F: Fn(&str) -> Option<String>,
+{
+    for item in items {
+        if let Some(ref raw) = item.avatar_url {
+            let trimmed = raw.trim();
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                item.proxy_avatar_url = build_proxy(trimmed);
+            }
+        }
+        if !item.replies.is_empty() {
+            rewrite_comment_avatars(&mut item.replies, build_proxy);
+        }
+    }
+}
+
+struct TtlCache<V> {
+    entries: Mutex<HashMap<String, (Instant, V)>>,
+    max_entries: usize,
+    ttl: Duration,
+}
+
+impl<V: Clone> TtlCache<V> {
+    fn new(max_entries: usize, ttl: Duration) -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            max_entries,
+            ttl,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<V> {
+        let now = Instant::now();
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((exp, val)) = map.get(key) {
+            if *exp > now {
+                return Some(val.clone());
+            }
+            map.remove(key);
+        }
+        None
+    }
+
+    fn insert(&self, key: String, value: V) {
+        let now = Instant::now();
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= self.max_entries && !map.contains_key(&key) {
+            map.retain(|_, (exp, _)| *exp > now);
+            if map.len() >= self.max_entries
+                && let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, (exp, _))| *exp)
+                    .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+        map.insert(key, (now + self.ttl, value));
+    }
+}
+
+fn comments_cache() -> &'static TtlCache<PluginCommentsPage> {
+    static CACHE: OnceLock<TtlCache<PluginCommentsPage>> = OnceLock::new();
+    CACHE.get_or_init(|| TtlCache::new(256, Duration::from_secs(180)))
+}
+
+fn danmaku_cache() -> &'static TtlCache<PluginDanmakuResult> {
+    static CACHE: OnceLock<TtlCache<PluginDanmakuResult>> = OnceLock::new();
+    CACHE.get_or_init(|| TtlCache::new(128, Duration::from_secs(300)))
+}
+
+/// Generic async executor for upstream plugin `getComments` shared across Video, Music, Comic, and Book.
+/// Eliminates duplicated timeout/cancel/state-persistence/log-stripping/caching plumbing.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_plugin_comments<RunFn, PersistFn, PersistFut, AvatarFn>(
+    domain_label: &'static str,
+    actor: &User,
+    source_id: Uuid,
+    source_name: String,
+    supported: bool,
+    effective_page: u32,
+    cache_key: Option<String>,
+    prev_state: SourceRuntimeState,
+    op_timeout: Duration,
+    run_blocking: RunFn,
+    persist_state: PersistFn,
+    build_avatar_proxy: AvatarFn,
+) -> DomainResult<OnlineCommentsResponseDto>
+where
+    RunFn: FnOnce(
+            SourceRuntimeState,
+            Arc<AtomicBool>,
+        ) -> Result<SourceCallOutput<PluginCommentsPage>, SourceCallError>
+        + Send
+        + 'static,
+    PersistFn: FnOnce(SourceRuntimeState, SourceRuntimeState) -> PersistFut,
+    PersistFut: Future<Output = Result<(), String>>,
+    AvatarFn: Fn(&str) -> Option<String>,
+{
+    if !supported {
+        return Ok(OnlineCommentsResponseDto {
+            source_id,
+            source_name,
+            supported: false,
+            page: PluginCommentsPage {
+                page: effective_page,
+                ..Default::default()
+            },
+            diagnostics: ExecutionDiagnostics::default(),
+        });
+    }
+
+    if let Some(ref ck) = cache_key
+        && let Some(mut cached) = comments_cache().get(ck)
+    {
+        rewrite_comment_avatars(&mut cached.items, &build_avatar_proxy);
+        return Ok(OnlineCommentsResponseDto {
+            source_id,
+            source_name,
+            supported: true,
+            page: cached,
+            diagnostics: ExecutionDiagnostics::default(),
+        });
+    }
+
+    let prev_state_cmp = prev_state.clone();
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_worker = cancel_flag.clone();
+    let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+    let timed = tokio::time::timeout(
+        op_timeout,
+        tokio::task::spawn_blocking(move || {
+            run_blocking(prev_state, cancel_worker).map_err(|e| e.message)
+        }),
+    )
+    .await;
+
+    let mut out = match timed {
+        Ok(Ok(Ok(res))) => {
+            cancel_guard.disarm();
+            res
+        }
+        Ok(Ok(Err(err))) => {
+            cancel_guard.disarm();
+            return Err(DomainError::Validation(err));
+        }
+        Ok(Err(e)) => {
+            cancel_guard.disarm();
+            return Err(DomainError::Storage(format!(
+                "拉取在线{domain_label}评论任务失败: {e}"
+            )));
+        }
+        Err(_) => {
+            cancel_flag.store(true, Ordering::Relaxed);
+            return Err(DomainError::Validation(format!(
+                "拉取在线{domain_label}评论超时（超过 {} 秒）",
+                op_timeout.as_secs()
+            )));
+        }
+    };
+
+    if out.state != prev_state_cmp
+        && let Err(err) = persist_state(prev_state_cmp, out.state).await
+    {
+        tracing::warn!(source_id = %source_id, domain = domain_label, error = %err, "failed to persist runtime state after comments");
+    }
+    if !actor.role.is_admin() {
+        out.diagnostics.logs.clear();
+    }
+    if let Some(ck) = cache_key
+        && !out.data.items.is_empty()
+    {
+        comments_cache().insert(ck, out.data.clone());
+    }
+    rewrite_comment_avatars(&mut out.data.items, &build_avatar_proxy);
+
+    Ok(OnlineCommentsResponseDto {
+        source_id,
+        source_name,
+        supported: true,
+        page: out.data,
+        diagnostics: out.diagnostics,
+    })
+}
+
+/// Generic async executor for upstream plugin `getDanmaku` shared across Video, Music, and Comic.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_plugin_danmaku<RunFn, PersistFn, PersistFut>(
+    domain_label: &'static str,
+    actor: &User,
+    source_id: Uuid,
+    source_name: String,
+    supported: bool,
+    override_source_kind: Option<&'static str>,
+    cache_key: Option<String>,
+    prev_state: SourceRuntimeState,
+    op_timeout: Duration,
+    run_blocking: RunFn,
+    persist_state: PersistFn,
+) -> DomainResult<OnlineDanmakuResponseDto>
+where
+    RunFn: FnOnce(
+            SourceRuntimeState,
+            Arc<AtomicBool>,
+        ) -> Result<SourceCallOutput<PluginDanmakuResult>, SourceCallError>
+        + Send
+        + 'static,
+    PersistFn: FnOnce(SourceRuntimeState, SourceRuntimeState) -> PersistFut,
+    PersistFut: Future<Output = Result<(), String>>,
+{
+    if !supported {
+        return Ok(OnlineDanmakuResponseDto {
+            source_id,
+            source_name,
+            supported: false,
+            source_label: None,
+            items: Vec::new(),
+            total: 0,
+            diagnostics: ExecutionDiagnostics::default(),
+        });
+    }
+
+    if let Some(ref ck) = cache_key
+        && let Some(mut cached) = danmaku_cache().get(ck)
+    {
+        if let Some(kind) = override_source_kind {
+            for item in &mut cached.items {
+                item.source = kind.to_string();
+            }
+        }
+        let total = cached.items.len();
+        return Ok(OnlineDanmakuResponseDto {
+            source_id,
+            source_name,
+            supported: true,
+            source_label: cached.source_label,
+            items: cached.items,
+            total,
+            diagnostics: ExecutionDiagnostics::default(),
+        });
+    }
+
+    let prev_state_cmp = prev_state.clone();
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_worker = cancel_flag.clone();
+    let mut cancel_guard = CancelOnDrop::new(cancel_flag.clone());
+
+    let timed = tokio::time::timeout(
+        op_timeout,
+        tokio::task::spawn_blocking(move || {
+            run_blocking(prev_state, cancel_worker).map_err(|e| e.message)
+        }),
+    )
+    .await;
+
+    let mut out = match timed {
+        Ok(Ok(Ok(res))) => {
+            cancel_guard.disarm();
+            res
+        }
+        Ok(Ok(Err(err))) => {
+            cancel_guard.disarm();
+            return Err(DomainError::Validation(err));
+        }
+        Ok(Err(e)) => {
+            cancel_guard.disarm();
+            return Err(DomainError::Storage(format!(
+                "拉取在线{domain_label}弹幕任务失败: {e}"
+            )));
+        }
+        Err(_) => {
+            cancel_flag.store(true, Ordering::Relaxed);
+            return Err(DomainError::Validation(format!(
+                "拉取在线{domain_label}弹幕超时（超过 {} 秒）",
+                op_timeout.as_secs()
+            )));
+        }
+    };
+
+    if out.state != prev_state_cmp
+        && let Err(err) = persist_state(prev_state_cmp, out.state).await
+    {
+        tracing::warn!(source_id = %source_id, domain = domain_label, error = %err, "failed to persist runtime state after danmaku");
+    }
+    if !actor.role.is_admin() {
+        out.diagnostics.logs.clear();
+    }
+    if let Some(ck) = cache_key
+        && !out.data.items.is_empty()
+    {
+        danmaku_cache().insert(ck, out.data.clone());
+    }
+    if let Some(kind) = override_source_kind {
+        for item in &mut out.data.items {
+            item.source = kind.to_string();
+        }
+    }
+    let total = out.data.items.len();
+
+    Ok(OnlineDanmakuResponseDto {
+        source_id,
+        source_name,
+        supported: true,
+        source_label: out.data.source_label,
+        items: out.data.items,
+        total,
+        diagnostics: out.diagnostics,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -866,6 +1214,24 @@ mod tests {
         let gz_bytes = gz_enc.finish().unwrap();
         let from_gz = parse_bilibili_xml_danmaku(&gz_bytes).unwrap();
         assert_eq!(from_gz, plain);
+    }
+
+    #[test]
+    fn xml_danmaku_parser_stops_at_max_items() {
+        let mut xml = String::with_capacity(MAX_DANMAKU_ITEMS * 40);
+        xml.push_str("<i>");
+        for i in 0..(MAX_DANMAKU_ITEMS + 25) {
+            use std::fmt::Write;
+            let _ = write!(xml, r#"<d p="{i}.0,1,25,16777215,0,0,u,{i}">m{i}</d>"#);
+        }
+        xml.push_str("</i>");
+        let parsed = parse_bilibili_xml_danmaku(xml.as_bytes()).unwrap();
+        assert_eq!(parsed.len(), MAX_DANMAKU_ITEMS);
+        assert_eq!(parsed[0].id, "0");
+        assert_eq!(
+            parsed[MAX_DANMAKU_ITEMS - 1].id,
+            (MAX_DANMAKU_ITEMS - 1).to_string()
+        );
     }
 
     #[test]

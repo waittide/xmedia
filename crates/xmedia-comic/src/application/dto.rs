@@ -205,6 +205,8 @@ pub struct ReaderContextDto {
     pub series_id: SeriesId,
     pub series_title: String,
     pub reading_direction: ReadingDirection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_online_tracking: Option<OnlineTrackedSeriesDto>,
     pub chapter: ChapterItemDto,
     pub effective_pref: EffectiveReaderPrefDto,
     pub prev_chapter: Option<AdjacentChapterDto>,

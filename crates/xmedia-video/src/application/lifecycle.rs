@@ -352,6 +352,7 @@ impl MediaDomainLifecycle for VideoDomainLifecycle {
     }
 
     async fn on_user_deleted(&self, user_id: UserId) -> DomainResult<()> {
+        let _ = self.storage.delete_user_danmaku_xmls(user_id).await;
         self.watch_repo
             .purge(VideoWatchPurge::User(user_id))
             .await?;

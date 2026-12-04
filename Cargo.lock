@@ -6153,6 +6153,7 @@ dependencies = [
  "sha1",
  "sha2",
  "tokio",
+ "tracing",
  "url",
  "uuid",
  "xmedia-core",

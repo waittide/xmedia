@@ -64,7 +64,7 @@ pub fn router() -> Router<VideoHttpState> {
             get(get_video_xml_danmaku)
                 .post(upload_video_xml_danmaku)
                 .delete(delete_video_xml_danmaku)
-                .layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+                .layer(DefaultBodyLimit::max(13 * 1024 * 1024)),
         )
         .route("/videos/{id}/subtitles/{sub_id}", get(get_subtitle_vtt))
         .route("/videos/{id}/subtitles/{sub_id}/raw", get(get_subtitle_raw))
@@ -431,7 +431,7 @@ async fn delete_video_xml_danmaku(
     state
         .services
         .streaming
-        .delete_video_xml_danmaku(user.id, VideoId(id))
+        .delete_video_xml_danmaku(&user, VideoId(id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

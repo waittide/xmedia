@@ -556,10 +556,20 @@ impl ComicCatalogService {
             webtoon_width: resolved.webtoon_width,
         };
 
+        let series_online_tracking =
+            series
+                .source
+                .online_tracking()
+                .map(|info| OnlineTrackedSeriesDto {
+                    source_id: info.source_id,
+                    comic_url: info.comic_url.clone(),
+                    toc_url: info.toc_url.clone(),
+                });
         Ok(ReaderContextDto {
             series_id: series.id,
             series_title: series.title,
             reading_direction: series.reading_direction,
+            series_online_tracking,
             chapter: ChapterItemDto::from_domain(target, cur_page.max(1), is_done),
             effective_pref,
             prev_chapter,

@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use uuid::Uuid;
 use xmedia_core::application::bindings::MediaBindingService;
@@ -158,10 +160,13 @@ impl VideoStreamingService {
         video_id: VideoId,
     ) -> DomainResult<LocalVideoXmlDanmakuDto> {
         let (video, library) = self.load_bound_video_and_library(user_id, video_id).await?;
-        let has_uploaded = self.storage.has_uploaded_danmaku_xml(video_id).await;
-        let Some((source_kind, source_label, bytes)) = self
+        let has_uploaded = self
             .storage
-            .read_danmaku_xml_bytes(&library, &video)
+            .has_uploaded_danmaku_xml(user_id, video_id)
+            .await;
+        let Some(payload) = self
+            .storage
+            .read_danmaku_xml_bytes(user_id, &library, &video)
             .await?
         else {
             return Ok(LocalVideoXmlDanmakuDto {
@@ -173,17 +178,14 @@ impl VideoStreamingService {
                 total: 0,
             });
         };
-        let mut items = parse_bilibili_xml_danmaku(&bytes).map_err(DomainError::Validation)?;
-        for item in &mut items {
-            item.source = "xml".to_string();
-        }
+        let items = parse_xml_cached(&payload.cache_key, &payload.bytes)?;
         let total = items.len();
-        let has_sidecar = source_kind == "sidecar";
+        let has_sidecar = payload.source_kind == "sidecar";
         Ok(LocalVideoXmlDanmakuDto {
             has_uploaded,
             has_sidecar,
-            source_kind: Some(source_kind),
-            source_label: Some(source_label),
+            source_kind: Some(payload.source_kind),
+            source_label: Some(payload.source_label),
             items,
             total,
         })
@@ -209,7 +211,7 @@ impl VideoStreamingService {
         }
         let mut items = parse_bilibili_xml_danmaku(&bytes).map_err(DomainError::Validation)?;
         self.storage
-            .save_uploaded_danmaku_xml(video_id, bytes)
+            .save_uploaded_danmaku_xml(user_id, video_id, bytes)
             .await?;
         for item in &mut items {
             item.source = "xml".to_string();
@@ -227,14 +229,16 @@ impl VideoStreamingService {
 
     pub async fn delete_video_xml_danmaku(
         &self,
-        user_id: UserId,
+        actor: &User,
         video_id: VideoId,
     ) -> DomainResult<()> {
         let _ = self
             .projector
-            .require_video_bound(user_id, video_id)
+            .require_video_bound(actor.id, video_id)
             .await?;
-        self.storage.delete_uploaded_danmaku_xml(video_id).await
+        self.storage
+            .delete_uploaded_danmaku_xml(actor.id, video_id, actor.role.is_admin())
+            .await
     }
 
     pub async fn get_subtitle_webvtt(
@@ -371,4 +375,39 @@ impl VideoStreamingService {
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
         Ok((video, library))
     }
+}
+
+const XML_DANMAKU_CACHE_CAPACITY: usize = 32;
+
+type XmlDanmakuCache = Mutex<HashMap<String, (Instant, Vec<PluginDanmakuItem>)>>;
+
+fn xml_danmaku_cache() -> &'static XmlDanmakuCache {
+    static CACHE: OnceLock<XmlDanmakuCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn parse_xml_cached(cache_key: &str, bytes: &[u8]) -> DomainResult<Vec<PluginDanmakuItem>> {
+    if let Ok(mut map) = xml_danmaku_cache().lock()
+        && let Some((ts, cached)) = map.get_mut(cache_key)
+    {
+        *ts = Instant::now();
+        return Ok(cached.clone());
+    }
+    let mut items = parse_bilibili_xml_danmaku(bytes).map_err(DomainError::Validation)?;
+    for item in &mut items {
+        item.source = "xml".to_string();
+    }
+    if let Ok(mut map) = xml_danmaku_cache().lock() {
+        if map.len() >= XML_DANMAKU_CACHE_CAPACITY
+            && !map.contains_key(cache_key)
+            && let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, (ts, _))| *ts)
+                .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest);
+        }
+        map.insert(cache_key.to_string(), (Instant::now(), items.clone()));
+    }
+    Ok(items)
 }

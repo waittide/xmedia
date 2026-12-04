@@ -20,7 +20,8 @@ use xmedia_formats::video::{
 };
 
 use crate::application::ports::{
-    ParsedNfoMetadata, ScannedVideoEntry, StoredManagedVideo, VideoScannerPort, VideoStoragePort,
+    DanmakuXmlPayload, ParsedNfoMetadata, ScannedVideoEntry, StoredManagedVideo, VideoScannerPort,
+    VideoStoragePort,
 };
 use crate::domain::id::VideoId;
 use crate::domain::video::{SidecarSubtitle, VideoContainer, VideoItem, VideoSource};
@@ -253,21 +254,57 @@ impl VideoStoragePort for LocalVideoStorage {
 
     async fn read_danmaku_xml_bytes(
         &self,
+        user_id: xmedia_core::domain::user::UserId,
         library: &Library,
         video: &VideoItem,
-    ) -> DomainResult<Option<(String, String, Vec<u8>)>> {
+    ) -> DomainResult<Option<DanmakuXmlPayload>> {
         let max_bytes = xmedia_source::plugin_v2::MAX_DANMAKU_XML_DECOMPRESSED_BYTES as u64;
-        let uploaded_path = self.danmaku_dir.join(format!("{}.xml", video.id.0));
+        let file_cache_key = |path: &Path, meta: Option<&std::fs::Metadata>| -> String {
+            let (len, mtime) = meta
+                .map(|m| {
+                    let mt = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    (m.len(), mt)
+                })
+                .unwrap_or((0, 0));
+            format!("{}|{}|{}", path.display(), len, mtime)
+        };
+
+        // 1. Per-user uploaded XML (isolated per user so members never overwrite each other)
+        let user_path = self
+            .danmaku_dir
+            .join(format!("{}_{}.xml", user_id.0, video.id.0));
         if let Some(bytes) =
-            read_regular_bounded_async(&uploaded_path, Some(&self.danmaku_dir), max_bytes).await?
+            read_regular_bounded_async(&user_path, Some(&self.danmaku_dir), max_bytes).await?
         {
-            return Ok(Some((
-                "uploaded".to_string(),
-                "已导入 XML 弹幕".to_string(),
+            let meta = tokio::fs::metadata(&user_path).await.ok();
+            return Ok(Some(DanmakuXmlPayload {
+                source_kind: "uploaded".to_string(),
+                source_label: "已导入 XML 弹幕".to_string(),
+                cache_key: file_cache_key(&user_path, meta.as_ref()),
                 bytes,
-            )));
+            }));
         }
 
+        // 2. Legacy global uploaded XML fallback
+        let global_path = self.danmaku_dir.join(format!("{}.xml", video.id.0));
+        if let Some(bytes) =
+            read_regular_bounded_async(&global_path, Some(&self.danmaku_dir), max_bytes).await?
+        {
+            let meta = tokio::fs::metadata(&global_path).await.ok();
+            return Ok(Some(DanmakuXmlPayload {
+                source_kind: "uploaded".to_string(),
+                source_label: "已导入 XML 弹幕".to_string(),
+                cache_key: file_cache_key(&global_path, meta.as_ref()),
+                bytes,
+            }));
+        }
+
+        // 3. Same-directory sidecar XML discovery
         if let LibraryKind::LocalMount { root_path } = &library.kind
             && let Ok(video_path) = self.resolve_video_path(library, video)
             && let Some(parent) = video_path.parent()
@@ -279,38 +316,114 @@ impl VideoStoragePort for LocalVideoStorage {
                 if let Some(bytes) =
                     read_regular_bounded_async(&candidate, Some(&root), max_bytes).await?
                 {
-                    return Ok(Some(("sidecar".to_string(), candidate_name, bytes)));
+                    let meta = tokio::fs::metadata(&candidate).await.ok();
+                    return Ok(Some(DanmakuXmlPayload {
+                        source_kind: "sidecar".to_string(),
+                        source_label: candidate_name,
+                        cache_key: file_cache_key(&candidate, meta.as_ref()),
+                        bytes,
+                    }));
                 }
             }
         }
         Ok(None)
     }
 
-    async fn has_uploaded_danmaku_xml(&self, video_id: VideoId) -> bool {
-        let path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
-        tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file())
+    async fn has_uploaded_danmaku_xml(
+        &self,
+        user_id: xmedia_core::domain::user::UserId,
+        video_id: VideoId,
+    ) -> bool {
+        let user_path = self
+            .danmaku_dir
+            .join(format!("{}_{}.xml", user_id.0, video_id.0));
+        if tokio::fs::metadata(&user_path)
+            .await
+            .is_ok_and(|m| m.is_file())
+        {
+            return true;
+        }
+        let global_path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+        tokio::fs::metadata(&global_path)
+            .await
+            .is_ok_and(|m| m.is_file())
     }
 
-    async fn save_uploaded_danmaku_xml(&self, video_id: VideoId, bytes: Bytes) -> DomainResult<()> {
+    async fn save_uploaded_danmaku_xml(
+        &self,
+        user_id: xmedia_core::domain::user::UserId,
+        video_id: VideoId,
+        bytes: Bytes,
+    ) -> DomainResult<()> {
         tokio::fs::create_dir_all(&self.danmaku_dir)
             .await
             .map_err(|e| DomainError::Storage(format!("failed to create danmaku dir: {e}")))?;
-        let dest = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+        let dest = self
+            .danmaku_dir
+            .join(format!("{}_{}.xml", user_id.0, video_id.0));
         tokio::fs::write(&dest, &bytes)
             .await
             .map_err(|e| DomainError::Storage(format!("failed to write danmaku xml: {e}")))?;
         Ok(())
     }
 
-    async fn delete_uploaded_danmaku_xml(&self, video_id: VideoId) -> DomainResult<()> {
-        let path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(DomainError::Storage(format!(
-                "failed to delete danmaku xml: {e}"
-            ))),
+    async fn delete_uploaded_danmaku_xml(
+        &self,
+        user_id: xmedia_core::domain::user::UserId,
+        video_id: VideoId,
+        also_delete_legacy_global: bool,
+    ) -> DomainResult<()> {
+        let user_path = self
+            .danmaku_dir
+            .join(format!("{}_{}.xml", user_id.0, video_id.0));
+        match tokio::fs::remove_file(&user_path).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(DomainError::Storage(format!(
+                    "failed to delete danmaku xml: {e}"
+                )));
+            }
         }
+        if also_delete_legacy_global {
+            let global_path = self.danmaku_dir.join(format!("{}.xml", video_id.0));
+            let _ = tokio::fs::remove_file(&global_path).await;
+        }
+        Ok(())
+    }
+
+    async fn delete_all_video_danmaku_xml(&self, video_id: VideoId) -> DomainResult<()> {
+        let suffix = format!("_{}.xml", video_id.0);
+        let legacy_name = format!("{}.xml", video_id.0);
+        let Ok(mut rd) = tokio::fs::read_dir(&self.danmaku_dir).await else {
+            return Ok(());
+        };
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s == legacy_name || s.ends_with(&suffix) {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete_user_danmaku_xmls(
+        &self,
+        user_id: xmedia_core::domain::user::UserId,
+    ) -> DomainResult<()> {
+        let prefix = format!("{}_", user_id.0);
+        let Ok(mut rd) = tokio::fs::read_dir(&self.danmaku_dir).await else {
+            return Ok(());
+        };
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s.starts_with(&prefix) && s.ends_with(".xml") {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+        Ok(())
     }
 }
 
