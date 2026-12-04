@@ -1,11 +1,15 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tracing::warn;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::MediaKind;
 
+use crate::audit::SeasonEpisodeMetadata;
+use crate::cache::ScrapeMetadataCache;
 use crate::config::{ScraperPriorities, ScraperSettings, is_webnovel_serial_only_provider};
 use crate::ports::{
     ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
@@ -15,8 +19,247 @@ use crate::types::{
     AggregateScrapeResponse, FieldSourceBadge, ProviderBriefDto, ProviderStatusDto,
     ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
     compute_match_confidence, fallback_metadata_from_candidate, is_compatible_secondary_source,
-    merge_scraped_with_field_priorities, promote_exact_match_anchor, score_candidate_relevance,
+    merge_scraped_with_field_priorities, normalize_title_for_match, promote_exact_match_anchor,
+    score_candidate_relevance,
 };
+
+const PROVIDER_SOFT_TIMEOUT: Duration = Duration::from_secs(12);
+const IMAGE_PROXY_CACHE_MAX_ENTRIES: usize = 128;
+const IMAGE_PROXY_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
+const IMAGE_PROXY_CACHE_TTL: Duration = Duration::from_secs(600);
+
+struct ImageProxyEntry {
+    created_at: Instant,
+    payload: Arc<(Vec<u8>, String)>,
+    seq: u64,
+}
+
+/// Bounded O(1) in-memory byte cache for proxied preview artwork.
+#[derive(Default)]
+struct ImageProxyCache {
+    entries: HashMap<String, ImageProxyEntry>,
+    order: VecDeque<(String, u64)>,
+    total_bytes: usize,
+    next_seq: u64,
+}
+
+impl ImageProxyCache {
+    fn get(&self, key: &str) -> Option<(Vec<u8>, String)> {
+        let entry = self.entries.get(key)?;
+        if entry.created_at.elapsed() < IMAGE_PROXY_CACHE_TTL {
+            Some((entry.payload.0.clone(), entry.payload.1.clone()))
+        } else {
+            None
+        }
+    }
+
+    fn put(&mut self, key: String, bytes: Vec<u8>, mime: String) {
+        let len = bytes.len();
+        if len > 4 * 1024 * 1024 {
+            return;
+        }
+        self.next_seq = self.next_seq.wrapping_add(1);
+        let seq = self.next_seq;
+        if let Some(old) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.payload.0.len());
+        }
+        while self.entries.len() >= IMAGE_PROXY_CACHE_MAX_ENTRIES
+            || self.total_bytes.saturating_add(len) > IMAGE_PROXY_CACHE_MAX_BYTES
+        {
+            let Some((old_key, old_seq)) = self.order.pop_front() else {
+                break;
+            };
+            if self.entries.get(&old_key).is_some_and(|e| e.seq == old_seq)
+                && let Some(old) = self.entries.remove(&old_key)
+            {
+                self.total_bytes = self.total_bytes.saturating_sub(old.payload.0.len());
+            }
+        }
+        self.total_bytes = self.total_bytes.saturating_add(len);
+        self.entries.insert(
+            key.clone(),
+            ImageProxyEntry {
+                created_at: Instant::now(),
+                payload: Arc::new((bytes, mime)),
+                seq,
+            },
+        );
+        self.order.push_back((key, seq));
+    }
+}
+
+/// Lightweight in-flight Singleflight coordinator preventing thundering-herd duplicate upstream requests.
+#[derive(Default)]
+struct SingleflightTable {
+    inflight: Mutex<HashMap<String, Arc<Notify>>>,
+}
+
+struct SingleflightLeader<'a> {
+    table: &'a SingleflightTable,
+    key: String,
+    notify: Arc<Notify>,
+}
+
+impl Drop for SingleflightLeader<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.table.inflight.lock() {
+            guard.remove(&self.key);
+        }
+        self.notify.notify_waiters();
+    }
+}
+
+enum FlightRole<'a> {
+    Leader(SingleflightLeader<'a>),
+    Follower(Arc<Notify>),
+}
+
+impl SingleflightTable {
+    fn enter(&self, key: String) -> FlightRole<'_> {
+        let mut guard = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = guard.get(&key) {
+            FlightRole::Follower(Arc::clone(existing))
+        } else {
+            let notify = Arc::new(Notify::new());
+            guard.insert(key.clone(), Arc::clone(&notify));
+            FlightRole::Leader(SingleflightLeader {
+                table: self,
+                key,
+                notify,
+            })
+        }
+    }
+}
+
+fn is_safe_raster_mime(mime: &str) -> bool {
+    matches!(
+        mime.trim().to_ascii_lowercase().as_str(),
+        "image/jpeg" | "image/jpg" | "image/png" | "image/webp" | "image/gif" | "image/avif"
+    )
+}
+
+/// Non-blocking cache lookup: hits RAM directly (~100ns), falls back to disk on `spawn_blocking`.
+async fn cache_get_nonblocking(
+    cache: &Arc<dyn ScrapeCachePort>,
+    key: ScrapeCacheLookup<'_>,
+    ttl_ms: u64,
+) -> Option<ScrapeCacheValue> {
+    if ttl_ms == 0 {
+        return None;
+    }
+    if let Some(v) = cache.get_memory(key.clone_ref(), ttl_ms) {
+        return Some(v);
+    }
+    let cache_clone = Arc::clone(cache);
+    let owned = OwnedCacheLookup::from_ref(key);
+    tokio::task::spawn_blocking(move || owned.lookup(&*cache_clone, ttl_ms))
+        .await
+        .ok()
+        .flatten()
+}
+
+enum OwnedCacheLookup {
+    Search {
+        provider_id: String,
+        query: ScrapeQuery,
+        locale: String,
+    },
+    Detail {
+        provider_id: String,
+        target: ScrapeTargetKind,
+        external_id: String,
+        locale: String,
+    },
+}
+
+impl OwnedCacheLookup {
+    fn from_ref(k: ScrapeCacheLookup<'_>) -> Self {
+        match k {
+            ScrapeCacheLookup::Search {
+                provider_id,
+                query,
+                locale,
+            } => Self::Search {
+                provider_id: provider_id.to_string(),
+                query: query.clone(),
+                locale: locale.to_string(),
+            },
+            ScrapeCacheLookup::Detail {
+                provider_id,
+                target,
+                external_id,
+                locale,
+            } => Self::Detail {
+                provider_id: provider_id.to_string(),
+                target,
+                external_id: external_id.to_string(),
+                locale: locale.to_string(),
+            },
+        }
+    }
+
+    fn lookup(&self, cache: &dyn ScrapeCachePort, ttl_ms: u64) -> Option<ScrapeCacheValue> {
+        match self {
+            Self::Search {
+                provider_id,
+                query,
+                locale,
+            } => cache.get(
+                ScrapeCacheLookup::Search {
+                    provider_id,
+                    query,
+                    locale,
+                },
+                ttl_ms,
+            ),
+            Self::Detail {
+                provider_id,
+                target,
+                external_id,
+                locale,
+            } => cache.get(
+                ScrapeCacheLookup::Detail {
+                    provider_id,
+                    target: *target,
+                    external_id,
+                    locale,
+                },
+                ttl_ms,
+            ),
+        }
+    }
+}
+
+trait LookupCopy<'a> {
+    fn clone_ref(&self) -> ScrapeCacheLookup<'a>;
+}
+
+impl<'a> LookupCopy<'a> for ScrapeCacheLookup<'a> {
+    fn clone_ref(&self) -> ScrapeCacheLookup<'a> {
+        match *self {
+            ScrapeCacheLookup::Search {
+                provider_id,
+                query,
+                locale,
+            } => ScrapeCacheLookup::Search {
+                provider_id,
+                query,
+                locale,
+            },
+            ScrapeCacheLookup::Detail {
+                provider_id,
+                target,
+                external_id,
+                locale,
+            } => ScrapeCacheLookup::Detail {
+                provider_id,
+                target,
+                external_id,
+                locale,
+            },
+        }
+    }
+}
 
 /// Domain-neutral scraping engine shared by `xmedia-server` and `xmedia-tool`.
 #[derive(Clone)]
@@ -24,6 +267,8 @@ pub struct ScraperEngine {
     providers: Arc<Vec<Arc<dyn ScraperProviderPort>>>,
     cache: Arc<dyn ScrapeCachePort>,
     transport: Arc<dyn ScraperTransportPort>,
+    singleflight: Arc<SingleflightTable>,
+    image_proxy_cache: Arc<Mutex<ImageProxyCache>>,
 }
 
 impl ScraperEngine {
@@ -36,6 +281,8 @@ impl ScraperEngine {
             providers: Arc::new(providers),
             cache,
             transport,
+            singleflight: Arc::new(SingleflightTable::default()),
+            image_proxy_cache: Arc::new(Mutex::new(ImageProxyCache::default())),
         }
     }
 
@@ -48,6 +295,9 @@ impl ScraperEngine {
     }
 
     pub fn clear_cache(&self) -> DomainResult<usize> {
+        if let Ok(mut guard) = self.image_proxy_cache.lock() {
+            *guard = ImageProxyCache::default();
+        }
         self.cache.clear()
     }
 
@@ -62,9 +312,16 @@ impl ScraperEngine {
             Some(pid) if !pid.trim().is_empty() => settings.credentials_for_provider(pid.trim()),
             _ => settings.credentials.clone(),
         };
-        self.transport
+        let (bytes, mime) = self
+            .transport
             .download_artwork(&creds, url, allow_private_ips)
-            .await
+            .await?;
+        if !is_safe_raster_mime(&mime) {
+            return Err(DomainError::Validation(format!(
+                "disallowed artwork MIME type '{mime}'"
+            )));
+        }
+        Ok((bytes, mime))
     }
 
     pub async fn proxy_image(
@@ -99,9 +356,25 @@ impl ScraperEngine {
                 "host '{host}' is not on the scraper image proxy allowlist"
             )));
         }
-        self.transport
-            .download_artwork(&settings.credentials, parsed.as_str(), false)
-            .await
+        let key = parsed.as_str().to_string();
+        if let Ok(guard) = self.image_proxy_cache.lock()
+            && let Some(hit) = guard.get(&key)
+        {
+            return Ok(hit);
+        }
+        let (bytes, mime) = self
+            .transport
+            .download_artwork(&settings.credentials, &key, false)
+            .await?;
+        if !is_safe_raster_mime(&mime) {
+            return Err(DomainError::Validation(format!(
+                "disallowed proxied image MIME type '{mime}'"
+            )));
+        }
+        if let Ok(mut guard) = self.image_proxy_cache.lock() {
+            guard.put(key, bytes.clone(), mime.clone());
+        }
+        Ok((bytes, mime))
     }
 
     fn sort_providers_by_priority(
@@ -220,6 +493,7 @@ impl ScraperEngine {
         let ttl_ms = settings.scrape_cache_ttl_ms;
         let provider_count = selected.len();
         let mut set = JoinSet::new();
+
         for (order_idx, provider) in selected.iter().cloned().enumerate() {
             let id = provider.descriptor().id;
             let loc = settings.locale_for_provider(&id, effective_locale);
@@ -228,20 +502,55 @@ impl ScraperEngine {
             let c = settings.credentials_for_provider(&id);
             let cache = self.cache.clone();
             let transport = self.transport.clone();
+            let sf = self.singleflight.clone();
+
             set.spawn(async move {
-                if let Some(ScrapeCacheValue::Search(cached)) = cache.get(
+                let sf_key = ScrapeMetadataCache::build_search_key(&id, &q, &loc);
+                if let Some(ScrapeCacheValue::Search(cached)) = cache_get_nonblocking(
+                    &cache,
                     ScrapeCacheLookup::Search {
                         provider_id: &id,
                         query: &q,
                         locale: &loc,
                     },
                     ttl_ms,
-                ) {
-                    return (order_idx, cached);
+                )
+                .await
+                {
+                    return (order_idx, (*cached).clone());
                 }
+
+                // Singleflight deduplication: wait if an identical upstream call is already running
+                let _leader_guard = match sf.enter(sf_key) {
+                    FlightRole::Leader(guard) => Some(guard),
+                    FlightRole::Follower(notify) => {
+                        let _ =
+                            tokio::time::timeout(PROVIDER_SOFT_TIMEOUT, notify.notified()).await;
+                        if let Some(ScrapeCacheValue::Search(cached)) = cache_get_nonblocking(
+                            &cache,
+                            ScrapeCacheLookup::Search {
+                                provider_id: &id,
+                                query: &q,
+                                locale: &loc,
+                            },
+                            ttl_ms,
+                        )
+                        .await
+                        {
+                            return (order_idx, (*cached).clone());
+                        }
+                        None
+                    }
+                };
+
                 transport.acquire_rate_slot(&id).await;
-                let items = match provider.search(&q, &c).await {
-                    Ok(items) => {
+                let items = match tokio::time::timeout(
+                    PROVIDER_SOFT_TIMEOUT,
+                    provider.search(&q, &c),
+                )
+                .await
+                {
+                    Ok(Ok(items)) => {
                         cache.put(
                             ScrapeCacheWrite::Search {
                                 provider_id: &id,
@@ -253,8 +562,15 @@ impl ScraperEngine {
                         );
                         items
                     }
-                    Err(err) => {
+                    Ok(Err(err)) => {
                         warn!("scraper provider '{id}' search failed: {err}");
+                        Vec::new()
+                    }
+                    Err(_) => {
+                        warn!(
+                            "scraper provider '{id}' search timed out after {}s",
+                            PROVIDER_SOFT_TIMEOUT.as_secs()
+                        );
                         Vec::new()
                     }
                 };
@@ -339,23 +655,41 @@ impl ScraperEngine {
             .await;
 
         let mut selected_by_provider: BTreeMap<String, ScrapeCandidate> = BTreeMap::new();
-        let mut detail_set = JoinSet::new();
-
+        let mut chosen_tops: Vec<(usize, ScrapeCandidate)> = Vec::new();
         for (order_idx, items) in per_provider.iter().enumerate() {
-            let Some(top_cand) = select_best_provider_candidate(items, &query) else {
+            if let Some(top_cand) = select_best_provider_candidate(items, &query) {
+                let id = selected[order_idx].descriptor().id;
+                selected_by_provider.insert(id, top_cand.clone());
+                chosen_tops.push((order_idx, top_cand));
+            }
+        }
+
+        // Pre-fetch candidate pruning: if the best candidate has an exact title match and a secondary
+        // provider's top candidate has grossly incompatible year (>3y) with zero title overlap, skip
+        // wasting an upstream detail call and waiting on tail latency.
+        let primary_hint = chosen_tops.first().map(|(_, c)| c.clone());
+        let kw_norm = normalize_title_for_match(&query.keyword);
+
+        let mut detail_set = JoinSet::new();
+        for (pos, (order_idx, top_cand)) in chosen_tops.into_iter().enumerate() {
+            if pos > 0
+                && let Some(ref primary) = primary_hint
+                && !is_candidate_worth_detail_fetch(&kw_norm, query.year, primary, &top_cand)
+            {
                 continue;
-            };
+            }
             let provider = Arc::clone(&selected[order_idx]);
             let prov_desc = provider.descriptor();
-            selected_by_provider.insert(prov_desc.id.clone(), top_cand.clone());
-
             let loc = settings.locale_for_provider(&prov_desc.id, &effective_locale);
             let c = settings.credentials_for_provider(&prov_desc.id);
             let cache = self.cache.clone();
             let transport = self.transport.clone();
+            let sf = self.singleflight.clone();
+
             detail_set.spawn(async move {
                 let id = prov_desc.id.clone();
-                if let Some(ScrapeCacheValue::Detail(cached)) = cache.get(
+                if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
+                    &cache,
                     ScrapeCacheLookup::Detail {
                         provider_id: &id,
                         target: top_cand.target,
@@ -363,15 +697,48 @@ impl ScraperEngine {
                         locale: &loc,
                     },
                     ttl_ms,
-                ) {
-                    return (order_idx, id, prov_desc.name, *cached);
-                }
-                transport.acquire_rate_slot(&id).await;
-                let detail = match provider
-                    .fetch_detail(&top_cand.external_id, top_cand.target, &loc, &c)
-                    .await
+                )
+                .await
                 {
-                    Ok(d) => {
+                    return (order_idx, id, prov_desc.name, (*cached).clone());
+                }
+
+                let sf_key = ScrapeMetadataCache::build_detail_key(
+                    &id,
+                    top_cand.target,
+                    &top_cand.external_id,
+                    &loc,
+                );
+                let _leader_guard = match sf.enter(sf_key) {
+                    FlightRole::Leader(guard) => Some(guard),
+                    FlightRole::Follower(notify) => {
+                        let _ = tokio::time::timeout(PROVIDER_SOFT_TIMEOUT, notify.notified()).await;
+                        if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
+                            &cache,
+                            ScrapeCacheLookup::Detail {
+                                provider_id: &id,
+                                target: top_cand.target,
+                                external_id: &top_cand.external_id,
+                                locale: &loc,
+                            },
+                            ttl_ms,
+                        )
+                        .await
+                        {
+                            return (order_idx, id, prov_desc.name, (*cached).clone());
+                        }
+                        None
+                    }
+                };
+
+                transport.acquire_rate_slot(&id).await;
+                let detail = match tokio::time::timeout(
+                    PROVIDER_SOFT_TIMEOUT,
+                    provider.fetch_detail(&top_cand.external_id, top_cand.target, &loc, &c),
+                )
+                .await
+                {
+                    Ok(Ok(d)) => {
                         cache.put(
                             ScrapeCacheWrite::Detail {
                                 provider_id: &id,
@@ -384,8 +751,12 @@ impl ScraperEngine {
                         );
                         d
                     }
-                    Err(err) => {
+                    Ok(Err(err)) => {
                         warn!("scraper provider '{id}' top detail failed (falling back to search candidate): {err}");
+                        fallback_metadata_from_candidate(&top_cand)
+                    }
+                    Err(_) => {
+                        warn!("scraper provider '{id}' top detail timed out (falling back to search candidate)");
                         fallback_metadata_from_candidate(&top_cand)
                     }
                 };
@@ -487,7 +858,8 @@ impl ScraperEngine {
         }
 
         let ttl_ms = settings.scrape_cache_ttl_ms;
-        if let Some(ScrapeCacheValue::Detail(cached)) = self.cache.get(
+        if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
+            &self.cache,
             ScrapeCacheLookup::Detail {
                 provider_id,
                 target,
@@ -495,9 +867,39 @@ impl ScraperEngine {
                 locale: &effective_locale,
             },
             ttl_ms,
-        ) {
-            return Ok(*cached);
+        )
+        .await
+        {
+            return Ok((*cached).clone());
         }
+
+        let sf_key = ScrapeMetadataCache::build_detail_key(
+            provider_id,
+            target,
+            external_id,
+            &effective_locale,
+        );
+        let _leader_guard = match self.singleflight.enter(sf_key) {
+            FlightRole::Leader(guard) => Some(guard),
+            FlightRole::Follower(notify) => {
+                let _ = tokio::time::timeout(PROVIDER_SOFT_TIMEOUT, notify.notified()).await;
+                if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
+                    &self.cache,
+                    ScrapeCacheLookup::Detail {
+                        provider_id,
+                        target,
+                        external_id,
+                        locale: &effective_locale,
+                    },
+                    ttl_ms,
+                )
+                .await
+                {
+                    return Ok((*cached).clone());
+                }
+                None
+            }
+        };
 
         self.transport.acquire_rate_slot(provider_id).await;
         let detail = provider
@@ -515,6 +917,75 @@ impl ScraperEngine {
         );
         Ok(detail)
     }
+
+    /// Fetches all episodes for one TV season in a single upstream API request (e.g. TMDB `/tv/{id}/season/{n}`).
+    pub async fn fetch_season_episodes(
+        &self,
+        settings: &ScraperSettings,
+        provider_id: &str,
+        external_id: &str,
+        season: u32,
+        locale: Option<&str>,
+    ) -> DomainResult<Vec<SeasonEpisodeMetadata>> {
+        let base_locale = locale
+            .filter(|l| !l.trim().is_empty())
+            .unwrap_or(&settings.default_scrape_locale);
+        let effective_locale = settings.locale_for_provider(provider_id, base_locale);
+
+        let provider = self
+            .providers
+            .iter()
+            .find(|p| p.descriptor().id == provider_id)
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("scraper provider '{provider_id}' not registered"))
+            })?;
+        if !settings.is_provider_enabled(provider_id) {
+            return Err(DomainError::Validation(format!(
+                "刮削源 '{}' 已禁用",
+                provider.descriptor().name
+            )));
+        }
+        let creds = settings.credentials_for_provider(provider_id);
+        if !provider.is_configured(&creds) {
+            return Err(DomainError::Validation(format!(
+                "provider '{}' requires API credentials in Settings",
+                provider.descriptor().name
+            )));
+        }
+        self.transport.acquire_rate_slot(provider_id).await;
+        provider
+            .fetch_season_episodes(external_id, season, &effective_locale, &creds)
+            .await
+    }
+}
+
+/// Fast pre-fetch pruning: skips `fetch_detail` on secondary candidates that obviously clash on year
+/// (diff > 3) while sharing zero normalized title overlap with either the query or the primary anchor.
+fn is_candidate_worth_detail_fetch(
+    kw_norm: &str,
+    query_year: Option<i32>,
+    primary: &ScrapeCandidate,
+    secondary: &ScrapeCandidate,
+) -> bool {
+    let ref_year = query_year.or(primary.year);
+    if let (Some(y1), Some(y2)) = (ref_year, secondary.year)
+        && (y1 - y2).abs() > 3
+    {
+        let s_norm = normalize_title_for_match(&secondary.title);
+        let p_norm = normalize_title_for_match(&primary.title);
+        let same_script = s_norm.is_ascii() == p_norm.is_ascii();
+        if same_script
+            && !s_norm.is_empty()
+            && !kw_norm.is_empty()
+            && !s_norm.contains(kw_norm)
+            && !kw_norm.contains(&s_norm)
+            && !s_norm.contains(&p_norm)
+            && !p_norm.contains(&s_norm)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn select_best_provider_candidate(
@@ -589,4 +1060,120 @@ pub fn interleave_provider_candidates(
         }
     }
     combined
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::config::ProviderCredentials;
+    use crate::types::ProviderDescriptor;
+
+    struct CountingProvider {
+        calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl ScraperProviderPort for CountingProvider {
+        fn descriptor(&self) -> ProviderDescriptor {
+            ProviderDescriptor {
+                id: "counting".into(),
+                name: "Counting".into(),
+                description: "test".into(),
+                website: "https://example.test".into(),
+                supported_targets: vec![ScrapeTargetKind::Movie],
+                requires_api_key: false,
+            }
+        }
+
+        async fn search(
+            &self,
+            query: &ScrapeQuery,
+            _creds: &ProviderCredentials,
+        ) -> DomainResult<Vec<ScrapeCandidate>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            Ok(vec![ScrapeCandidate {
+                provider_id: "counting".into(),
+                provider_name: "Counting".into(),
+                external_id: "m1".into(),
+                target: ScrapeTargetKind::Movie,
+                title: query.keyword.clone(),
+                subtitle: None,
+                year: Some(2024),
+                summary: None,
+                cover_url: None,
+                synced_lyrics: None,
+                plain_lyrics: None,
+            }])
+        }
+
+        async fn fetch_detail(
+            &self,
+            external_id: &str,
+            target: ScrapeTargetKind,
+            _locale: &str,
+            _creds: &ProviderCredentials,
+        ) -> DomainResult<ScrapedMetadata> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            Ok(ScrapedMetadata {
+                provider_id: "counting".into(),
+                external_id: external_id.into(),
+                target: Some(target),
+                title: Some("Dune".into()),
+                year: Some(2024),
+                ..Default::default()
+            })
+        }
+    }
+
+    struct NoopTransport;
+    #[async_trait]
+    impl ScraperTransportPort for NoopTransport {
+        async fn acquire_rate_slot(&self, _provider_id: &str) {}
+        async fn download_artwork(
+            &self,
+            _creds: &ProviderCredentials,
+            _url: &str,
+            _allow_private_ips: bool,
+        ) -> DomainResult<(Vec<u8>, String)> {
+            Ok((Vec::new(), "image/png".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn singleflight_coalesces_concurrent_identical_searches() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = ScraperEngine::new(
+            vec![Arc::new(CountingProvider {
+                calls: Arc::clone(&calls),
+            })],
+            Arc::new(ScrapeMetadataCache::new(None)),
+            Arc::new(NoopTransport),
+        );
+        let settings = ScraperSettings::default();
+        let q = ScrapeQuery {
+            target: Some(ScrapeTargetKind::Movie),
+            keyword: "Dune".into(),
+            ..Default::default()
+        };
+
+        let (r1, r2, r3) = tokio::join!(
+            engine.search(&settings, q.clone()),
+            engine.search(&settings, q.clone()),
+            engine.search(&settings, q.clone()),
+        );
+        assert_eq!(r1.unwrap().len(), 1);
+        assert_eq!(r2.unwrap().len(), 1);
+        assert_eq!(r3.unwrap().len(), 1);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "3 concurrent identical searches should coalesce into 1 upstream call"
+        );
+    }
 }

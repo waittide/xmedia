@@ -3,6 +3,7 @@ use reqwest::RequestBuilder;
 use serde::Deserialize;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 
+use crate::audit::SeasonEpisodeMetadata;
 use crate::config::ProviderCredentials;
 use crate::ports::ScraperProviderPort;
 use crate::providers::http_client::build_http_client;
@@ -576,5 +577,75 @@ impl ScraperProviderPort for TmdbProvider {
             season_body,
             ep_body,
         ))
+    }
+
+    async fn fetch_season_episodes(
+        &self,
+        external_id: &str,
+        season: u32,
+        locale: &str,
+        creds: &ProviderCredentials,
+    ) -> DomainResult<Vec<SeasonEpisodeMetadata>> {
+        let api_key = creds
+            .tmdb_api_key
+            .as_deref()
+            .filter(|k| !k.trim().is_empty())
+            .ok_or_else(|| DomainError::Validation("TMDB API Key is not configured".into()))?;
+        let client = build_http_client(creds)?;
+        let (_, base_id, _) = parse_tmdb_namespaced_id(external_id, ScrapeTargetKind::TvShow);
+        if base_id.is_empty() || !base_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(DomainError::Validation(format!(
+                "invalid TMDB TV id '{base_id}'"
+            )));
+        }
+        let season_url = format!("https://api.themoviedb.org/3/tv/{base_id}/season/{season}");
+        let resp = attach_tmdb_auth(client.get(&season_url), api_key)
+            .query(&[("language", locale)])
+            .send()
+            .await
+            .map_err(|e| DomainError::Storage(format!("TMDB season fetch failed: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(DomainError::NotFound(format!(
+                "TMDB TV '{base_id}' season {season} not found (HTTP {})",
+                resp.status()
+            )));
+        }
+        let body: TmdbSeasonBody = resp
+            .json()
+            .await
+            .map_err(|e| DomainError::Storage(format!("TMDB season JSON error: {e}")))?;
+
+        let episodes = body
+            .episodes
+            .into_iter()
+            .filter_map(|ep| {
+                let ep_num = ep.episode_number?;
+                let still_url = ep
+                    .still_path
+                    .as_deref()
+                    .filter(|p| !p.trim().is_empty())
+                    .map(|p| format!("https://image.tmdb.org/t/p/w500{p}"));
+                Some(SeasonEpisodeMetadata {
+                    season_number: ep.season_number.unwrap_or(season),
+                    episode_number: ep_num,
+                    title: ep
+                        .name
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
+                    summary: ep
+                        .overview
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
+                    air_date: ep
+                        .air_date
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
+                    rating: ep.vote_average.filter(|&r| r > 0.0),
+                    still_url,
+                    external_id: Some(format!("tv:{base_id}:s{season}:e{ep_num}")),
+                })
+            })
+            .collect();
+        Ok(episodes)
     }
 }

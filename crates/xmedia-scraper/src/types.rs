@@ -280,45 +280,55 @@ pub fn merge_scraped_with_field_priorities(
         }
     }
 
+    macro_rules! merge_str {
+        ($dst:expr, $src:expr, $key:expr, $badge:expr) => {
+            if $dst.is_none()
+                && let Some(v) = non_empty_str($src)
+            {
+                $dst = Some(v);
+                sources.insert($key.to_string(), $badge.clone());
+            }
+        };
+    }
+    macro_rules! merge_vec {
+        ($dst:expr, $src:expr, $key:expr, $badge:expr) => {
+            if $dst.is_empty() && !$src.is_empty() {
+                $dst = $src.clone();
+                sources.insert($key.to_string(), $badge.clone());
+            }
+        };
+    }
+
     // Group 1: basic bibliographic / core identity fields
     for idx in group_order("basic") {
         let (badge, src) = &ordered_sources[idx];
-        if out.title.is_none()
-            && let Some(v) = non_empty_str(&src.title)
-        {
-            out.title = Some(v);
-            sources.insert("title".to_string(), badge.clone());
-        }
-        if out.original_title.is_none()
-            && let Some(v) = non_empty_str(&src.original_title)
-        {
-            out.original_title = Some(v);
-            sources.insert("original_title".to_string(), badge.clone());
-        }
-        if out.series_or_album.is_none()
-            && let Some(v) = non_empty_str(&src.series_or_album)
-        {
-            out.series_or_album = Some(v);
-            sources.insert("series_or_album".to_string(), badge.clone());
-        }
-        if out.creators.is_empty() && !src.creators.is_empty() {
-            out.creators = src.creators.clone();
-            sources.insert("creators".to_string(), badge.clone());
-        }
-        if out.illustrators_or_directors.is_empty() && !src.illustrators_or_directors.is_empty() {
-            out.illustrators_or_directors = src.illustrators_or_directors.clone();
-            sources.insert("illustrators_or_directors".to_string(), badge.clone());
-        }
-        if out.cast.is_empty() && !src.cast.is_empty() {
-            out.cast = src.cast.clone();
-            sources.insert("cast".to_string(), badge.clone());
-        }
-        if out.publisher_or_studio.is_none()
-            && let Some(v) = non_empty_str(&src.publisher_or_studio)
-        {
-            out.publisher_or_studio = Some(v);
-            sources.insert("publisher_or_studio".to_string(), badge.clone());
-        }
+        merge_str!(out.title, &src.title, "title", badge);
+        merge_str!(
+            out.original_title,
+            &src.original_title,
+            "original_title",
+            badge
+        );
+        merge_str!(
+            out.series_or_album,
+            &src.series_or_album,
+            "series_or_album",
+            badge
+        );
+        merge_vec!(out.creators, &src.creators, "creators", badge);
+        merge_vec!(
+            out.illustrators_or_directors,
+            &src.illustrators_or_directors,
+            "illustrators_or_directors",
+            badge
+        );
+        merge_vec!(out.cast, &src.cast, "cast", badge);
+        merge_str!(
+            out.publisher_or_studio,
+            &src.publisher_or_studio,
+            "publisher_or_studio",
+            badge
+        );
         if out.year.is_none()
             && let Some(y) = src.year.filter(|&y| y > 0)
         {
@@ -333,18 +343,8 @@ pub fn merge_scraped_with_field_priorities(
                 .entry("year".to_string())
                 .or_insert_with(|| badge.clone());
         }
-        if out.language.is_none()
-            && let Some(v) = non_empty_str(&src.language)
-        {
-            out.language = Some(v);
-            sources.insert("language".to_string(), badge.clone());
-        }
-        if out.isbn.is_none()
-            && let Some(v) = non_empty_str(&src.isbn)
-        {
-            out.isbn = Some(v);
-            sources.insert("isbn".to_string(), badge.clone());
-        }
+        merge_str!(out.language, &src.language, "language", badge);
+        merge_str!(out.isbn, &src.isbn, "isbn", badge);
         if out.rating.is_none()
             && let Some(r) = src.rating.filter(|&r| r > 0.0)
         {
@@ -372,43 +372,22 @@ pub fn merge_scraped_with_field_priorities(
     // Group 2: summaries / descriptions
     for idx in group_order("summary") {
         let (badge, src) = &ordered_sources[idx];
-        if out.summary.is_none()
-            && let Some(v) = non_empty_str(&src.summary)
-        {
-            out.summary = Some(v);
-            sources.insert("summary".to_string(), badge.clone());
-        }
-        if out.show_summary.is_none()
-            && let Some(v) = non_empty_str(&src.show_summary)
-        {
-            out.show_summary = Some(v);
-            sources.insert("show_summary".to_string(), badge.clone());
-        }
-        if out.season_title.is_none()
-            && let Some(v) = non_empty_str(&src.season_title)
-        {
-            out.season_title = Some(v);
-            sources.insert("season_title".to_string(), badge.clone());
-        }
-        if out.season_summary.is_none()
-            && let Some(v) = non_empty_str(&src.season_summary)
-        {
-            out.season_summary = Some(v);
-            sources.insert("season_summary".to_string(), badge.clone());
-        }
+        merge_str!(out.summary, &src.summary, "summary", badge);
+        merge_str!(out.show_summary, &src.show_summary, "show_summary", badge);
+        merge_str!(out.season_title, &src.season_title, "season_title", badge);
+        merge_str!(
+            out.season_summary,
+            &src.season_summary,
+            "season_summary",
+            badge
+        );
     }
 
     // Group 3: genres & tags
     for idx in group_order("tags") {
         let (badge, src) = &ordered_sources[idx];
-        if out.genres.is_empty() && !src.genres.is_empty() {
-            out.genres = src.genres.clone();
-            sources.insert("genres".to_string(), badge.clone());
-        }
-        if out.tags.is_empty() && !src.tags.is_empty() {
-            out.tags = src.tags.clone();
-            sources.insert("tags".to_string(), badge.clone());
-        }
+        merge_vec!(out.genres, &src.genres, "genres", badge);
+        merge_vec!(out.tags, &src.tags, "tags", badge);
     }
 
     // Group 4: artwork + candidate pool across all compatible providers
@@ -416,46 +395,43 @@ pub fn merge_scraped_with_field_priorities(
     let mut seen_art: HashSet<(String, String)> = HashSet::new();
     for idx in group_order("artwork") {
         let (badge, src) = &ordered_sources[idx];
-        let mut push_art = |slot: &str, url: &str| {
-            let key = (slot.to_string(), url.to_string());
-            if seen_art.insert(key) {
-                artwork_candidates.push(ArtworkCandidate {
-                    slot: slot.to_string(),
-                    url: url.to_string(),
-                    provider_id: badge.provider_id.clone(),
-                    provider_name: badge.provider_name.clone(),
-                });
-            }
-        };
-
-        if let Some(v) = non_empty_str(&src.cover_url) {
-            push_art("cover", &v);
-            if out.cover_url.is_none() {
-                out.cover_url = Some(v);
-                sources.insert("cover_url".to_string(), badge.clone());
-            }
+        macro_rules! merge_art {
+            ($dst:expr, $src_url:expr, $slot:expr, $field_key:expr) => {
+                if let Some(v) = non_empty_str($src_url) {
+                    if seen_art.insert(($slot.to_string(), v.clone())) {
+                        artwork_candidates.push(ArtworkCandidate {
+                            slot: $slot.to_string(),
+                            url: v.clone(),
+                            provider_id: badge.provider_id.clone(),
+                            provider_name: badge.provider_name.clone(),
+                        });
+                    }
+                    if $dst.is_none() {
+                        $dst = Some(v);
+                        sources.insert($field_key.to_string(), badge.clone());
+                    }
+                }
+            };
         }
-        if let Some(v) = non_empty_str(&src.backdrop_url) {
-            push_art("backdrop", &v);
-            if out.backdrop_url.is_none() {
-                out.backdrop_url = Some(v);
-                sources.insert("backdrop_url".to_string(), badge.clone());
-            }
-        }
-        if let Some(v) = non_empty_str(&src.season_poster_url) {
-            push_art("season_poster", &v);
-            if out.season_poster_url.is_none() {
-                out.season_poster_url = Some(v);
-                sources.insert("season_poster_url".to_string(), badge.clone());
-            }
-        }
-        if let Some(v) = non_empty_str(&src.episode_still_url) {
-            push_art("episode_still", &v);
-            if out.episode_still_url.is_none() {
-                out.episode_still_url = Some(v);
-                sources.insert("episode_still_url".to_string(), badge.clone());
-            }
-        }
+        merge_art!(out.cover_url, &src.cover_url, "cover", "cover_url");
+        merge_art!(
+            out.backdrop_url,
+            &src.backdrop_url,
+            "backdrop",
+            "backdrop_url"
+        );
+        merge_art!(
+            out.season_poster_url,
+            &src.season_poster_url,
+            "season_poster",
+            "season_poster_url"
+        );
+        merge_art!(
+            out.episode_still_url,
+            &src.episode_still_url,
+            "episode_still",
+            "episode_still_url"
+        );
     }
 
     // Group 5: lyrics

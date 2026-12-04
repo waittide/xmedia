@@ -7,8 +7,9 @@ pub mod providers;
 pub mod types;
 
 pub use audit::{
-    DomainScrapeApplyInput, ScrapeApplyReport, ScrapeAuditItemDto, ScrapeCompletenessDto,
-    ScrapeEntityKind, image_ext_for_mime, write_file_atomic,
+    DomainScrapeApplyInput, FillPolicy, ScrapeApplyReport, ScrapeAuditItemDto,
+    ScrapeCompletenessDto, ScrapeEntityKind, SeasonEpisodeMetadata, SidecarWriteOutcome,
+    image_ext_for_mime, run_sidecar_write_blocking, write_file_atomic, write_file_atomic_mode,
 };
 pub use cache::ScrapeMetadataCache;
 pub use config::{

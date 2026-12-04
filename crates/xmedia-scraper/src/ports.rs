@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use xmedia_core::domain::error::DomainResult;
 
+use crate::audit::SeasonEpisodeMetadata;
 use crate::config::ProviderCredentials;
 use crate::types::{
     ProviderDescriptor, ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind,
@@ -22,8 +25,8 @@ pub enum ScrapeCacheLookup<'a> {
 }
 
 pub enum ScrapeCacheValue {
-    Search(Vec<ScrapeCandidate>),
-    Detail(Box<ScrapedMetadata>),
+    Search(Arc<Vec<ScrapeCandidate>>),
+    Detail(Arc<ScrapedMetadata>),
 }
 
 pub enum ScrapeCacheWrite<'a> {
@@ -44,6 +47,11 @@ pub enum ScrapeCacheWrite<'a> {
 
 /// Port for persistent/in-memory scraper response caching.
 pub trait ScrapeCachePort: Send + Sync {
+    /// Non-blocking RAM-only fast path (never touches disk).
+    fn get_memory(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue> {
+        let _ = (key, ttl_ms);
+        None
+    }
     fn get(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue>;
     fn put(&self, entry: ScrapeCacheWrite<'_>, ttl_ms: u64);
     fn stats(&self, ttl_ms: u64) -> ScrapeCacheStatsDto;
@@ -86,4 +94,16 @@ pub trait ScraperProviderPort: Send + Sync {
         locale: &str,
         creds: &ProviderCredentials,
     ) -> DomainResult<ScrapedMetadata>;
+
+    /// Optional batch fetch of all episodes for one TV season in a single upstream API request.
+    async fn fetch_season_episodes(
+        &self,
+        external_id: &str,
+        season: u32,
+        locale: &str,
+        creds: &ProviderCredentials,
+    ) -> DomainResult<Vec<SeasonEpisodeMetadata>> {
+        let _ = (external_id, season, locale, creds);
+        Ok(Vec::new())
+    }
 }
