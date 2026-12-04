@@ -476,6 +476,22 @@ impl VideoIngestService {
         })
     }
 
+    pub(crate) fn libraries_repo(&self) -> &Arc<dyn LibraryRepository> {
+        &self.libraries
+    }
+
+    pub(crate) fn catalog_repo(&self) -> &Arc<dyn VideoCatalogRepository> {
+        &self.catalog
+    }
+
+    pub(crate) fn storage_port(&self) -> &Arc<dyn VideoStoragePort> {
+        &self.storage
+    }
+
+    pub(crate) fn events_port(&self) -> &Arc<dyn RealtimeEventPort> {
+        &self.events
+    }
+
     pub async fn update_video_metadata(
         &self,
         actor: &User,

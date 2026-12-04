@@ -189,6 +189,50 @@ pub fn rewrite_epub_file_entries(
     Ok(())
 }
 
+/// Non-destructively updates the embedded OPF metadata block inside an EPUB archive on disk.
+pub fn update_epub_opf_in_place(
+    epub_path: &Path,
+    meta: &super::ParsedBookMeta,
+) -> FormatResult<()> {
+    let file = std::fs::File::open(epub_path)
+        .map_err(|e| FormatError::Io(format!("failed opening epub: {e}")))?;
+    let mut zip = ZipArchive::new(file)
+        .map_err(|e| FormatError::Validation(format!("invalid epub zip: {e}")))?;
+    let mut opf_entry_name = None;
+    if let Ok(mut container) = zip.by_name("META-INF/container.xml") {
+        let mut bytes = Vec::new();
+        if container.read_to_end(&mut bytes).is_ok() {
+            opf_entry_name = super::epub::find_opf_path_in_container(&bytes);
+        }
+    }
+    if opf_entry_name.is_none() {
+        for i in 0..zip.len() {
+            if let Ok(entry) = zip.by_index(i)
+                && let Ok(name) = entry.name()
+                && name.ends_with(".opf")
+            {
+                opf_entry_name = Some(name.into_owned());
+                break;
+            }
+        }
+    }
+    let opf_name = opf_entry_name
+        .ok_or_else(|| FormatError::Validation("epub missing OPF manifest".into()))?;
+    let mut orig = String::new();
+    {
+        let mut entry = zip
+            .by_name(&opf_name)
+            .map_err(|e| FormatError::Validation(format!("epub OPF missing: {e}")))?;
+        entry
+            .read_to_string(&mut orig)
+            .map_err(|e| FormatError::Io(format!("read epub OPF failed: {e}")))?;
+    }
+    drop(zip);
+    let updated_opf =
+        super::opf_write::replace_opf_metadata_block(&orig, meta, None, "bookid", "3.0");
+    rewrite_epub_file_entries(epub_path, vec![(opf_name, updated_opf.into_bytes())], &[])
+}
+
 /// Packages plain-text chapters into a formatted UTF-8 TXT document.
 pub fn package_chapters_to_txt(meta: &PackBookMetadata, chapters: &[PackChapterInput]) -> Vec<u8> {
     let mut out = String::new();

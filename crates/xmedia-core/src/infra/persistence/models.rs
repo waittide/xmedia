@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use uuid::Uuid;
 
-use crate::domain::library::{LibraryKind, ScanStatus};
+use crate::domain::library::{LibraryKind, LibrarySettings, ScanStatus};
 use crate::domain::online_item::OnlineItemProgress;
 use crate::domain::user::UserPreferences;
 
@@ -47,6 +47,9 @@ pub(crate) struct LibraryModel {
 
     #[column(type = text)]
     pub kind: toasty::Json<LibraryKind>,
+
+    #[column(type = text)]
+    pub settings: Option<toasty::Json<LibrarySettings>>,
 
     #[column(type = text)]
     pub scan_status: toasty::Json<ScanStatus>,

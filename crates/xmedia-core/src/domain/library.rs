@@ -120,12 +120,90 @@ fn verify_mount_prefixes(canonical_path: &Path, prefixes: &[PathBuf]) -> DomainR
 }
 
 #[cfg(feature = "server")]
+fn default_true() -> bool {
+    true
+}
+
+#[cfg(feature = "server")]
+fn default_watch_debounce_secs() -> u64 {
+    45
+}
+
+#[cfg(feature = "server")]
+fn default_scan_interval_hours() -> u32 {
+    12
+}
+
+/// Auto-discovery mode for a mounted NAS/local library directory.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryWatchMode {
+    #[default]
+    Manual,
+    /// OS filesystem watcher (`notify`) with quiet-period debounce + size stability check.
+    Realtime,
+    /// Low-frequency periodic incremental scan (SMB/NFS/cloud mounts & HDD spin-down friendly).
+    Periodic,
+}
+
+/// Per-library metadata scraping & auto-discovery policy.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibrarySettings {
+    /// Write standard sidecar/tags (.nfo / ComicInfo.xml / OPF / audio tags & artwork) on scrape.
+    /// Defaults to `true`; degrades gracefully to DB-only on read-only mounts.
+    #[serde(default = "default_true")]
+    pub write_sidecar_on_scrape: bool,
+    /// Auto-discovery mode for `LocalMount` libraries.
+    #[serde(default)]
+    pub watch_mode: LibraryWatchMode,
+    /// Quiet period (seconds) before triggering a scan after filesystem activity in `Realtime` mode.
+    #[serde(default = "default_watch_debounce_secs")]
+    pub watch_debounce_secs: u64,
+    /// Interval (hours) between periodic scans in `Periodic` mode.
+    #[serde(default = "default_scan_interval_hours")]
+    pub scan_interval_hours: u32,
+    /// Automatically run silent high-confidence scraping after a library scan discovers new items.
+    #[serde(default)]
+    pub auto_scrape_on_scan: bool,
+    /// Only populate missing fields during automatic scraping, preserving local NFO/tags/edits.
+    #[serde(default = "default_true")]
+    pub only_fill_missing_on_auto_scrape: bool,
+}
+
+#[cfg(feature = "server")]
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self {
+            write_sidecar_on_scrape: true,
+            watch_mode: LibraryWatchMode::Manual,
+            watch_debounce_secs: default_watch_debounce_secs(),
+            scan_interval_hours: default_scan_interval_hours(),
+            auto_scrape_on_scan: false,
+            only_fill_missing_on_auto_scrape: true,
+        }
+    }
+}
+
+#[cfg(feature = "server")]
+impl LibrarySettings {
+    pub fn normalized(mut self) -> Self {
+        self.watch_debounce_secs = self.watch_debounce_secs.clamp(5, 300);
+        self.scan_interval_hours = self.scan_interval_hours.clamp(1, 168);
+        self
+    }
+}
+
+#[cfg(feature = "server")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Library {
     pub id: LibraryId,
     pub name: String,
     pub media_kind: MediaKind,
     pub kind: LibraryKind,
+    #[serde(default)]
+    pub settings: LibrarySettings,
     pub scan_status: ScanStatus,
     pub last_scanned_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -142,6 +220,7 @@ impl Library {
             name,
             media_kind,
             kind: LibraryKind::Managed,
+            settings: LibrarySettings::default(),
             scan_status: ScanStatus::Idle,
             last_scanned_at: None,
             created_at: now,
@@ -171,6 +250,7 @@ impl Library {
             name,
             media_kind,
             kind: LibraryKind::LocalMount { root_path },
+            settings: LibrarySettings::default(),
             scan_status: ScanStatus::Idle,
             last_scanned_at: None,
             created_at: now,
@@ -217,6 +297,11 @@ impl Library {
         self.name = Self::validate_name(name.into())?;
         self.updated_at = Timestamp::now();
         Ok(())
+    }
+
+    pub fn update_settings(&mut self, settings: LibrarySettings) {
+        self.settings = settings.normalized();
+        self.updated_at = Timestamp::now();
     }
 
     pub fn set_scan_status(&mut self, status: ScanStatus) {

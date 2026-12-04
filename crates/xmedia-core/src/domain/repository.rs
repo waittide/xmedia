@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::domain::error::DomainResult;
-use crate::domain::library::{Library, LibraryId, MediaKind, ScanStatus};
+use crate::domain::library::{Library, LibraryId, LibrarySettings, MediaKind, ScanStatus};
 use crate::domain::online_item::OnlineLibraryItem;
 use crate::domain::sync::{SyncRecord, SyncScope};
 use crate::domain::user::{User, UserId, UserPreferences};
@@ -45,6 +45,7 @@ pub trait UserRepository: Send + Sync {
 #[derive(Debug, Clone, Copy)]
 pub enum LibraryMutation<'a> {
     Name(&'a str),
+    Settings(&'a LibrarySettings),
     ScanState {
         status: &'a ScanStatus,
         last_scanned_at: Option<Timestamp>,

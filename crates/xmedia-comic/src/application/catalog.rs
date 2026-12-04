@@ -256,6 +256,14 @@ fn to_taxonomy_dtos(items: Vec<(String, u32)>) -> Vec<TaxonomyCountDto> {
 }
 
 impl ComicCatalogService {
+    pub(crate) fn libraries_repo(&self) -> &Arc<dyn LibraryRepository> {
+        &self.libraries
+    }
+
+    pub(crate) fn series_repo(&self) -> &Arc<dyn SeriesRepository> {
+        &self.series
+    }
+
     pub async fn update_series_metadata(
         &self,
         actor: &User,

@@ -67,6 +67,22 @@ impl MusicIngestService {
         }
     }
 
+    pub(crate) fn libraries_repo(&self) -> &Arc<dyn LibraryRepository> {
+        &self.libraries
+    }
+
+    pub(crate) fn catalog_repo(&self) -> &Arc<dyn MusicCatalogRepository> {
+        &self.catalog_repo
+    }
+
+    pub(crate) fn storage_port(&self) -> &Arc<dyn MusicStoragePort> {
+        &self.storage
+    }
+
+    pub(crate) fn events_port(&self) -> &Arc<dyn RealtimeEventPort> {
+        &self.events
+    }
+
     pub async fn get_scan_status(&self, user_id: UserId) -> DomainResult<GlobalScanStatusDto> {
         let libs = self.libraries.list(Some(MediaKind::Music)).await?;
         let scanning = libs.iter().any(|l| l.scan_status.is_scanning());

@@ -5,6 +5,7 @@ pub mod lifecycle;
 pub mod online;
 pub mod ports;
 mod projector;
+pub mod scrape;
 pub mod shows;
 pub mod streaming;
 pub mod watch;

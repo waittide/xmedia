@@ -243,11 +243,11 @@ impl BookScannerPort for LocalBookScanner {
             let mut single_book_dirs: HashMap<PathBuf, bool> = HashMap::new();
             let walker = WalkDir::new(&root).follow_links(false).into_iter();
             for item in walker.filter_entry(|e| {
-                e.depth() == 0
-                    || !e
-                        .file_name()
-                        .to_str()
-                        .is_some_and(|name| name.starts_with('.'))
+                xmedia_core::infra::fs_filter::allow_walkdir_entry(
+                    e.depth(),
+                    e.path(),
+                    e.file_type().is_dir(),
+                )
             }) {
                 let Ok(entry) = item else { continue };
                 if !entry.file_type().is_file() {

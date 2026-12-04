@@ -7,6 +7,7 @@ pub mod lifecycle;
 pub mod online;
 pub mod ports;
 pub(crate) mod projector;
+pub mod scrape;
 pub mod streaming;
 pub mod tracks;
 

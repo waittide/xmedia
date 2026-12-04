@@ -216,6 +216,7 @@ impl ToastyLibraryRepository {
             name: m.name,
             media_kind: MediaKind::parse(&m.media_kind)?,
             kind: m.kind.0,
+            settings: m.settings.map(|s| s.0.normalized()).unwrap_or_default(),
             scan_status: m.scan_status.0,
             last_scanned_at: m.last_scanned_at,
             created_at: m.created_at,
@@ -286,6 +287,7 @@ impl LibraryRepository for ToastyLibraryRepository {
                 .media_kind(library.media_kind.as_str().to_string())
                 .is_managed(library.kind.is_managed())
                 .kind(toasty::Json(library.kind.clone()))
+                .settings(Some(toasty::Json(library.settings.clone())))
                 .scan_status(toasty::Json(library.scan_status.clone()))
                 .last_scanned_at(library.last_scanned_at)
                 .updated_at(library.updated_at)
@@ -299,6 +301,7 @@ impl LibraryRepository for ToastyLibraryRepository {
                 media_kind: library.media_kind.as_str().to_string(),
                 is_managed: library.kind.is_managed(),
                 kind: toasty::Json(library.kind.clone()),
+                settings: Some(toasty::Json(library.settings.clone())),
                 scan_status: toasty::Json(library.scan_status.clone()),
                 last_scanned_at: library.last_scanned_at,
                 created_at: library.created_at,
@@ -334,6 +337,14 @@ impl LibraryRepository for ToastyLibraryRepository {
                     .exec(&mut db)
                     .await
                     .map_err(|e| db_err("update library name", e))?;
+            }
+            LibraryMutation::Settings(settings) => {
+                m.update()
+                    .settings(Some(toasty::Json(settings.clone())))
+                    .updated_at(updated_at)
+                    .exec(&mut db)
+                    .await
+                    .map_err(|e| db_err("update library settings", e))?;
             }
             LibraryMutation::ScanState {
                 status,

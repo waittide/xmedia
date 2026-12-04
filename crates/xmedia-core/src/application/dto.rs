@@ -3,7 +3,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "server")]
-use crate::domain::library::{Library, LibraryId, LibraryKind, MediaKind, ScanStatus};
+use crate::domain::library::{
+    Library, LibraryId, LibraryKind, LibrarySettings, MediaKind, ScanStatus,
+};
 #[cfg(feature = "server")]
 use crate::domain::user::{User, UserId, UserPreferences, UserRole};
 
@@ -191,6 +193,7 @@ pub struct LibraryDto {
     pub name: String,
     pub media_kind: MediaKind,
     pub kind: LibraryKind,
+    pub settings: LibrarySettings,
     pub scan_status: ScanStatus,
     pub item_count: u64,
     pub last_scanned_at: Option<Timestamp>,
@@ -206,6 +209,7 @@ impl LibraryDto {
             name: lib.name,
             media_kind: lib.media_kind,
             kind: lib.kind,
+            settings: lib.settings,
             scan_status: lib.scan_status,
             item_count,
             last_scanned_at: lib.last_scanned_at,
@@ -224,7 +228,10 @@ pub struct CreateLibraryInput {
 }
 
 #[cfg(feature = "server")]
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct RenameLibraryInput {
-    pub name: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub settings: Option<LibrarySettings>,
 }

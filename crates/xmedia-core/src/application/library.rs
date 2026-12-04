@@ -230,13 +230,39 @@ impl LibraryService {
             .find_by_id(id)
             .await?
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
-        lib.rename(input.name)?;
-        if !self
-            .libraries
-            .update(lib.id, LibraryMutation::Name(&lib.name), lib.updated_at)
-            .await?
-        {
-            return Err(DomainError::NotFound("library not found".into()));
+        let mut changed = false;
+        if let Some(name) = input.name {
+            lib.rename(name)?;
+            if !self
+                .libraries
+                .update(lib.id, LibraryMutation::Name(&lib.name), lib.updated_at)
+                .await?
+            {
+                return Err(DomainError::NotFound("library not found".into()));
+            }
+            changed = true;
+        }
+        if let Some(settings) = input.settings {
+            lib.update_settings(settings);
+            if !self
+                .libraries
+                .update(
+                    lib.id,
+                    LibraryMutation::Settings(&lib.settings),
+                    lib.updated_at,
+                )
+                .await?
+            {
+                return Err(DomainError::NotFound("library not found".into()));
+            }
+            self.events
+                .publish(SystemEvent::LibrarySettingsUpdated { library_id: lib.id });
+            changed = true;
+        }
+        if !changed {
+            return Err(DomainError::Validation(
+                "must provide name or settings to update library".into(),
+            ));
         }
         let count = self.count_items(&lib).await?;
         Ok(LibraryDto::from_domain(lib, count))
@@ -244,6 +270,11 @@ impl LibraryService {
 
     pub async fn trigger_scan(&self, actor: &User, id: LibraryId) -> DomainResult<LibraryDto> {
         actor.ensure_admin()?;
+        self.trigger_scan_internal(id).await
+    }
+
+    /// Triggers an incremental scan without an interactive user context (used by NAS watcher/scheduler).
+    pub async fn trigger_scan_internal(&self, id: LibraryId) -> DomainResult<LibraryDto> {
         let mut lib = self
             .libraries
             .find_by_id(id)

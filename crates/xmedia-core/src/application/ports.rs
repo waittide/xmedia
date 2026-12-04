@@ -140,6 +140,18 @@ pub enum SystemEvent {
     MediaChanged {
         media_kind: MediaKind,
     },
+    LibrarySettingsUpdated {
+        library_id: LibraryId,
+    },
+    ScrapeJobProgress {
+        job_id: String,
+        status: String,
+        completed: usize,
+        total: usize,
+        applied: usize,
+        review_queued: usize,
+        failed: usize,
+    },
 }
 
 #[cfg(feature = "server")]

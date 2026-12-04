@@ -69,6 +69,18 @@ impl BookCatalogService {
         &self.bindings
     }
 
+    pub(crate) fn books_repo(&self) -> &Arc<dyn BookRepository> {
+        &self.books
+    }
+
+    pub(crate) fn libraries(&self) -> &Arc<dyn LibraryRepository> {
+        &self.libraries
+    }
+
+    pub(crate) fn storage_port(&self) -> &Arc<dyn BookStoragePort> {
+        &self.storage
+    }
+
     pub async fn list_all_book_ids_for_backfill(&self) -> DomainResult<Vec<Uuid>> {
         Ok(self
             .books

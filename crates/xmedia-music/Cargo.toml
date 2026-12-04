@@ -20,6 +20,7 @@ uuid.workspace = true
 walkdir.workspace = true
 xmedia-core.workspace = true
 xmedia-formats.workspace = true
+xmedia-scraper.workspace = true
 xmedia-source.workspace = true
 
 [dev-dependencies]

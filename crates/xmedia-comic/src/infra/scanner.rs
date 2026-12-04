@@ -105,11 +105,10 @@ fn discover_comic_layout_blocking(
         };
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-
         if ft.is_dir() {
+            if !xmedia_core::infra::fs_filter::should_descend_nas_dir(&path) {
+                continue;
+            }
             let mut archive_candidates: Vec<PathBuf> = Vec::new();
             let mut image_dir_candidates: Vec<PathBuf> = Vec::new();
             walk_series_tree(&path, 0, &mut archive_candidates, &mut image_dir_candidates)?;
@@ -165,7 +164,10 @@ fn discover_comic_layout_blocking(
                 series_cover_bytes,
                 candidates,
             });
-        } else if ft.is_file() && ComicFormatExt::from_path(&path).is_some() {
+        } else if ft.is_file()
+            && xmedia_core::infra::fs_filter::should_index_nas_file(&path)
+            && ComicFormatExt::from_path(&path).is_some()
+        {
             standalone_paths.push(path);
         }
     }
@@ -387,19 +389,20 @@ fn walk_series_tree(
     let mut subdirs = Vec::new();
 
     for entry in entries {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
         let Ok(ft) = entry.file_type() else {
             continue;
         };
         let path = entry.path();
         if ft.is_file() {
-            if ComicFormatExt::from_path(&path).is_some() {
+            if xmedia_core::infra::fs_filter::should_index_nas_file(&path)
+                && ComicFormatExt::from_path(&path).is_some()
+            {
                 archives.push(path);
             }
         } else if ft.is_dir() {
+            if !xmedia_core::infra::fs_filter::should_descend_nas_dir(&path) {
+                continue;
+            }
             subdirs.push(path);
         }
     }

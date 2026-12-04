@@ -4,6 +4,7 @@ pub mod lifecycle;
 pub mod online;
 pub mod ports;
 pub mod reading;
+pub mod scrape;
 
 use std::sync::Arc;
 

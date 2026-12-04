@@ -289,11 +289,11 @@ impl MusicScannerPort for LocalMusicScanner {
                 .follow_links(false)
                 .into_iter()
                 .filter_entry(|e| {
-                    e.depth() == 0
-                        || !e
-                            .file_name()
-                            .to_str()
-                            .is_some_and(|name| name.starts_with('.'))
+                    xmedia_core::infra::fs_filter::allow_walkdir_entry(
+                        e.depth(),
+                        e.path(),
+                        e.file_type().is_dir(),
+                    )
                 })
             {
                 let Ok(entry) = entry else { continue };

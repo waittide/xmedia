@@ -227,6 +227,7 @@ pub async fn ensure_core_schema(
         info!("migrating core tables ({joined}) via toasty");
         push_model_set(database_url, &joined, missing).await?;
     }
+    ensure_sql_columns(db, "libraries", &[SqlColumnSpec::text_nullable("settings")]).await?;
     Ok(report)
 }
 
