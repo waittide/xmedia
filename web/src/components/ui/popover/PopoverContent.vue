@@ -8,14 +8,15 @@ const props = withDefaults(
     align?: 'start' | 'center' | 'end'
     side?: 'top' | 'right' | 'bottom' | 'left'
     sideOffset?: number
+    to?: string | HTMLElement
     class?: HTMLAttributes['class']
   }>(),
-  { align: 'center', side: 'bottom', sideOffset: 6 },
+  { align: 'center', side: 'bottom', sideOffset: 6, to: undefined },
 )
 </script>
 
 <template>
-  <PopoverPortal>
+  <PopoverPortal :to="to">
     <PopoverContent
       data-slot="popover-content"
       :align="align"

@@ -169,6 +169,9 @@ export interface OnlineSourceSummaryDto {
   has_home?: boolean
   has_url_resolver?: boolean
   has_media_modifier?: boolean
+  has_comments?: boolean
+  has_danmaku?: boolean
+  has_danmaku_search?: boolean
   cover_aspect?: string | null
   settings_values?: Record<string, unknown>
   cookie_hosts: string[]
