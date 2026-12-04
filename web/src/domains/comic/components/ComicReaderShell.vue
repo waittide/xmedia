@@ -14,11 +14,8 @@ import {
 } from 'vue-icons-plus/lu'
 import {
   interactionsApi,
-  loadDanmakuSettings,
   normalizeDanmakuMode,
-  saveDanmakuSettings,
   type DanmakuMode,
-  type DanmakuSettings,
   type InteractionTargetScope,
   type LocalDanmakuDto,
   type PluginDanmakuItemDto,
@@ -30,6 +27,7 @@ import {
   CommentsPanel,
   DanmakuComposerBar,
   DanmakuSettingsPopover,
+  useDanmakuState,
   type ComicPageDanmakuBullet,
   type PluginCommentsLoader,
 } from '@/components/interactions'
@@ -150,20 +148,15 @@ const chaptersSheetTab = ref<ChaptersSheetTab>('chapters')
 const commentsSheetTab = ref<'chapter' | 'page'>('chapter')
 const chapterFilter = ref('')
 
-const danmakuSettings = ref<DanmakuSettings>(loadDanmakuSettings('comic'))
+const {
+  danmakuSettings,
+  sendingDanmaku,
+  toggleDanmaku: toggleComicDanmaku,
+  beginLoad: beginComicDmLoad,
+  submitDanmaku: submitComicDanmaku,
+} = useDanmakuState('comic')
 const localChapterDanmaku = ref<LocalDanmakuDto[]>([])
 const pluginChapterDanmaku = ref<PluginDanmakuItemDto[]>([])
-const sendingDanmaku = ref(false)
-let dmAbort: AbortController | null = null
-let dmSeq = 0
-
-watch(
-  danmakuSettings,
-  (next) => {
-    saveDanmakuSettings('comic', next)
-  },
-  { deep: true },
-)
 
 const tapZonePreset = computed<ComicTapZonePreset>(
   () => preferencesStore.comic.tap_zone_preset ?? 'standard',
@@ -274,10 +267,7 @@ const currentPageDanmaku = computed<ComicPageDanmakuBullet[]>(() => {
 
 async function loadComicChapterDanmaku(): Promise<void> {
   if (!danmakuSettings.value.enabled || !props.interactionTargetKey) return
-  dmAbort?.abort()
-  const controller = new AbortController()
-  dmAbort = controller
-  const seq = ++dmSeq
+  const { signal, isCurrent } = beginComicDmLoad()
   localChapterDanmaku.value = []
   pluginChapterDanmaku.value = []
 
@@ -290,10 +280,10 @@ async function loadComicChapterDanmaku(): Promise<void> {
           target_key: props.interactionTargetKey,
           sub_key: props.interactionSubKey || undefined,
         },
-        { signal: controller.signal },
+        { signal },
       )
       .then((res) => {
-        if (seq !== dmSeq) return
+        if (!isCurrent()) return
         localChapterDanmaku.value = res.items
       })
       .catch(() => {}),
@@ -301,9 +291,9 @@ async function loadComicChapterDanmaku(): Promise<void> {
   if (props.pluginDanmakuLoader) {
     tasks.push(
       props
-        .pluginDanmakuLoader(controller.signal)
+        .pluginDanmakuLoader(signal)
         .then((res) => {
-          if (seq !== dmSeq) return
+          if (!isCurrent()) return
           pluginChapterDanmaku.value = res.items
         })
         .catch(() => {}),
@@ -325,41 +315,23 @@ watch(
   { immediate: true },
 )
 
-function toggleComicDanmaku(): void {
-  danmakuSettings.value = {
-    ...danmakuSettings.value,
-    enabled: !danmakuSettings.value.enabled,
-  }
-}
-
 async function handleSendComicDanmaku(payload: {
   text: string
   mode: DanmakuMode
   color: string
 }): Promise<void> {
-  if (!props.interactionTargetKey || sendingDanmaku.value) return
-  sendingDanmaku.value = true
-  try {
-    const created = await interactionsApi.createDanmaku({
-      media_kind: 'comic',
-      target_scope: props.interactionScope,
-      target_key: props.interactionTargetKey,
-      sub_key: props.interactionSubKey || undefined,
-      anchor_ms: currentPage.value * 1000,
-      page_index: currentPage.value,
-      mode: payload.mode,
-      color: payload.color,
-      text: payload.text,
-    })
-    localChapterDanmaku.value = [...localChapterDanmaku.value, created]
-    snackbar.show({ message: globalT('interactions.danmakuSentToast') })
-  } catch (err) {
-    snackbar.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    sendingDanmaku.value = false
+  const created = await submitComicDanmaku(
+    {
+      targetScope: props.interactionScope,
+      targetKey: props.interactionTargetKey,
+      subKey: props.interactionSubKey,
+      anchorMs: currentPage.value * 1000,
+      pageIndex: currentPage.value,
+    },
+    payload,
+  )
+  if (created) {
+    localChapterDanmaku.value = [created, ...localChapterDanmaku.value]
   }
 }
 
@@ -649,8 +621,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearPendingSingleTap()
-  dmAbort?.abort()
-  dmAbort = null
   window.removeEventListener('keydown', onKeydown)
 })
 

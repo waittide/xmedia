@@ -248,6 +248,7 @@ export interface ReaderContextDto {
   series_id: string
   series_title: string
   reading_direction: ReadingDirection
+  series_online_tracking?: OnlineTrackedSeriesDto | null
   chapter: ChapterItemDto
   effective_pref: EffectiveReaderPrefDto
   prev_chapter: AdjacentChapterDto | null

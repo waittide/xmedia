@@ -1,21 +1,16 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { useI18n } from 'vue-i18n'
 import {
   interactionsApi,
-  loadDanmakuSettings,
   localDanmakuToUnified,
   pluginDanmakuToUnified,
-  saveDanmakuSettings,
   videoInteractionsApi,
   type DanmakuMode,
-  type DanmakuSettings,
   type InteractionTargetScope,
   type LocalVideoXmlDanmakuDto,
   type PluginDanmakuItemDto,
   type UnifiedDanmakuItem,
 } from '@/api/interactions'
-import type { PluginCommentsLoader } from '@/components/interactions'
-import { useSnackbarStore } from '@/stores/snackbar'
+import { useDanmakuState, type PluginCommentsLoader } from '@/components/interactions'
 
 export interface UseVideoInteractionsOptions {
   targetScope: ComputedRef<InteractionTargetScope>
@@ -31,28 +26,14 @@ export interface UseVideoInteractionsOptions {
 }
 
 export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
-  const { t } = useI18n()
-  const snackbar = useSnackbarStore()
+  const { danmakuSettings, sendingDanmaku, beginLoad, submitDanmaku } = useDanmakuState('video')
 
-  const danmakuSettings = ref<DanmakuSettings>(loadDanmakuSettings('video'))
   const localDanmaku = ref<UnifiedDanmakuItem[]>([])
   const pluginDanmaku = ref<UnifiedDanmakuItem[]>([])
   const xmlDanmaku = ref<UnifiedDanmakuItem[]>([])
   const externalDanmaku = ref<UnifiedDanmakuItem[]>([])
   const activeExternalLabel = ref<string | null>(null)
   const hasUploadedXml = ref(false)
-  const sendingDanmaku = ref(false)
-
-  let loadAbort: AbortController | null = null
-  let loadSeq = 0
-
-  watch(
-    danmakuSettings,
-    (next) => {
-      saveDanmakuSettings('video', next)
-    },
-    { deep: true },
-  )
 
   const mergedDanmaku = computed<UnifiedDanmakuItem[]>(() => [
     ...pluginDanmaku.value,
@@ -84,10 +65,7 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
   async function reloadDanmaku(): Promise<void> {
     const key = opts.targetKey.value
     if (!key) return
-    loadAbort?.abort()
-    const controller = new AbortController()
-    loadAbort = controller
-    const seq = ++loadSeq
+    const { signal, isCurrent } = beginLoad()
 
     localDanmaku.value = []
     pluginDanmaku.value = []
@@ -98,7 +76,6 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
 
     const tasks: Array<Promise<void>> = []
 
-    // 1. Local DB danmaku
     tasks.push(
       interactionsApi
         .listDanmaku(
@@ -108,18 +85,15 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
             target_key: key,
             sub_key: opts.subKey.value || undefined,
           },
-          { signal: controller.signal },
+          { signal },
         )
         .then((res) => {
-          if (seq !== loadSeq) return
+          if (!isCurrent()) return
           localDanmaku.value = res.items.map(localDanmakuToUnified)
         })
-        .catch(() => {
-          // Non-fatal
-        }),
+        .catch(() => {}),
     )
 
-    // 2. Native plugin danmaku (when online source is active)
     const srcId = opts.onlineSourceId.value
     const playUrl = opts.onlinePlayUrl.value
     if (srcId && (playUrl || opts.onlineTargetId.value || opts.onlineDetailUrl.value)) {
@@ -133,32 +107,27 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
               target_id: opts.onlineTargetId.value,
               group_name: opts.onlineGroupName.value,
             },
-            { signal: controller.signal },
+            { signal },
           )
           .then((res) => {
-            if (seq !== loadSeq) return
+            if (!isCurrent()) return
             pluginDanmaku.value = res.items.map(pluginDanmakuToUnified)
           })
-          .catch(() => {
-            // Non-fatal: source might not support danmaku or upstream failed
-          }),
+          .catch(() => {}),
       )
     }
 
-    // 3. Local video sidecar / uploaded XML danmaku
     const localVid = opts.localVideoId.value
     if (localVid) {
       tasks.push(
         videoInteractionsApi
-          .getLocalXmlDanmaku(localVid, { signal: controller.signal })
+          .getLocalXmlDanmaku(localVid, { signal })
           .then((res) => {
-            if (seq !== loadSeq) return
+            if (!isCurrent()) return
             hasUploadedXml.value = res.has_uploaded
             xmlDanmaku.value = res.items.map(pluginDanmakuToUnified)
           })
-          .catch(() => {
-            // Non-fatal
-          }),
+          .catch(() => {}),
       )
     }
 
@@ -170,33 +139,19 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
     mode: DanmakuMode
     color: string
   }): Promise<UnifiedDanmakuItem | null> {
-    const key = opts.targetKey.value
-    if (!key || sendingDanmaku.value) return null
-    sendingDanmaku.value = true
-    try {
-      const created = await interactionsApi.createDanmaku({
-        media_kind: 'video',
-        target_scope: opts.targetScope.value,
-        target_key: key,
-        sub_key: opts.subKey.value || undefined,
-        anchor_ms: Math.max(0, Math.round(opts.currentTimeSecs.value * 1000)),
-        mode: payload.mode,
-        color: payload.color,
-        text: payload.text,
-      })
-      const unified = localDanmakuToUnified(created)
-      localDanmaku.value = [...localDanmaku.value, unified]
-      snackbar.show({ message: t('interactions.danmakuSentToast') })
-      return unified
-    } catch (err) {
-      snackbar.show({
-        message: err instanceof Error ? err.message : String(err),
-        tone: 'error',
-      })
-      return null
-    } finally {
-      sendingDanmaku.value = false
-    }
+    const created = await submitDanmaku(
+      {
+        targetScope: opts.targetScope.value,
+        targetKey: opts.targetKey.value,
+        subKey: opts.subKey.value,
+        anchorMs: Math.max(0, Math.round(opts.currentTimeSecs.value * 1000)),
+      },
+      payload,
+    )
+    if (!created) return null
+    const unified = localDanmakuToUnified(created)
+    localDanmaku.value = [...localDanmaku.value, unified]
+    return unified
   }
 
   function applyExternalDanmaku(payload: { items: PluginDanmakuItemDto[]; label: string }): void {
@@ -220,7 +175,6 @@ export function useVideoInteractions(opts: UseVideoInteractionsOptions) {
   function clearLocalXmlDanmaku(): void {
     hasUploadedXml.value = false
     xmlDanmaku.value = []
-    // Re-check whether a sidecar XML file exists underneath.
     const localVid = opts.localVideoId.value
     if (localVid) {
       void videoInteractionsApi

@@ -28,13 +28,10 @@ import {
 } from 'vue-icons-plus/lu'
 import {
   interactionsApi,
-  loadDanmakuSettings,
   localDanmakuToUnified,
   musicInteractionsApi,
   pluginDanmakuToUnified,
-  saveDanmakuSettings,
   type DanmakuMode,
-  type DanmakuSettings,
   type InteractionTargetScope,
   type PluginCommentItemDto,
   type UnifiedDanmakuItem,
@@ -44,6 +41,7 @@ import {
   DanmakuComposerBar,
   DanmakuOverlay,
   DanmakuSettingsPopover,
+  useDanmakuState,
   type PluginCommentsLoader,
 } from '@/components/interactions'
 import {
@@ -55,7 +53,6 @@ import {
   TabBar,
   type TabItem,
 } from '@/components/ui'
-import { useSnackbarStore } from '@/stores/snackbar'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import { useFocusTrap } from '@/composables/useFocusTrap'
@@ -75,7 +72,6 @@ const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const router = useRouter()
 const escapeStack = useEscapeStack()
-const snackbar = useSnackbarStore()
 
 const {
   playerStore,
@@ -99,22 +95,16 @@ const showCommentsPanel = ref(false)
 const showTranslation = ref(true)
 const mobileTab = ref<MobileStageTab>('lyrics')
 
-const danmakuSettings = ref<DanmakuSettings>(loadDanmakuSettings('music'))
+const {
+  danmakuSettings,
+  sendingDanmaku,
+  toggleDanmaku: toggleMusicDanmaku,
+  beginLoad: beginMusicDmLoad,
+  submitDanmaku: submitMusicDanmaku,
+} = useDanmakuState('music')
 const localMusicDanmaku = ref<UnifiedDanmakuItem[]>([])
 const pluginMusicDanmaku = ref<UnifiedDanmakuItem[]>([])
 const hotCommentBullets = ref<UnifiedDanmakuItem[]>([])
-const sendingDanmaku = ref(false)
-
-let musicDmAbort: AbortController | null = null
-let musicDmSeq = 0
-
-watch(
-  danmakuSettings,
-  (next) => {
-    saveDanmakuSettings('music', next)
-  },
-  { deep: true },
-)
 
 const musicInteractionTarget = computed(() => {
   const item = playerStore.currentItem
@@ -213,10 +203,7 @@ function synthesizeBulletsFromComments(comments: PluginCommentItemDto[]): void {
 async function loadMusicStageDanmaku(): Promise<void> {
   const target = musicInteractionTarget.value
   if (!playerStore.lyricsOpen || !danmakuSettings.value.enabled || !target) return
-  musicDmAbort?.abort()
-  const controller = new AbortController()
-  musicDmAbort = controller
-  const seq = ++musicDmSeq
+  const { signal, isCurrent } = beginMusicDmLoad()
 
   localMusicDanmaku.value = []
   pluginMusicDanmaku.value = []
@@ -230,10 +217,10 @@ async function loadMusicStageDanmaku(): Promise<void> {
           target_scope: target.scope,
           target_key: target.targetKey,
         },
-        { signal: controller.signal },
+        { signal },
       )
       .then((res) => {
-        if (seq !== musicDmSeq) return
+        if (!isCurrent()) return
         localMusicDanmaku.value = res.items.map(localDanmakuToUnified)
       })
       .catch(() => {}),
@@ -248,16 +235,16 @@ async function loadMusicStageDanmaku(): Promise<void> {
             target_id: target.trackId,
             detail_url: target.detailUrl,
           },
-          { signal: controller.signal },
+          { signal },
         )
         .then((res) => {
-          if (seq !== musicDmSeq) return
+          if (!isCurrent()) return
           pluginMusicDanmaku.value = res.items.map(pluginDanmakuToUnified)
           if (res.items.length === 0 && musicPluginCommentsLoader.value) {
             return musicPluginCommentsLoader
-              .value({ page: 1, sort: 'hot', signal: controller.signal })
+              .value({ page: 1, sort: 'hot', signal })
               .then((cRes) => {
-                if (seq !== musicDmSeq) return
+                if (!isCurrent()) return
                 synthesizeBulletsFromComments(cRes.items)
               })
               .catch(() => {})
@@ -276,37 +263,19 @@ async function handleSendMusicDanmaku(payload: {
   color: string
 }): Promise<void> {
   const target = musicInteractionTarget.value
-  if (!target || sendingDanmaku.value) return
-  sendingDanmaku.value = true
-  try {
-    const created = await interactionsApi.createDanmaku({
-      media_kind: 'music',
-      target_scope: target.scope,
-      target_key: target.targetKey,
-      anchor_ms: Math.max(0, Math.round(playerStore.currentTimeSecs * 1000)),
-      mode: payload.mode,
-      color: payload.color,
-      text: payload.text,
-    })
-    const unified = localDanmakuToUnified(created)
-    localMusicDanmaku.value = [...localMusicDanmaku.value, unified]
-    danmakuRef.value?.inject(unified)
-    snackbar.show({ message: globalT('interactions.danmakuSentToast') })
-  } catch (err) {
-    snackbar.show({
-      message: err instanceof Error ? err.message : String(err),
-      tone: 'error',
-    })
-  } finally {
-    sendingDanmaku.value = false
-  }
-}
-
-function toggleMusicDanmaku(): void {
-  danmakuSettings.value = {
-    ...danmakuSettings.value,
-    enabled: !danmakuSettings.value.enabled,
-  }
+  if (!target) return
+  const created = await submitMusicDanmaku(
+    {
+      targetScope: target.scope,
+      targetKey: target.targetKey,
+      anchorMs: Math.max(0, Math.round(playerStore.currentTimeSecs * 1000)),
+    },
+    payload,
+  )
+  if (!created) return
+  const unified = localDanmakuToUnified(created)
+  localMusicDanmaku.value = [...localMusicDanmaku.value, unified]
+  danmakuRef.value?.inject(unified)
 }
 
 useFocusTrap(overlayRef, () => playerStore.lyricsOpen && Boolean(playerStore.currentTrack))

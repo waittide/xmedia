@@ -15,7 +15,7 @@ import ComicReaderShell, {
 import { useComicReaderSession } from '@/domains/comic/composables/useComicReaderSession'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { useSidebarStore } from '@/domains/comic/store'
-import { comicInteractionsApi } from '@/api/interactions'
+import { canonicalComicTarget, comicInteractionsApi } from '@/api/interactions'
 import type { PluginCommentsLoader } from '@/components/interactions'
 import type { ComicBookmark, ReaderContextDto } from '@/domains/comic/types'
 import { sendKeepalivePutJson } from '@/domains/shared/keepalive'
@@ -193,16 +193,40 @@ function handleBack(): void {
   )
 }
 
+const comicTarget = computed(() =>
+  canonicalComicTarget({
+    seriesId: ctx.value?.series_id,
+    chapterId: ctx.value?.chapter.id,
+    seriesTracking: ctx.value?.series_online_tracking,
+    chapterTracking: ctx.value?.chapter.online_tracking,
+  }),
+)
+
 const localPluginCommentsLoader = computed<PluginCommentsLoader | null>(() => {
-  const tracked = ctx.value?.chapter.online_tracking
-  if (!tracked?.source_id || !tracked.chapter_url) return null
+  const tgt = comicTarget.value
+  if (!tgt.sourceId || (!tgt.detailUrl && !tgt.chapterUrl)) return null
   return ({ page, sort, signal }) =>
     comicInteractionsApi.fetchOnlineComments(
       {
-        source_id: tracked.source_id,
-        chapter_url: tracked.chapter_url,
+        source_id: tgt.sourceId!,
+        detail_url: tgt.detailUrl,
+        chapter_url: tgt.chapterUrl,
         page,
         sort,
+      },
+      { signal },
+    )
+})
+
+const localPluginDanmakuLoader = computed(() => {
+  const tgt = comicTarget.value
+  if (!tgt.sourceId || (!tgt.detailUrl && !tgt.chapterUrl)) return null
+  return (signal: AbortSignal) =>
+    comicInteractionsApi.fetchOnlineDanmaku(
+      {
+        source_id: tgt.sourceId!,
+        detail_url: tgt.detailUrl,
+        chapter_url: tgt.chapterUrl,
       },
       { signal },
     )
@@ -281,10 +305,11 @@ async function deleteBookmarkById(id: string): Promise<void> {
     :loading="loading"
     :load-error="loadError"
     :has-content="Boolean(ctx)"
-    interaction-scope="local"
-    :interaction-target-key="ctx?.series_id ?? ''"
-    :interaction-sub-key="ctx?.chapter.id ?? ''"
+    :interaction-scope="comicTarget.scope"
+    :interaction-target-key="comicTarget.targetKey"
+    :interaction-sub-key="comicTarget.subKey"
     :plugin-comments-loader="localPluginCommentsLoader"
+    :plugin-danmaku-loader="localPluginDanmakuLoader"
     @update:reader-mode="session.changeMode"
     @update:fit-mode="session.changeFit"
     @update:offset-cover-page="session.toggleOffsetCover"

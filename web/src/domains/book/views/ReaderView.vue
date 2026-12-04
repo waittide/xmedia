@@ -925,7 +925,7 @@ onBeforeUnmount(() => {
         :target-key="readerInteractionKey"
         :sub-key="bookComments.drawerTarget.value.subKey"
         :anchor-type="bookComments.drawerTarget.value.mode === 'paragraph' ? 'paragraph' : 'none'"
-        :anchor-value="bookComments.drawerTarget.value.mode === 'paragraph' && bookComments.drawerTarget.value.paragraphIndex !== undefined ? String(bookComments.drawerTarget.value.paragraphIndex) : ''"
+        :anchor-value="bookComments.drawerTarget.value.anchorValue"
         :quote-snippet="bookComments.drawerTarget.value.mode === 'paragraph' ? (bookComments.drawerTarget.value.paragraphText ?? '') : ''"
         :plugin-loader="bookComments.chapterPluginCommentsLoader.value"
         :active="activeSheet === 'comments'"

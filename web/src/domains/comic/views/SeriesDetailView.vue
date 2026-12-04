@@ -14,7 +14,7 @@ import {
   LuUpload,
   LuX,
 } from 'vue-icons-plus/lu'
-import { comicInteractionsApi, type InteractionTargetScope } from '@/api/interactions'
+import { canonicalComicTarget, comicInteractionsApi } from '@/api/interactions'
 import { MediaDetailTemplate } from '@/components/domain'
 import { CommentsPanel, type PluginCommentsLoader } from '@/components/interactions'
 import {
@@ -83,27 +83,25 @@ const comicDetailInteraction = computed(() => {
   const d = detail.value
   const s = d?.series
   if (!d || !s) return null
-  const tracked = d.online_tracking
-  if (tracked?.source_id && tracked.comic_url) {
-    return {
-      scope: 'online' as InteractionTargetScope,
-      targetKey: `${tracked.source_id}::${tracked.comic_url}`,
-      pluginLoader: (({ page, sort, signal }) =>
-        comicInteractionsApi.fetchOnlineComments(
-          {
-            source_id: tracked.source_id,
-            detail_url: tracked.comic_url,
-            page,
-            sort,
-          },
-          { signal },
-        )) as PluginCommentsLoader,
-    }
-  }
+  const tgt = canonicalComicTarget({
+    seriesId: s.id,
+    seriesTracking: d.online_tracking,
+  })
   return {
-    scope: 'local' as InteractionTargetScope,
-    targetKey: s.id,
-    pluginLoader: null as PluginCommentsLoader | null,
+    scope: tgt.scope,
+    targetKey: tgt.targetKey,
+    pluginLoader: tgt.sourceId && tgt.detailUrl
+      ? (({ page, sort, signal }) =>
+          comicInteractionsApi.fetchOnlineComments(
+            {
+              source_id: tgt.sourceId!,
+              detail_url: tgt.detailUrl,
+              page,
+              sort,
+            },
+            { signal },
+          )) as PluginCommentsLoader
+      : null,
   }
 })
 </script>

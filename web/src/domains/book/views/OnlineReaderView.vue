@@ -348,7 +348,7 @@ function handleRetryPrimary(): void {
         :target-key="bookInteractionKey"
         :sub-key="bookComments.drawerTarget.value.subKey"
         :anchor-type="bookComments.drawerTarget.value.mode === 'paragraph' ? 'paragraph' : 'none'"
-        :anchor-value="bookComments.drawerTarget.value.mode === 'paragraph' && bookComments.drawerTarget.value.paragraphIndex !== undefined ? String(bookComments.drawerTarget.value.paragraphIndex) : ''"
+        :anchor-value="bookComments.drawerTarget.value.anchorValue"
         :quote-snippet="bookComments.drawerTarget.value.mode === 'paragraph' ? (bookComments.drawerTarget.value.paragraphText ?? '') : ''"
         :plugin-loader="bookComments.chapterPluginCommentsLoader.value"
         :plugin-source-name="readerCtx?.sourceName ?? ''"
