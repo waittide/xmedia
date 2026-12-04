@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -15,8 +15,9 @@ use xmedia_formats::video::nfo_write::{
     render_tvshow_nfo_xml_preserving, render_video_nfo_xml_preserving,
 };
 use xmedia_scraper::{
-    DomainScrapeApplyInput, ScrapeApplyReport, ScrapeAuditItemDto, ScrapeCompletenessDto,
-    ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata, image_ext_for_mime,
+    DomainScrapeApplyInput, FillPolicy, ScrapeApplyReport, ScrapeAuditItemDto,
+    ScrapeCompletenessDto, ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
+    SeasonEpisodeMetadata, SidecarWriteOutcome, image_ext_for_mime, run_sidecar_write_blocking,
     write_file_atomic,
 };
 
@@ -51,40 +52,71 @@ fn build_unique_ids(meta: &ScrapedMetadata) -> Vec<NfoUniqueId> {
     out
 }
 
-fn show_to_audit_item(show: &VideoShow, lib: &Library) -> ScrapeAuditItemDto {
-    let has_title = !show.title.trim().is_empty();
-    let has_summary = !show.summary.trim().is_empty();
-    let has_cover = show.poster_key.is_some();
-    let has_year = show.year.is_some();
-    let has_tags = !show.genres.is_empty() || !show.tags.is_empty();
-
-    let mut missing = Vec::new();
-    if !has_cover {
-        missing.push("cover".into());
-    }
-    if !has_summary {
-        missing.push("summary".into());
-    }
-    if !has_year {
-        missing.push("year".into());
-    }
-    if !has_tags {
-        missing.push("tags".into());
-    }
-    let is_complete = has_title && has_summary && has_cover && has_year;
-
-    let suggested_query = ScrapeQuery {
-        target: Some(ScrapeTargetKind::TvShow),
-        keyword: show.title.clone(),
-        year: show.year,
+/// Shared NFO struct builder eliminating duplication between TV shows, movies, and episodes.
+#[allow(clippy::too_many_arguments)]
+fn build_video_nfo_meta(
+    root_kind: NfoRootKind,
+    is_episode: bool,
+    title: &str,
+    show_title: Option<String>,
+    season_number: Option<u32>,
+    episode_number: Option<u32>,
+    year: Option<i32>,
+    summary: &str,
+    genres: &[String],
+    tags: &[String],
+    meta: &ScrapedMetadata,
+) -> VideoNfoMeta {
+    VideoNfoMeta {
+        root_kind,
+        is_episode,
+        title: Some(title.to_string()),
+        original_title: meta.original_title.clone(),
+        show_title,
+        season_number,
+        episode_number,
+        year,
+        premiered: meta.published_date.clone(),
+        summary: (!summary.trim().is_empty()).then(|| summary.to_string()),
+        genres: genres.to_vec(),
+        tags: tags.to_vec(),
+        directors: meta.illustrators_or_directors.clone(),
+        actors: meta.cast.clone(),
+        actor_details: meta
+            .cast
+            .iter()
+            .map(|name| NfoActor {
+                name: name.clone(),
+                role: None,
+                thumb: None,
+            })
+            .collect(),
+        studio: meta.publisher_or_studio.clone(),
+        rating: meta.rating,
+        tmdb_id: meta.external_ids.get("tmdb").cloned(),
+        bangumi_id: meta.external_ids.get("bangumi").cloned(),
+        unique_ids: build_unique_ids(meta),
         ..Default::default()
-    };
+    }
+}
 
+fn show_to_audit_item(show: &VideoShow, lib: &Library) -> ScrapeAuditItemDto {
+    let (completeness, missing_fields) = ScrapeCompletenessDto::evaluate(
+        !show.title.trim().is_empty(),
+        true,
+        !show.summary.trim().is_empty(),
+        show.poster_key.is_some(),
+        show.year.is_some(),
+        !show.genres.is_empty() || !show.tags.is_empty(),
+        false,
+        true,
+        true,
+    );
     ScrapeAuditItemDto {
         media_kind: MediaKind::Video,
         entity_kind: ScrapeEntityKind::VideoShow,
         entity_id: show.id.0,
-        library_id: lib.id,
+        library_id: lib.id.0,
         library_name: lib.name.clone(),
         title: show.title.clone(),
         subtitle: Some(format!(
@@ -97,17 +129,14 @@ fn show_to_audit_item(show: &VideoShow, lib: &Library) -> ScrapeAuditItemDto {
             .as_ref()
             .map(|_| format!("/api/v1/video/shows/{}/poster", show.id.0)),
         item_count: Some(show.episode_count),
-        suggested_query,
-        completeness: ScrapeCompletenessDto {
-            has_title,
-            has_creator: true,
-            has_summary,
-            has_cover,
-            has_year,
-            has_tags,
-            is_complete,
+        suggested_query: ScrapeQuery {
+            target: Some(ScrapeTargetKind::TvShow),
+            keyword: show.title.clone(),
+            year: show.year,
+            ..Default::default()
         },
-        missing_fields: missing,
+        completeness,
+        missing_fields,
         write_sidecar_default: lib.settings.write_sidecar_on_scrape,
         updated_at: show.updated_at.to_string(),
     }
@@ -115,48 +144,26 @@ fn show_to_audit_item(show: &VideoShow, lib: &Library) -> ScrapeAuditItemDto {
 
 fn movie_to_audit_item(video: &VideoItem, lib: &Library) -> ScrapeAuditItemDto {
     let is_episode = video.show_id.is_some();
-    let has_title = !video.title.trim().is_empty();
-    let has_summary = !video.summary.trim().is_empty();
-    let has_cover = video.poster_key.is_some();
-    let has_year = video.year.is_some();
-    let has_tags = !video.genres.is_empty() || !video.tags.is_empty();
-
-    let mut missing = Vec::new();
-    if !has_cover {
-        missing.push("cover".into());
-    }
-    if !has_summary {
-        missing.push("summary".into());
-    }
-    if !has_year {
-        missing.push("year".into());
-    }
-    if !has_tags {
-        missing.push("tags".into());
-    }
-    let is_complete = has_title && has_summary && has_cover && has_year;
-
-    let suggested_query = ScrapeQuery {
-        target: Some(if is_episode {
-            ScrapeTargetKind::TvShow
-        } else {
-            ScrapeTargetKind::Movie
-        }),
-        keyword: if is_episode {
-            video
-                .show_title
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| video.title.clone())
-        } else {
-            video.title.clone()
-        },
-        year: video.year,
-        season: video.season_number,
-        episode: video.episode_number,
-        ..Default::default()
+    let (completeness, missing_fields) = ScrapeCompletenessDto::evaluate(
+        !video.title.trim().is_empty(),
+        true,
+        !video.summary.trim().is_empty(),
+        video.poster_key.is_some(),
+        video.year.is_some(),
+        !video.genres.is_empty() || !video.tags.is_empty(),
+        false,
+        true,
+        true,
+    );
+    let keyword = if is_episode {
+        video
+            .show_title
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| video.title.clone())
+    } else {
+        video.title.clone()
     };
-
     ScrapeAuditItemDto {
         media_kind: MediaKind::Video,
         entity_kind: if is_episode {
@@ -165,7 +172,7 @@ fn movie_to_audit_item(video: &VideoItem, lib: &Library) -> ScrapeAuditItemDto {
             ScrapeEntityKind::VideoMovie
         },
         entity_id: video.id.0,
-        library_id: lib.id,
+        library_id: lib.id.0,
         library_name: lib.name.clone(),
         title: video.title.clone(),
         subtitle: video.show_title.clone(),
@@ -175,17 +182,20 @@ fn movie_to_audit_item(video: &VideoItem, lib: &Library) -> ScrapeAuditItemDto {
             .as_ref()
             .map(|_| format!("/api/v1/video/videos/{}/poster", video.id.0)),
         item_count: None,
-        suggested_query,
-        completeness: ScrapeCompletenessDto {
-            has_title,
-            has_creator: true,
-            has_summary,
-            has_cover,
-            has_year,
-            has_tags,
-            is_complete,
+        suggested_query: ScrapeQuery {
+            target: Some(if is_episode {
+                ScrapeTargetKind::TvShow
+            } else {
+                ScrapeTargetKind::Movie
+            }),
+            keyword,
+            year: video.year,
+            season: video.season_number,
+            episode: video.episode_number,
+            ..Default::default()
         },
-        missing_fields: missing,
+        completeness,
+        missing_fields,
         write_sidecar_default: lib.settings.write_sidecar_on_scrape,
         updated_at: video.updated_at.to_string(),
     }
@@ -209,58 +219,51 @@ fn write_show_nfo_blocking(
     meta: &ScrapedMetadata,
     poster: Option<&(Vec<u8>, String)>,
     backdrop: Option<&(Vec<u8>, String)>,
-) -> Result<(), String> {
+) -> SidecarWriteOutcome {
+    let mut outcome = SidecarWriteOutcome::default();
     let nfo_path = show_dir.join("tvshow.nfo");
     let existing = std::fs::read(&nfo_path).ok();
-    let nfo_meta = VideoNfoMeta {
-        root_kind: NfoRootKind::TvShow,
-        is_episode: false,
-        title: Some(show.title.clone()),
-        original_title: meta.original_title.clone(),
-        show_title: Some(show.title.clone()),
-        year: show.year,
-        premiered: meta.published_date.clone(),
-        summary: (!show.summary.trim().is_empty()).then(|| show.summary.clone()),
-        genres: show.genres.clone(),
-        tags: show.tags.clone(),
-        directors: meta.illustrators_or_directors.clone(),
-        actors: meta.cast.clone(),
-        actor_details: meta
-            .cast
-            .iter()
-            .map(|name| NfoActor {
-                name: name.clone(),
-                role: None,
-                thumb: None,
-            })
-            .collect(),
-        studio: meta.publisher_or_studio.clone(),
-        rating: meta.rating,
-        tmdb_id: meta.external_ids.get("tmdb").cloned(),
-        bangumi_id: meta.external_ids.get("bangumi").cloned(),
-        unique_ids: build_unique_ids(meta),
-        ..Default::default()
-    };
+    let nfo_meta = build_video_nfo_meta(
+        NfoRootKind::TvShow,
+        false,
+        &show.title,
+        Some(show.title.clone()),
+        None,
+        None,
+        show.year,
+        &show.summary,
+        &show.genres,
+        &show.tags,
+        meta,
+    );
     let xml = render_tvshow_nfo_xml_preserving(
         &nfo_meta,
         nfo_meta.summary.as_deref(),
         existing.as_deref(),
     );
-    write_file_atomic(&nfo_path, xml.as_bytes())?;
-
+    match write_file_atomic(&nfo_path, xml.as_bytes()) {
+        Ok(()) => outcome.written_paths.push(nfo_path),
+        Err(msg) => outcome.warnings.push(msg),
+    }
     if let Some((bytes, mime)) = poster
         && !bytes.is_empty()
     {
-        let ext = image_ext_for_mime(mime);
-        write_file_atomic(&show_dir.join(format!("poster.{ext}")), bytes)?;
+        let p = show_dir.join(format!("poster.{}", image_ext_for_mime(mime)));
+        match write_file_atomic(&p, bytes) {
+            Ok(()) => outcome.written_paths.push(p),
+            Err(msg) => outcome.warnings.push(msg),
+        }
     }
     if let Some((bytes, mime)) = backdrop
         && !bytes.is_empty()
     {
-        let ext = image_ext_for_mime(mime);
-        write_file_atomic(&show_dir.join(format!("fanart.{ext}")), bytes)?;
+        let p = show_dir.join(format!("fanart.{}", image_ext_for_mime(mime)));
+        match write_file_atomic(&p, bytes) {
+            Ok(()) => outcome.written_paths.push(p),
+            Err(msg) => outcome.warnings.push(msg),
+        }
     }
-    Ok(())
+    outcome
 }
 
 fn write_video_nfo_blocking(
@@ -270,48 +273,34 @@ fn write_video_nfo_blocking(
     poster: Option<&(Vec<u8>, String)>,
     backdrop: Option<&(Vec<u8>, String)>,
     thumb: Option<&(Vec<u8>, String)>,
-) -> Result<(), String> {
+) -> SidecarWriteOutcome {
+    let mut outcome = SidecarWriteOutcome::default();
     let is_episode = video.show_id.is_some();
     let nfo_path = find_existing_nfo(video_path, is_episode)
         .unwrap_or_else(|| video_path.with_extension("nfo"));
     let existing = std::fs::read(&nfo_path).ok();
-    let nfo_meta = VideoNfoMeta {
-        root_kind: if is_episode {
+    let nfo_meta = build_video_nfo_meta(
+        if is_episode {
             NfoRootKind::EpisodeDetails
         } else {
             NfoRootKind::Movie
         },
         is_episode,
-        title: Some(video.title.clone()),
-        original_title: meta.original_title.clone(),
-        show_title: video.show_title.clone(),
-        season_number: video.season_number,
-        episode_number: video.episode_number,
-        year: video.year,
-        premiered: meta.published_date.clone(),
-        summary: (!video.summary.trim().is_empty()).then(|| video.summary.clone()),
-        genres: video.genres.clone(),
-        tags: video.tags.clone(),
-        directors: meta.illustrators_or_directors.clone(),
-        actors: meta.cast.clone(),
-        actor_details: meta
-            .cast
-            .iter()
-            .map(|name| NfoActor {
-                name: name.clone(),
-                role: None,
-                thumb: None,
-            })
-            .collect(),
-        studio: meta.publisher_or_studio.clone(),
-        rating: meta.rating,
-        tmdb_id: meta.external_ids.get("tmdb").cloned(),
-        bangumi_id: meta.external_ids.get("bangumi").cloned(),
-        unique_ids: build_unique_ids(meta),
-        ..Default::default()
-    };
+        &video.title,
+        video.show_title.clone(),
+        video.season_number,
+        video.episode_number,
+        video.year,
+        &video.summary,
+        &video.genres,
+        &video.tags,
+        meta,
+    );
     let xml = render_video_nfo_xml_preserving(&nfo_meta, existing.as_deref());
-    write_file_atomic(&nfo_path, xml.as_bytes())?;
+    match write_file_atomic(&nfo_path, xml.as_bytes()) {
+        Ok(()) => outcome.written_paths.push(nfo_path),
+        Err(msg) => outcome.warnings.push(msg),
+    }
 
     let parent = video_path.parent().unwrap_or_else(|| Path::new("."));
     let stem = video_path
@@ -323,28 +312,36 @@ fn write_video_nfo_blocking(
         if let Some((bytes, mime)) = thumb.or(poster)
             && !bytes.is_empty()
         {
-            let ext = image_ext_for_mime(mime);
-            write_file_atomic(&parent.join(format!("{stem}-thumb.{ext}")), bytes)?;
+            let p = parent.join(format!("{stem}-thumb.{}", image_ext_for_mime(mime)));
+            match write_file_atomic(&p, bytes) {
+                Ok(()) => outcome.written_paths.push(p),
+                Err(msg) => outcome.warnings.push(msg),
+            }
         }
-        // Also ensure parent tvshow.nfo exists if missing and we have show info
         if find_show_nfo_for_episode(video_path).is_none()
             && let Some(show_dir) = resolve_show_dir_from_episode(video_path)
             && let Some(ref show_title) = video.show_title
         {
             let show_nfo = show_dir.join("tvshow.nfo");
-            let show_meta = VideoNfoMeta {
-                root_kind: NfoRootKind::TvShow,
-                title: Some(show_title.clone()),
-                show_title: Some(show_title.clone()),
-                summary: meta.show_summary.clone(),
-                year: video.year,
-                genres: video.genres.clone(),
-                unique_ids: build_unique_ids(meta),
-                ..Default::default()
-            };
+            let show_meta = build_video_nfo_meta(
+                NfoRootKind::TvShow,
+                false,
+                show_title,
+                Some(show_title.clone()),
+                None,
+                None,
+                video.year,
+                meta.show_summary.as_deref().unwrap_or(""),
+                &video.genres,
+                &video.tags,
+                meta,
+            );
             let show_xml =
                 render_tvshow_nfo_xml_preserving(&show_meta, show_meta.summary.as_deref(), None);
-            let _ = write_file_atomic(&show_nfo, show_xml.as_bytes());
+            match write_file_atomic(&show_nfo, show_xml.as_bytes()) {
+                Ok(()) => outcome.written_paths.push(show_nfo),
+                Err(msg) => outcome.warnings.push(msg),
+            }
         }
     } else {
         let dedicated = dir_has_single_video(parent);
@@ -357,7 +354,10 @@ fn write_video_nfo_blocking(
             } else {
                 parent.join(format!("{stem}-poster.{ext}"))
             };
-            write_file_atomic(&target, bytes)?;
+            match write_file_atomic(&target, bytes) {
+                Ok(()) => outcome.written_paths.push(target),
+                Err(msg) => outcome.warnings.push(msg),
+            }
         }
         if let Some((bytes, mime)) = backdrop
             && !bytes.is_empty()
@@ -368,14 +368,17 @@ fn write_video_nfo_blocking(
             } else {
                 parent.join(format!("{stem}-fanart.{ext}"))
             };
-            write_file_atomic(&target, bytes)?;
+            match write_file_atomic(&target, bytes) {
+                Ok(()) => outcome.written_paths.push(target),
+                Err(msg) => outcome.warnings.push(msg),
+            }
         }
     }
-    Ok(())
+    outcome
 }
 
 impl VideoIngestService {
-    /// Pure-DB completeness audit of TV shows (series-first) and standalone movies.
+    /// Pure-DB zero-disk-IO completeness audit of TV shows & standalone movies across video libraries.
     pub async fn audit_scrape_candidates(
         &self,
         library_id: Option<LibraryId>,
@@ -393,38 +396,35 @@ impl VideoIngestService {
         let lib_map: HashMap<LibraryId, Library> = libs.into_iter().map(|l| (l.id, l)).collect();
         let mut out = Vec::new();
 
-        let shows = self
+        for show in self
             .catalog_repo()
             .query_shows(ShowScope::Filter(&ShowQueryFilter {
                 library_id,
                 ..Default::default()
             }))
-            .await?;
-        for show in shows {
-            if matches!(show.source, ShowSource::OnlineTracked { .. }) {
-                continue;
-            }
-            if let Some(lib) = lib_map.get(&show.library_id) {
+            .await?
+        {
+            if !matches!(show.source, ShowSource::OnlineTracked { .. })
+                && let Some(lib) = lib_map.get(&show.library_id)
+            {
                 out.push(show_to_audit_item(&show, lib));
             }
         }
 
         for (lid, lib) in &lib_map {
-            let videos = self
+            for video in self
                 .catalog_repo()
                 .query_videos(VideoScope::Library(*lid))
-                .await?;
-            for video in videos {
-                if video.show_id.is_some()
-                    || video.is_missing
-                    || matches!(video.source, VideoSource::OnlineTracked(_))
+                .await?
+            {
+                if video.show_id.is_none()
+                    && !video.is_missing
+                    && !matches!(video.source, VideoSource::OnlineTracked(_))
                 {
-                    continue;
+                    out.push(movie_to_audit_item(&video, lib));
                 }
-                out.push(movie_to_audit_item(&video, lib));
             }
         }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         Ok(out)
     }
 
@@ -472,6 +472,170 @@ impl VideoIngestService {
         }
     }
 
+    /// Returns distinct season numbers present among local episodes of a TV show.
+    pub async fn list_show_season_numbers(&self, show_id: Uuid) -> DomainResult<Vec<u32>> {
+        let episodes = self
+            .catalog_repo()
+            .query_videos(VideoScope::ShowEpisodes(ShowId(show_id)))
+            .await?;
+        let mut seasons = BTreeSet::new();
+        for ep in episodes {
+            if !ep.is_missing && !matches!(ep.source, VideoSource::OnlineTracked(_)) {
+                seasons.insert(ep.season_number.unwrap_or(1));
+            }
+        }
+        Ok(seasons.into_iter().collect())
+    }
+
+    /// Applies batch-fetched season episode metadata (e.g. from a single TMDB `/tv/{id}/season/{n}` call)
+    /// across all matching local episodes of a TV show, updating DB + optional episode `.nfo` & `-thumb`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn apply_season_episodes(
+        &self,
+        actor: &User,
+        show_id: Uuid,
+        episodes_meta: &[SeasonEpisodeMetadata],
+        stills_by_ep: &HashMap<(u32, u32), (Vec<u8>, String)>,
+        only_fill_missing: bool,
+        write_sidecar_override: Option<bool>,
+        locked_fields: &HashSet<String>,
+    ) -> DomainResult<(usize, Vec<PathBuf>, Vec<String>)> {
+        actor.ensure_admin()?;
+        let show = self
+            .catalog_repo()
+            .query_shows(ShowScope::Id(ShowId(show_id)))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| DomainError::NotFound("show not found".into()))?;
+        let lib = self
+            .libraries_repo()
+            .find_by_id(show.library_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
+
+        let by_se: HashMap<(u32, u32), &SeasonEpisodeMetadata> = episodes_meta
+            .iter()
+            .map(|e| ((e.season_number, e.episode_number), e))
+            .collect();
+        let local_eps = self
+            .catalog_repo()
+            .query_videos(VideoScope::ShowEpisodes(ShowId(show_id)))
+            .await?;
+        let policy = FillPolicy::new(only_fill_missing, locked_fields);
+        let write_sidecar = write_sidecar_override.unwrap_or(lib.settings.write_sidecar_on_scrape);
+
+        let mut updated_count = 0usize;
+        let mut written_paths = Vec::new();
+        let mut warnings = Vec::new();
+
+        for ep in local_eps {
+            if ep.is_missing || matches!(ep.source, VideoSource::OnlineTracked(_)) {
+                continue;
+            }
+            let season = ep.season_number.unwrap_or(1);
+            let Some(ep_num) = ep.episode_number else {
+                continue;
+            };
+            let Some(ep_meta) = by_se.get(&(season, ep_num)) else {
+                continue;
+            };
+
+            let title = policy.pick_str(
+                "title",
+                !ep.title.trim().is_empty(),
+                ep_meta.title.as_deref(),
+            );
+            let summary = policy.pick_str(
+                "summary",
+                !ep.summary.trim().is_empty(),
+                ep_meta.summary.as_deref(),
+            );
+            let year = policy
+                .pick_opt(
+                    "year",
+                    ep.year.is_some(),
+                    ep_meta
+                        .air_date
+                        .as_deref()
+                        .and_then(|s| s.get(0..4))
+                        .and_then(|y| y.parse::<i32>().ok()),
+                )
+                .map(Some);
+
+            let _ = self
+                .update_video_metadata(
+                    actor,
+                    ep.id,
+                    VideoMetadataPatch {
+                        title,
+                        summary,
+                        year,
+                        genres: None,
+                        tags: None,
+                        season_number: None,
+                        episode_number: None,
+                    },
+                )
+                .await?;
+
+            let still = stills_by_ep.get(&(season, ep_num));
+            let should_cover = policy.should_apply_cover(true, ep.poster_key.is_some());
+            if should_cover
+                && let Some((bytes, _)) = still
+                && !bytes.is_empty()
+            {
+                let _ = self.upload_video_poster(actor, ep.id, bytes).await?;
+            }
+
+            if write_sidecar
+                && let Ok(ep_path_str) = self.storage_port().resolve_video_fs_path(&lib, &ep).await
+            {
+                let refreshed = self
+                    .catalog_repo()
+                    .query_videos(VideoScope::Id(ep.id))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(ep);
+                let scraped = ScrapedMetadata {
+                    title: ep_meta.title.clone(),
+                    summary: ep_meta.summary.clone(),
+                    published_date: ep_meta.air_date.clone(),
+                    rating: ep_meta.rating,
+                    ..Default::default()
+                };
+                let still_clone = should_cover.then(|| still.cloned()).flatten();
+                let path = PathBuf::from(ep_path_str);
+                let (_, warn_opt, paths) = run_sidecar_write_blocking(move || {
+                    write_video_nfo_blocking(
+                        &path,
+                        &refreshed,
+                        &scraped,
+                        None,
+                        None,
+                        still_clone.as_ref(),
+                    )
+                })
+                .await;
+                written_paths.extend(paths);
+                if let Some(w) = warn_opt
+                    && warnings.len() < 3
+                {
+                    warnings.push(w);
+                }
+            }
+            updated_count += 1;
+        }
+
+        if updated_count > 0 {
+            self.events_port().publish(SystemEvent::MediaChanged {
+                media_kind: MediaKind::Video,
+            });
+        }
+        Ok((updated_count, written_paths, warnings))
+    }
+
     pub async fn apply_scraped_metadata(
         &self,
         actor: &User,
@@ -508,55 +672,25 @@ impl VideoIngestService {
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
 
         let meta = &req.metadata;
-        let fill = req.only_fill_missing;
-
-        let new_title = if fill && !show.title.trim().is_empty() {
-            None
-        } else {
-            meta.series_or_album
-                .as_deref()
-                .or(meta.title.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let new_summary = if fill && !show.summary.trim().is_empty() {
-            None
-        } else {
-            meta.show_summary
-                .as_deref()
-                .or(meta.summary.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let new_year = if fill && show.year.is_some() {
-            None
-        } else {
-            meta.year.filter(|&y| y > 0).map(Some)
-        };
-        let new_genres = if fill && !show.genres.is_empty() {
-            None
-        } else if !meta.genres.is_empty() {
-            Some(meta.genres.clone())
-        } else {
-            None
-        };
-        let new_tags = if fill && !show.tags.is_empty() {
-            None
-        } else if !meta.tags.is_empty() {
-            Some(meta.tags.clone())
-        } else {
-            None
-        };
+        let policy = FillPolicy::new(req.only_fill_missing, &req.locked_fields);
 
         let old_key = show.show_key.clone();
         let title_changed = show.apply_patch(ShowMetadataPatch {
-            title: new_title,
-            summary: new_summary,
-            year: new_year,
-            genres: new_genres,
-            tags: new_tags,
+            title: policy.pick_str(
+                "title",
+                !show.title.trim().is_empty(),
+                meta.series_or_album.as_deref().or(meta.title.as_deref()),
+            ),
+            summary: policy.pick_str(
+                "summary",
+                !show.summary.trim().is_empty(),
+                meta.show_summary.as_deref().or(meta.summary.as_deref()),
+            ),
+            year: policy
+                .pick_opt("year", show.year.is_some(), meta.year.filter(|&y| y > 0))
+                .map(Some),
+            genres: policy.pick_vec("tags", !show.genres.is_empty(), &meta.genres),
+            tags: policy.pick_vec("tags", !show.tags.is_empty(), &meta.tags),
         })?;
         if show.show_key != old_key
             && let Some(conflict) = self
@@ -574,7 +708,8 @@ impl VideoIngestService {
         }
 
         let mut cover_updated = false;
-        let should_apply_cover = req.apply_cover && !(fill && show.poster_key.is_some());
+        let should_apply_cover =
+            policy.should_apply_cover(req.apply_cover, show.poster_key.is_some());
         if should_apply_cover
             && let Some((ref bytes, _)) = req.cover_bytes
             && !bytes.is_empty()
@@ -607,10 +742,7 @@ impl VideoIngestService {
         let write_sidecar = req
             .write_sidecar
             .unwrap_or(lib.settings.write_sidecar_on_scrape);
-        let mut sidecar_written = false;
-        let mut sidecar_warning = None;
-
-        if write_sidecar
+        let (sidecar_written, sidecar_warning, written_paths) = if write_sidecar
             && let Some(first_ep) = episodes.first()
             && let Ok(ep_path_str) = self
                 .storage_port()
@@ -620,13 +752,11 @@ impl VideoIngestService {
         {
             let show_clone = show.clone();
             let meta_clone = meta.clone();
-            let poster_clone = if should_apply_cover {
-                req.cover_bytes.clone()
-            } else {
-                None
-            };
+            let poster_clone = should_apply_cover
+                .then(|| req.cover_bytes.clone())
+                .flatten();
             let backdrop_clone = req.backdrop_bytes.clone();
-            match tokio::task::spawn_blocking(move || {
+            run_sidecar_write_blocking(move || {
                 write_show_nfo_blocking(
                     &show_dir,
                     &show_clone,
@@ -636,12 +766,9 @@ impl VideoIngestService {
                 )
             })
             .await
-            {
-                Ok(Ok(())) => sidecar_written = true,
-                Ok(Err(msg)) => sidecar_warning = Some(msg),
-                Err(e) => sidecar_warning = Some(format!("剧集 NFO 写入异常: {e}")),
-            }
-        }
+        } else {
+            (false, None, Vec::new())
+        };
 
         self.events_port().publish(SystemEvent::MediaChanged {
             media_kind: MediaKind::Video,
@@ -656,6 +783,7 @@ impl VideoIngestService {
             cover_updated,
             sidecar_written,
             sidecar_warning,
+            written_paths,
         })
     }
 
@@ -679,56 +807,32 @@ impl VideoIngestService {
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
 
         let meta = &req.metadata;
-        let fill = req.only_fill_missing;
-
-        let title = if fill && !existing.title.trim().is_empty() {
-            None
-        } else {
-            meta.title
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let summary = if fill && !existing.summary.trim().is_empty() {
-            None
-        } else {
-            meta.summary
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let year = if fill && existing.year.is_some() {
-            None
-        } else {
-            meta.year.filter(|&y| y > 0).map(Some)
-        };
-        let genres = if fill && !existing.genres.is_empty() {
-            None
-        } else if !meta.genres.is_empty() {
-            Some(meta.genres.clone())
-        } else {
-            None
-        };
-        let tags = if fill && !existing.tags.is_empty() {
-            None
-        } else if !meta.tags.is_empty() {
-            Some(meta.tags.clone())
-        } else {
-            None
-        };
+        let policy = FillPolicy::new(req.only_fill_missing, &req.locked_fields);
 
         let _ = self
             .update_video_metadata(
                 actor,
                 video_id,
                 VideoMetadataPatch {
-                    title,
-                    summary,
-                    year,
-                    genres,
-                    tags,
+                    title: policy.pick_str(
+                        "title",
+                        !existing.title.trim().is_empty(),
+                        meta.title.as_deref(),
+                    ),
+                    summary: policy.pick_str(
+                        "summary",
+                        !existing.summary.trim().is_empty(),
+                        meta.summary.as_deref(),
+                    ),
+                    year: policy
+                        .pick_opt(
+                            "year",
+                            existing.year.is_some(),
+                            meta.year.filter(|&y| y > 0),
+                        )
+                        .map(Some),
+                    genres: policy.pick_vec("tags", !existing.genres.is_empty(), &meta.genres),
+                    tags: policy.pick_vec("tags", !existing.tags.is_empty(), &meta.tags),
                     season_number: None,
                     episode_number: None,
                 },
@@ -736,7 +840,8 @@ impl VideoIngestService {
             .await?;
 
         let mut cover_updated = false;
-        let should_apply_cover = req.apply_cover && !(fill && existing.poster_key.is_some());
+        let should_apply_cover =
+            policy.should_apply_cover(req.apply_cover, existing.poster_key.is_some());
         let chosen_poster = if existing.show_id.is_some() {
             req.thumb_bytes.as_ref().or(req.cover_bytes.as_ref())
         } else {
@@ -761,10 +866,7 @@ impl VideoIngestService {
         let write_sidecar = req
             .write_sidecar
             .unwrap_or(lib.settings.write_sidecar_on_scrape);
-        let mut sidecar_written = false;
-        let mut sidecar_warning = None;
-
-        if write_sidecar
+        let (sidecar_written, sidecar_warning, written_paths) = if write_sidecar
             && let Ok(video_path_str) = self
                 .storage_port()
                 .resolve_video_fs_path(&lib, &updated)
@@ -773,18 +875,14 @@ impl VideoIngestService {
             let video_path = PathBuf::from(video_path_str);
             let v_clone = updated.clone();
             let meta_clone = meta.clone();
-            let poster_clone = if should_apply_cover {
-                req.cover_bytes.clone()
-            } else {
-                None
-            };
+            let poster_clone = should_apply_cover
+                .then(|| req.cover_bytes.clone())
+                .flatten();
             let backdrop_clone = req.backdrop_bytes.clone();
-            let thumb_clone = if should_apply_cover {
-                req.thumb_bytes.clone()
-            } else {
-                None
-            };
-            match tokio::task::spawn_blocking(move || {
+            let thumb_clone = should_apply_cover
+                .then(|| req.thumb_bytes.clone())
+                .flatten();
+            run_sidecar_write_blocking(move || {
                 write_video_nfo_blocking(
                     &video_path,
                     &v_clone,
@@ -795,16 +893,9 @@ impl VideoIngestService {
                 )
             })
             .await
-            {
-                Ok(Ok(())) => sidecar_written = true,
-                Ok(Err(msg)) => sidecar_warning = Some(msg),
-                Err(e) => sidecar_warning = Some(format!("视频 NFO 写入异常: {e}")),
-            }
-        }
-
-        self.events_port().publish(SystemEvent::MediaChanged {
-            media_kind: MediaKind::Video,
-        });
+        } else {
+            (false, None, Vec::new())
+        };
 
         Ok(ScrapeApplyReport {
             media_kind: MediaKind::Video,
@@ -819,6 +910,7 @@ impl VideoIngestService {
             cover_updated,
             sidecar_written,
             sidecar_warning,
+            written_paths,
         })
     }
 }

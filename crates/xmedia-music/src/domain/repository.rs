@@ -57,6 +57,7 @@ pub enum AlbumScope<'a> {
     Id(AlbumId),
     Key(&'a str),
     Ids(&'a [AlbumId]),
+    Library(LibraryId),
     CoverKey(&'a str),
     BoundByIds {
         allowed: &'a HashSet<TrackId>,

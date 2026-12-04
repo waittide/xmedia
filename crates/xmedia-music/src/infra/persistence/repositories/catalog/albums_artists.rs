@@ -52,6 +52,18 @@ impl ToastyMusicCatalogRepository {
         Ok(out)
     }
 
+    pub(super) async fn find_albums_by_library_impl(
+        &self,
+        library_id: xmedia_core::domain::library::LibraryId,
+    ) -> DomainResult<Vec<Album>> {
+        let mut db = self.db.clone();
+        let rows = MusicAlbumModel::filter_by_library_id(library_id.0)
+            .exec(&mut db)
+            .await
+            .map_err(db_err)?;
+        Ok(rows.into_iter().map(Self::album_to_domain).collect())
+    }
+
     pub(super) async fn find_albums_by_cover_key_impl(
         &self,
         cover_key: &str,

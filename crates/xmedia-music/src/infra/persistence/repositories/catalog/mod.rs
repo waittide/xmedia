@@ -178,6 +178,7 @@ impl MusicCatalogRepository for ToastyMusicCatalogRepository {
                     .collect(),
             )),
             AlbumScope::Ids(ids) => Ok(unpaged(self.find_albums_by_ids_impl(ids).await?)),
+            AlbumScope::Library(lid) => Ok(unpaged(self.find_albums_by_library_impl(lid).await?)),
             AlbumScope::CoverKey(key) => {
                 Ok(unpaged(self.find_albums_by_cover_key_impl(key).await?))
             }

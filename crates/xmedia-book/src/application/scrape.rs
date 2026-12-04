@@ -11,8 +11,9 @@ use xmedia_formats::book::sidecar::{
     dir_has_single_book, find_existing_sidecar_opf, is_dedicated_book_dir,
 };
 use xmedia_scraper::{
-    DomainScrapeApplyInput, ScrapeApplyReport, ScrapeAuditItemDto, ScrapeCompletenessDto,
-    ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, image_ext_for_mime, write_file_atomic,
+    DomainScrapeApplyInput, FillPolicy, ScrapeApplyReport, ScrapeAuditItemDto,
+    ScrapeCompletenessDto, ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, SidecarWriteOutcome,
+    image_ext_for_mime, run_sidecar_write_blocking, write_file_atomic,
 };
 
 use crate::application::catalog::BookCatalogService;
@@ -34,66 +35,48 @@ fn book_to_audit_item(book: &Book, lib: &Library) -> ScrapeAuditItemDto {
         .as_deref()
         .is_some_and(|s| !s.trim().is_empty());
     let has_tags = !m.tags.is_empty();
-
-    let mut missing = Vec::new();
-    if !has_cover {
-        missing.push("cover".into());
-    }
-    if !has_summary {
-        missing.push("summary".into());
-    }
-    if !has_creator {
-        missing.push("creator".into());
-    }
-    if !has_year {
-        missing.push("year".into());
-    }
-    if !has_tags {
-        missing.push("tags".into());
-    }
-
-    let is_complete = has_title && has_creator && has_summary && has_cover;
+    let (completeness, missing_fields) = ScrapeCompletenessDto::evaluate(
+        has_title,
+        has_creator,
+        has_summary,
+        has_cover,
+        has_year,
+        has_tags,
+        true,
+        true,
+        false,
+    );
     let parsed_year = m
         .published_at
         .as_deref()
         .and_then(|s| s.get(0..4))
         .and_then(|y| y.parse::<i32>().ok());
 
-    let suggested_query = ScrapeQuery {
-        target: Some(ScrapeTargetKind::Book),
-        keyword: m.title.clone(),
-        artist_or_author: m.authors.first().cloned(),
-        album_or_series: m.series.clone(),
-        year: parsed_year,
-        isbn: m.isbn.clone(),
-        ..Default::default()
-    };
-
     ScrapeAuditItemDto {
         media_kind: MediaKind::Book,
         entity_kind: ScrapeEntityKind::Book,
         entity_id: book.id.0,
-        library_id: lib.id,
+        library_id: lib.id.0,
         library_name: lib.name.clone(),
         title: m.title.clone(),
-        subtitle: (!m.authors.is_empty()).then(|| m.authors.join(" / ")),
+        subtitle: has_creator.then(|| m.authors.join(" / ")),
         year: parsed_year,
         cover_url: book
             .cover_key
             .as_ref()
             .map(|_| format!("/api/v1/book/books/{}/cover", book.id.0)),
         item_count: m.chapter_count,
-        suggested_query,
-        completeness: ScrapeCompletenessDto {
-            has_title,
-            has_creator,
-            has_summary,
-            has_cover,
-            has_year,
-            has_tags,
-            is_complete,
+        suggested_query: ScrapeQuery {
+            target: Some(ScrapeTargetKind::Book),
+            keyword: m.title.clone(),
+            artist_or_author: m.authors.first().cloned(),
+            album_or_series: m.series.clone(),
+            year: parsed_year,
+            isbn: m.isbn.clone(),
+            ..Default::default()
         },
-        missing_fields: missing,
+        completeness,
+        missing_fields,
         write_sidecar_default: lib.settings.write_sidecar_on_scrape,
         updated_at: book.updated_at.to_string(),
     }
@@ -104,7 +87,8 @@ fn write_book_sidecar_blocking(
     library_root: Option<&Path>,
     book: &Book,
     cover: Option<&(Vec<u8>, String)>,
-) -> Result<(), String> {
+) -> SidecarWriteOutcome {
+    let mut outcome = SidecarWriteOutcome::default();
     let m = &book.metadata;
     let parsed = ParsedBookMeta {
         title: m.title.clone(),
@@ -140,7 +124,10 @@ fn write_book_sidecar_blocking(
     } else {
         render_sidecar_opf(&parsed)
     };
-    write_file_atomic(&target_opf, opf_xml.as_bytes())?;
+    match write_file_atomic(&target_opf, opf_xml.as_bytes()) {
+        Ok(()) => outcome.written_paths.push(target_opf),
+        Err(msg) => outcome.warnings.push(msg),
+    }
 
     if let Some((bytes, mime)) = cover
         && !bytes.is_empty()
@@ -161,15 +148,23 @@ fn write_book_sidecar_blocking(
                 .unwrap_or_else(|| Path::new("."))
                 .join(format!("{stem}.{ext}"))
         };
-        write_file_atomic(&cover_path, bytes)?;
+        match write_file_atomic(&cover_path, bytes) {
+            Ok(()) => outcome.written_paths.push(cover_path),
+            Err(msg) => outcome.warnings.push(msg),
+        }
     }
 
-    // For EPUB files, also attempt non-destructive OPF update inside the EPUB archive when writable.
+    // For EPUB files, also attempt non-destructive OPF update inside the EPUB archive; report failure cleanly.
     if book.format == BookFormat::Epub {
-        let _ = xmedia_formats::book::epub_write::update_epub_opf_in_place(book_path, &parsed);
+        match xmedia_formats::book::epub_write::update_epub_opf_in_place(book_path, &parsed) {
+            Ok(()) => outcome.written_paths.push(book_path.to_path_buf()),
+            Err(err) => outcome
+                .warnings
+                .push(format!("EPUB 内嵌 OPF 更新跳过: {err}")),
+        }
     }
 
-    Ok(())
+    outcome
 }
 
 impl BookCatalogService {
@@ -191,22 +186,19 @@ impl BookCatalogService {
         let lib_map: HashMap<LibraryId, Library> = libs.into_iter().map(|l| (l.id, l)).collect();
         let mut out = Vec::new();
         for (lid, lib) in &lib_map {
-            let books = self
+            for book in self
                 .books_repo()
                 .query(BookCollectionQuery::Library(*lid))
-                .await?;
-            for book in books {
-                if book.is_missing || matches!(book.source, BookSource::OnlineTracked { .. }) {
-                    continue;
+                .await?
+            {
+                if !book.is_missing && !matches!(book.source, BookSource::OnlineTracked { .. }) {
+                    out.push(book_to_audit_item(&book, lib));
                 }
-                out.push(book_to_audit_item(&book, lib));
             }
         }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         Ok(out)
     }
 
-    /// Builds a suggested `ScrapeQuery` and resolves the owning `LibraryId` for a single book.
     pub async fn resolve_scrape_query(
         &self,
         book_id: Uuid,
@@ -227,8 +219,6 @@ impl BookCatalogService {
         Ok((lib, item.suggested_query))
     }
 
-    /// Applies scraped metadata to a book in DB and writes standard OPF/EPUB + cover sidecars
-    /// when enabled on the library (or explicitly requested).
     pub async fn apply_scraped_metadata(
         &self,
         actor: &User,
@@ -251,81 +241,74 @@ impl BookCatalogService {
 
         let meta = &req.metadata;
         let cur = &existing.metadata;
-        let fill = req.only_fill_missing;
+        let policy = FillPolicy::new(req.only_fill_missing, &req.locked_fields);
 
-        let pick_str = |cur_val: &Option<String>, new_val: &Option<String>| -> Option<String> {
-            let new_clean = new_val
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)?;
-            if fill && cur_val.as_deref().is_some_and(|s| !s.trim().is_empty()) {
-                None
-            } else {
-                Some(new_clean)
-            }
-        };
-
-        let title = if fill && !cur.title.trim().is_empty() {
-            None
-        } else {
-            meta.title
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let authors = if fill && !cur.authors.is_empty() {
-            None
-        } else if !meta.creators.is_empty() {
-            Some(meta.creators.clone())
-        } else {
-            None
-        };
-        let published_at = pick_str(
-            &cur.published_at,
-            &meta
-                .published_date
-                .clone()
-                .or_else(|| meta.year.map(|y| y.to_string())),
-        );
+        let published_incoming = meta
+            .published_date
+            .clone()
+            .or_else(|| meta.year.filter(|&y| y > 0).map(|y| y.to_string()));
         let merged_tags: Vec<String> = meta
             .genres
             .iter()
             .chain(meta.tags.iter())
             .cloned()
             .collect();
-        let tags = if fill && !cur.tags.is_empty() {
-            None
-        } else if !merged_tags.is_empty() {
-            Some(merged_tags)
-        } else {
-            None
-        };
-        let rating = if fill && cur.rating.is_some() {
-            None
-        } else {
-            meta.rating.map(|r| (r as f64).clamp(0.0, 10.0))
-        };
 
         let patch = UpdateMetadataPatch {
-            title,
-            authors,
-            description: pick_str(&cur.description, &meta.summary),
-            isbn: pick_str(&cur.isbn, &meta.isbn),
-            language: pick_str(&cur.language, &meta.language),
-            publisher: pick_str(&cur.publisher, &meta.publisher_or_studio),
-            published_at,
-            tags,
-            series: pick_str(&cur.series, &meta.series_or_album),
+            title: policy.pick_str("title", !cur.title.trim().is_empty(), meta.title.as_deref()),
+            authors: policy.pick_vec("creators", !cur.authors.is_empty(), &meta.creators),
+            description: policy.pick_str(
+                "summary",
+                cur.description
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+                meta.summary.as_deref(),
+            ),
+            isbn: policy.pick_str(
+                "isbn",
+                cur.isbn.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                meta.isbn.as_deref(),
+            ),
+            language: policy.pick_str(
+                "language",
+                cur.language
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+                meta.language.as_deref(),
+            ),
+            publisher: policy.pick_str(
+                "publisher",
+                cur.publisher
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+                meta.publisher_or_studio.as_deref(),
+            ),
+            published_at: policy.pick_str(
+                "year",
+                cur.published_at
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+                published_incoming.as_deref(),
+            ),
+            tags: policy.pick_vec("tags", !cur.tags.is_empty(), &merged_tags),
+            series: policy.pick_str(
+                "series",
+                cur.series.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                meta.series_or_album.as_deref(),
+            ),
             series_index: None,
-            rating,
+            rating: policy.pick_opt(
+                "rating",
+                cur.rating.is_some(),
+                meta.rating.map(|r| (r as f64).clamp(0.0, 10.0)),
+            ),
         };
 
         let _ = self.update_metadata(actor, book_id, patch).await?;
 
         let mut cover_updated = false;
-        let should_apply_cover = req.apply_cover && !(fill && existing.cover_key.is_some());
+        let should_apply_cover =
+            policy.should_apply_cover(req.apply_cover, existing.cover_key.is_some());
         if should_apply_cover
             && let Some((ref bytes, ref mime)) = req.cover_bytes
             && !bytes.is_empty()
@@ -347,10 +330,7 @@ impl BookCatalogService {
         let write_sidecar = req
             .write_sidecar
             .unwrap_or(lib.settings.write_sidecar_on_scrape);
-        let mut sidecar_written = false;
-        let mut sidecar_warning = None;
-
-        if write_sidecar
+        let (sidecar_written, sidecar_warning, written_paths) = if write_sidecar
             && let Ok(Some(book_path)) = self.storage_port().resolve_book_fs_path(&lib, &updated)
         {
             let lib_root = match &lib.kind {
@@ -358,12 +338,10 @@ impl BookCatalogService {
                 LibraryKind::Managed => None,
             };
             let book_clone = updated.clone();
-            let cover_clone = if should_apply_cover {
-                req.cover_bytes.clone()
-            } else {
-                None
-            };
-            match tokio::task::spawn_blocking(move || {
+            let cover_clone = should_apply_cover
+                .then(|| req.cover_bytes.clone())
+                .flatten();
+            run_sidecar_write_blocking(move || {
                 write_book_sidecar_blocking(
                     &book_path,
                     lib_root.as_deref(),
@@ -372,12 +350,9 @@ impl BookCatalogService {
                 )
             })
             .await
-            {
-                Ok(Ok(())) => sidecar_written = true,
-                Ok(Err(warn_msg)) => sidecar_warning = Some(warn_msg),
-                Err(e) => sidecar_warning = Some(format!("旁车写入任务异常: {e}")),
-            }
-        }
+        } else {
+            (false, None, Vec::new())
+        };
 
         Ok(ScrapeApplyReport {
             media_kind: MediaKind::Book,
@@ -388,6 +363,7 @@ impl BookCatalogService {
             cover_updated,
             sidecar_written,
             sidecar_warning,
+            written_paths,
         })
     }
 }

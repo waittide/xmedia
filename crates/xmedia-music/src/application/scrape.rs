@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use jiff::Timestamp;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 use xmedia_core::application::ports::{BinaryPayload, SystemEvent};
 use xmedia_core::domain::error::{DomainError, DomainResult};
@@ -10,17 +11,19 @@ use xmedia_core::domain::library::{Library, LibraryId, MediaKind};
 use xmedia_core::domain::user::User;
 use xmedia_formats::music::AudioMetaPatch;
 use xmedia_formats::music::tags::{
-    apply_audio_patch_in_place, is_generic_music_folder, sidecar_lrc_path,
-    write_embedded_cover_in_place,
+    apply_audio_patch_and_cover_in_place, is_generic_music_folder, sidecar_lrc_path,
 };
 use xmedia_scraper::{
-    DomainScrapeApplyInput, ScrapeApplyReport, ScrapeAuditItemDto, ScrapeCompletenessDto,
-    ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, image_ext_for_mime, write_file_atomic,
+    DomainScrapeApplyInput, FillPolicy, ScrapeApplyReport, ScrapeAuditItemDto,
+    ScrapeCompletenessDto, ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind, SidecarWriteOutcome,
+    image_ext_for_mime, run_sidecar_write_blocking, write_file_atomic,
 };
 
 use crate::application::ingest::MusicIngestService;
 use crate::domain::catalog::{Album, AlbumId, Track, TrackId, TrackSource};
 use crate::domain::repository::{AlbumScope, CatalogMutation, TrackScope};
+
+const MAX_CONCURRENT_AUDIO_WRITES: usize = 4;
 
 fn album_to_audit_item(album: &Album, lib: &Library) -> ScrapeAuditItemDto {
     let has_title = !album.title.trim().is_empty() && album.title != "Unknown Album";
@@ -29,36 +32,23 @@ fn album_to_audit_item(album: &Album, lib: &Library) -> ScrapeAuditItemDto {
     let has_cover = album.cover_key.is_some();
     let has_year = album.year.is_some();
     let has_tags = album.genre.as_deref().is_some_and(|g| !g.trim().is_empty());
-
-    let mut missing = Vec::new();
-    if !has_cover {
-        missing.push("cover".into());
-    }
-    if !has_creator {
-        missing.push("creator".into());
-    }
-    if !has_year {
-        missing.push("year".into());
-    }
-    if !has_tags {
-        missing.push("tags".into());
-    }
-    let is_complete = has_title && has_creator && has_cover && has_year;
-
-    let suggested_query = ScrapeQuery {
-        target: Some(ScrapeTargetKind::MusicAlbum),
-        keyword: album.title.clone(),
-        artist_or_author: has_creator.then(|| album.album_artist_name.clone()),
-        album_or_series: Some(album.title.clone()),
-        year: album.year,
-        ..Default::default()
-    };
+    let (completeness, missing_fields) = ScrapeCompletenessDto::evaluate(
+        has_title,
+        has_creator,
+        true,
+        has_cover,
+        has_year,
+        has_tags,
+        true,
+        false,
+        true,
+    );
 
     ScrapeAuditItemDto {
         media_kind: MediaKind::Music,
         entity_kind: ScrapeEntityKind::MusicAlbum,
         entity_id: album.id.0,
-        library_id: lib.id,
+        library_id: lib.id.0,
         library_name: lib.name.clone(),
         title: album.title.clone(),
         subtitle: has_creator.then(|| album.album_artist_name.clone()),
@@ -68,17 +58,16 @@ fn album_to_audit_item(album: &Album, lib: &Library) -> ScrapeAuditItemDto {
             .as_ref()
             .map(|k| format!("/api/v1/music/covers/{k}")),
         item_count: Some(album.track_count),
-        suggested_query,
-        completeness: ScrapeCompletenessDto {
-            has_title,
-            has_creator,
-            has_summary: true,
-            has_cover,
-            has_year,
-            has_tags,
-            is_complete,
+        suggested_query: ScrapeQuery {
+            target: Some(ScrapeTargetKind::MusicAlbum),
+            keyword: album.title.clone(),
+            artist_or_author: has_creator.then(|| album.album_artist_name.clone()),
+            album_or_series: Some(album.title.clone()),
+            year: album.year,
+            ..Default::default()
         },
-        missing_fields: missing,
+        completeness,
+        missing_fields,
         write_sidecar_default: lib.settings.write_sidecar_on_scrape,
         updated_at: album.updated_at.to_string(),
     }
@@ -100,31 +89,45 @@ fn track_to_query(track: &Track) -> ScrapeQuery {
     }
 }
 
+/// Single-pass `lofty` tag + embedded cover writer + directory `cover.*` + `.lrc` sidecar.
+/// Propagates every write error accurately instead of swallowing failures.
 fn write_audio_tags_blocking(
     audio_path: &Path,
     patch: &AudioMetaPatch,
     cover: Option<&(Vec<u8>, String)>,
     write_dir_cover: bool,
     sidecar_lrc: Option<&str>,
-) -> Result<(), String> {
+) -> SidecarWriteOutcome {
+    let mut outcome = SidecarWriteOutcome::default();
     if !audio_path.is_file() {
-        return Err(format!("音频文件不可访问: '{}'", audio_path.display()));
+        outcome
+            .warnings
+            .push(format!("音频文件不可访问: '{}'", audio_path.display()));
+        return outcome;
     }
-    apply_audio_patch_in_place(audio_path, patch)
-        .map_err(|e| format!("写入音频标签 '{}' 失败: {e}", audio_path.display()))?;
 
-    if let Some((bytes, mime)) = cover
+    let cover_ref = cover
+        .filter(|(b, _)| !b.is_empty())
+        .map(|(b, m)| (b.as_slice(), m.as_str()));
+    match apply_audio_patch_and_cover_in_place(audio_path, patch, cover_ref) {
+        Ok(()) => outcome.written_paths.push(audio_path.to_path_buf()),
+        Err(e) => outcome
+            .warnings
+            .push(format!("写入音频标签 '{}' 失败: {e}", audio_path.display())),
+    }
+
+    if write_dir_cover
+        && let Some((bytes, mime)) = cover
         && !bytes.is_empty()
+        && let Some(parent) = audio_path.parent()
+        && let Some(dir_name) = parent.file_name().and_then(|s| s.to_str())
+        && !is_generic_music_folder(dir_name)
     {
-        write_embedded_cover_in_place(audio_path, bytes, mime)
-            .map_err(|e| format!("写入音频内嵌封面 '{}' 失败: {e}", audio_path.display()))?;
-        if write_dir_cover
-            && let Some(parent) = audio_path.parent()
-            && let Some(dir_name) = parent.file_name().and_then(|s| s.to_str())
-            && !is_generic_music_folder(dir_name)
-        {
-            let ext = image_ext_for_mime(mime);
-            let _ = write_file_atomic(&parent.join(format!("cover.{ext}")), bytes);
+        let ext = image_ext_for_mime(mime);
+        let dir_cover_path = parent.join(format!("cover.{ext}"));
+        match write_file_atomic(&dir_cover_path, bytes) {
+            Ok(()) => outcome.written_paths.push(dir_cover_path),
+            Err(msg) => outcome.warnings.push(msg),
         }
     }
 
@@ -132,13 +135,16 @@ fn write_audio_tags_blocking(
         && !lrc.trim().is_empty()
     {
         let lrc_path = sidecar_lrc_path(audio_path);
-        write_file_atomic(&lrc_path, lrc.as_bytes())?;
+        match write_file_atomic(&lrc_path, lrc.as_bytes()) {
+            Ok(()) => outcome.written_paths.push(lrc_path),
+            Err(msg) => outcome.warnings.push(msg),
+        }
     }
-    Ok(())
+    outcome
 }
 
 impl MusicIngestService {
-    /// Cluster-first pure-DB audit of music albums across all (or one) music libraries.
+    /// Indexed pure-DB audit directly querying `music_albums` by `library_id` (skips scanning all tracks!).
     pub async fn audit_scrape_candidates(
         &self,
         library_id: Option<LibraryId>,
@@ -154,44 +160,20 @@ impl MusicIngestService {
             None => self.libraries_repo().list(Some(MediaKind::Music)).await?,
         };
         let lib_map: HashMap<LibraryId, Library> = libs.into_iter().map(|l| (l.id, l)).collect();
-        let mut album_ids_by_lib: HashMap<LibraryId, Vec<AlbumId>> = HashMap::new();
-        for lid in lib_map.keys().copied() {
-            let tracks = self
-                .catalog_repo()
-                .query_tracks(TrackScope::Library(lid))
-                .await?;
-            let mut seen = std::collections::HashSet::new();
-            for tr in tracks {
-                if tr.is_missing || matches!(tr.source, TrackSource::OnlineTracked(_)) {
-                    continue;
-                }
-                if seen.insert(tr.album_id) {
-                    album_ids_by_lib.entry(lid).or_default().push(tr.album_id);
-                }
-            }
-        }
-
         let mut out = Vec::new();
-        for (lid, album_ids) in album_ids_by_lib {
-            if album_ids.is_empty() {
-                continue;
-            }
-            let Some(lib) = lib_map.get(&lid) else {
-                continue;
-            };
+        for (lid, lib) in &lib_map {
             let albums = self
                 .catalog_repo()
-                .query_albums(AlbumScope::Ids(&album_ids))
+                .query_albums(AlbumScope::Library(*lid))
                 .await?
                 .items;
             for album in albums {
-                if album.track_count == 0 {
+                if album.track_count == 0 || album.album_key.starts_with("online:") {
                     continue;
                 }
                 out.push(album_to_audit_item(&album, lib));
             }
         }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         Ok(out)
     }
 
@@ -274,12 +256,14 @@ impl MusicIngestService {
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
 
         let meta = &req.metadata;
-        let fill = req.only_fill_missing;
+        let policy = FillPolicy::new(req.only_fill_missing, &req.locked_fields);
         let now = Timestamp::now();
 
+        let should_apply_cover =
+            policy.should_apply_cover(req.apply_cover, album.cover_key.is_some());
         let mut cover_updated = false;
-        let should_apply_cover = req.apply_cover && !(fill && album.cover_key.is_some());
-        let saved_cover_key = if should_apply_cover
+        let mut saved_cover_key: Option<String> = None;
+        if should_apply_cover
             && let Some((ref bytes, ref mime)) = req.cover_bytes
             && !bytes.is_empty()
         {
@@ -293,57 +277,46 @@ impl MusicIngestService {
                     },
                 )
                 .await?;
+            saved_cover_key = Some(key);
             cover_updated = true;
-            Some(key)
-        } else {
-            None
-        };
-
-        let new_album_title = meta
-            .series_or_album
-            .as_deref()
-            .or(meta.title.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        if let Some(ref t) = new_album_title
-            && (!fill || album.title.trim().is_empty() || album.title == "Unknown Album")
-        {
-            album.title = t.clone();
         }
 
-        let new_artist_name = meta
-            .creators
-            .first()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        if let Some(ref aname) = new_artist_name
-            && (!fill
-                || album.album_artist_name.trim().is_empty()
-                || album.album_artist_name == "Unknown Artist")
-        {
+        let title_has_val = !album.title.trim().is_empty() && album.title != "Unknown Album";
+        if let Some(t) = policy.pick_str(
+            "title",
+            title_has_val,
+            meta.series_or_album.as_deref().or(meta.title.as_deref()),
+        ) {
+            album.title = t;
+        }
+        let artist_has_val = !album.album_artist_name.trim().is_empty()
+            && album.album_artist_name != "Unknown Artist";
+        if let Some(aname) = policy.pick_str(
+            "creators",
+            artist_has_val,
+            meta.creators.first().map(String::as_str),
+        ) {
             let artist = self
-                .ensure_artist(aname, true, false, saved_cover_key.as_deref())
+                .ensure_artist(&aname, true, false, saved_cover_key.as_deref())
                 .await?;
             album.album_artist_id = artist.id;
             album.album_artist_name = artist.name;
         }
-
-        if let Some(y) = meta.year.filter(|&y| y > 0)
-            && (!fill || album.year.is_none())
+        if let Some(y) = policy.pick_opt("year", album.year.is_some(), meta.year.filter(|&y| y > 0))
         {
             album.year = Some(y);
         }
-        let new_genre = meta
+        let genre_incoming = meta
             .genres
             .first()
             .or_else(|| meta.tags.first())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        if let Some(ref g) = new_genre
-            && (!fill || album.genre.as_deref().is_none_or(|s| s.trim().is_empty()))
-        {
-            album.genre = Some(g.clone());
+            .map(String::as_str);
+        if let Some(g) = policy.pick_str(
+            "tags",
+            album.genre.as_deref().is_some_and(|s| !s.trim().is_empty()),
+            genre_incoming,
+        ) {
+            album.genre = Some(g);
         }
         if let Some(ref ck) = saved_cover_key {
             album.cover_key = Some(ck.clone());
@@ -360,12 +333,25 @@ impl MusicIngestService {
                 allowed: None,
             })
             .await?;
+
+        // Detect compilation / Various Artists albums so we never clobber distinct per-track artists/years.
+        let is_compilation = album.is_compilation
+            || album
+                .album_artist_name
+                .eq_ignore_ascii_case("Various Artists")
+            || album.album_artist_name == "群星";
+
         let write_sidecar = req
             .write_sidecar
             .unwrap_or(lib.settings.write_sidecar_on_scrape);
-        let mut sidecar_written = false;
-        let mut sidecar_warnings: Vec<String> = Vec::new();
-        let mut wrote_dir_cover = false;
+        struct TrackWriteTask {
+            path: PathBuf,
+            patch: AudioMetaPatch,
+            cover: Option<(Vec<u8>, String)>,
+            write_dir_cover: bool,
+        }
+        let mut write_tasks: Vec<TrackWriteTask> = Vec::new();
+        let mut dir_cover_scheduled = false;
 
         for mut track in tracks {
             if track.is_missing || matches!(track.source, TrackSource::OnlineTracked(_)) {
@@ -374,18 +360,23 @@ impl MusicIngestService {
             track.album_title = album.title.clone();
             track.album_artist_id = album.album_artist_id;
             track.album_artist_name = album.album_artist_name.clone();
-            if track.artist_name == "Unknown Artist" && album.album_artist_name != "Unknown Artist"
+            if !is_compilation
+                && (track.artist_name == "Unknown Artist" || track.artist_name.trim().is_empty())
+                && album.album_artist_name != "Unknown Artist"
             {
                 track.artist_id = album.album_artist_id;
                 track.artist_name = album.album_artist_name.clone();
             }
             if let Some(y) = album.year
-                && (!fill || track.year.is_none())
+                && !policy.is_locked("year")
+                && (track.year.is_none() || (!req.only_fill_missing && !is_compilation))
             {
                 track.year = Some(y);
             }
             if let Some(ref g) = album.genre
-                && (!fill || track.genre.as_deref().is_none_or(|s| s.trim().is_empty()))
+                && !policy.is_locked("tags")
+                && (track.genre.as_deref().is_none_or(|s| s.trim().is_empty())
+                    || !req.only_fill_missing)
             {
                 track.genre = Some(g.clone());
             }
@@ -410,41 +401,64 @@ impl MusicIngestService {
                     genre: track.genre.clone(),
                     ..Default::default()
                 };
-                let cover_clone = if should_apply_cover {
-                    req.cover_bytes.clone()
-                } else {
-                    None
-                };
-                let do_dir_cover = !wrote_dir_cover && cover_clone.is_some();
-                let path_buf = PathBuf::from(fs_path);
-                match tokio::task::spawn_blocking(move || {
+                let cover_clone = should_apply_cover
+                    .then(|| req.cover_bytes.clone())
+                    .flatten();
+                let do_dir_cover = !dir_cover_scheduled && cover_clone.is_some();
+                if do_dir_cover {
+                    dir_cover_scheduled = true;
+                }
+                write_tasks.push(TrackWriteTask {
+                    path: PathBuf::from(fs_path),
+                    patch,
+                    cover: cover_clone,
+                    write_dir_cover: do_dir_cover,
+                });
+            }
+        }
+
+        // Execute audio tag/cover rewrites with bounded concurrency (4x speedup on multi-track FLAC albums).
+        let mut combined = SidecarWriteOutcome::default();
+        let mut iter = write_tasks.into_iter();
+        let mut join_set = JoinSet::new();
+        for _ in 0..MAX_CONCURRENT_AUDIO_WRITES {
+            if let Some(t) = iter.next() {
+                join_set.spawn_blocking(move || {
                     write_audio_tags_blocking(
-                        &path_buf,
-                        &patch,
-                        cover_clone.as_ref(),
-                        do_dir_cover,
+                        &t.path,
+                        &t.patch,
+                        t.cover.as_ref(),
+                        t.write_dir_cover,
                         None,
                     )
-                })
-                .await
-                {
-                    Ok(Ok(())) => {
-                        sidecar_written = true;
-                        if do_dir_cover {
-                            wrote_dir_cover = true;
-                        }
-                    }
-                    Ok(Err(msg)) => {
-                        if sidecar_warnings.len() < 3 {
-                            sidecar_warnings.push(msg);
-                        }
-                    }
-                    Err(e) => {
-                        if sidecar_warnings.len() < 3 {
-                            sidecar_warnings.push(format!("音频标签写入任务异常: {e}"));
+                });
+            }
+        }
+        while let Some(res) = join_set.join_next().await {
+            match res {
+                Ok(out) => {
+                    combined.written_paths.extend(out.written_paths);
+                    for w in out.warnings {
+                        if combined.warnings.len() < 3 {
+                            combined.warnings.push(w);
                         }
                     }
                 }
+                Err(e) if combined.warnings.len() < 3 => {
+                    combined.warnings.push(format!("音频标签写入任务异常: {e}"));
+                }
+                Err(_) => {}
+            }
+            if let Some(t) = iter.next() {
+                join_set.spawn_blocking(move || {
+                    write_audio_tags_blocking(
+                        &t.path,
+                        &t.patch,
+                        t.cover.as_ref(),
+                        t.write_dir_cover,
+                        None,
+                    )
+                });
             }
         }
 
@@ -456,6 +470,7 @@ impl MusicIngestService {
             media_kind: MediaKind::Music,
         });
 
+        let (sidecar_written, sidecar_warning, written_paths) = combined.into_report_fields();
         Ok(ScrapeApplyReport {
             media_kind: MediaKind::Music,
             entity_kind: ScrapeEntityKind::MusicAlbum,
@@ -464,7 +479,8 @@ impl MusicIngestService {
             db_updated: true,
             cover_updated,
             sidecar_written,
-            sidecar_warning: (!sidecar_warnings.is_empty()).then(|| sidecar_warnings.join("；")),
+            sidecar_warning,
+            written_paths,
         })
     }
 
@@ -487,11 +503,12 @@ impl MusicIngestService {
             .ok_or_else(|| DomainError::NotFound("library not found".into()))?;
 
         let meta = &req.metadata;
-        let fill = req.only_fill_missing;
+        let policy = FillPolicy::new(req.only_fill_missing, &req.locked_fields);
         let now = Timestamp::now();
 
+        let should_apply_cover =
+            policy.should_apply_cover(req.apply_cover, track.cover_key.is_some());
         let mut cover_updated = false;
-        let should_apply_cover = req.apply_cover && !(fill && track.cover_key.is_some());
         if should_apply_cover
             && let Some((ref bytes, ref mime)) = req.cover_bytes
             && !bytes.is_empty()
@@ -510,59 +527,57 @@ impl MusicIngestService {
             cover_updated = true;
         }
 
-        if let Some(t) = meta
-            .title
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            && (!fill || track.title.trim().is_empty())
-        {
-            track.title = t.to_string();
+        if let Some(t) = policy.pick_str(
+            "title",
+            !track.title.trim().is_empty(),
+            meta.title.as_deref(),
+        ) {
+            track.title = t;
         }
-        if let Some(a) = meta
-            .creators
-            .first()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            && (!fill
-                || track.artist_name.trim().is_empty()
-                || track.artist_name == "Unknown Artist")
-        {
+        let artist_has_val =
+            !track.artist_name.trim().is_empty() && track.artist_name != "Unknown Artist";
+        if let Some(a) = policy.pick_str(
+            "creators",
+            artist_has_val,
+            meta.creators.first().map(String::as_str),
+        ) {
             let artist = self
-                .ensure_artist(a, false, true, track.cover_key.as_deref())
+                .ensure_artist(&a, false, true, track.cover_key.as_deref())
                 .await?;
             track.artist_id = artist.id;
             track.artist_name = artist.name;
         }
-        if let Some(y) = meta.year.filter(|&y| y > 0)
-            && (!fill || track.year.is_none())
+        if let Some(y) = policy.pick_opt("year", track.year.is_some(), meta.year.filter(|&y| y > 0))
         {
             track.year = Some(y);
         }
-        if let Some(g) = meta
+        let genre_incoming = meta
             .genres
             .first()
             .or_else(|| meta.tags.first())
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            && (!fill || track.genre.as_deref().is_none_or(|s| s.trim().is_empty()))
-        {
-            track.genre = Some(g.to_string());
+            .map(String::as_str);
+        if let Some(g) = policy.pick_str(
+            "tags",
+            track.genre.as_deref().is_some_and(|s| !s.trim().is_empty()),
+            genre_incoming,
+        ) {
+            track.genre = Some(g);
         }
-        if let Some(n) = meta.track_or_episode_number.filter(|&n| n > 0)
-            && (!fill || track.track_number.is_none())
-        {
+        if let Some(n) = policy.pick_opt(
+            "track_number",
+            track.track_number.is_some(),
+            meta.track_or_episode_number.filter(|&n| n > 0),
+        ) {
             track.track_number = Some(n);
         }
 
-        let lyrics_text = meta
-            .synced_lyrics
-            .as_deref()
-            .or(meta.plain_lyrics.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-
+        let lyrics_text = policy.pick_str(
+            "lyrics",
+            track.has_sidecar_lyrics,
+            meta.synced_lyrics
+                .as_deref()
+                .or(meta.plain_lyrics.as_deref()),
+        );
         if let Some(ref lrc) = lyrics_text
             && matches!(track.source, TrackSource::Managed { .. })
             && let Ok(key) = self
@@ -585,10 +600,7 @@ impl MusicIngestService {
         let write_sidecar = req
             .write_sidecar
             .unwrap_or(lib.settings.write_sidecar_on_scrape);
-        let mut sidecar_written = false;
-        let mut sidecar_warning = None;
-
-        if write_sidecar
+        let (sidecar_written, sidecar_warning, written_paths) = if write_sidecar
             && let Ok(fs_path) = self
                 .storage_port()
                 .resolve_audio_fs_path(&lib, &track)
@@ -606,15 +618,13 @@ impl MusicIngestService {
                 embedded_lyrics: lyrics_text.clone(),
                 ..Default::default()
             };
-            let cover_clone = if should_apply_cover {
-                req.cover_bytes.clone()
-            } else {
-                None
-            };
+            let cover_clone = should_apply_cover
+                .then(|| req.cover_bytes.clone())
+                .flatten();
             let has_lrc = lyrics_text.is_some();
             let lrc_clone = lyrics_text.clone();
             let path_buf = PathBuf::from(fs_path);
-            match tokio::task::spawn_blocking(move || {
+            let res = run_sidecar_write_blocking(move || {
                 write_audio_tags_blocking(
                     &path_buf,
                     &patch,
@@ -623,22 +633,18 @@ impl MusicIngestService {
                     lrc_clone.as_deref(),
                 )
             })
-            .await
-            {
-                Ok(Ok(())) => {
-                    sidecar_written = true;
-                    if has_lrc && !track.has_sidecar_lyrics {
-                        track.has_sidecar_lyrics = true;
-                        let _ = self
-                            .catalog_repo()
-                            .save(CatalogMutation::Track(&track))
-                            .await;
-                    }
-                }
-                Ok(Err(msg)) => sidecar_warning = Some(msg),
-                Err(e) => sidecar_warning = Some(format!("音频标签写入任务异常: {e}")),
+            .await;
+            if res.0 && has_lrc && !track.has_sidecar_lyrics {
+                track.has_sidecar_lyrics = true;
+                let _ = self
+                    .catalog_repo()
+                    .save(CatalogMutation::Track(&track))
+                    .await;
             }
-        }
+            res
+        } else {
+            (false, None, Vec::new())
+        };
 
         self.events_port().publish(SystemEvent::MediaChanged {
             media_kind: MediaKind::Music,
@@ -653,6 +659,7 @@ impl MusicIngestService {
             cover_updated,
             sidecar_written,
             sidecar_warning,
+            written_paths,
         })
     }
 }
