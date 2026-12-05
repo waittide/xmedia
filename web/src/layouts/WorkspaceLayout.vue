@@ -429,6 +429,9 @@ const topBarTitle = computed(() => {
   }
   if (isSettingsRoute.value) return t('settings.title')
   if (isCompactViewport.value) {
+    if (route.path.startsWith(`/${d}/search`)) {
+      return t('unifiedSearch.title')
+    }
     if (route.path.startsWith(`/${d}/explore`)) {
       return t('nav.explore')
     }

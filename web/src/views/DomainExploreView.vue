@@ -550,7 +550,18 @@ onMounted(() => {
       <!-- TopAppBar Actions -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
         <Button
-          v-if="supportsTopSearch"
+          v-if="!isDrilledIn"
+          size="icon-sm"
+          variant="ghost"
+          :aria-label="searchPlaceholder"
+          :title="searchPlaceholder"
+          @click="router.push(`/${domain}/search`)"
+        >
+          <LuSearch class="size-4" />
+        </Button>
+
+        <Button
+          v-else-if="supportsTopSearch"
           class="sm:hidden"
           size="icon-sm"
           :variant="isSearchExpanded ? 'secondary' : 'ghost'"

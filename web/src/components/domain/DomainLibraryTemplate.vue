@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, ref, useSlots, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   LuLayoutGrid,
   LuList,
@@ -157,6 +158,7 @@ const emit = defineEmits<{
 
 const slots = useSlots()
 const { t } = useI18n()
+const router = useRouter()
 const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 const authStore = useAuthStore()
 const uploadStore = useUploadStore()
@@ -262,6 +264,14 @@ function closeSearch(): void {
 }
 
 function toggleSearch(): void {
+  if (resolvedScope.value === 'local') {
+    const q = props.searchQuery.trim()
+    void router.push({
+      path: `/${props.domain}/search`,
+      query: q ? { q } : {},
+    })
+    return
+  }
   if (isSearchExpanded.value && !props.searchQuery.trim()) {
     searchOpen.value = false
   } else {

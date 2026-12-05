@@ -137,6 +137,12 @@ export const router = createRouter({
           meta: { domain: 'book' as MediaKind },
         },
         {
+          path: 'book/search',
+          name: 'book-search',
+          component: () => import('@/views/DomainSearchView.vue'),
+          meta: { domain: 'book' as MediaKind },
+        },
+        {
           path: 'book/history',
           name: 'book-history',
           redirect: '/book/settings/history',
@@ -182,6 +188,12 @@ export const router = createRouter({
           meta: { domain: 'comic' as MediaKind },
         },
         {
+          path: 'comic/search',
+          name: 'comic-search',
+          component: () => import('@/views/DomainSearchView.vue'),
+          meta: { domain: 'comic' as MediaKind },
+        },
+        {
           path: 'comic/history',
           name: 'comic-history',
           redirect: '/comic/settings/history',
@@ -224,6 +236,12 @@ export const router = createRouter({
           path: 'music/explore',
           name: 'music-explore',
           component: () => import('@/views/DomainExploreView.vue'),
+          meta: { domain: 'music' as MediaKind },
+        },
+        {
+          path: 'music/search',
+          name: 'music-search',
+          component: () => import('@/views/DomainSearchView.vue'),
           meta: { domain: 'music' as MediaKind },
         },
         {
@@ -283,6 +301,12 @@ export const router = createRouter({
           path: 'video/explore',
           name: 'video-explore',
           component: () => import('@/views/DomainExploreView.vue'),
+          meta: { domain: 'video' as MediaKind },
+        },
+        {
+          path: 'video/search',
+          name: 'video-search',
+          component: () => import('@/views/DomainSearchView.vue'),
           meta: { domain: 'video' as MediaKind },
         },
         {
