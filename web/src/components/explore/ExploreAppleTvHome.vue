@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 import {
@@ -48,10 +48,6 @@ const { t } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const activeSlideIndex = ref(0)
-const heroPaused = ref(false)
-let autoRotateTimer: ReturnType<typeof setInterval> | null = null
-
 const shelfRefs = new Map<string, HTMLElement>()
 
 const enabledOnlineSources = computed(() => props.onlineSources.filter((s) => s.enabled))
@@ -69,20 +65,6 @@ const domainFallbackIcon = computed<Component>(() => {
       return LuFilm
   }
 })
-
-const currentSlide = computed<ExploreHeroSlide | null>(() => {
-  if (props.heroSlides.length === 0) return null
-  const idx = activeSlideIndex.value % props.heroSlides.length
-  return props.heroSlides[idx] ?? props.heroSlides[0] ?? null
-})
-
-const sideQuickSlides = computed<ExploreHeroSlide[]>(() => {
-  if (props.heroSlides.length <= 1) return []
-  const currentKey = currentSlide.value?.key
-  return props.heroSlides.filter((s) => s.key !== currentKey).slice(0, 3)
-})
-
-const hasSidePanel = computed(() => sideQuickSlides.value.length > 0)
 
 const hasAnySourcePills = computed(
   () =>
@@ -106,18 +88,6 @@ function scrollShelf(key: string, direction: -1 | 1): void {
   el.scrollBy({ left: step * direction, behavior: 'smooth' })
 }
 
-function stepSlide(delta: -1 | 1): void {
-  const len = props.heroSlides.length
-  if (len <= 1) return
-  activeSlideIndex.value = (activeSlideIndex.value + delta + len) % len
-}
-
-function selectSlide(idx: number): void {
-  if (idx >= 0 && idx < props.heroSlides.length) {
-    activeSlideIndex.value = idx
-  }
-}
-
 function handleHeroPrimary(slide: ExploreHeroSlide): void {
   if (slide.onPrimary) {
     slide.onPrimary()
@@ -133,39 +103,6 @@ function handleShelfItemClick(item: ExploreShelfItem): void {
     item.onClick()
   }
 }
-
-function startAutoRotate(): void {
-  stopAutoRotate()
-  if (props.heroSlides.length <= 1) return
-  autoRotateTimer = setInterval(() => {
-    if (!heroPaused.value && props.heroSlides.length > 1) {
-      activeSlideIndex.value = (activeSlideIndex.value + 1) % props.heroSlides.length
-    }
-  }, 7000)
-}
-
-function stopAutoRotate(): void {
-  if (autoRotateTimer) {
-    clearInterval(autoRotateTimer)
-    autoRotateTimer = null
-  }
-}
-
-watch(
-  () => [props.domain, props.heroSlides.length] as const,
-  () => {
-    activeSlideIndex.value = 0
-    startAutoRotate()
-  },
-)
-
-onMounted(() => {
-  startAutoRotate()
-})
-
-onBeforeUnmount(() => {
-  stopAutoRotate()
-})
 
 function cardWidthClass(aspect: ExploreShelfItem['aspect']): string {
   if (aspect === 'video') return 'w-56 sm:w-64'
@@ -260,9 +197,8 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
 
     <!-- Loading Skeleton -->
     <div v-if="loading && heroSlides.length === 0 && shelves.length === 0" class="space-y-5">
-      <div class="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <Skeleton class="h-[156px] w-full rounded-2xl lg:col-span-7" />
-        <Skeleton class="hidden h-[156px] w-full rounded-2xl lg:col-span-5 lg:block" />
+      <div class="flex gap-3 overflow-hidden">
+        <Skeleton v-for="i in 3" :key="`sk-feat-${i}`" class="h-[118px] w-[320px] shrink-0 rounded-xl" />
       </div>
       <div class="space-y-2.5">
         <Skeleton class="h-5 w-32 rounded-md" />
@@ -284,223 +220,104 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
     </div>
 
     <template v-else>
-      <!-- 2. Compact Split Top Showcase (No Full-Width Giant Banner) -->
-      <section
-        v-if="currentSlide"
-        class="grid grid-cols-1 gap-3 lg:grid-cols-12"
-      >
-        <!-- Left: Compact Spotlight Card (7 cols on desktop when side panel exists) -->
-        <div
-          class="group relative overflow-hidden rounded-2xl bg-neutral-950 text-white shadow-sm ring-1 ring-white/10"
-          :class="hasSidePanel ? 'lg:col-span-7' : 'lg:col-span-12'"
-          @mouseenter="heroPaused = true"
-          @mouseleave="heroPaused = false"
-          @focusin="heroPaused = true"
-          @focusout="heroPaused = false"
-        >
-          <!-- Subtle Blurred Ambient Backdrop -->
-          <div class="pointer-events-none absolute inset-0 overflow-hidden">
-            <img
-              v-if="currentSlide.coverUrl"
-              :key="currentSlide.coverUrl"
-              :src="currentSlide.coverUrl"
-              alt=""
-              class="h-full w-full scale-110 object-cover opacity-45 blur-2xl transition-all duration-500"
-            />
-            <div
-              v-else
-              class="h-full w-full bg-gradient-to-br from-neutral-800 via-neutral-900 to-neutral-950"
-            />
-            <div class="absolute inset-0 bg-gradient-to-r from-black/88 via-black/72 to-black/45" />
-          </div>
-
-          <!-- Compact Horizontal Card Content (~150-168px tall) -->
-          <div class="relative z-10 flex h-full items-center gap-3.5 p-3.5 sm:gap-4 sm:p-4">
-            <!-- Left Crisp Cover -->
-            <div
-              v-if="currentSlide.coverUrl"
-              class="shrink-0 overflow-hidden rounded-lg bg-black/40 shadow-lg ring-1 ring-white/15"
-              :class="
-                currentSlide.coverAspect === 'video'
-                  ? 'w-28 aspect-video sm:w-36'
-                  : currentSlide.coverAspect === 'square'
-                    ? 'w-24 aspect-square sm:w-28'
-                    : 'w-20 aspect-[2/3] sm:w-24'
-              "
+      <!-- 2. Compact Multi-Card Featured Strip (Never Stretched Full-Width) -->
+      <section v-if="heroSlides.length > 0" class="space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
+            {{ t('domainUi.exploreFeaturedBadge') }}
+          </h2>
+          <div v-if="heroSlides.length > 1" class="hidden items-center gap-1 sm:flex">
+            <button
+              type="button"
+              :aria-label="t('domainUi.exploreScrollLeft')"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              @click="scrollShelf('featured-strip', -1)"
             >
-              <img
-                :src="currentSlide.coverUrl"
-                :alt="currentSlide.title"
-                class="h-full w-full object-cover"
-              />
-            </div>
-
-            <!-- Right Metadata & Actions -->
-            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span
-                    class="inline-flex items-center gap-1 rounded-full bg-white/14 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm"
-                  >
-                    <span class="size-1 rounded-full bg-white" />
-                    {{ currentSlide.badge }}
-                  </span>
-                  <span
-                    v-if="currentSlide.rating != null"
-                    class="inline-flex items-center gap-0.5 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-300"
-                  >
-                    <LuStar class="size-2.5 shrink-0 fill-current" aria-hidden="true" />
-                    <span>{{ currentSlide.rating.toFixed(1) }}</span>
-                  </span>
-                </div>
-
-                <!-- Compact Prev / Dots / Next Controls -->
-                <div
-                  v-if="heroSlides.length > 1"
-                  class="flex shrink-0 items-center gap-1"
-                >
-                  <button
-                    type="button"
-                    :aria-label="t('domainUi.explorePrevSlide')"
-                    class="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-                    @click="stepSlide(-1)"
-                  >
-                    <LuChevronLeft class="size-3.5" aria-hidden="true" />
-                  </button>
-                  <div class="hidden items-center gap-1 px-0.5 sm:flex">
-                    <button
-                      v-for="(sl, idx) in heroSlides"
-                      :key="`dot-${sl.key}`"
-                      type="button"
-                      :aria-label="sl.title"
-                      class="h-1 cursor-pointer rounded-full transition-all duration-300"
-                      :class="
-                        idx === activeSlideIndex
-                          ? 'w-4 bg-white'
-                          : 'w-1 bg-white/35 hover:bg-white/60'
-                      "
-                      @click="selectSlide(idx)"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    :aria-label="t('domainUi.exploreNextSlide')"
-                    class="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-                    @click="stepSlide(1)"
-                  >
-                    <LuChevronRight class="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <h1 class="line-clamp-1 text-base font-bold tracking-tight text-white sm:text-lg">
-                {{ currentSlide.title }}
-              </h1>
-
-              <p v-if="currentSlide.meta" class="truncate text-[11px] text-white/70 sm:text-xs">
-                {{ currentSlide.meta }}
-              </p>
-
-              <p
-                v-if="currentSlide.description"
-                class="line-clamp-2 text-[11px] leading-relaxed text-white/75 sm:text-xs"
-              >
-                {{ currentSlide.description }}
-              </p>
-
-              <div class="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  class="inline-flex h-7.5 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-neutral-950 transition-colors hover:bg-white/90"
-                  @click="handleHeroPrimary(currentSlide)"
-                >
-                  <LuPlay class="size-3 shrink-0 fill-current" aria-hidden="true" />
-                  <span>{{ currentSlide.primaryLabel }}</span>
-                </button>
-
-                <RouterLink
-                  v-if="currentSlide.detailTo && currentSlide.detailLabel"
-                  :to="currentSlide.detailTo"
-                  class="inline-flex h-7.5 items-center justify-center rounded-full bg-white/14 px-3.5 text-xs font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/24"
-                >
-                  {{ currentSlide.detailLabel }}
-                </RouterLink>
-
-                <div
-                  v-if="currentSlide.progressPercent != null && currentSlide.progressPercent > 0"
-                  class="ml-auto hidden items-center gap-2 sm:flex"
-                >
-                  <div class="h-1 w-16 overflow-hidden rounded-full bg-white/25">
-                    <div
-                      class="h-full rounded-full bg-white"
-                      :style="{ width: `${currentSlide.progressPercent}%` }"
-                    />
-                  </div>
-                  <span class="text-[10px] tabular-nums text-white/75">
-                    {{ currentSlide.progressPercent }}%
-                  </span>
-                </div>
-              </div>
-            </div>
+              <LuChevronLeft class="size-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              :aria-label="t('domainUi.exploreScrollRight')"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              @click="scrollShelf('featured-strip', 1)"
+            >
+              <LuChevronRight class="size-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
-        <!-- Right: Quick Featured Picks Panel (Desktop >=1024px) -->
         <div
-          v-if="hasSidePanel"
-          class="hidden flex-col justify-between rounded-2xl bg-card/90 p-3 ring-1 ring-border/60 lg:col-span-5 lg:flex"
+          :ref="(el) => setShelfRef('featured-strip', el)"
+          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
-          <div class="mb-1.5 flex items-center justify-between gap-2 px-1">
-            <span class="text-xs font-semibold text-foreground">
-              {{ t('domainUi.exploreFeaturedBadge') }}
-            </span>
-          </div>
-          <div class="flex flex-1 flex-col justify-center gap-1">
-            <button
-              v-for="sl in sideQuickSlides"
-              :key="`side-pick-${sl.key}`"
-              type="button"
-              class="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-accent/70"
-              @click="handleHeroPrimary(sl)"
+          <button
+            v-for="slide in heroSlides"
+            :key="slide.key"
+            type="button"
+            class="group relative flex w-[290px] shrink-0 cursor-pointer snap-start items-center gap-3 overflow-hidden rounded-xl bg-card/95 p-2.5 text-left ring-1 ring-border/60 transition-all duration-200 hover:bg-accent/60 hover:ring-border sm:w-[348px]"
+            @click="handleHeroPrimary(slide)"
+          >
+            <!-- Subtle Ambient Tint Behind Card -->
+            <div
+              v-if="slide.coverUrl"
+              class="pointer-events-none absolute inset-0 overflow-hidden opacity-12 transition-opacity group-hover:opacity-20"
             >
-              <div
-                class="relative shrink-0 overflow-hidden rounded-md bg-muted"
-                :class="
-                  sl.coverAspect === 'square'
-                    ? 'w-10 aspect-square'
-                    : sl.coverAspect === 'video'
-                      ? 'w-16 aspect-video'
-                      : 'w-8 aspect-[2/3]'
-                "
+              <img
+                :src="slide.coverUrl"
+                alt=""
+                class="h-full w-full scale-125 object-cover blur-2xl"
+              />
+            </div>
+
+            <!-- Left Crisp Thumbnail -->
+            <div
+              class="relative z-10 shrink-0 overflow-hidden rounded-lg bg-muted shadow-xs ring-1 ring-border/40"
+              :class="
+                slide.coverAspect === 'video'
+                  ? 'w-28 aspect-video'
+                  : slide.coverAspect === 'square'
+                    ? 'w-20 aspect-square'
+                    : 'w-[68px] aspect-[2/3]'
+              "
+            >
+              <MediaCoverImage
+                :src="slide.coverUrl"
+                :alt="slide.title"
+                :aspect-class="coverAspectClass(slide.coverAspect)"
+                rounded="rounded-lg"
+                cover-style="plain"
+                :fallback-icon="domainFallbackIcon"
+                class="transition-transform duration-300 group-hover:scale-[1.04]"
+              />
+            </div>
+
+            <!-- Right Metadata & Synopsis -->
+            <div class="relative z-10 flex min-w-0 flex-1 flex-col gap-1">
+              <div class="flex items-center gap-1.5">
+                <h3 class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
+                  {{ slide.title }}
+                </h3>
+                <span
+                  v-if="slide.rating != null"
+                  class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-500"
+                >
+                  <LuStar class="size-2.5 shrink-0 fill-current" aria-hidden="true" />
+                  <span>{{ slide.rating.toFixed(1) }}</span>
+                </span>
+              </div>
+
+              <p v-if="slide.meta" class="truncate text-[11px] text-muted-foreground">
+                {{ slide.meta }}
+              </p>
+
+              <p
+                v-if="slide.description"
+                class="line-clamp-2 text-[11px] leading-snug text-muted-foreground/85"
               >
-                <MediaCoverImage
-                  :src="sl.coverUrl"
-                  :alt="sl.title"
-                  :aspect-class="coverAspectClass(sl.coverAspect)"
-                  rounded="rounded-md"
-                  cover-style="plain"
-                  :fallback-icon="domainFallbackIcon"
-                />
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <p class="min-w-0 flex-1 truncate text-xs font-medium text-foreground group-hover:text-primary">
-                    {{ sl.title }}
-                  </p>
-                  <span
-                    v-if="sl.rating != null"
-                    class="shrink-0 text-[10px] font-semibold tabular-nums text-amber-500"
-                  >
-                    ★ {{ sl.rating.toFixed(1) }}
-                  </span>
-                </div>
-                <p v-if="sl.meta" class="truncate text-[11px] text-muted-foreground">
-                  {{ sl.meta }}
-                </p>
-              </div>
-              <LuChevronRight class="size-3.5 shrink-0 text-muted-foreground/60 group-hover:text-foreground" aria-hidden="true" />
-            </button>
-          </div>
+                {{ slide.description }}
+              </p>
+            </div>
+          </button>
         </div>
       </section>
 
