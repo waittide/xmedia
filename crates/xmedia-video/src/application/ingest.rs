@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,11 +9,12 @@ use xmedia_core::application::bindings::{
 };
 use xmedia_core::application::ports::{RealtimeEventPort, SystemEvent};
 use xmedia_core::domain::error::{DomainError, DomainResult};
-use xmedia_core::domain::library::{Library, LibraryId, MediaKind};
+use xmedia_core::domain::library::{Library, LibraryId, LibraryKind, MediaKind};
 use xmedia_core::domain::repository::{BindingDeleteScope, LibraryRepository};
 use xmedia_core::domain::user::User;
 use xmedia_formats::video::{
-    SubtitleFormatExt, parse_sidecar_subtitle_lang_and_label, parse_video_path,
+    SubtitleFormatExt, find_show_nfo_for_episode, parse_nfo_xml,
+    parse_sidecar_subtitle_lang_and_label, parse_video_path,
 };
 
 use crate::application::dto::{
@@ -798,6 +800,139 @@ impl VideoIngestService {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Lightweight one-shot backfill for existing local shows missing synopsis / rating metadata
+    /// (e.g. after upgrading from an earlier schema). Reads `tvshow.nfo` directly without ffprobe
+    /// or mutating library `scan_status`.
+    pub async fn backfill_missing_local_show_metadata(&self) -> DomainResult<usize> {
+        let all_shows = self
+            .catalog
+            .query_shows(ShowScope::Filter(&ShowQueryFilter::default()))
+            .await?;
+        let mut by_lib: HashMap<LibraryId, Vec<VideoShow>> = HashMap::new();
+        for show in all_shows {
+            if show.online_tracked().is_none() && (show.summary.is_empty() || show.rating.is_none())
+            {
+                by_lib.entry(show.library_id).or_default().push(show);
+            }
+        }
+        if by_lib.is_empty() {
+            return Ok(0);
+        }
+
+        let mut updated_total = 0usize;
+        let now = Timestamp::now();
+
+        for (lib_id, shows) in by_lib {
+            let Some(lib) = self.libraries.find_by_id(lib_id).await? else {
+                continue;
+            };
+            let LibraryKind::LocalMount { ref root_path } = lib.kind else {
+                continue;
+            };
+            let root = PathBuf::from(root_path);
+            if !root.is_dir() {
+                continue;
+            }
+
+            let items = self
+                .catalog
+                .query_videos(VideoScope::Library(lib_id))
+                .await?;
+            let mut ep_by_show: HashMap<ShowId, (String, String)> = HashMap::new();
+            for item in items {
+                let Some(sid) = item.show_id else {
+                    continue;
+                };
+                if ep_by_show.contains_key(&sid) {
+                    continue;
+                }
+                if let VideoSource::LocalPath {
+                    ref relative_path, ..
+                } = item.source
+                {
+                    ep_by_show.insert(sid, (relative_path.clone(), item.summary));
+                }
+            }
+
+            let lookup_jobs: Vec<(ShowId, PathBuf)> = shows
+                .iter()
+                .filter_map(|s| {
+                    let (rel, _) = ep_by_show.get(&s.id)?;
+                    Some((s.id, root.join(rel)))
+                })
+                .collect();
+
+            let parsed_map = tokio::task::spawn_blocking(move || {
+                const MAX_NFO_BYTES: u64 = 2 * 1024 * 1024;
+                let mut out = HashMap::new();
+                for (sid, ep_path) in lookup_jobs {
+                    let Some(nfo_path) = find_show_nfo_for_episode(&ep_path) else {
+                        continue;
+                    };
+                    if !nfo_path.starts_with(&root) {
+                        continue;
+                    }
+                    let Ok(meta) = std::fs::symlink_metadata(&nfo_path) else {
+                        continue;
+                    };
+                    if meta.file_type().is_symlink()
+                        || !meta.is_file()
+                        || meta.len() > MAX_NFO_BYTES
+                    {
+                        continue;
+                    }
+                    let Ok(bytes) = std::fs::read(&nfo_path) else {
+                        continue;
+                    };
+                    if let Some(parsed) = parse_nfo_xml(&bytes) {
+                        out.insert(sid, parsed);
+                    }
+                }
+                out
+            })
+            .await
+            .map_err(|e| DomainError::Storage(format!("show NFO backfill task failed: {e}")))?;
+
+            for mut show in shows {
+                let nfo = parsed_map.get(&show.id);
+                let ep_summary = ep_by_show
+                    .get(&show.id)
+                    .map(|(_, s)| s.as_str())
+                    .filter(|s| !s.trim().is_empty());
+                let rating = nfo
+                    .and_then(|n| n.rating)
+                    .map(f64::from)
+                    .and_then(crate::domain::show::normalize_rating);
+                let dirty = show.fill_missing_metadata(
+                    MissingShowMetadata {
+                        summary: nfo.and_then(|n| n.summary.as_deref()).or(ep_summary),
+                        original_title: nfo.and_then(|n| n.original_title.as_deref()),
+                        year: nfo.and_then(|n| n.year),
+                        rating,
+                        studio: nfo.and_then(|n| n.studio.as_deref()),
+                        premiered: nfo.and_then(|n| n.premiered.as_deref()),
+                        content_rating: nfo.and_then(|n| n.mpaa.as_deref()),
+                        genres: nfo
+                            .filter(|n| !n.genres.is_empty())
+                            .map(|n| n.genres.as_slice()),
+                        tags: nfo
+                            .filter(|n| !n.tags.is_empty())
+                            .map(|n| n.tags.as_slice()),
+                        poster_key: None,
+                        detail_url: None,
+                    },
+                    now,
+                );
+                if dirty {
+                    self.catalog.save(VideoCatalogMutation::Show(&show)).await?;
+                    updated_total += 1;
+                }
+            }
+        }
+
+        Ok(updated_total)
     }
 
     pub(in crate::application) async fn delete_video_without_bindings(

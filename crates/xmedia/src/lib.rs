@@ -419,6 +419,21 @@ impl XMediaApp {
                 opts.allow_private_ips,
             )
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            let backfill_ingest = video_services.ingest.clone();
+            tokio::spawn(async move {
+                match backfill_ingest.backfill_missing_local_show_metadata().await {
+                    Ok(updated) if updated > 0 => {
+                        tracing::info!(
+                            updated,
+                            "backfilled local video show metadata from tvshow.nfo"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::warn!(error = %err, "video show NFO metadata backfill failed");
+                    }
+                }
+            });
             video_ingest = video_services.ingest.clone();
             libraries
                 .ensure_managed_library(MediaKind::Video)
