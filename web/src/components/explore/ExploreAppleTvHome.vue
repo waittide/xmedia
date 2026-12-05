@@ -13,6 +13,7 @@ import {
   LuGlobe,
   LuImage,
   LuPlay,
+  LuPlus,
   LuSettings,
   LuSparkles,
   LuStore,
@@ -271,14 +272,76 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
           </p>
         </button>
       </div>
+
+      <!-- Empty Remote Sources Row (same 16:9 Jellyfin card dimensions so all 4 domains look unified) -->
+      <div
+        v-else
+        class="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-1.5 sm:mx-0 sm:px-0"
+      >
+        <RouterLink
+          v-if="authStore.isAdmin"
+          :to="`/${domain}/settings/libraries`"
+          class="group flex w-48 shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-56"
+        >
+          <div
+            class="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-card/55 text-muted-foreground transition-all duration-200 group-hover:border-primary/50 group-hover:bg-muted/60 group-hover:text-primary"
+          >
+            <LuPlus class="size-6 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-primary"
+          >
+            {{ t('domainUi.addLibraryBtn') }}
+          </p>
+        </RouterLink>
+
+        <RouterLink
+          v-if="hasStoreSupport"
+          :to="`/${domain}/settings/store`"
+          class="group flex w-48 shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-56"
+        >
+          <div
+            class="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-card/55 text-muted-foreground transition-all duration-200 group-hover:border-primary/50 group-hover:bg-muted/60 group-hover:text-primary"
+          >
+            <LuStore class="size-6 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-primary"
+          >
+            {{ t('settings.navDomainStore') }}
+          </p>
+        </RouterLink>
+
+        <RouterLink
+          v-else
+          :to="`/${domain}/settings/sources`"
+          class="group flex w-48 shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-56"
+        >
+          <div
+            class="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-card/55 text-muted-foreground transition-all duration-200 group-hover:border-primary/50 group-hover:bg-muted/60 group-hover:text-primary"
+          >
+            <LuSettings class="size-6 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-primary"
+          >
+            {{ t('domainUi.manageSourcesEntry') }}
+          </p>
+        </RouterLink>
+      </div>
     </section>
 
     <!-- Loading Skeleton -->
     <div v-if="loading && shelves.length === 0" class="space-y-5">
       <div class="space-y-2.5">
-        <Skeleton class="h-5 w-32 rounded-md" />
+        <Skeleton class="h-5 w-24 rounded-md" />
         <div class="flex gap-3 overflow-hidden">
-          <Skeleton v-for="i in 7" :key="`sk-card-${i}`" class="aspect-[2/3] w-28 shrink-0 rounded-xl sm:w-34" />
+          <Skeleton
+            v-for="i in 7"
+            :key="`sk-card-${i}`"
+            class="shrink-0 rounded-xl"
+            :class="domain === 'music' ? 'aspect-square w-32 sm:w-36' : 'aspect-[2/3] w-28 sm:w-34'"
+          />
         </div>
       </div>
     </div>
@@ -463,9 +526,19 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
                     {{ item.badgeTopRight }}
                   </span>
                   <div
-                    class="pointer-events-none absolute right-1.5 bottom-1.5 flex size-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100"
+                    class="pointer-events-none absolute right-1.5 flex size-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100"
+                    :class="item.progressPercent != null && item.progressPercent > 0 ? 'bottom-3.5' : 'bottom-1.5'"
                   >
                     <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
+                  </div>
+                  <div
+                    v-if="item.progressPercent != null && item.progressPercent > 0"
+                    class="pointer-events-none absolute right-1.5 bottom-1.5 left-1.5 h-1 overflow-hidden rounded-full bg-black/50 backdrop-blur-xs"
+                  >
+                    <div
+                      class="h-full rounded-full bg-white"
+                      :style="{ width: `${item.progressPercent}%` }"
+                    />
                   </div>
                 </MediaCoverImage>
               </div>

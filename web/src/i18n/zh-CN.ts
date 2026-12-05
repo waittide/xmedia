@@ -326,7 +326,7 @@ export default {
     exploreRecentShows: '最新',
     exploreRecentMovies: '最新影片',
     exploreRecentlyUpdated: '最近更新',
-    exploreFrequentAlbums: '最近常听专辑',
+    exploreFrequentAlbums: '常听',
     exploreRecentTracks: '最近播放曲目',
     exploreRecentAlbums: '最新入库专辑',
     exploreAllOnlinePill: '全部在线源',

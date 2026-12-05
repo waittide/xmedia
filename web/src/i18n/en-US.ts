@@ -326,7 +326,7 @@ export default {
     exploreRecentShows: 'Latest',
     exploreRecentMovies: 'Latest Movies',
     exploreRecentlyUpdated: 'Recently Updated',
-    exploreFrequentAlbums: 'Frequently Played Albums',
+    exploreFrequentAlbums: 'Frequently Played',
     exploreRecentTracks: 'Recently Played',
     exploreRecentAlbums: 'Recently Added Albums',
     exploreAllOnlinePill: 'All Online Sources',
