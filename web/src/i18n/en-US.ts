@@ -286,7 +286,7 @@ export default {
   domainUi: {
     continueReading: 'Continue reading',
     continueListening: 'Continue listening',
-    continueWatching: 'Continue watching',
+    continueWatching: 'Continue',
     recentlyAdded: 'Recently added',
     emptyDomainTitle: 'No {domain} yet',
     emptyAdminDesc: 'Mount a local library, claim items from Remote, upload files, or explore online sources.',
@@ -323,7 +323,7 @@ export default {
     exploreAllRemoteSources: 'All Remote Sources ({count})',
     exploreAggregateRemoteHint: 'Browse and search across all remote sources',
     exploreDragRemoteHandleLabel: 'Drag to reorder remote source',
-    exploreRecentShows: 'Latest TV & Anime',
+    exploreRecentShows: 'Latest',
     exploreRecentMovies: 'Latest Movies',
     exploreRecentlyUpdated: 'Recently Updated',
     exploreFrequentAlbums: 'Frequently Played Albums',

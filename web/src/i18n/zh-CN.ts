@@ -286,7 +286,7 @@ export default {
   domainUi: {
     continueReading: '继续阅读',
     continueListening: '继续聆听',
-    continueWatching: '继续观看',
+    continueWatching: '继续',
     recentlyAdded: '最近添加',
     emptyDomainTitle: '还没有{domain}',
     emptyAdminDesc: '挂载本地媒体库、从远程挑选入库、上传文件或探索在线来源。',
@@ -323,7 +323,7 @@ export default {
     exploreAllRemoteSources: '全部远程源 ({count})',
     exploreAggregateRemoteHint: '跨所有远程源浏览与搜索',
     exploreDragRemoteHandleLabel: '拖动调整远程源顺序',
-    exploreRecentShows: '最新剧集与番剧',
+    exploreRecentShows: '最新',
     exploreRecentMovies: '最新影片',
     exploreRecentlyUpdated: '最近更新',
     exploreFrequentAlbums: '最近常听专辑',
