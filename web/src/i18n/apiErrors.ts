@@ -42,8 +42,6 @@ const EXACT_ERROR_KEYS: Record<string, string> = {
   'unsupported or unrecognized font magic bytes': 'apiErrors.fontUnsupported',
   'multipart form must include at least one font file': 'apiErrors.fontMissingFile',
   'custom font name field is too large': 'apiErrors.fontNameTooLarge',
-  'inbox directory cannot overlap xmedia-tool data directory': 'apiErrors.inboxOverlapDataDir',
-  'managed root cannot overlap xmedia-tool data directory': 'apiErrors.rootOverlapDataDir',
   'Internal storage error': 'apiErrors.internalStorage',
   'Internal database error': 'apiErrors.internalDatabase',
   'Expected JSON response from server': 'apiErrors.expectedJson',
