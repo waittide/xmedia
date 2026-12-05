@@ -1,5 +1,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { invalidateSwr } from '@/composables/useSwrCache'
 import type { SegmentedOption } from '@/components/ui'
 import {
   useBookCatalogQuerySync,
@@ -94,6 +95,7 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   watch(
     () => [uploadStore.versionCounter, catalogStore.scanRefreshVersion],
     () => {
+      invalidateSwr('book:')
       if (isLocalScope.value) {
         void loadActiveLocalData()
       }
@@ -314,6 +316,7 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   }
 
   async function handleCardMutated(): Promise<void> {
+    invalidateSwr('book:')
     await Promise.all([catalogStore.refreshSidebarData(), loadActiveLocalData()])
   }
 

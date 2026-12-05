@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { getSwr, setSwr } from '@/composables/useSwrCache'
+import { getSwr, invalidateSwr, setSwr } from '@/composables/useSwrCache'
 import {
   LuDisc3,
   LuListMusic,
@@ -455,6 +455,7 @@ export function useMusicLibraryCatalog() {
   watch(
     () => [musicStore.catalogVersion, uploadStore.versionCounter],
     () => {
+      invalidateSwr('music:')
       if (isLocalCatalogMode.value) void fetchLocalCatalog()
     },
   )

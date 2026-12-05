@@ -45,15 +45,15 @@ const gridColOptions = computed<Array<{ value: VideoGridCols; label: string }>>(
 ])
 
 const sortFields = computed<Array<{ value: VideoSortBy; label: string }>>(() => [
-  { value: 'created_at', label: t('catalog.sortCreatedDesc').replace(/[（(].*?[）)]/, '').trim() || '最新' },
-  { value: 'title', label: t('catalog.sortTitleAsc').replace(/[（(].*?[）)]/, '').trim() || '名称' },
-  { value: 'year', label: t('catalog.sortYearDesc').replace(/[（(].*?[）)]/, '').trim() || '年份' },
-  { value: 'duration', label: t('catalog.sortDurationDesc').replace(/[（(].*?[）)]/, '').trim() || '时长' },
+  { value: 'created_at', label: t('catalog.sortFieldCreated') },
+  { value: 'title', label: t('catalog.sortFieldTitle') },
+  { value: 'year', label: t('catalog.sortFieldYear') },
+  { value: 'duration', label: t('catalog.sortFieldDuration') },
 ])
 
 const sortOrderOptions = computed<SegmentedOption<'asc' | 'desc'>[]>(() => [
-  { value: 'desc', label: '降序', icon: LuArrowDown },
-  { value: 'asc', label: '升序', icon: LuArrowUp },
+  { value: 'desc', label: t('catalog.sortDesc'), icon: LuArrowDown },
+  { value: 'asc', label: t('catalog.sortAsc'), icon: LuArrowUp },
 ])
 
 function selectField(field: VideoSortBy): void {

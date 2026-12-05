@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { getSwr, setSwr } from '@/composables/useSwrCache'
+import { getSwr, invalidateSwr, setSwr } from '@/composables/useSwrCache'
 import type { SelectOption } from '@/components/ui'
 import { api } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
@@ -554,6 +554,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
   watch(
     () => [videoStore.catalogVersion, uploadStore.versionCounter],
     () => {
+      invalidateSwr('video:')
       if (!isPoolBrowseMode.value && !isOnlineSearchMode.value) {
         void fetchActiveData()
       }

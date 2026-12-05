@@ -26,7 +26,7 @@ import {
 import { api as coreApi, withAuthToken } from '@/api/client'
 import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { Button, Input, MediaCoverImage, Skeleton } from '@/components/ui'
-import { getSwr, setSwr } from '@/composables/useSwrCache'
+import { getSwr, invalidateSwr, setSwr } from '@/composables/useSwrCache'
 import { api as bookApi } from '@/domains/book/api'
 import { onlineBookApi } from '@/domains/book/onlineApi'
 import { api as comicApi } from '@/domains/comic/api'
@@ -569,6 +569,8 @@ async function handleBindPoolItem(item: UnifiedCardItem): Promise<void> {
     poolItems.value = poolItems.value.map((p) =>
       p.poolItemId === id ? { ...p, bound: true } : p,
     )
+    invalidateSwr(`${domain.value}:`)
+    invalidateSwr(`unified-search:${domain.value}:`)
     snackbar.show(t('pool.boundToast'))
   } catch (err) {
     snackbar.show({
@@ -737,9 +739,21 @@ function openCard(item: UnifiedCardItem): void {
 watch(
   domain,
   async (nextDomain) => {
+    activeAbort?.abort()
+    searchSeq += 1
     prefs.value = loadPrefs(nextDomain)
     showLibraryPicker.value = false
     showPluginPicker.value = false
+    localLoading.value = false
+    poolLoading.value = false
+    onlineLoading.value = false
+    localError.value = null
+    poolError.value = null
+    onlineError.value = null
+    localItems.value = []
+    poolItems.value = []
+    onlineItems.value = []
+    onlineErrors.value = []
     await loadDomainSources(nextDomain)
     const rawQ = typeof route.query.q === 'string' ? route.query.q.trim() : ''
     searchInput.value = rawQ
@@ -1038,8 +1052,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="localLoading && localItems.length === 0" class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
-            <Skeleton v-for="i in 6" :key="`sk-loc-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+          <div v-if="localLoading && localItems.length === 0">
+            <div v-if="isSquareDomain" class="space-y-2">
+              <Skeleton v-for="i in 5" :key="`sk-loc-${i}`" class="h-14 w-full rounded-xl" />
+            </div>
+            <div v-else class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
+              <Skeleton v-for="i in 6" :key="`sk-loc-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+            </div>
           </div>
           <p v-else-if="localError" class="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
             {{ localError }}
@@ -1140,8 +1159,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="poolLoading && poolItems.length === 0" class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
-            <Skeleton v-for="i in 6" :key="`sk-pool-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+          <div v-if="poolLoading && poolItems.length === 0">
+            <div v-if="isSquareDomain" class="space-y-2">
+              <Skeleton v-for="i in 5" :key="`sk-pool-${i}`" class="h-14 w-full rounded-xl" />
+            </div>
+            <div v-else class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
+              <Skeleton v-for="i in 6" :key="`sk-pool-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+            </div>
           </div>
           <p v-else-if="poolError" class="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
             {{ poolError }}
@@ -1292,8 +1316,13 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <div v-if="onlineLoading && onlineItems.length === 0" class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
-            <Skeleton v-for="i in 6" :key="`sk-on-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+          <div v-if="onlineLoading && onlineItems.length === 0">
+            <div v-if="isSquareDomain" class="space-y-2">
+              <Skeleton v-for="i in 5" :key="`sk-on-${i}`" class="h-14 w-full rounded-xl" />
+            </div>
+            <div v-else class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
+              <Skeleton v-for="i in 6" :key="`sk-on-${i}`" class="aspect-[2/3] w-full rounded-lg" />
+            </div>
           </div>
           <p v-else-if="onlineError" class="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
             {{ onlineError }}

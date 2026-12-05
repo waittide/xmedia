@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { getSwr, setSwr } from '@/composables/useSwrCache'
+import { getSwr, invalidateSwr, setSwr } from '@/composables/useSwrCache'
 import { api } from '@/domains/comic/api'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { useSidebarStore } from '@/domains/comic/store'
@@ -453,6 +453,13 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
       searchInput.value = next
     }
   })
+
+  watch(
+    () => upload.catalogVersion,
+    () => {
+      invalidateSwr('comic:')
+    },
+  )
 
   watch(
     [
