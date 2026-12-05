@@ -1,7 +1,7 @@
 services:
   xmedia:
     image: ghcr.io/waittide/xmedia:latest
-    container_name: xmedia-server
+    container_name: xmedia
     restart: unless-stopped
     ports:
       - "8090:8090"

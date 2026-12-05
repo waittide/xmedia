@@ -3,11 +3,11 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPORT_DIR="${XMEDIA_E2E_REPORT_DIR:-$REPO_ROOT/target/e2e-reports}"
-XMEDIA_BIN="${XMEDIA_BIN:-$REPO_ROOT/target/debug/xmedia-server}"
+XMEDIA_BIN="${XMEDIA_BIN:-$REPO_ROOT/target/debug/xmedia}"
 
 if [[ ! -x "$XMEDIA_BIN" ]]; then
-  echo "Building xmedia-server binary..."
-  cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --bin xmedia-server
+  echo "Building xmedia binary..."
+  cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --bin xmedia
 fi
 
 mkdir -p "$REPORT_DIR"

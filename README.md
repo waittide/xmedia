@@ -28,8 +28,7 @@
 
 传统自托管媒体方案通常需要为电子书、漫画、音乐和影视分别部署并维护多套独立服务、账号体系与数据库。**XMedia** 将四大媒体域收敛至同一套模块化 Rust 工作空间中：
 
-- **单一服务端程序 (`xmedia-server`)**：内嵌构建后的 Web 单页应用资源，默认零外部依赖启动（SQLite 自动建表与迁移，支持按需编译启用 PostgreSQL 或 MySQL）。
-- **独立原文件整理工作台 (`xmedia-tool`)**：面向本地原始媒体目录的元数据刮削、标签检视、EPUB 正文编辑与批量重命名归档工具。
+- **单一服务端与 CLI 程序 (`xmedia`)**：内嵌构建后的 Web 单页应用资源与四域元数据刮削中心，默认零外部依赖启动（SQLite 自动建表与迁移，支持按需编译启用 PostgreSQL 或 MySQL），同时内置 `xmedia serve` 与 `xmedia plugin` 子命令。
 - **跨平台原生客户端 (`xmedia-app`)**：基于 Tauri v2 构建桌面与 Android 客户端，内置本地离线媒体引擎与远程服务器网关（原生支持连接 XMedia、OPDS 与 OpenSubsonic 服务）。
 
 ---
@@ -69,14 +68,6 @@
   <img src="docs/screenshots/mobile-views.png" width="100%" alt="XMedia 移动端自适应布局与设置预览" />
 </p>
 
-### 原文件刮削与整理工作台 (`xmedia-tool`)
-
-提供非侵入式本地目录挂载、缺失字段筛选、批量自动匹配刮削、字段级加锁保护、EPUB 内部章节编辑及模板化归档重命名。
-
-<p align="center">
-  <img src="docs/screenshots/tool-workbench.png" width="100%" alt="xmedia-tool 原文件元数据整理工作台" />
-</p>
-
 ---
 
 ## 核心特性
@@ -107,11 +98,11 @@ xmedia/
 │   ├── xmedia-comic/   # 漫画域：系列扫描器、页面流缓存、阅读进度追踪、REST API 与 OPDS PSE 1.1
 │   ├── xmedia-music/   # 音乐域：无损音频元数据、混合歌词解析器、FFmpeg 音频管道与 OpenSubsonic 1.16.1
 │   ├── xmedia-video/   # 视频域：FFprobe 多流探测、fMP4 智能重封装/转码、字幕转换与 Jellyfin 兼容层
-│   ├── xmedia-tool/    # 独立原文件元数据刮削、检视、EPUB 正文编辑与批量重命名服务端
-│   └── xmedia/         # 统一 HTTP 网关、特性开关装配、rust-embed 前端资源托管与 xmedia-server 入口
+│   ├── xmedia-scraper/ # 统一四域元数据刮削引擎、多源聚合、置信度评估与缓存层
+│   └── xmedia/         # 统一 HTTP 网关、特性开关装配、rust-embed 前端资源托管与 xmedia CLI (serve/plugin) 入口
 ├── apps/
 │   └── xmedia-app/     # Tauri v2 跨平台桌面与 Android 客户端（内嵌离线媒体引擎、远程协议网关与原生字体桥接）
-├── web/                # Vue 3 + TypeScript + Tailwind CSS v4 前端工程（主工作区 SPA 与 xmedia-tool 工作台 SPA）
+├── web/                # Vue 3 + TypeScript + Tailwind CSS v4 前端工程
 └── e2e/                # 零第三方 npm 依赖的 Node.js 全链路 API 与 Chromium CDP 端到端测试套件
 ```
 
@@ -148,28 +139,24 @@ docker run -d \
 ### 从源码构建并运行
 
 ```bash
-# 1. 安装前端依赖并构建主工作区与工具台静态资源
+# 1. 安装前端依赖并构建静态资源
 pnpm --dir web install
 pnpm --dir web run build
-pnpm --dir web run build:tool
 
-# 2. 编译服务端与元数据整理工作台（自动通过 rust-embed 内嵌前端产物）
-cargo build --release -p xmedia -p xmedia-tool
+# 2. 编译单一可执行程序（自动通过 rust-embed 内嵌前端产物）
+cargo build --release
 
 # 3. 启动主媒体服务器（默认监听 http://0.0.0.0:8090，数据与 SQLite 存储于 ./data）
-./target/release/xmedia-server
+./target/release/xmedia          # 或 ./target/release/xmedia serve
+
+# 本地开发模式直接编译并启动
+cargo run
+
+# 离线调试 Plugin v2 (.js) 插件（无需启动数据库或 Web 服务）
+./target/release/xmedia plugin check /path/to/plugin.js
 ```
 
 首次访问 `http://127.0.0.1:8090` 时，系统会自动进入三步初始化向导，完成管理员账号创建、首个媒体目录挂载与后台扫描。
-
-### 启动原文件刮削工作台 (`xmedia-tool`)
-
-```bash
-# 默认仅监听本地回环地址 http://127.0.0.1:8091，可通过 --root 预挂载多个媒体目录
-./target/release/xmedia-tool --root /path/to/books --root /path/to/music
-```
-
-> 安全约束：当 `--bind` 指定非本地回环地址（如 `0.0.0.0:8091`）时，`xmedia-tool` 强制要求配置 `--password`（或 `XMEDIA_TOOL_PASSWORD`）方可启动。
 
 ### 按需裁剪编译特性
 
@@ -199,7 +186,7 @@ cargo tauri android build
 
 ## 配置说明
 
-### `xmedia-server` 参数与环境变量
+### `xmedia` / `xmedia serve` 参数与环境变量
 
 | 命令行参数 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -211,19 +198,6 @@ cargo tauri android build
 | `--ffmpeg-bin` | `XMEDIA_FFMPEG_BIN` | `ffmpeg` | `ffmpeg` 可执行文件路径（自动在同目录探测 `ffprobe`） |
 | `--web-dir` | `XMEDIA_WEB_DIR` | 无（使用内嵌资源） | 指定外部前端构建目录以覆盖二进制内嵌静态资源 |
 | `--cors-allow-origin` | `XMEDIA_CORS_ALLOW_ORIGINS` | 仅同源请求 | 显式允许的跨域来源列表（支持重复传参或逗号分隔） |
-
-### `xmedia-tool` 参数与环境变量
-
-| 命令行参数 | 环境变量 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `--bind` | `XMEDIA_TOOL_BIND` | `127.0.0.1:8091` | 工作台监听地址（默认仅监听本地回环接口） |
-| `--data-dir` | `XMEDIA_TOOL_DATA_DIR` | `./data-tool` | 工作台配置文件（挂载目录、刮削器密钥与重命名模板）存储路径 |
-| `--root <DIR>` | 无 | 空 | 启动时预注册的白名单媒体根目录，可多次传入 |
-| `--lock-roots` | `XMEDIA_TOOL_LOCK_ROOTS` | `false` | 锁定挂载目录列表，禁止在运行期通过 Web API 新增或移除目录 |
-| `--password` | `XMEDIA_TOOL_PASSWORD` | 无 | Web 工作台访问口令（监听非回环地址时必填） |
-| `--ffmpeg-bin` | `XMEDIA_TOOL_FFMPEG_BIN` | `ffmpeg` | 用于视频流探测的 `ffmpeg` 路径 |
-| `--web-dir` | `XMEDIA_TOOL_WEB_DIR` | 无（使用内嵌资源） | 覆盖内嵌的 `web/dist-tool` 静态资源目录 |
-| `--cors-allow-origin` | `XMEDIA_TOOL_CORS_ALLOW_ORIGINS` | 仅同源请求 | 显式允许的跨域来源列表 |
 
 ---
 
@@ -251,10 +225,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 前端 TypeScript 类型检查与双入口生产构建校验
+# 前端 TypeScript 类型检查与生产构建校验
 pnpm --dir web run typecheck
 pnpm --dir web run build
-pnpm --dir web run build:tool
 
 # 运行端到端测试套件（自检与分层测试）
 node e2e/run.mjs --self-test

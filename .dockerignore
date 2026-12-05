@@ -4,14 +4,12 @@
 .worktree
 apps
 data
-data-tool
 docs
 e2e
 scripts
 target
 web/node_modules
 web/dist
-web/dist-tool
 *.db
 *.db-journal
 *.db-shm

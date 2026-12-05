@@ -18,7 +18,7 @@
 - Rust workspace 使用 Edition 2024（注意 `gen` 为保留关键字），提交前在 `.worktree/dev` 中完成以下检查并消除 warning：
   - `cargo fmt --all -- --check`
   - `cargo clippy --workspace --all-targets -- -D warnings`
-  - `cargo check -p xmedia --bin xmedia-server --all-features`
+  - `cargo check -p xmedia --bin xmedia --all-features`
   - `cargo test --workspace`
-- Web 前端改动提交前在 `.worktree/dev/web` 中验证双端构建：
-  - `npm run build && npm run build:tool`
+- Web 前端改动提交前在 `.worktree/dev/web` 中验证构建：
+  - `npm run build`

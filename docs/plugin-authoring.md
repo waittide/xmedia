@@ -188,29 +188,29 @@ function weapi(ctx, payload) {
 
 外部插件仓库（如 `xmedia-source`）可在根目录提供静态 `index.min.json`，用户在插件管理「插件市场」中订阅 URL 后即可浏览目录、校验 SHA-256 摘要并一键安装或批量升级新版本。
 
-## 8. 使用 `xmedia-tool plugin` 本地调试
+## 8. 使用 `xmedia plugin` 本地调试
 
-无需启动数据库或 Web 服务，即可直接通过 `xmedia-tool` 验证与调试外部插件仓库（例如 `xmedia-source`）中的插件：
+无需启动数据库或 Web 服务，即可直接通过 `xmedia plugin` 子命令验证与调试外部插件仓库（例如 `xmedia-source`）中的插件：
 
 ```bash
 # 1. 零网络校验插件元数据与声明结构
-cargo run -p xmedia-tool -- plugin check /path/to/netease.js
+cargo run -- plugin check /path/to/netease.js
 
 # 2. 携带持久化状态文件测试搜索（含 filters）、组件化首页、榜单、URL 解析、歌词与取流
-cargo run -p xmedia-tool -- plugin search /path/to/netease.js "晴天" --filters '{"sort":"hot"}' --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin home /path/to/alicesw.js
-cargo run -p xmedia-tool -- plugin resolve-url /path/to/alicesw.js "https://www.alicesw.com/book/12345"
-cargo run -p xmedia-tool -- plugin explore /path/to/netease.js --category 19723756 --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin lyrics /path/to/netease.js --id 186016 --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin stream /path/to/netease.js --id 186016 --quality exhigh --state /tmp/ncm-state.json
+cargo run -- plugin search /path/to/netease.js "晴天" --filters '{"sort":"hot"}' --state /tmp/ncm-state.json
+cargo run -- plugin home /path/to/alicesw.js
+cargo run -- plugin resolve-url /path/to/alicesw.js "https://www.alicesw.com/book/12345"
+cargo run -- plugin explore /path/to/netease.js --category 19723756 --state /tmp/ncm-state.json
+cargo run -- plugin lyrics /path/to/netease.js --id 186016 --state /tmp/ncm-state.json
+cargo run -- plugin stream /path/to/netease.js --id 186016 --quality exhigh --state /tmp/ncm-state.json
 
 # 3. 调试契约化登录（扫码 / 短信验证码 / 图形验证码密码 / OAuth / Cookie）并保存登录态至 state.json
-cargo run -p xmedia-tool -- plugin auth /path/to/netease.js qr-create --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin auth /path/to/netease.js qr-poll --key "<unikey>" --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin auth /path/to/alicesw.js password-captcha --state /tmp/alice-state.json
-cargo run -p xmedia-tool -- plugin auth /path/to/netease.js status --state /tmp/ncm-state.json
+cargo run -- plugin auth /path/to/netease.js qr-create --state /tmp/ncm-state.json
+cargo run -- plugin auth /path/to/netease.js qr-poll --key "<unikey>" --state /tmp/ncm-state.json
+cargo run -- plugin auth /path/to/alicesw.js password-captcha --state /tmp/alice-state.json
+cargo run -- plugin auth /path/to/netease.js status --state /tmp/ncm-state.json
 
 # 4. 修改配置项并验证登录后的无损取流
-cargo run -p xmedia-tool -- plugin set /path/to/netease.js preferredLevel=lossless --state /tmp/ncm-state.json
-cargo run -p xmedia-tool -- plugin stream /path/to/netease.js --id 186016 --quality lossless --state /tmp/ncm-state.json
+cargo run -- plugin set /path/to/netease.js preferredLevel=lossless --state /tmp/ncm-state.json
+cargo run -- plugin stream /path/to/netease.js --id 186016 --quality lossless --state /tmp/ncm-state.json
 ```

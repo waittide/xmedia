@@ -24,36 +24,6 @@ function attachSubSignalHandlers() {
   process.on('exit', cleanupAllSubManagersSync);
 }
 
-export async function ensureToolBinary() {
-  const targetDir = process.env.CARGO_TARGET_DIR;
-  const candidates = [
-    process.env.XMEDIA_TOOL_BIN,
-    targetDir ? path.join(targetDir, 'debug/xmedia-tool') : null,
-    targetDir ? path.join(targetDir, 'release/xmedia-tool') : null,
-    path.join(REPO_ROOT, 'target/debug/xmedia-tool'),
-    path.join(REPO_ROOT, 'target/release/xmedia-tool'),
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return path.resolve(candidate);
-    }
-  }
-
-  await execFileAsync(
-    'cargo',
-    ['build', '--manifest-path', path.join(REPO_ROOT, 'Cargo.toml'), '-p', 'xmedia-tool', '--bin', 'xmedia-tool'],
-    { cwd: REPO_ROOT, timeout: 300000 },
-  );
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return path.resolve(candidate);
-    }
-  }
-  throw new Error(`xmedia-tool binary not found after build. Checked: ${candidates.join(', ')}`);
-}
-
 export async function ensureStandaloneBinary() {
   const targetDir = process.env.CARGO_TARGET_DIR;
   const candidates = [
@@ -254,36 +224,6 @@ async function waitForHttpReady(url, proc, stderrChunks, timeoutMs = 20000) {
   );
 }
 
-export async function ensureToolWebDir(explicitWebDir = null, { buildIfMissing = false } = {}) {
-  const candidates = [
-    explicitWebDir,
-    process.env.XMEDIA_TOOL_WEB_DIR,
-    path.join(REPO_ROOT, 'web/dist-tool'),
-  ].filter(Boolean);
-
-  for (const dir of candidates) {
-    if (existsSync(path.join(dir, 'tool.html')) || existsSync(path.join(dir, 'index.html'))) {
-      return path.resolve(dir);
-    }
-  }
-
-  if (!buildIfMissing) {
-    return null;
-  }
-
-  await execFileAsync('pnpm', ['--dir', 'web', 'run', 'build:tool'], {
-    cwd: REPO_ROOT,
-    timeout: 240000,
-  });
-
-  for (const dir of candidates) {
-    if (existsSync(path.join(dir, 'tool.html')) || existsSync(path.join(dir, 'index.html'))) {
-      return path.resolve(dir);
-    }
-  }
-  throw new Error(`xmedia-tool web build not found after build:tool. Checked: ${candidates.join(', ')}`);
-}
-
 export async function ensureStandaloneWebDir(explicitWebDir = null, { buildIfMissing = false } = {}) {
   const candidates = [
     explicitWebDir,
@@ -313,113 +253,6 @@ export async function ensureStandaloneWebDir(explicitWebDir = null, { buildIfMis
     }
   }
   throw new Error(`xmedia web dist not found after build. Checked: ${candidates.join(', ')}`);
-}
-
-export class ToolServerManager {
-  constructor({ keepTmp = false } = {}) {
-    this.keepTmp = keepTmp;
-    this.tmpRoot = null;
-    this.dataDir = null;
-    this.mediaDir = null;
-    this.port = 0;
-    this.baseUrl = null;
-    this.proc = null;
-  }
-
-  async start({
-    password = null,
-    lockRoots = false,
-    includeDefaultRoot = true,
-    webDir = null,
-    requireWebUi = false,
-  } = {}) {
-    const bin = await ensureToolBinary();
-    const resolvedWebDir = await ensureToolWebDir(webDir, { buildIfMissing: requireWebUi });
-    this.port = await allocateFreePort('127.0.0.1');
-    this.tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'xmedia-e2e-tool-'));
-    this.dataDir = path.join(this.tmpRoot, 'data');
-    this.mediaDir = path.join(this.tmpRoot, 'media');
-    mkdirSync(this.dataDir, { recursive: true });
-    mkdirSync(this.mediaDir, { recursive: true });
-
-    const args = ['--bind', `127.0.0.1:${this.port}`, '--data-dir', this.dataDir];
-    if (includeDefaultRoot) {
-      args.push('--root', this.mediaDir);
-    }
-    if (lockRoots) {
-      args.push('--lock-roots');
-    }
-    if (password) {
-      args.push('--password', password);
-    }
-    if (resolvedWebDir) {
-      args.push('--web-dir', resolvedWebDir);
-    }
-
-    const stderrChunks = [];
-    this.proc = spawn(bin, args, {
-      cwd: REPO_ROOT,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    this.proc.stderr.on('data', (chunk) => stderrChunks.push(chunk));
-
-    attachSubSignalHandlers();
-    activeSubManagers.add(this);
-
-    this.baseUrl = `http://127.0.0.1:${this.port}`;
-    await waitForHttpReady(`${this.baseUrl}/api/v1/tool/status`, this.proc, stderrChunks);
-    return this.baseUrl;
-  }
-
-  forceCleanupSync() {
-    activeSubManagers.delete(this);
-    if (this.proc && this.proc.exitCode === null) {
-      try {
-        this.proc.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    }
-    this.proc = null;
-    if (this.tmpRoot && !this.keepTmp) {
-      try {
-        rmSync(this.tmpRoot, { recursive: true, force: true });
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  async cleanup() {
-    activeSubManagers.delete(this);
-    if (this.proc && this.proc.exitCode === null) {
-      const p = this.proc;
-      this.proc = null;
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          try {
-            p.kill('SIGKILL');
-          } catch {
-            // ignore
-          }
-          resolve();
-        }, 3000);
-        p.once('exit', () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        try {
-          p.kill('SIGTERM');
-        } catch {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-    }
-    if (this.tmpRoot && !this.keepTmp) {
-      rmSync(this.tmpRoot, { recursive: true, force: true });
-    }
-  }
 }
 
 export class StandaloneGatewayManager {
