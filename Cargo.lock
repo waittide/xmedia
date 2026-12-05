@@ -6270,50 +6270,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xmedia-tool"
-version = "0.1.18"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "base64 0.23.1",
- "bytes",
- "chardetng",
- "clap",
- "encoding_rs",
- "flate2",
- "form_urlencoded",
- "futures-core",
- "hex",
- "image",
- "jiff",
- "lofty",
- "lopdf",
- "md-5",
- "mime_guess",
- "quick-xml",
- "regex",
- "reqwest",
- "rust-embed",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "walkdir",
- "xmedia-core",
- "xmedia-formats",
- "xmedia-scraper",
- "xmedia-source",
- "zip",
-]
-
-[[package]]
 name = "xmedia-video"
 version = "0.1.18"
 dependencies = [

@@ -10,7 +10,7 @@ use xmedia_core::domain::error::{DomainError, DomainResult};
 use crate::config::ProviderCredentials;
 
 pub const DEFAULT_TOOL_USER_AGENT: &str = concat!(
-    "xmedia-tool/",
+    "xmedia/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/xmedia-org/xmedia)"
 );

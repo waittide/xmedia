@@ -10,7 +10,6 @@ members = [
     "crates/xmedia-music",
     "crates/xmedia-video",
     "crates/xmedia",
-    "crates/xmedia-tool",
 ]
 exclude = ["apps/xmedia-app"]
 

@@ -15,7 +15,7 @@ use crate::book::opf::parse_opf_xml;
 use crate::common::probe_reader_dimensions;
 use crate::error::{FormatError, FormatResult};
 
-/// Canonical supported comic archive extensions across main server and `xmedia-tool`.
+/// Canonical supported comic archive extensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ComicFormatExt {

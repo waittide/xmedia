@@ -27,7 +27,7 @@ pub use subtitle::{
     convert_ass_to_vtt, convert_srt_to_vtt, convert_subtitle_bytes_to_vtt, shift_webvtt_timestamps,
 };
 
-/// Canonical video container formats supported across `xmedia-video` and `xmedia-tool`.
+/// Canonical video container formats supported by `xmedia-video`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoFormatExt {

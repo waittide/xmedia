@@ -261,7 +261,7 @@ impl<'a> LookupCopy<'a> for ScrapeCacheLookup<'a> {
     }
 }
 
-/// Domain-neutral scraping engine shared by `xmedia-server` and `xmedia-tool`.
+/// Domain-neutral scraping engine for `xmedia`.
 #[derive(Clone)]
 pub struct ScraperEngine {
     providers: Arc<Vec<Arc<dyn ScraperProviderPort>>>,

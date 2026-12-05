@@ -1,4 +1,5 @@
 mod gateway;
+pub mod plugin_cli;
 pub mod scraper;
 mod static_files;
 pub mod sync;

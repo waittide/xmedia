@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::common::BinaryAsset;
 use crate::error::{FormatError, FormatResult};
 
-/// Canonical supported book file extensions across main server and `xmedia-tool`.
+/// Canonical supported book file extensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BookFormatExt {
@@ -84,7 +84,7 @@ impl BookFormatExt {
     }
 }
 
-/// Unified rich book metadata shared by main-server scanners and `xmedia-tool` inspectors.
+/// Unified rich book metadata extracted by format parsers and scanners.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParsedBookMeta {
     pub format: BookFormatExt,

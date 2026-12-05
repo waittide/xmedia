@@ -3,13 +3,14 @@ name = "xmedia"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "xmedia"
 
 [lib]
 name = "xmedia"
 path = "src/lib.rs"
 
 [[bin]]
-name = "xmedia-server"
+name = "xmedia"
 path = "src/main.rs"
 
 [features]

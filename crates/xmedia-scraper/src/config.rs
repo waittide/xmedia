@@ -292,7 +292,7 @@ impl FieldGroupPriorities {
     }
 }
 
-/// Self-contained scraper settings aggregate reusable by both `xmedia-server` and `xmedia-tool`.
+/// Self-contained scraper settings aggregate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScraperSettings {
     #[serde(default)]

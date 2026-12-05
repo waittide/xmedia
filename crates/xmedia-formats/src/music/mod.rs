@@ -30,7 +30,7 @@ pub use tags::{
     write_embedded_cover_in_place, write_replaygain_in_place,
 };
 
-/// Canonical audio file formats supported across `xmedia-music` and `xmedia-tool`.
+/// Canonical audio file formats supported by `xmedia-music`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AudioFormatExt {
