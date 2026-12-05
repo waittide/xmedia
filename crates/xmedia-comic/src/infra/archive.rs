@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{Cursor, Read};
+use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::RwLock;
 use std::time::UNIX_EPOCH;
@@ -13,7 +13,6 @@ use xmedia_formats::FormatError;
 use xmedia_formats::comic::{
     ComicFormatExt, ProbedComicPage, inspect_comic_path, inspect_comic_reader,
 };
-use zip::ZipArchive;
 
 use crate::application::ports::{
     ArchiveInspection, ArchiveReaderPort, ComicInfoMetadata, PageContent, PageDescriptor,
@@ -218,38 +217,13 @@ impl ArchiveReaderPort for PureRustArchiveReader {
                 ChapterSourceKind::ArchiveFile => {
                     let archive_path = path_owned.clone();
                     let _ = ensure_zip_based_format(Path::new(&archive_path))?;
-                    let file = File::open(&archive_path).map_err(|e| {
-                        if e.kind() == std::io::ErrorKind::NotFound {
-                            DomainError::NotFound(format!("archive '{archive_path}' not found"))
-                        } else {
-                            DomainError::Storage(format!(
-                                "failed to open archive '{archive_path}': {e}"
-                            ))
-                        }
-                    })?;
-                    let mut zip = ZipArchive::new(file).map_err(|e| {
-                        DomainError::Storage(format!("invalid zip archive '{archive_path}': {e}"))
-                    })?;
-                    let entry = zip.by_name(&entry_name).map_err(|e| {
-                        DomainError::NotFound(format!(
-                            "page entry '{entry_name}' not found in '{archive_path}': {e}"
-                        ))
-                    })?;
-                    let prealloc = entry.size().min(1024 * 1024) as usize;
-                    let mut buf = Vec::with_capacity(prealloc);
-                    entry
-                        .take(MAX_COMIC_PAGE_BYTES + 1)
-                        .read_to_end(&mut buf)
-                        .map_err(|e| {
-                            DomainError::Storage(format!("failed reading page bytes: {e}"))
-                        })?;
-                    if (buf.len() as u64) > MAX_COMIC_PAGE_BYTES {
-                        return Err(DomainError::Validation(format!(
-                            "comic page '{entry_name}' exceeds {} MiB safety limit",
-                            MAX_COMIC_PAGE_BYTES / (1024 * 1024)
-                        )));
-                    }
-                    buf
+                    xmedia_formats::read_zip_entry_cached(
+                        Path::new(&archive_path),
+                        &entry_name,
+                        false,
+                        MAX_COMIC_PAGE_BYTES,
+                    )
+                    .map_err(map_format_error)?
                 }
                 ChapterSourceKind::ImageDirectory => {
                     let base = Path::new(&path_owned);
@@ -406,6 +380,7 @@ fn inspect_image_directory(dir: &Path) -> DomainResult<(ArchiveInspection, Vec<P
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::io::Write;
 
     use image::{ImageBuffer, ImageFormat, Rgba};

@@ -369,7 +369,11 @@ pub fn read_epub_resource_bytes(bytes: &[u8], resource_path: &str) -> FormatResu
 }
 
 pub fn read_epub_resource_from_path(path: &Path, resource_path: &str) -> FormatResult<BinaryAsset> {
-    let file = File::open(path)
-        .map_err(|e| FormatError::Io(format!("failed to open book {}: {e}", path.display())))?;
-    read_epub_resource_from_reader(BufReader::new(file), resource_path)
+    let normalized = normalize_zip_path(Path::new(""), resource_path.trim_start_matches('/'));
+    if normalized.is_empty() {
+        return Err(FormatError::Validation("empty EPUB resource path".into()));
+    }
+    let bytes =
+        crate::zip_cache::read_zip_entry_cached(path, &normalized, true, MAX_EPUB_RESOURCE_BYTES)?;
+    Ok(BinaryAsset::new(bytes, guess_epub_mime(&normalized)))
 }

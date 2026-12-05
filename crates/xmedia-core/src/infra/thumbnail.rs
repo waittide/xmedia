@@ -1,9 +1,13 @@
 #[cfg(feature = "server")]
+use std::collections::HashMap;
+#[cfg(feature = "server")]
 use std::io::Cursor;
 #[cfg(feature = "server")]
 use std::path::{Path, PathBuf};
 #[cfg(feature = "server")]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "server")]
+use std::sync::{Arc, Mutex, Weak};
 
 #[cfg(feature = "server")]
 use image::codecs::jpeg::JpegEncoder;
@@ -32,6 +36,51 @@ const MAX_COVER_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
 #[cfg(feature = "server")]
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "server")]
+static THUMB_DISK_HITS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "server")]
+static THUMB_DISK_MISSES: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "server")]
+static THUMB_SINGLEFLIGHT_COALESCED: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "server")]
+static THUMB_ORIG_READS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct ThumbnailCacheStats {
+    pub disk_hits: u64,
+    pub disk_misses: u64,
+    pub singleflight_coalesced: u64,
+    pub orig_reads: u64,
+}
+
+#[cfg(feature = "server")]
+pub fn thumbnail_cache_stats() -> ThumbnailCacheStats {
+    ThumbnailCacheStats {
+        disk_hits: THUMB_DISK_HITS.load(Ordering::Relaxed),
+        disk_misses: THUMB_DISK_MISSES.load(Ordering::Relaxed),
+        singleflight_coalesced: THUMB_SINGLEFLIGHT_COALESCED.load(Ordering::Relaxed),
+        orig_reads: THUMB_ORIG_READS.load(Ordering::Relaxed),
+    }
+}
+
+/// Two-stage high-speed thumbnail resize:
+/// When downscaling by more than 2x, pre-downsamples with `DynamicImage::thumbnail`
+/// (integer box-filter average, ~10x faster than Lanczos3 with anti-aliasing), then refines
+/// to the exact bucket size using `CatmullRom`.
+#[cfg(feature = "server")]
+fn resize_cover_fast(img: &image::DynamicImage, bucket: u32) -> image::DynamicImage {
+    let max_dim = img.width().max(img.height());
+    if max_dim <= bucket {
+        return img.clone();
+    }
+    if max_dim > bucket.saturating_mul(2) {
+        let pre = img.thumbnail(bucket.saturating_mul(2), bucket.saturating_mul(2));
+        pre.resize(bucket, bucket, FilterType::CatmullRom)
+    } else {
+        img.resize(bucket, bucket, FilterType::CatmullRom)
+    }
+}
 
 /// Normalizes any requested thumbnail max dimension into fixed discrete buckets `[240, 480, 960]`
 /// to prevent arbitrary `?size=` parameters from flooding the disk cache.
@@ -184,6 +233,7 @@ fn validate_trusted_svg_bytes(bytes: &[u8]) -> DomainResult<()> {
 pub struct ThumbnailStore {
     orig_dir: PathBuf,
     thumb_dir: PathBuf,
+    inflight: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
 }
 
 #[cfg(feature = "server")]
@@ -203,7 +253,21 @@ impl ThumbnailStore {
         Ok(Self {
             orig_dir,
             thumb_dir,
+            inflight: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    fn acquire_inflight_lock(&self, flight_key: &str) -> Arc<Mutex<()>> {
+        let mut map = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = map.get(flight_key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        if map.len() > 256 {
+            map.retain(|_, w| w.strong_count() > 0);
+        }
+        let lock = Arc::new(Mutex::new(()));
+        map.insert(flight_key.to_string(), Arc::downgrade(&lock));
+        lock
     }
 
     pub fn store_cover_bytes(&self, bytes: &[u8]) -> DomainResult<String> {
@@ -323,6 +387,7 @@ impl ThumbnailStore {
             .filter(|&s| (64..=1600).contains(&s))
             .filter(|_| !is_svg_key)
         else {
+            THUMB_ORIG_READS.fetch_add(1, Ordering::Relaxed);
             let orig_bytes = std::fs::read(&orig_path)
                 .map_err(|e| DomainError::Storage(format!("failed to read cover: {e}")))?;
             let orig_mime = if is_svg_key {
@@ -343,6 +408,7 @@ impl ThumbnailStore {
         let stem = cover_key.split('.').next().unwrap_or(cover_key);
         let jpg_path = self.thumb_dir.join(format!("{stem}_{bucket}.jpg"));
         if let Ok(cached) = std::fs::read(&jpg_path) {
+            THUMB_DISK_HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(BinaryPayload {
                 bytes: cached,
                 mime_type: "image/jpeg".to_string(),
@@ -350,12 +416,35 @@ impl ThumbnailStore {
         }
         let png_path = self.thumb_dir.join(format!("{stem}_{bucket}.png"));
         if let Ok(cached) = std::fs::read(&png_path) {
+            THUMB_DISK_HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(BinaryPayload {
                 bytes: cached,
                 mime_type: "image/png".to_string(),
             });
         }
 
+        // Single-flight deduplication: serialize concurrent thumbnail generation for the same
+        // `(stem, bucket)` so bursts of requests only decode/resize the source image once.
+        let flight_key = format!("{stem}_{bucket}");
+        let key_lock = self.acquire_inflight_lock(&flight_key);
+        let _flight_guard = key_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        if let Ok(cached) = std::fs::read(&jpg_path) {
+            THUMB_SINGLEFLIGHT_COALESCED.fetch_add(1, Ordering::Relaxed);
+            return Ok(BinaryPayload {
+                bytes: cached,
+                mime_type: "image/jpeg".to_string(),
+            });
+        }
+        if let Ok(cached) = std::fs::read(&png_path) {
+            THUMB_SINGLEFLIGHT_COALESCED.fetch_add(1, Ordering::Relaxed);
+            return Ok(BinaryPayload {
+                bytes: cached,
+                mime_type: "image/png".to_string(),
+            });
+        }
+
+        THUMB_DISK_MISSES.fetch_add(1, Ordering::Relaxed);
         let orig_bytes = std::fs::read(&orig_path)
             .map_err(|e| DomainError::Storage(format!("failed to read cover: {e}")))?;
         let orig_mime = sniff_raster_image_mime(&orig_bytes).ok_or_else(|| {
@@ -364,7 +453,7 @@ impl ThumbnailStore {
 
         match decode_bounded_raster_image(&orig_bytes) {
             Ok(img) => {
-                let resized = img.resize(bucket, bucket, FilterType::Lanczos3);
+                let resized = resize_cover_fast(&img, bucket);
                 if image_has_transparency(&resized) {
                     let mut out = Cursor::new(Vec::new());
                     if resized.write_to(&mut out, ImageFormat::Png).is_ok() {
@@ -494,5 +583,38 @@ mod tests {
         let thumb = store.load_cover(&key, Some(200)).unwrap();
         assert_eq!(thumb.mime_type, "image/png");
         assert!(thumb.bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
+    #[tokio::test]
+    async fn thumbnail_store_singleflight_coalesces_concurrent_misses() {
+        let tmp = TempDir::new().unwrap();
+        let store = ThumbnailStore::new(tmp.path()).unwrap();
+
+        let big_png = make_png_bytes(1600, 1600, 255);
+        let key = store.store_cover_bytes_async(big_png).await.unwrap();
+
+        let before = thumbnail_cache_stats();
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let s = store.clone();
+            let k = key.clone();
+            tasks.push(tokio::spawn(async move {
+                s.load_cover_async(k, Some(240)).await
+            }));
+        }
+        let mut results = Vec::new();
+        for t in tasks {
+            results.push(t.await.unwrap().unwrap());
+        }
+        for r in &results {
+            assert_eq!(r.mime_type, "image/jpeg");
+            assert_eq!(r.bytes, results[0].bytes);
+        }
+        let after = thumbnail_cache_stats();
+        assert!(
+            after.disk_misses - before.disk_misses <= 2,
+            "single-flight should avoid 8 redundant decodes; misses delta={}",
+            after.disk_misses - before.disk_misses
+        );
     }
 }
