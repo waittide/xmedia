@@ -76,29 +76,13 @@ const currentSlide = computed<ExploreHeroSlide | null>(() => {
   return props.heroSlides[idx] ?? props.heroSlides[0] ?? null
 })
 
-const resumeShelf = computed<ExploreShelf | null>(
-  () => props.shelves.find((s) => s.layout === 'compact-resume' && s.items.length > 0) ?? null,
-)
-
 const sideQuickSlides = computed<ExploreHeroSlide[]>(() => {
   if (props.heroSlides.length <= 1) return []
   const currentKey = currentSlide.value?.key
   return props.heroSlides.filter((s) => s.key !== currentKey).slice(0, 3)
 })
 
-const hasSidePanel = computed(
-  () => Boolean(resumeShelf.value && resumeShelf.value.items.length > 0) || sideQuickSlides.value.length > 0,
-)
-
-const visibleShelves = computed<readonly ExploreShelf[]>(() => props.shelves)
-
-function hideShelfOnDesktop(shelf: ExploreShelf): boolean {
-  return (
-    shelf.layout === 'compact-resume' &&
-    resumeShelf.value?.key === shelf.key &&
-    shelf.items.length <= 3
-  )
-}
+const hasSidePanel = computed(() => sideQuickSlides.value.length > 0)
 
 const hasAnySourcePills = computed(
   () =>
@@ -184,9 +168,9 @@ onBeforeUnmount(() => {
 })
 
 function cardWidthClass(aspect: ExploreShelfItem['aspect']): string {
-  if (aspect === 'video') return 'w-44 sm:w-52'
-  if (aspect === 'square') return 'w-28 sm:w-32 md:w-36'
-  return 'w-26 sm:w-30 md:w-34 lg:w-36'
+  if (aspect === 'video') return 'w-56 sm:w-64'
+  if (aspect === 'square') return 'w-32 sm:w-36 md:w-40'
+  return 'w-28 sm:w-32 md:w-36 lg:w-40'
 }
 
 function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
@@ -461,115 +445,62 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
           </div>
         </div>
 
-        <!-- Right: High-Density Up-Next / Quick Picks Panel (Desktop >=1024px) -->
+        <!-- Right: Quick Featured Picks Panel (Desktop >=1024px) -->
         <div
           v-if="hasSidePanel"
           class="hidden flex-col justify-between rounded-2xl bg-card/90 p-3 ring-1 ring-border/60 lg:col-span-5 lg:flex"
         >
-          <!-- Mode 1: Continue Watching / Reading right beside Spotlight -->
-          <template v-if="resumeShelf && resumeShelf.items.length > 0">
-            <div class="mb-1.5 flex items-center justify-between gap-2 px-1">
-              <span class="text-xs font-semibold text-foreground">
-                {{ resumeShelf.title }}
-              </span>
-              <RouterLink
-                v-if="resumeShelf.seeAllTo"
-                :to="resumeShelf.seeAllTo"
-                class="inline-flex items-center gap-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+          <div class="mb-1.5 flex items-center justify-between gap-2 px-1">
+            <span class="text-xs font-semibold text-foreground">
+              {{ t('domainUi.exploreFeaturedBadge') }}
+            </span>
+          </div>
+          <div class="flex flex-1 flex-col justify-center gap-1">
+            <button
+              v-for="sl in sideQuickSlides"
+              :key="`side-pick-${sl.key}`"
+              type="button"
+              class="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-accent/70"
+              @click="handleHeroPrimary(sl)"
+            >
+              <div
+                class="relative shrink-0 overflow-hidden rounded-md bg-muted"
+                :class="
+                  sl.coverAspect === 'square'
+                    ? 'w-10 aspect-square'
+                    : sl.coverAspect === 'video'
+                      ? 'w-16 aspect-video'
+                      : 'w-8 aspect-[2/3]'
+                "
               >
-                <span>{{ t('domainUi.exploreViewAll') }}</span>
-                <LuChevronRight class="size-3" aria-hidden="true" />
-              </RouterLink>
-            </div>
-            <div class="flex flex-1 flex-col justify-center gap-1">
-              <RouterLink
-                v-for="item in resumeShelf.items.slice(0, 3)"
-                :key="`side-cw-${item.key}`"
-                :to="item.to!"
-                class="group flex items-center gap-2.5 rounded-lg p-1.5 transition-colors hover:bg-accent/70"
-              >
-                <div
-                  class="relative shrink-0 overflow-hidden rounded-md bg-muted"
-                  :class="item.aspect === 'video' ? 'w-16 aspect-video' : 'w-8 aspect-[2/3]'"
-                >
-                  <MediaCoverImage
-                    :src="item.coverUrl"
-                    :alt="item.title"
-                    :aspect-class="item.aspect === 'video' ? 'aspect-video' : 'aspect-[2/3]'"
-                    rounded="rounded-md"
-                    cover-style="plain"
-                    :fallback-icon="domainFallbackIcon"
-                  />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-xs font-medium text-foreground group-hover:text-primary">
-                    {{ item.title }}
+                <MediaCoverImage
+                  :src="sl.coverUrl"
+                  :alt="sl.title"
+                  :aspect-class="coverAspectClass(sl.coverAspect)"
+                  rounded="rounded-md"
+                  cover-style="plain"
+                  :fallback-icon="domainFallbackIcon"
+                />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <p class="min-w-0 flex-1 truncate text-xs font-medium text-foreground group-hover:text-primary">
+                    {{ sl.title }}
                   </p>
-                  <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span v-if="item.subtitle" class="truncate">{{ item.subtitle }}</span>
-                    <span v-if="item.meta" class="ml-auto shrink-0 tabular-nums text-[10px]">
-                      {{ item.meta }}
-                    </span>
-                  </div>
+                  <span
+                    v-if="sl.rating != null"
+                    class="shrink-0 text-[10px] font-semibold tabular-nums text-amber-500"
+                  >
+                    ★ {{ sl.rating.toFixed(1) }}
+                  </span>
                 </div>
-              </RouterLink>
-            </div>
-          </template>
-
-          <!-- Mode 2: Quick Featured Picks (when no Continue items) -->
-          <template v-else>
-            <div class="mb-1.5 flex items-center justify-between gap-2 px-1">
-              <span class="text-xs font-semibold text-foreground">
-                {{ t('domainUi.exploreFeaturedBadge') }}
-              </span>
-            </div>
-            <div class="flex flex-1 flex-col justify-center gap-1">
-              <button
-                v-for="sl in sideQuickSlides"
-                :key="`side-pick-${sl.key}`"
-                type="button"
-                class="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-accent/70"
-                @click="handleHeroPrimary(sl)"
-              >
-                <div
-                  class="relative shrink-0 overflow-hidden rounded-md bg-muted"
-                  :class="
-                    sl.coverAspect === 'square'
-                      ? 'w-10 aspect-square'
-                      : sl.coverAspect === 'video'
-                        ? 'w-16 aspect-video'
-                        : 'w-8 aspect-[2/3]'
-                  "
-                >
-                  <MediaCoverImage
-                    :src="sl.coverUrl"
-                    :alt="sl.title"
-                    :aspect-class="coverAspectClass(sl.coverAspect)"
-                    rounded="rounded-md"
-                    cover-style="plain"
-                    :fallback-icon="domainFallbackIcon"
-                  />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <p class="min-w-0 flex-1 truncate text-xs font-medium text-foreground group-hover:text-primary">
-                      {{ sl.title }}
-                    </p>
-                    <span
-                      v-if="sl.rating != null"
-                      class="shrink-0 text-[10px] font-semibold tabular-nums text-amber-500"
-                    >
-                      ★ {{ sl.rating.toFixed(1) }}
-                    </span>
-                  </div>
-                  <p v-if="sl.meta" class="truncate text-[11px] text-muted-foreground">
-                    {{ sl.meta }}
-                  </p>
-                </div>
-                <LuChevronRight class="size-3.5 shrink-0 text-muted-foreground/60 group-hover:text-foreground" aria-hidden="true" />
-              </button>
-            </div>
-          </template>
+                <p v-if="sl.meta" class="truncate text-[11px] text-muted-foreground">
+                  {{ sl.meta }}
+                </p>
+              </div>
+              <LuChevronRight class="size-3.5 shrink-0 text-muted-foreground/60 group-hover:text-foreground" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </section>
 
@@ -633,12 +564,11 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
         </div>
       </section>
 
-      <!-- 3. High-Density Horizontal Content Shelves -->
+      <!-- 3. Horizontal Content Shelves (Always showing Continue Watching/Reading + Latest) -->
       <section
-        v-for="shelf in visibleShelves"
+        v-for="shelf in shelves"
         :key="shelf.key"
         class="space-y-2.5"
-        :class="hideShelfOnDesktop(shelf) ? 'lg:hidden' : ''"
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
@@ -675,85 +605,9 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
           </div>
         </div>
 
-        <!-- Compact Horizontal Resume Strip (Continue Watching / Reading) -->
         <div
-          v-if="shelf.layout === 'compact-resume'"
           :ref="(el) => setShelfRef(shelf.key, el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3 sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          <RouterLink
-            v-for="item in shelf.items"
-            :key="item.key"
-            :to="item.to!"
-            class="group flex w-60 shrink-0 snap-start items-center gap-2.5 rounded-xl bg-card/90 p-2 ring-1 ring-border/50 transition-colors hover:bg-accent/60 sm:w-68"
-          >
-            <div
-              class="relative shrink-0 overflow-hidden rounded-lg bg-muted"
-              :class="item.aspect === 'video' ? 'w-26 aspect-video sm:w-28' : 'w-12 aspect-[2/3]'"
-            >
-              <MediaCoverImage
-                :src="item.coverUrl"
-                :alt="item.title"
-                :aspect-class="item.aspect === 'video' ? 'aspect-video' : 'aspect-[2/3]'"
-                rounded="rounded-lg"
-                cover-style="plain"
-                :fallback-icon="domainFallbackIcon"
-                class="transition-transform duration-300 group-hover:scale-[1.04]"
-              >
-                <span
-                  v-if="item.badgeTopLeft && item.aspect === 'video'"
-                  class="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[9px] font-medium leading-none text-white backdrop-blur-xs"
-                >
-                  {{ item.badgeTopLeft }}
-                </span>
-                <div
-                  class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100"
-                >
-                  <span class="flex size-7 items-center justify-center rounded-full bg-white/90 text-neutral-950 shadow">
-                    <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
-                  </span>
-                </div>
-              </MediaCoverImage>
-            </div>
-            <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <p class="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary sm:text-[13px]">
-                {{ item.title }}
-              </p>
-              <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
-                {{ item.subtitle }}
-              </p>
-              <div
-                v-if="item.progressPercent != null && item.progressPercent > 0"
-                class="flex items-center gap-2 pt-0.5"
-              >
-                <div class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    class="h-full rounded-full bg-primary"
-                    :style="{ width: `${item.progressPercent}%` }"
-                  />
-                </div>
-                <span
-                  v-if="item.meta"
-                  class="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground"
-                >
-                  {{ item.meta }}
-                </span>
-              </div>
-              <p
-                v-else-if="item.meta"
-                class="truncate text-[10px] tabular-nums text-muted-foreground"
-              >
-                {{ item.meta }}
-              </p>
-            </div>
-          </RouterLink>
-        </div>
-
-        <!-- Standard Compact Poster / Square Shelf -->
-        <div
-          v-else
-          :ref="(el) => setShelfRef(shelf.key, el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3 sm:px-0 [&::-webkit-scrollbar]:hidden"
+          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3.5 sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
           <template v-for="item in shelf.items" :key="item.key">
             <RouterLink

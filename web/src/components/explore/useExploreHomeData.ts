@@ -46,7 +46,6 @@ export interface ExploreShelf {
   key: string
   title: string
   seeAllTo?: RouteLocationRaw
-  layout?: 'shelf' | 'compact-resume'
   aspect: 'poster' | 'video' | 'square'
   items: ExploreShelfItem[]
 }
@@ -105,40 +104,7 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
         const seenHeroShowIds = new Set<string>()
         const showById = new Map(data.recent_shows.map((sh) => [sh.id, sh]))
 
-        for (const v of data.continue_watching.slice(0, 2)) {
-          const epTag = formatEpisodeTag(v)
-          const showKey = v.show_id ?? v.id
-          seenHeroShowIds.add(showKey)
-          const matchedShow = v.show_id ? showById.get(v.show_id) : undefined
-          const detailTo: RouteLocationRaw = v.show_id
-            ? { path: `/video/item/${encodeURIComponent(v.show_id)}` }
-            : { path: `/video/item/${encodeURIComponent(v.id)}`, query: { kind: 'movie' } }
-          const metaParts = [
-            v.year || matchedShow?.year ? String(v.year || matchedShow?.year) : '',
-            v.studio || matchedShow?.studio || '',
-            epTag,
-            v.duration_secs > 0 ? formatDuration(v.duration_secs) : '',
-          ].filter(Boolean)
-
-          slides.push({
-            key: `cw-${v.id}`,
-            badge: epTag
-              ? `${t('domainUi.continueWatching')} · ${epTag}`
-              : t('domainUi.continueWatching'),
-            title: v.show_title || v.title,
-            meta: metaParts.join(' · '),
-            rating: v.rating ?? matchedShow?.rating ?? null,
-            description: v.summary || matchedShow?.summary || null,
-            coverUrl: buildVideoPosterUrl(matchedShow?.poster_key ?? v.poster_key, 720),
-            coverAspect: matchedShow?.poster_key ? 'poster' : 'video',
-            progressPercent: computeVideoProgress(v),
-            primaryLabel: t('common.playNow'),
-            primaryTo: { path: `/video/play/${encodeURIComponent(v.id)}` },
-            detailLabel: t('common.viewDetails'),
-            detailTo,
-          })
-        }
-
+        // Prioritize series & standalone movies in top Spotlight so Continue Watching has its own dedicated row below
         for (const sh of data.recent_shows) {
           if (slides.length >= 5) break
           if (seenHeroShowIds.has(sh.id)) continue
@@ -190,13 +156,45 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
           })
         }
 
+        if (slides.length === 0) {
+          for (const v of data.continue_watching.slice(0, 5)) {
+            const epTag = formatEpisodeTag(v)
+            const matchedShow = v.show_id ? showById.get(v.show_id) : undefined
+            const detailTo: RouteLocationRaw = v.show_id
+              ? { path: `/video/item/${encodeURIComponent(v.show_id)}` }
+              : { path: `/video/item/${encodeURIComponent(v.id)}`, query: { kind: 'movie' } }
+            const metaParts = [
+              v.year || matchedShow?.year ? String(v.year || matchedShow?.year) : '',
+              v.studio || matchedShow?.studio || '',
+              epTag,
+              v.duration_secs > 0 ? formatDuration(v.duration_secs) : '',
+            ].filter(Boolean)
+            slides.push({
+              key: `cw-${v.id}`,
+              badge: epTag
+                ? `${t('domainUi.continueWatching')} · ${epTag}`
+                : t('domainUi.continueWatching'),
+              title: v.show_title || v.title,
+              meta: metaParts.join(' · '),
+              rating: v.rating ?? matchedShow?.rating ?? null,
+              description: v.summary || matchedShow?.summary || null,
+              coverUrl: buildVideoPosterUrl(matchedShow?.poster_key ?? v.poster_key, 720),
+              coverAspect: matchedShow?.poster_key ? 'poster' : 'video',
+              progressPercent: computeVideoProgress(v),
+              primaryLabel: t('common.playNow'),
+              primaryTo: { path: `/video/play/${encodeURIComponent(v.id)}` },
+              detailLabel: t('common.viewDetails'),
+              detailTo,
+            })
+          }
+        }
+
         const nextShelves: ExploreShelf[] = []
         if (data.continue_watching.length > 0) {
           nextShelves.push({
             key: 'video-continue',
             title: t('domainUi.continueWatching'),
             seeAllTo: libraryRoute('video'),
-            layout: 'compact-resume',
             aspect: 'video',
             items: data.continue_watching.map((v) => {
               const epTag = formatEpisodeTag(v)
@@ -208,12 +206,10 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
                 subtitle: v.show_title
                   ? [epTag, v.title].filter(Boolean).join(' · ')
                   : (v.year ? String(v.year) : undefined),
-                meta: [remain ? `-${remain}` : '', pct != null ? `${pct}%` : '']
-                  .filter(Boolean)
-                  .join(' · '),
-                coverUrl: buildVideoPosterUrl(v.poster_key, 400),
+                coverUrl: buildVideoPosterUrl(v.poster_key, 560),
                 aspect: 'video',
                 badgeTopLeft: epTag || undefined,
+                badgeTopRight: remain ? `-${remain}` : (v.duration_secs > 0 ? formatDuration(v.duration_secs) : undefined),
                 progressPercent: pct,
                 to: { path: `/video/play/${encodeURIComponent(v.id)}` },
               }
@@ -339,7 +335,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
             key: 'comic-continue',
             title: t('domainUi.continueReading'),
             seeAllTo: libraryRoute('comic'),
-            layout: 'compact-resume',
             aspect: 'poster',
             items: data.continue_reading.map(({ series: s, pointer: p }) => {
               const pct =
@@ -351,10 +346,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
                 title: s.title,
                 subtitle:
                   p.chapter_title || (p.chapter_number ? `#${p.chapter_number}` : undefined),
-                meta:
-                  p.total_pages > 0
-                    ? `${p.current_page}/${p.total_pages}${pct != null ? ` · ${pct}%` : ''}`
-                    : undefined,
                 coverUrl: s.cover_url,
                 aspect: 'poster',
                 progressPercent: pct,
@@ -475,7 +466,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
             key: 'book-continue',
             title: t('domainUi.continueReading'),
             seeAllTo: libraryRoute('book'),
-            layout: 'compact-resume',
             aspect: 'poster',
             items: data.continue_reading.map((b) => {
               const pct = b.progress
@@ -485,9 +475,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
                 key: b.id,
                 title: b.metadata.title,
                 subtitle: b.metadata.authors.join(', ') || b.format.toUpperCase(),
-                meta: [b.format.toUpperCase(), pct != null ? `${pct}%` : '']
-                  .filter(Boolean)
-                  .join(' · '),
                 coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
                 aspect: 'poster',
                 badgeTopLeft: b.format.toUpperCase(),
