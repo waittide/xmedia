@@ -18,6 +18,35 @@ pub const DEFAULT_IMAGE_PROXY_TIMEOUT_SECS: u64 = 20;
 pub const IMAGE_PROXY_CSP: &str = "sandbox; default-src 'none'; img-src 'self' data:";
 pub const IMAGE_PROXY_CACHE_CONTROL: &str = "private, max-age=86400";
 
+/// Builds a hardened Axum response for proxied raster cover/poster/page images with
+/// `X-Content-Type-Options: nosniff`, restrictive sandbox CSP, and private browser caching.
+pub fn build_image_proxy_response(bytes: Vec<u8>, mime: &str) -> axum::response::Response {
+    use axum::body::Body;
+    use axum::http::HeaderValue as AxumHeaderValue;
+    use axum::http::header::{
+        CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE as AXUM_CONTENT_TYPE,
+        X_CONTENT_TYPE_OPTIONS,
+    };
+
+    let mut resp = axum::response::Response::new(Body::from(bytes));
+    if let Ok(hv) = AxumHeaderValue::from_str(mime) {
+        resp.headers_mut().insert(AXUM_CONTENT_TYPE, hv);
+    }
+    resp.headers_mut().insert(
+        X_CONTENT_TYPE_OPTIONS,
+        AxumHeaderValue::from_static("nosniff"),
+    );
+    resp.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        AxumHeaderValue::from_static(IMAGE_PROXY_CSP),
+    );
+    resp.headers_mut().insert(
+        CACHE_CONTROL,
+        AxumHeaderValue::from_static(IMAGE_PROXY_CACHE_CONTROL),
+    );
+    resp
+}
+
 const IMAGE_PROXY_MAX_CONCURRENT_PER_HOST: usize = 6;
 const IMAGE_PROXY_MAX_ATTEMPTS: usize = 2;
 const IMAGE_PROXY_DEFAULT_RETRY_DELAY: Duration = Duration::from_millis(300);

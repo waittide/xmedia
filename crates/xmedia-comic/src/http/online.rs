@@ -1,11 +1,6 @@
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderValue;
-use axum::http::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
-};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,7 +9,7 @@ use uuid::Uuid;
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::http::{ApiError, ApiResult, WebAuth};
 use xmedia_source::crud::{CrudPluginDomainHandler, PluginDomainHandler};
-use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
+use xmedia_source::proxy::build_image_proxy_response;
 
 use crate::application::dto::{ChapterItemDto, SeriesDetailDto};
 use crate::application::online::{
@@ -229,21 +224,7 @@ async fn online_image_proxy(
         .online
         .fetch_image_proxy(&user, q.source_id, &q.url)
         .await?;
-    let mut resp = Response::new(Body::from(bytes));
-    if let Ok(hv) = HeaderValue::from_str(&mime) {
-        resp.headers_mut().insert(CONTENT_TYPE, hv);
-    }
-    resp.headers_mut()
-        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    resp.headers_mut().insert(
-        CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(IMAGE_PROXY_CSP),
-    );
-    resp.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static(IMAGE_PROXY_CACHE_CONTROL),
-    );
-    Ok(resp)
+    Ok(build_image_proxy_response(bytes, &mime))
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -3,8 +3,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
-    X_CONTENT_TYPE_OPTIONS,
+    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
@@ -245,21 +244,9 @@ async fn online_cover_proxy(
         .online
         .fetch_cover_proxy_with_source(Some(&user), &q.url, q.source_id)
         .await?;
-    let mut resp = Response::new(Body::from(bytes));
-    if let Ok(hv) = HeaderValue::from_str(&mime) {
-        resp.headers_mut().insert(CONTENT_TYPE, hv);
-    }
-    resp.headers_mut()
-        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    resp.headers_mut().insert(
-        CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self' data:"),
-    );
-    resp.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=86400"),
-    );
-    Ok(resp)
+    Ok(xmedia_source::proxy::build_image_proxy_response(
+        bytes, &mime,
+    ))
 }
 
 async fn list_downloads(

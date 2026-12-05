@@ -15,7 +15,7 @@ use uuid::Uuid;
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::http::{ApiError, ApiResult, WebAuth};
 use xmedia_source::crud::{CrudPluginDomainHandler, PluginDomainHandler};
-use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
+use xmedia_source::proxy::build_image_proxy_response;
 
 use crate::application::dto::{ShowDetailDto, VideoSummaryDto};
 use crate::application::online::{
@@ -37,6 +37,25 @@ pub fn encode_query_component(val: &str) -> String {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RestVideoProxyUrlBuilder;
 
+impl RestVideoProxyUrlBuilder {
+    fn build_tokenized_proxy_url(
+        endpoint: &str,
+        target_url: &str,
+        source_id: Uuid,
+        token: Option<&str>,
+    ) -> String {
+        let mut out = format!(
+            "/api/v1/video/online/{endpoint}?url={}&source_id={source_id}",
+            encode_query_component(target_url)
+        );
+        if let Some(tok) = token.map(str::trim).filter(|t| !t.is_empty()) {
+            out.push_str("&token=");
+            out.push_str(&encode_query_component(tok));
+        }
+        out
+    }
+}
+
 impl VideoProxyUrlBuilder for RestVideoProxyUrlBuilder {
     fn poster_proxy_url(&self, target_url: &str, source_id: Option<Uuid>) -> String {
         let mut out = format!(
@@ -51,39 +70,15 @@ impl VideoProxyUrlBuilder for RestVideoProxyUrlBuilder {
     }
 
     fn stream_proxy_url(&self, target_url: &str, source_id: Uuid, token: Option<&str>) -> String {
-        let mut out = format!(
-            "/api/v1/video/online/stream-proxy?url={}&source_id={source_id}",
-            encode_query_component(target_url)
-        );
-        if let Some(tok) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            out.push_str("&token=");
-            out.push_str(&encode_query_component(tok));
-        }
-        out
+        Self::build_tokenized_proxy_url("stream-proxy", target_url, source_id, token)
     }
 
     fn hls_proxy_url(&self, target_url: &str, source_id: Uuid, token: Option<&str>) -> String {
-        let mut out = format!(
-            "/api/v1/video/online/hls-proxy?url={}&source_id={source_id}",
-            encode_query_component(target_url)
-        );
-        if let Some(tok) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            out.push_str("&token=");
-            out.push_str(&encode_query_component(tok));
-        }
-        out
+        Self::build_tokenized_proxy_url("hls-proxy", target_url, source_id, token)
     }
 
     fn subtitle_proxy_url(&self, target_url: &str, source_id: Uuid, token: Option<&str>) -> String {
-        let mut out = format!(
-            "/api/v1/video/online/subtitle-proxy?url={}&source_id={source_id}",
-            encode_query_component(target_url)
-        );
-        if let Some(tok) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            out.push_str("&token=");
-            out.push_str(&encode_query_component(tok));
-        }
-        out
+        Self::build_tokenized_proxy_url("subtitle-proxy", target_url, source_id, token)
     }
 }
 
@@ -392,21 +387,7 @@ async fn online_poster_proxy(
         .online
         .fetch_poster_proxy(&user, &q.url, q.source_id)
         .await?;
-    let mut resp = Response::new(Body::from(bytes));
-    if let Ok(hv) = HeaderValue::from_str(mime) {
-        resp.headers_mut().insert(CONTENT_TYPE, hv);
-    }
-    resp.headers_mut()
-        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    resp.headers_mut().insert(
-        CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(IMAGE_PROXY_CSP),
-    );
-    resp.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static(IMAGE_PROXY_CACHE_CONTROL),
-    );
-    Ok(resp)
+    Ok(build_image_proxy_response(bytes, mime))
 }
 
 pub(crate) fn build_stream_response(

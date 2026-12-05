@@ -19,7 +19,7 @@ use xmedia_core::http::{
     ApiError, ApiResult, WebAuth, parse_http_range_spec, sanitize_download_filename,
 };
 use xmedia_source::crud::{CrudPluginDomainHandler, PluginDomainHandler};
-use xmedia_source::proxy::{IMAGE_PROXY_CACHE_CONTROL, IMAGE_PROXY_CSP};
+use xmedia_source::proxy::build_image_proxy_response;
 
 use crate::application::dto::TrackDto;
 use crate::application::online::{
@@ -452,21 +452,7 @@ async fn online_cover_proxy(
     } else {
         return Err(DomainError::Validation("缺少封面 URL 或 source_id 参数".into()).into());
     };
-    let mut resp = Response::new(Body::from(bytes));
-    if let Ok(hv) = HeaderValue::from_str(mime) {
-        resp.headers_mut().insert(CONTENT_TYPE, hv);
-    }
-    resp.headers_mut()
-        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    resp.headers_mut().insert(
-        CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(IMAGE_PROXY_CSP),
-    );
-    resp.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static(IMAGE_PROXY_CACHE_CONTROL),
-    );
-    Ok(resp)
+    Ok(build_image_proxy_response(bytes, mime))
 }
 
 async fn online_audio_proxy(
