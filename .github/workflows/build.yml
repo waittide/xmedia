@@ -122,7 +122,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         run: |
@@ -280,7 +280,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         run: |
@@ -364,7 +364,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         shell: bash
@@ -443,7 +443,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         run: test -f web/dist/index.html
@@ -515,7 +515,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         shell: bash
@@ -652,7 +652,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         run: test -f web/dist/index.html
@@ -815,7 +815,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: web
+          path: web/dist
 
       - name: Verify embedded frontend assets
         shell: bash
