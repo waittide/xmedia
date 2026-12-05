@@ -4,65 +4,43 @@ import {
   defineAsyncComponent,
   inject,
   nextTick,
-  onBeforeUnmount,
   onMounted,
   ref,
   watch,
-  type Component,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
-  LuArrowDown,
-  LuArrowDownToLine,
   LuArrowLeft,
-  LuArrowUp,
-  LuArrowUpToLine,
   LuCloud,
   LuDatabase,
-  LuDownload,
-  LuFlaskConical,
   LuGlobe,
-  LuKeyRound,
-  LuMoreVertical,
-  LuPencil,
-  LuPower,
   LuRefreshCw,
   LuSearch,
   LuSlidersHorizontal,
   LuSparkles,
-  LuStore,
-  LuTrash2,
   LuX,
 } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
-import ExplorePluginHubSection from '@/components/explore/ExplorePluginHubSection.vue'
-import ExploreRemoteHubSection from '@/components/explore/ExploreRemoteHubSection.vue'
+import ExploreAppleTvHome from '@/components/explore/ExploreAppleTvHome.vue'
+import { useExploreHomeData } from '@/components/explore/useExploreHomeData'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
-import OnlineSourceStorePanel from '@/components/online-sources/OnlineSourceStorePanel.vue'
 import {
-  extractApiError,
   hasSourceAuthOrSettings,
   type OnlineSourceSummaryDto,
 } from '@/components/online-sources/types'
 import {
-  ActionBottomSheet,
   Button,
   Input,
   PullRefreshIndicator,
-  Skeleton,
-  type ActionSheetItem,
 } from '@/components/ui'
 import { clearOnlineBrowseSnapshot } from '@/composables/useBrowseSessionCache'
-import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
-import { useDialogStore } from '@/stores/dialog'
 import { useDomainStore } from '@/stores/domain'
-import { useSnackbarStore } from '@/stores/snackbar'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
 
 defineOptions({ name: 'DomainExploreView' })
@@ -90,18 +68,12 @@ const RemoteJellyfinSection = defineAsyncComponent(
 )
 
 type ExploreScope = Exclude<SourceScope, 'local'>
-type ExploreHubTab = 'plugins' | 'store'
-
-const asyncEditSheetCache = new Map<MediaKind, Component>()
-const asyncDebugSheetCache = new Map<MediaKind, Component>()
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const domainStore = useDomainStore()
 const appClientStore = useAppClientStore()
-const dialogStore = useDialogStore()
-const snackbar = useSnackbarStore()
 const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 
 const domain = computed<MediaKind>(() => {
@@ -111,75 +83,42 @@ const domain = computed<MediaKind>(() => {
 })
 
 const domainLabel = computed(() => t(`onlineSources.domainLabel.${domain.value}`))
-const activeOnlineAdapter = computed(() =>
-  getDomainPlugin(domain.value).onlineSources.getAdapter(),
-)
-const hasStoreSupport = computed(() =>
-  Boolean(activeOnlineAdapter.value.fetchRepoCatalog && activeOnlineAdapter.value.installRepoPlugins),
-)
+const activePlugin = computed(() => getDomainPlugin(domain.value))
+const activeOnlineAdapter = computed(() => activePlugin.value.onlineSources.getAdapter())
 
-const activeEditSheet = computed<Component>(() => {
-  const kind = domain.value
-  let cached = asyncEditSheetCache.get(kind)
-  if (!cached) {
-    cached = defineAsyncComponent(getDomainPlugin(kind).onlineSources.loadEditSheet)
-    asyncEditSheetCache.set(kind, cached)
-  }
-  return cached
-})
-
-const activeDebugSheet = computed<Component>(() => {
-  const kind = domain.value
-  let cached = asyncDebugSheetCache.get(kind)
-  if (!cached) {
-    cached = defineAsyncComponent(getDomainPlugin(kind).onlineSources.loadDebugSheet)
-    asyncDebugSheetCache.set(kind, cached)
-  }
-  return cached
-})
+const hasStoreSupport = computed(
+  () =>
+    typeof activeOnlineAdapter.value.fetchRepoCatalog === 'function' &&
+    typeof activeOnlineAdapter.value.installRepoPlugins === 'function',
+)
 
 function readQueryStr(key: string): string {
   const raw = route.query[key]
   if (typeof raw === 'string') return raw.trim()
   if (Array.isArray(raw)) {
-    const hit = raw.find((v): v is string => typeof v === 'string' && v.trim().length > 0)
-    return hit ? hit.trim() : ''
+    const first = raw.find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    return first?.trim() ?? ''
   }
   return ''
 }
 
-const poolLibraries = ref<CoreLibraryDto[]>([])
-const onlineSources = ref<OnlineSourceSummaryDto[]>([])
-const loadingHub = ref(false)
-const showHubSkeleton = useDelayedLoading(loadingHub)
-
-const activeHubTab = ref<ExploreHubTab>('plugins')
 const isDrilledIn = ref(false)
 const activeScope = ref<ExploreScope>('online')
-const selectedPoolLibraryId = ref<string | null>(null)
 const selectedOnlineSourceId = ref<string | null>(null)
 const selectedRemoteSourceId = ref<string | null>(null)
+const selectedPoolLibraryId = ref<string | null>(null)
 
-const searchInput = ref(readQueryStr('q'))
-const committedQuery = ref(readQueryStr('q'))
-const searchOpen = ref(false)
+const poolLibraries = ref<CoreLibraryDto[]>([])
+const onlineSources = ref<OnlineSourceSummaryDto[]>([])
 const manualRefreshing = ref(false)
+
+const searchInput = ref('')
+const committedQuery = ref('')
+const searchOpen = ref(false)
 const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
-const hubRootRef = ref<HTMLElement | null>(null)
-const storePanelRef = ref<{ refresh?: () => Promise<void> } | null>(null)
-
-// Hub section refs & reorder states
-const busySourceId = ref<string | null>(null)
-const reorderMode = ref(false)
-const remoteReorderMode = ref(false)
-const remoteHubRef = ref<InstanceType<typeof ExploreRemoteHubSection> | null>(null)
-const pluginHubRef = ref<InstanceType<typeof ExplorePluginHubSection> | null>(null)
-
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
-const editSheetSource = ref<OnlineSourceSummaryDto | null>(null)
-const debugSheetSource = ref<OnlineSourceSummaryDto | null>(null)
-const actionSheetSource = ref<OnlineSourceSummaryDto | null>(null)
 
+const hubRootRef = ref<HTMLElement | null>(null)
 const poolRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineBookRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineComicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
@@ -189,11 +128,12 @@ const remoteOpdsRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteSubsonicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteJellyfinRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 
+const homeData = useExploreHomeData(domain)
+
 let metaSeq = 0
 let syncingRoute = false
 
 const enabledOnlineSources = computed(() => onlineSources.value.filter((s) => s.enabled))
-const orderedOnlineSources = computed(() => onlineSources.value)
 
 const activeOnlineSource = computed<OnlineSourceSummaryDto | null>(() => {
   if (activeScope.value !== 'online' || !selectedOnlineSourceId.value) return null
@@ -209,10 +149,6 @@ const remoteProtocolSources = computed(() => {
   if (remoteProtocol.value === 'jellyfin') return appClientStore.jellyfinSources
   return []
 })
-
-const hasRemoteOrPoolSources = computed(
-  () => remoteProtocolSources.value.length > 0 || poolLibraries.value.length > 0,
-)
 
 const isSearchExpanded = computed(
   () => searchOpen.value || searchInput.value.trim().length > 0,
@@ -262,112 +198,6 @@ const activeSourceLabel = computed(() => {
   return t('onlineSearch.allSources', { count: enabledOnlineSources.value.length })
 })
 
-const actionSheetItems = computed<ActionSheetItem[]>(() => {
-  const src = actionSheetSource.value
-  if (!src) return []
-  const srcIndex = orderedOnlineSources.value.findIndex((item) => item.id === src.id)
-  const totalSources = orderedOnlineSources.value.length
-  const canMoveUp = srcIndex > 0
-  const canMoveDown = srcIndex >= 0 && srcIndex < totalSources - 1
-  const items: ActionSheetItem[] = []
-  if (hasSourceAuthOrSettings(src)) {
-    items.push({
-      id: 'login',
-      label: t('onlineSources.menu.login'),
-      icon: LuKeyRound,
-      onSelect: () => {
-        loginModalSource.value = src
-      },
-    })
-  }
-  items.push(
-    {
-      id: 'toggle-enabled',
-      label: src.enabled
-        ? t('onlineSources.toolbar.disableBtn')
-        : t('onlineSources.toolbar.enableBtn'),
-      icon: LuPower,
-      onSelect: () => void handleToggleSourceEnabled(src, !src.enabled),
-    },
-    {
-      id: 'edit',
-      label: t('onlineSources.menu.edit'),
-      icon: LuPencil,
-      onSelect: () => {
-        editSheetSource.value = src
-      },
-    },
-    {
-      id: 'debug',
-      label: t('onlineSources.menu.debug'),
-      icon: LuFlaskConical,
-      onSelect: () => {
-        debugSheetSource.value = src
-      },
-    },
-  )
-  if (totalSources > 1) {
-    let addedDivider = false
-    if (canMoveUp) {
-      items.push({
-        id: 'move-up',
-        label: t('onlineSources.menu.moveUp'),
-        icon: LuArrowUp,
-        dividerBefore: !addedDivider,
-        onSelect: () => void handleMoveSource(src, -1),
-      })
-      addedDivider = true
-    }
-    if (canMoveDown) {
-      items.push({
-        id: 'move-down',
-        label: t('onlineSources.menu.moveDown'),
-        icon: LuArrowDown,
-        dividerBefore: !addedDivider,
-        onSelect: () => void handleMoveSource(src, 1),
-      })
-      addedDivider = true
-    }
-    if (canMoveUp) {
-      items.push({
-        id: 'pin-top',
-        label: t('onlineSources.menu.pinTop'),
-        icon: LuArrowUpToLine,
-        dividerBefore: !addedDivider,
-        onSelect: () => void handlePinSource(src, 'top'),
-      })
-      addedDivider = true
-    }
-    if (canMoveDown) {
-      items.push({
-        id: 'pin-bottom',
-        label: t('onlineSources.menu.pinBottom'),
-        icon: LuArrowDownToLine,
-        dividerBefore: !addedDivider,
-        onSelect: () => void handlePinSource(src, 'bottom'),
-      })
-    }
-  }
-  items.push(
-    {
-      id: 'export',
-      label: t('onlineSources.menu.exportJs'),
-      icon: LuDownload,
-      href: activeOnlineAdapter.value.exportSourceUrl(src.id),
-      download: `${src.name}.js`,
-    },
-    {
-      id: 'delete',
-      label: t('onlineSources.menu.delete'),
-      icon: LuTrash2,
-      destructive: true,
-      dividerBefore: true,
-      onSelect: () => void handleDeleteSource(src),
-    },
-  )
-  return items
-})
-
 function pushExploreQuery(query: LocationQueryRaw, replace = false): void {
   syncingRoute = true
   const nav = replace
@@ -385,6 +215,12 @@ function applyRouteQuery(): void {
   const rawLib = readQueryStr('library')
   const rawAll = readQueryStr('all')
   const rawQ = readQueryStr('q')
+
+  // Legacy bookmark redirect: /{domain}/explore?tab=store -> /{domain}/settings/store
+  if (rawTab === 'store' && !rawScope && !rawQ) {
+    void router.replace(`/${domain.value}/settings/store`)
+    return
+  }
 
   searchInput.value = rawQ
   committedQuery.value = rawQ
@@ -419,12 +255,10 @@ function applyRouteQuery(): void {
   }
 
   isDrilledIn.value = false
-  activeHubTab.value = rawTab === 'store' && hasStoreSupport.value ? 'store' : 'plugins'
 }
 
 async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
   const seq = ++metaSeq
-  loadingHub.value = true
   const plugin = getDomainPlugin(targetDomain)
 
   const [libsRes, onlineRes] = await Promise.allSettled([
@@ -452,25 +286,7 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
     if (seq !== metaSeq) return
   }
 
-  loadingHub.value = false
   applyRouteQuery()
-}
-
-function selectHubTab(tab: ExploreHubTab): void {
-  if (activeHubTab.value === tab && !isDrilledIn.value) return
-  activeHubTab.value = tab
-  isDrilledIn.value = false
-  pluginHubRef.value?.closeImportBox()
-  exitReorderMode()
-  pushExploreQuery(tab === 'store' ? { tab: 'store' } : {}, true)
-}
-
-function openPluginQuickSettings(src: OnlineSourceSummaryDto): void {
-  if (hasSourceAuthOrSettings(src)) {
-    loginModalSource.value = src
-  } else {
-    actionSheetSource.value = src
-  }
 }
 
 function enterOnlinePlugin(sourceId: string | null): void {
@@ -514,7 +330,6 @@ function enterPoolLibrary(libraryId: string | null): void {
 
 function backToHub(): void {
   isDrilledIn.value = false
-  activeHubTab.value = 'plugins'
   searchInput.value = ''
   committedQuery.value = ''
   searchOpen.value = false
@@ -525,103 +340,11 @@ function goManageRemote(): void {
   void router.push(`/${domain.value}/settings/remote`)
 }
 
-async function handleToggleSourceEnabled(
-  src: OnlineSourceSummaryDto,
-  enabled: boolean,
-): Promise<void> {
-  if (busySourceId.value) return
-  busySourceId.value = src.id
-  try {
-    const updated = await activeOnlineAdapter.value.updateSource(src.id, { enabled })
-    onlineSources.value = onlineSources.value.map((item) =>
-      item.id === updated.id ? updated : item,
-    )
-    if (!enabled && isDrilledIn.value && selectedOnlineSourceId.value === src.id) {
-      backToHub()
-    }
-  } catch (err) {
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    busySourceId.value = null
-  }
-}
-
-function exitReorderMode(): void {
-  pluginHubRef.value?.cancelDrag()
-  reorderMode.value = false
-  remoteHubRef.value?.cancelDrag()
-  remoteReorderMode.value = false
-}
-
-async function persistPluginOrderFallback(
-  nextList: OnlineSourceSummaryDto[],
-  prevList: OnlineSourceSummaryDto[],
-): Promise<void> {
-  onlineSources.value = nextList
-  try {
-    const saved = await activeOnlineAdapter.value.reorderSources(nextList.map((s) => s.id))
-    if (Array.isArray(saved) && saved.length > 0) {
-      onlineSources.value = saved
-    }
-  } catch (err) {
-    onlineSources.value = prevList
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  }
-}
-
-async function handleMoveSource(
-  src: OnlineSourceSummaryDto,
-  delta: -1 | 1,
-): Promise<void> {
-  if (pluginHubRef.value) {
-    await pluginHubRef.value.moveSource(src, delta)
-    return
-  }
-  const prev = [...onlineSources.value]
-  const idx = prev.findIndex((s) => s.id === src.id)
-  const targetIdx = idx + delta
-  if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return
-  const next = [...prev]
-  const [moved] = next.splice(idx, 1)
-  if (!moved) return
-  next.splice(targetIdx, 0, moved)
-  await persistPluginOrderFallback(next, prev)
-}
-
-async function handlePinSource(
-  src: OnlineSourceSummaryDto,
-  position: 'top' | 'bottom',
-): Promise<void> {
-  if (pluginHubRef.value) {
-    await pluginHubRef.value.pinSource(src, position)
-    return
-  }
-  const prev = [...onlineSources.value]
-  const rest = prev.filter((s) => s.id !== src.id)
-  const next = position === 'top' ? [src, ...rest] : [...rest, src]
-  await persistPluginOrderFallback(next, prev)
-}
-
-async function handleDeleteSource(src: OnlineSourceSummaryDto): Promise<void> {
-  const confirmed = await dialogStore.confirm({
-    title: t('onlineSources.menu.delete'),
-    message: t('onlineSources.manager.deleteConfirm', { name: src.name }),
-    confirmText: t('onlineSources.menu.delete'),
-    danger: true,
-  })
-  if (!confirmed) return
-  busySourceId.value = src.id
-  try {
-    await activeOnlineAdapter.value.deleteSource(src.id)
-    onlineSources.value = onlineSources.value.filter((s) => s.id !== src.id)
-    if (isDrilledIn.value && selectedOnlineSourceId.value === src.id) {
-      backToHub()
-    }
-    snackbar.show(t('common.deleted'))
-  } catch (err) {
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    busySourceId.value = null
+function openPluginQuickSettings(src: OnlineSourceSummaryDto): void {
+  if (hasSourceAuthOrSettings(src)) {
+    loginModalSource.value = src
+  } else {
+    void router.push(`/${domain.value}/settings/sources`)
   }
 }
 
@@ -634,12 +357,6 @@ function handleSourceUpdated(updated: OnlineSourceSummaryDto): void {
   if (isDrilledIn.value && activeScope.value === 'online') {
     void handleRefresh()
   }
-}
-
-function handleSavedAndDebug(src: OnlineSourceSummaryDto): void {
-  editSheetSource.value = null
-  debugSheetSource.value = src
-  void loadSourcesForDomain(domain.value)
 }
 
 function openSearch(): void {
@@ -685,17 +402,21 @@ function handleSearchClear(): void {
   pushExploreQuery(query, true)
 }
 
-function handleOnlineKeywordSync(next: string): void {
-  searchInput.value = next
-  committedQuery.value = next
+function handleOnlineKeywordSync(nextKw: string): void {
+  const trimmed = nextKw.trim()
+  searchInput.value = trimmed
+  committedQuery.value = trimmed
+  const query: LocationQueryRaw = { ...route.query }
+  if (trimmed) query.q = trimmed
+  else delete query.q
+  pushExploreQuery(query, true)
 }
 
-function handleOnlineSourceSync(next: string | null): void {
-  if (selectedOnlineSourceId.value === next) return
-  selectedOnlineSourceId.value = next
+function handleOnlineSourceSync(nextSourceId: string | null): void {
+  selectedOnlineSourceId.value = nextSourceId
   const query: LocationQueryRaw = { ...route.query, scope: 'online' }
-  if (next) {
-    query.source = next
+  if (nextSourceId) {
+    query.source = nextSourceId
     delete query.all
   } else {
     delete query.source
@@ -709,24 +430,22 @@ async function handleRefresh(): Promise<void> {
   manualRefreshing.value = true
   try {
     if (!isDrilledIn.value) {
-      if (activeHubTab.value === 'store') {
-        await storePanelRef.value?.refresh?.()
-      } else {
-        await loadSourcesForDomain(domain.value)
-      }
-      return
-    }
-    if (activeScope.value === 'pool') {
+      await Promise.allSettled([
+        homeData.load(domain.value),
+        loadSourcesForDomain(domain.value),
+      ])
+    } else if (activeScope.value === 'pool') {
       await poolRef.value?.refresh?.()
     } else if (activeScope.value === 'remote') {
-      if (domain.value === 'music') {
+      if (domain.value === 'book' || domain.value === 'comic') {
+        await remoteOpdsRef.value?.refresh?.()
+      } else if (domain.value === 'music') {
         await remoteSubsonicRef.value?.refresh?.()
       } else if (domain.value === 'video') {
         await remoteJellyfinRef.value?.refresh?.()
-      } else {
-        await remoteOpdsRef.value?.refresh?.()
       }
     } else {
+      clearOnlineBrowseSnapshot(domain.value)
       if (domain.value === 'book') await onlineBookRef.value?.refresh?.()
       else if (domain.value === 'comic') await onlineComicRef.value?.refresh?.()
       else if (domain.value === 'music') await onlineMusicRef.value?.refresh?.()
@@ -737,9 +456,7 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
-const hubPtrEnabled = computed(
-  () => !isDrilledIn.value && !reorderMode.value && !remoteReorderMode.value,
-)
+const hubPtrEnabled = computed(() => !isDrilledIn.value)
 const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
   enabled: hubPtrEnabled,
 })
@@ -747,15 +464,14 @@ const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
 watch(
   domain,
   (nextDomain) => {
-    exitReorderMode()
     poolLibraries.value = []
     onlineSources.value = []
     selectedOnlineSourceId.value = null
     selectedRemoteSourceId.value = null
     selectedPoolLibraryId.value = null
     searchOpen.value = false
-    pluginHubRef.value?.closeImportBox()
     applyRouteQuery()
+    void homeData.load(nextDomain)
     void loadSourcesForDomain(nextDomain)
   },
   { immediate: true },
@@ -772,17 +488,12 @@ watch(
 onMounted(() => {
   applyRouteQuery()
 })
-
-onBeforeUnmount(() => {
-  pluginHubRef.value?.cancelDrag()
-  remoteHubRef.value?.cancelDrag()
-})
 </script>
 
 <template>
   <div
     ref="hubRootRef"
-    class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 lg:px-8"
+    class="px-4 pt-1 pb-8 sm:px-6 sm:pt-3 sm:pb-10 lg:px-8"
     @touchstart.passive="hubPtr.onTouchStart"
     @touchmove="hubPtr.onTouchMove"
     @touchend="hubPtr.onTouchEnd"
@@ -797,145 +508,86 @@ onBeforeUnmount(() => {
         :refreshing="manualRefreshing"
       />
 
-      <!-- TopAppBar Actions (no spinning loading animation) -->
+      <!-- TopAppBar Actions -->
       <Teleport v-if="hasTopBarHost" :to="`#${WORKSPACE_TOP_BAR_ACTIONS_ID}`" defer>
-        <Button v-if="supportsTopSearch" class="sm:hidden" size="icon-sm" :variant="isSearchExpanded ? 'secondary' : 'ghost'" :aria-label="searchPlaceholder" @click="toggleSearch"><LuSearch class="size-4" /></Button>
+        <Button
+          v-if="supportsTopSearch"
+          class="sm:hidden"
+          size="icon-sm"
+          :variant="isSearchExpanded ? 'secondary' : 'ghost'"
+          :aria-label="searchPlaceholder"
+          @click="toggleSearch"
+        >
+          <LuSearch class="size-4" />
+        </Button>
 
-        <Button variant="ghost" size="icon-sm" :disabled="manualRefreshing" :aria-label="t('common.refresh')" :title="t('common.refresh')" @click="handleRefresh"><LuRefreshCw class="size-4" /></Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :disabled="manualRefreshing"
+          :aria-label="t('common.refresh')"
+          :title="t('common.refresh')"
+          @click="handleRefresh"
+        >
+          <LuRefreshCw class="size-4" />
+        </Button>
       </Teleport>
 
       <!-- =============================================================== -->
-      <!-- MODE A: EXPLORE HUB (50% / 50% Plugins & Store Tabs)            -->
+      <!-- MODE A: APPLE TV+ MINIMALIST IMMERSIVE EXPLORE HOME             -->
       <!-- =============================================================== -->
-      <template v-if="!isDrilledIn">
-        <!-- Equal-Width 50% / 50% Tab Switcher -->
-        <div
-          role="tablist"
-          :aria-label="t('nav.explore')"
-          class="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1 select-none"
-        >
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="activeHubTab === 'plugins'"
-            class="text-sm font-medium inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md transition-colors"
-            :class="
-              activeHubTab === 'plugins'
-                ? 'bg-background font-medium text-foreground shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="selectHubTab('plugins')"
-          >
-            <LuGlobe class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{{ t('domainUi.exploreTabPlugins') }}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="activeHubTab === 'store'"
-            :disabled="!hasStoreSupport"
-            class="text-sm font-medium inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-            :class="
-              activeHubTab === 'store'
-                ? 'bg-background font-medium text-foreground shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="selectHubTab('store')"
-          >
-            <LuStore class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{{ t('domainUi.exploreTabStore') }}</span>
-          </button>
-        </div>
-
-        <!-- TAB 1: PLUGINS (Remote Sources on top when present; All Plugins first in plugins list) -->
-        <div v-if="activeHubTab === 'plugins'" class="space-y-5">
-          <!-- Loading Skeleton -->
-          <div v-if="showHubSkeleton && onlineSources.length === 0 && !hasRemoteOrPoolSources" class="space-y-2.5">
-            <Skeleton v-for="i in 4" :key="`hub-sk-${i}`" class="h-[52px] w-full rounded-lg" />
-          </div>
-
-          <template v-else>
-            <!-- Section 1: Remote Sources & Shared Pool Libraries -->
-            <ExploreRemoteHubSection
-              v-if="hasRemoteOrPoolSources"
-              ref="remoteHubRef"
-              :reorder-mode="remoteReorderMode"
-              @update:reorder-mode="
-                (v) => {
-                  remoteReorderMode = v
-                  if (v) {
-                    pluginHubRef?.cancelDrag()
-                    reorderMode = false
-                  }
-                }
-              "
-              :remote-sources="remoteProtocolSources"
-              :pool-libraries="poolLibraries"
-              :remote-protocol="remoteProtocol"
-              :is-standalone-app="appClientStore.isStandaloneApp"
-              @enter-remote="enterRemoteSource"
-              @enter-pool="enterPoolLibrary"
-              @manage-remote="goManageRemote"
-            />
-
-            <!-- Section 2: Installed Plugins List & Direct Settings -->
-            <ExplorePluginHubSection
-              ref="pluginHubRef"
-              :reorder-mode="reorderMode"
-              @update:reorder-mode="
-                (v) => {
-                  reorderMode = v
-                  if (v) {
-                    remoteHubRef?.cancelDrag()
-                    remoteReorderMode = false
-                  }
-                }
-              "
-              :sources="onlineSources"
-              :adapter="activeOnlineAdapter"
-              :busy-source-id="busySourceId"
-              :has-store-support="hasStoreSupport"
-              @update:sources="onlineSources = $event"
-              @reload-sources="loadSourcesForDomain(domain)"
-              @enter-plugin="enterOnlinePlugin"
-              @open-quick-settings="openPluginQuickSettings"
-              @open-more="actionSheetSource = $event"
-              @open-store="selectHubTab('store')"
-            />
-          </template>
-        </div>
-
-        <!-- TAB 2: PLUGIN STORE (Inline Full Page, No Modal) -->
-        <OnlineSourceStorePanel
-          v-else-if="hasStoreSupport"
-          ref="storePanelRef"
-          :domain-label="domainLabel"
-          :adapter="activeOnlineAdapter"
-          :active="activeHubTab === 'store'"
-          @installed="loadSourcesForDomain(domain)"
-        />
-      </template>
+      <ExploreAppleTvHome
+        v-if="!isDrilledIn"
+        :domain="domain"
+        :loading="homeData.loading.value"
+        :error="homeData.error.value"
+        :hero-slides="homeData.heroSlides.value"
+        :shelves="homeData.shelves.value"
+        :online-sources="onlineSources"
+        :remote-sources="remoteProtocolSources"
+        :pool-libraries="poolLibraries"
+        :has-store-support="hasStoreSupport"
+        @retry="homeData.load(domain)"
+        @enter-plugin="enterOnlinePlugin"
+        @enter-remote="enterRemoteSource"
+        @enter-pool="enterPoolLibrary"
+      />
 
       <!-- =============================================================== -->
       <!-- MODE B: DEDICATED PLUGIN / REMOTE / POOL EXPLORE DISPLAY PAGE   -->
       <!-- =============================================================== -->
       <template v-else>
-        <!-- Dedicated Subpage Header Bar with Back to Hub + Plugin Settings + Search -->
+        <!-- Dedicated Subpage Header Bar with Back to Explore + Search -->
         <div class="flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2.5">
             <div class="flex min-w-0 flex-1 items-center gap-1.5">
-              <Button variant="ghost" size="icon-sm" :aria-label="t('common.back')" :title="t('common.back')" @click="backToHub"><LuArrowLeft class="size-4" /></Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="t('common.back')"
+                :title="t('common.back')"
+                @click="backToHub"
+              >
+                <LuArrowLeft class="size-4" />
+              </Button>
               <component
                 :is="activeSourceIcon"
                 class="h-4.5 w-4.5 shrink-0 text-primary"
                 aria-hidden="true"
               />
-              <h2 class="text-base font-semibold min-w-0 truncate text-foreground">
+              <h2 class="min-w-0 truncate text-base font-semibold text-foreground">
                 {{ activeSourceLabel }}
               </h2>
-              <Button v-if="activeOnlineSource" variant="ghost" size="icon-sm" :aria-label="t('onlineSources.menu.login')" :title="t('onlineSources.menu.login')" @click="openPluginQuickSettings(activeOnlineSource)"><LuSlidersHorizontal class="size-4" /></Button>
-              <Button v-if="activeOnlineSource" variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')" :title="t('common.moreActions')" @click="actionSheetSource = activeOnlineSource"><LuMoreVertical class="size-4" /></Button>
+              <Button
+                v-if="activeOnlineSource"
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="t('onlineSources.menu.login')"
+                :title="t('onlineSources.menu.login')"
+                @click="openPluginQuickSettings(activeOnlineSource)"
+              >
+                <LuSlidersHorizontal class="size-4" />
+              </Button>
             </div>
 
             <!-- Desktop (>=600px) Inline Search Capsule -->
@@ -944,7 +596,24 @@ onBeforeUnmount(() => {
               class="hidden sm:block sm:w-64 md:w-72 lg:w-80"
               @submit.prevent="handleSearchSubmit"
             >
-              <div class="relative"><Input :model-value="searchInput" type="search" class="h-8 pr-8" :placeholder="searchPlaceholder" @update:model-value="searchInput = $event" /><button v-if="searchInput" type="button" class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer" :aria-label="t('common.clear')" @click="handleSearchClear"><LuX class="size-3.5" /></button></div>
+              <div class="relative">
+                <Input
+                  :model-value="searchInput"
+                  type="search"
+                  class="h-8 pr-8"
+                  :placeholder="searchPlaceholder"
+                  @update:model-value="searchInput = $event"
+                />
+                <button
+                  v-if="searchInput"
+                  type="button"
+                  class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                  :aria-label="t('common.clear')"
+                  @click="handleSearchClear"
+                >
+                  <LuX class="size-3.5" />
+                </button>
+              </div>
             </form>
           </div>
 
@@ -956,9 +625,35 @@ onBeforeUnmount(() => {
             @keydown.esc="!searchInput.trim() ? closeSearch() : undefined"
           >
             <div class="min-w-0 flex-1">
-              <div class="relative flex-1"><Input ref="searchFieldRef" :model-value="searchInput" type="search" class="h-8 pr-8" :placeholder="searchPlaceholder" @update:model-value="searchInput = $event" /><button v-if="searchInput" type="button" class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer" :aria-label="t('common.clear')" @click="handleSearchClear"><LuX class="size-3.5" /></button></div>
+              <div class="relative flex-1">
+                <Input
+                  ref="searchFieldRef"
+                  :model-value="searchInput"
+                  type="search"
+                  class="h-8 pr-8"
+                  :placeholder="searchPlaceholder"
+                  @update:model-value="searchInput = $event"
+                />
+                <button
+                  v-if="searchInput"
+                  type="button"
+                  class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                  :aria-label="t('common.clear')"
+                  @click="handleSearchClear"
+                >
+                  <LuX class="size-3.5" />
+                </button>
+              </div>
             </div>
-            <Button v-if="!searchInput.trim()" variant="ghost" size="icon-sm" :aria-label="t('common.close')" @click="handleSearchClear"><LuX class="size-4" /></Button>
+            <Button
+              v-if="!searchInput.trim()"
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('common.close')"
+              @click="handleSearchClear"
+            >
+              <LuX class="size-4" />
+            </Button>
           </form>
         </div>
 
@@ -1057,16 +752,7 @@ onBeforeUnmount(() => {
         </template>
       </template>
 
-      <!-- Plugin Settings / Login / Edit / Debug / Quick Actions -->
-      <ActionBottomSheet
-        v-if="actionSheetSource !== null"
-        :open="actionSheetSource !== null"
-        :title="actionSheetSource?.name || ''"
-        :subtitle="actionSheetSource?.group_name || domainLabel"
-        :items="actionSheetItems"
-        @close="actionSheetSource = null"
-      />
-
+      <!-- Plugin Login / Quick Settings Modal (when drilled into a single plugin) -->
       <OnlineSourceLoginModal
         :open="loginModalSource !== null"
         :domain-label="domainLabel"
@@ -1077,25 +763,6 @@ onBeforeUnmount(() => {
         @close="loginModalSource = null"
         @updated="handleSourceUpdated"
       />
-
-      <component
-        :is="activeEditSheet"
-        :open="editSheetSource !== null"
-        :source="editSheetSource"
-        @close="editSheetSource = null"
-        @saved="loadSourcesForDomain(domain)"
-        @saved-and-debug="handleSavedAndDebug"
-      />
-
-      <component
-        :is="activeDebugSheet"
-        :open="debugSheetSource !== null"
-        :source="debugSheetSource"
-        @close="debugSheetSource = null"
-        @tested="loadSourcesForDomain(domain)"
-      />
     </div>
   </div>
 </template>
-
-
