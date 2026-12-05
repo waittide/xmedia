@@ -338,6 +338,8 @@ export default {
     exploreFeaturedBadge: '精选推荐',
     explorePlayAll: '播放全部',
     exploreLocalLibraryBadge: '本地库',
+    explorePoolPreviewTitle: '来自远程库',
+    explorePoolPreviewHint: '挑喜欢的直接加入个人库',
     exploreBookSourcesTitle: '书源与书库',
     exploreBookSearchPlaceholder: '搜索书名、作者或关键词…',
     exploreBookReadingTitle: '正在阅读',

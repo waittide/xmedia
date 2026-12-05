@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import {
   LuBookOpen,
+  LuCheck,
   LuChevronLeft,
   LuChevronRight,
   LuCloud,
@@ -12,6 +13,7 @@ import {
   LuFilm,
   LuGlobe,
   LuImage,
+  LuLoader2,
   LuPlay,
   LuPlus,
   LuSettings,
@@ -23,7 +25,11 @@ import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { Button, MediaCoverImage, Skeleton } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
-import type { ExploreShelf, ExploreShelfItem } from './useExploreHomeData'
+import type {
+  ExplorePoolPreviewItem,
+  ExploreShelf,
+  ExploreShelfItem,
+} from './useExploreHomeData'
 
 const props = defineProps<{
   domain: MediaKind
@@ -31,6 +37,8 @@ const props = defineProps<{
   error: string | null
   shelves: readonly ExploreShelf[]
   poolCovers: Readonly<Record<string, string | null>>
+  poolPreview: readonly ExplorePoolPreviewItem[]
+  bindingIds: ReadonlySet<string>
   onlineSources: readonly OnlineSourceSummaryDto[]
   remoteSources: readonly RemoteSourceSummaryDto[]
   poolLibraries: readonly CoreLibraryDto[]
@@ -42,6 +50,7 @@ const emit = defineEmits<{
   'enter-plugin': [sourceId: string | null]
   'enter-remote': [sourceId: string | null]
   'enter-pool': [libraryId: string | null]
+  'bind-pool-item': [item: ExplorePoolPreviewItem]
 }>()
 
 const { t } = useI18n()
@@ -95,9 +104,9 @@ function handleShelfItemClick(item: ExploreShelfItem): void {
 }
 
 function cardWidthClass(aspect: ExploreShelfItem['aspect']): string {
-  if (aspect === 'video') return 'w-56 sm:w-64'
-  if (aspect === 'square') return 'w-32 sm:w-36 md:w-40'
-  return 'w-28 sm:w-32 md:w-36 lg:w-40'
+  if (aspect === 'video') return 'w-[74vw] max-w-[272px] sm:w-64'
+  if (aspect === 'square') return 'w-[38vw] max-w-[152px] sm:w-36 md:w-40'
+  return 'w-[31vw] min-w-[112px] max-w-[144px] sm:w-32 md:w-36 lg:w-40'
 }
 
 function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
@@ -163,7 +172,7 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
           v-for="lib in poolLibraries"
           :key="`pool-${lib.id}`"
           type="button"
-          class="group flex w-48 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
+          class="group flex w-[66vw] max-w-[232px] shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
           @click="emit('enter-pool', lib.id)"
         >
           <div
@@ -358,9 +367,9 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
     </div>
 
     <template v-else>
-      <!-- Empty Onboarding State (only when no shelves at all) -->
+      <!-- Empty Onboarding State (only when neither personal shelves nor remote pool previews exist) -->
       <section
-        v-if="shelves.length === 0"
+        v-if="shelves.length === 0 && poolPreview.length === 0"
         class="rounded-2xl bg-card/70 px-6 py-10 text-center ring-1 ring-border/60"
       >
         <div class="mx-auto flex max-w-md flex-col items-center gap-3">
@@ -554,6 +563,105 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
               </div>
             </button>
           </template>
+        </div>
+      </section>
+
+      <!-- 3. From Remote Libraries (Unbound Preview with One-Click Bind) -->
+      <section v-if="poolPreview.length > 0" class="space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-2">
+            <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
+              {{ t('domainUi.explorePoolPreviewTitle') }}
+            </h2>
+            <button
+              type="button"
+              class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              @click="emit('enter-pool', null)"
+            >
+              <span>{{ t('domainUi.exploreViewAll') }}</span>
+              <LuChevronRight class="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="poolPreview.length > 4" class="hidden items-center gap-1 sm:flex">
+            <button
+              type="button"
+              :aria-label="t('domainUi.exploreScrollLeft')"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              @click="scrollShelf('video-pool-preview', -1)"
+            >
+              <LuChevronLeft class="size-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              :aria-label="t('domainUi.exploreScrollRight')"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              @click="scrollShelf('video-pool-preview', 1)"
+            >
+              <LuChevronRight class="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          :ref="(el) => setShelfRef('video-pool-preview', el)"
+          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3.5 sm:px-0 [&::-webkit-scrollbar]:hidden"
+        >
+          <div
+            v-for="item in poolPreview"
+            :key="`pool-prev-${item.id}`"
+            class="group flex w-[31vw] min-w-[112px] max-w-[144px] shrink-0 snap-start flex-col gap-1.5 sm:w-32 md:w-36 lg:w-40"
+          >
+            <div
+              class="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40"
+            >
+              <MediaCoverImage
+                :src="item.coverUrl"
+                :alt="item.title"
+                aspect-class="aspect-[2/3]"
+                rounded="rounded-xl"
+                cover-style="plain"
+                :fallback-icon="domainFallbackIcon"
+                class="cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
+                @click="emit('enter-pool', item.libraryId)"
+              >
+                <span
+                  v-if="item.badge"
+                  class="pointer-events-none absolute top-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-amber-300 backdrop-blur-xs"
+                >
+                  {{ item.badge }}
+                </span>
+
+                <button
+                  type="button"
+                  :disabled="item.bound || bindingIds.has(item.id)"
+                  class="absolute right-1.5 bottom-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-xs transition-all disabled:cursor-default"
+                  :class="
+                    item.bound
+                      ? 'bg-emerald-600/90 text-white'
+                      : 'bg-black/70 text-white hover:bg-primary hover:text-primary-foreground'
+                  "
+                  @click.stop="emit('bind-pool-item', item)"
+                >
+                  <LuLoader2
+                    v-if="bindingIds.has(item.id)"
+                    class="size-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <LuCheck v-else-if="item.bound" class="size-3" aria-hidden="true" />
+                  <LuPlus v-else class="size-3" aria-hidden="true" />
+                  <span>{{ item.bound ? t('pool.boundLabel') : t('pool.bindBtn') }}</span>
+                </button>
+              </MediaCoverImage>
+            </div>
+            <div class="min-w-0 space-y-0.5 px-0.5">
+              <p class="truncate text-[13px] font-medium text-foreground">
+                {{ item.title }}
+              </p>
+              <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
+                {{ item.subtitle }}
+              </p>
+            </div>
+          </div>
         </div>
       </section>
     </template>

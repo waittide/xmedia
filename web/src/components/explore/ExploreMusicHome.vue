@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import {
+  LuCheck,
   LuChevronLeft,
   LuChevronRight,
   LuCloud,
   LuDatabase,
   LuDisc3,
   LuGlobe,
+  LuLoader2,
   LuPause,
   LuPlay,
   LuPlus,
@@ -35,6 +37,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { CoreLibraryDto } from '@/types/api'
 import { formatDuration } from '@/utils/format'
+import type { ExplorePoolPreviewItem } from './useExploreHomeData'
 
 const props = defineProps<{
   loading: boolean
@@ -42,6 +45,8 @@ const props = defineProps<{
   overview: MusicHomeOverviewDto | null
   refreshingRandom: boolean
   poolCovers: Readonly<Record<string, string | null>>
+  poolPreview: readonly ExplorePoolPreviewItem[]
+  bindingIds: ReadonlySet<string>
   onlineSources: readonly OnlineSourceSummaryDto[]
   remoteSources: readonly RemoteSourceSummaryDto[]
   poolLibraries: readonly CoreLibraryDto[]
@@ -55,6 +60,7 @@ const emit = defineEmits<{
   'enter-plugin': [sourceId: string | null]
   'enter-remote': [sourceId: string | null]
   'enter-pool': [libraryId: string | null]
+  'bind-pool-item': [item: ExplorePoolPreviewItem]
 }>()
 
 const { t } = useI18n()
@@ -75,47 +81,17 @@ const hasAnySources = computed(
     enabledOnlineSources.value.length > 0,
 )
 
-interface QuickPickItem {
-  track: TrackDto
-  progressPercent: number | null
-}
-
-const quickPickItems = computed<QuickPickItem[]>(() => {
-  const ov = props.overview
-  if (!ov) return []
-  const seen = new Set<string>()
-  const out: QuickPickItem[] = []
-
-  for (const bm of ov.bookmarks) {
-    if (seen.has(bm.track.id)) continue
-    seen.add(bm.track.id)
-    const posSecs = Math.max(0, Math.round(bm.position_ms / 1000))
-    const dur = Math.max(1, bm.track.duration_secs || 1)
-    const pct = Math.min(100, Math.round((posSecs / dur) * 100))
-    out.push({ track: bm.track, progressPercent: pct > 0 ? pct : null })
-    if (out.length >= 8) return out
-  }
-
-  for (const tr of ov.recent_played_tracks) {
-    if (seen.has(tr.id)) continue
-    seen.add(tr.id)
-    out.push({ track: tr, progressPercent: null })
-    if (out.length >= 8) return out
-  }
-
-  return out
-})
-
-const quickPickTracks = computed<TrackDto[]>(() => quickPickItems.value.map((item) => item.track))
 const randomTracks = computed<TrackDto[]>(() => props.overview?.random_tracks ?? [])
-const recentAlbums = computed<AlbumDto[]>(() => props.overview?.recent_added_albums ?? [])
-const frequentAlbums = computed<AlbumDto[]>(() => props.overview?.frequent_albums ?? [])
+const frequentAlbums = computed<AlbumDto[]>(() => {
+  const freq = props.overview?.frequent_albums ?? []
+  if (freq.length > 0) return freq
+  return props.overview?.recent_added_albums ?? []
+})
 
 const hasContent = computed(
   () =>
-    quickPickItems.value.length > 0 ||
+    props.poolPreview.length > 0 ||
     randomTracks.value.length > 0 ||
-    recentAlbums.value.length > 0 ||
     frequentAlbums.value.length > 0,
 )
 
@@ -191,7 +167,7 @@ function submitQuickSearch(): void {
             v-model="quickSearchText"
             type="search"
             :placeholder="t('domainUi.exploreMusicSearchPlaceholder')"
-            class="h-10 rounded-full bg-card/80 pl-10 pr-4 text-sm shadow-xs ring-1 ring-border/50 focus-visible:ring-primary/60"
+            class="h-10 rounded-full bg-card/85 pl-10 pr-4 text-sm shadow-xs ring-1 ring-border/50 focus-visible:ring-primary/60"
           />
         </form>
 
@@ -228,7 +204,7 @@ function submitQuickSearch(): void {
         <div
           class="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
-          <!-- Mounted Local Music Libraries (1:1 Square Cover Tile — no 16:9 crop!) -->
+          <!-- Mounted Local Music Libraries (1:1 Square Cover Tile) -->
           <button
             v-for="lib in poolLibraries"
             :key="`pool-${lib.id}`"
@@ -353,24 +329,18 @@ function submitQuickSearch(): void {
     </section>
 
     <!-- Loading Skeleton -->
-    <div v-if="loading && !overview" class="space-y-6">
-      <div class="space-y-2.5">
-        <Skeleton class="h-5 w-24 rounded-md" />
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Skeleton v-for="i in 6" :key="`sk-qp-${i}`" class="h-15 w-full rounded-xl" />
-        </div>
-      </div>
+    <div v-if="loading && !overview && poolPreview.length === 0" class="space-y-6">
       <div class="space-y-2.5">
         <Skeleton class="h-5 w-24 rounded-md" />
         <div class="flex gap-3.5 overflow-hidden">
-          <Skeleton v-for="i in 6" :key="`sk-alb-${i}`" class="aspect-square w-32 shrink-0 rounded-xl sm:w-36" />
+          <Skeleton v-for="i in 6" :key="`sk-alb-${i}`" class="aspect-square w-[38vw] max-w-[152px] shrink-0 rounded-xl sm:w-36" />
         </div>
       </div>
     </div>
 
     <!-- Error State -->
     <div
-      v-else-if="error && !overview"
+      v-else-if="error && !overview && poolPreview.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card/70 px-6 py-10 text-center ring-1 ring-border/50"
     >
       <p class="text-sm text-muted-foreground">{{ error }}</p>
@@ -380,114 +350,88 @@ function submitQuickSearch(): void {
     </div>
 
     <template v-else>
-      <!-- 2. Quick Picks — 2-Column Instant-Play Track Grid (YouTube Music / Spotify style) -->
-      <section v-if="quickPickItems.length > 0" class="space-y-3">
+      <!-- 2. From Remote Libraries — High-Density Quick-Bind Track Rows (1-col mobile, 2-col desktop) -->
+      <section v-if="poolPreview.length > 0" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
             <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-              {{ t('domainUi.exploreMusicQuickPicksTitle') }}
+              {{ t('domainUi.explorePoolPreviewTitle') }}
             </h2>
-            <RouterLink
-              :to="libraryRoute('music', { view: 'tracks' })"
-              class="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            <button
+              type="button"
+              class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              @click="emit('enter-pool', null)"
             >
               <span>{{ t('domainUi.exploreViewAll') }}</span>
               <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </RouterLink>
+            </button>
           </div>
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-7 rounded-full px-3 text-xs"
-            @click="musicPlayer.playQueue(quickPickTracks, 0)"
-          >
-            <LuPlay class="size-3 fill-current" aria-hidden="true" />
-            <span>{{ t('domainUi.explorePlayAll') }}</span>
-          </Button>
         </div>
 
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            v-for="(item, idx) in quickPickItems"
-            :key="`qp-${item.track.id}`"
-            type="button"
-            class="group relative flex cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-card/80 p-2 pr-3 text-left ring-1 ring-border/40 transition-all hover:bg-muted/80 hover:ring-border"
-            :class="isCurrentTrack(item.track) ? 'bg-secondary/45 ring-primary/35' : ''"
-            @click="playFromList(quickPickTracks, idx)"
+          <div
+            v-for="item in poolPreview.slice(0, 8)"
+            :key="`pool-track-${item.id}`"
+            class="flex items-center gap-3 rounded-xl bg-card/85 p-2 pr-2.5 ring-1 ring-border/40 transition-colors hover:bg-muted/70"
           >
-            <div class="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+            <div class="size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
               <MediaCoverImage
-                :src="item.track.cover_key ? buildMusicCoverUrl(item.track.id, 128) : null"
-                :alt="item.track.title"
+                :src="item.coverUrl"
+                :alt="item.title"
                 aspect-class="aspect-square h-full w-full"
                 rounded="rounded-lg"
                 cover-style="plain"
                 :fallback-icon="LuDisc3"
                 fallback-icon-class="size-4 text-muted-foreground/60"
               />
-              <span
-                class="absolute inset-0 flex items-center justify-center rounded-lg bg-black/45 text-white transition-opacity"
-                :class="
-                  isCurrentTrack(item.track)
-                    ? 'opacity-100'
-                    : 'opacity-0 group-hover:opacity-100'
-                "
-              >
-                <LuPause
-                  v-if="isCurrentTrack(item.track) && musicPlayer.isPlaying"
-                  class="size-4 fill-current"
-                  aria-hidden="true"
-                />
-                <LuVolume2
-                  v-else-if="isCurrentTrack(item.track)"
-                  class="size-4"
-                  aria-hidden="true"
-                />
-                <LuPlay v-else class="ml-0.5 size-4 fill-current" aria-hidden="true" />
-              </span>
             </div>
 
             <div class="min-w-0 flex-1">
-              <p
-                class="truncate text-[13px] font-medium transition-colors group-hover:text-primary"
-                :class="isCurrentTrack(item.track) ? 'text-primary' : 'text-foreground'"
-              >
-                {{ item.track.title }}
+              <p class="truncate text-[13px] font-medium text-foreground">
+                {{ item.title }}
               </p>
-              <p class="truncate text-[11px] text-muted-foreground">
-                {{ [item.track.artist_name, item.track.album_title].filter(Boolean).join(' · ') }}
+              <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
+                {{ item.subtitle }}
               </p>
             </div>
 
             <span
-              v-if="item.track.duration_secs > 0"
-              class="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground"
+              v-if="item.durationSecs && item.durationSecs > 0"
+              class="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline"
             >
-              {{ formatDuration(item.track.duration_secs) }}
+              {{ formatDuration(item.durationSecs) }}
             </span>
 
-            <!-- Optional Bookmark Resume Progress Bar -->
-            <div
-              v-if="item.progressPercent != null"
-              class="pointer-events-none absolute right-2 bottom-0 left-2 h-0.5 overflow-hidden rounded-full bg-muted"
+            <Button
+              size="xs"
+              :variant="item.bound ? 'ghost' : 'secondary'"
+              class="h-8 shrink-0 rounded-full px-3 text-xs"
+              :disabled="item.bound || bindingIds.has(item.id)"
+              @click="emit('bind-pool-item', item)"
             >
-              <div
-                class="h-full rounded-full bg-primary"
-                :style="{ width: `${item.progressPercent}%` }"
+              <LuLoader2
+                v-if="bindingIds.has(item.id)"
+                class="size-3.5 animate-spin"
+                aria-hidden="true"
               />
-            </div>
-          </button>
+              <LuCheck
+                v-else-if="item.bound"
+                class="size-3.5 text-emerald-500"
+                aria-hidden="true"
+              />
+              <LuPlus v-else class="size-3.5" aria-hidden="true" />
+              <span>{{ item.bound ? t('pool.boundLabel') : t('pool.bindBtn') }}</span>
+            </Button>
+          </div>
         </div>
       </section>
 
       <!-- 3. Random Discovery — Square Track Shelf with In-Place Refresh -->
       <section v-if="randomTracks.length > 0" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-              {{ t('domainUi.exploreMusicRandomTitle') }}
-            </h2>
-          </div>
+          <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
+            {{ t('domainUi.exploreMusicRandomTitle') }}
+          </h2>
 
           <div class="flex shrink-0 items-center gap-1.5">
             <Button
@@ -511,7 +455,7 @@ function submitQuickSearch(): void {
               @click="musicPlayer.shuffleAndPlay(randomTracks)"
             >
               <LuShuffle class="size-3" aria-hidden="true" />
-              <span>{{ t('domainUi.explorePlayAll') }}</span>
+              <span class="hidden sm:inline">{{ t('domainUi.explorePlayAll') }}</span>
             </Button>
             <div v-if="randomTracks.length > 4" class="hidden items-center gap-1 sm:flex">
               <button
@@ -542,7 +486,7 @@ function submitQuickSearch(): void {
             v-for="(tr, idx) in randomTracks"
             :key="`rnd-${tr.id}`"
             type="button"
-            class="group flex w-32 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-36 md:w-40"
+            class="group flex w-[38vw] max-w-[152px] shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-36 md:w-40"
             @click="playFromList(randomTracks, idx)"
           >
             <div
@@ -564,11 +508,11 @@ function submitQuickSearch(): void {
                   {{ tr.format }}
                 </span>
                 <span
-                  class="pointer-events-none absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200"
+                  class="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200 sm:size-9"
                   :class="
                     isCurrentTrack(tr)
                       ? 'translate-y-0 opacity-100'
-                      : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
+                      : 'opacity-90 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100'
                   "
                 >
                   <LuPause
@@ -600,92 +544,7 @@ function submitQuickSearch(): void {
         </div>
       </section>
 
-      <!-- 4. Latest Albums — 1:1 Record Sleeve Shelf -->
-      <section v-if="recentAlbums.length > 0" class="space-y-3">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-              {{ t('domainUi.exploreMusicLatestAlbumsTitle') }}
-            </h2>
-            <RouterLink
-              :to="libraryRoute('music', { view: 'albums' })"
-              class="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <span>{{ t('domainUi.exploreViewAll') }}</span>
-              <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </RouterLink>
-          </div>
-          <div v-if="recentAlbums.length > 4" class="hidden items-center gap-1 sm:flex">
-            <button
-              type="button"
-              :aria-label="t('domainUi.exploreScrollLeft')"
-              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('music-recent-albums', -1)"
-            >
-              <LuChevronLeft class="size-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              :aria-label="t('domainUi.exploreScrollRight')"
-              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('music-recent-albums', 1)"
-            >
-              <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div
-          :ref="(el) => setShelfRef('music-recent-albums', el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3.5 sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          <div
-            v-for="alb in recentAlbums"
-            :key="`alb-${alb.id}`"
-            class="group flex w-32 shrink-0 snap-start flex-col gap-1.5 sm:w-36 md:w-40"
-          >
-            <RouterLink
-              :to="{ path: `/music/item/${encodeURIComponent(alb.id)}` }"
-              class="relative aspect-square w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
-            >
-              <MediaCoverImage
-                :src="alb.cover_key ? buildMusicCoverUrl(alb.id, 400) : null"
-                :alt="alb.title"
-                aspect-class="aspect-square"
-                rounded="rounded-xl"
-                cover-style="plain"
-                :fallback-icon="LuDisc3"
-                class="transition-transform duration-300 group-hover:scale-[1.03]"
-              >
-                <button
-                  type="button"
-                  :disabled="playingAlbumId === alb.id"
-                  :aria-label="t('domainUi.explorePlayAll')"
-                  class="absolute right-2 bottom-2 flex size-9 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-md transition-all duration-200 group-hover:opacity-100"
-                  @click.prevent.stop="playAlbumDirect(alb)"
-                >
-                  <LuPlay class="ml-0.5 size-4 fill-current" aria-hidden="true" />
-                </button>
-              </MediaCoverImage>
-            </RouterLink>
-            <RouterLink
-              :to="{ path: `/music/item/${encodeURIComponent(alb.id)}` }"
-              class="min-w-0 space-y-0.5 px-0.5"
-            >
-              <p
-                class="truncate text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
-              >
-                {{ alb.title }}
-              </p>
-              <p class="truncate text-[11px] text-muted-foreground">
-                {{ [alb.album_artist_name, alb.year ? String(alb.year) : ''].filter(Boolean).join(' · ') }}
-              </p>
-            </RouterLink>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. Frequently Played Albums -->
+      <!-- 4. Frequently Played Albums (complements playlist-first personal library) -->
       <section v-if="frequentAlbums.length > 0" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
@@ -727,7 +586,7 @@ function submitQuickSearch(): void {
           <div
             v-for="alb in frequentAlbums"
             :key="`freq-${alb.id}`"
-            class="group flex w-32 shrink-0 snap-start flex-col gap-1.5 sm:w-36 md:w-40"
+            class="group flex w-[38vw] max-w-[152px] shrink-0 snap-start flex-col gap-1.5 sm:w-36 md:w-40"
           >
             <RouterLink
               :to="{ path: `/music/item/${encodeURIComponent(alb.id)}` }"
@@ -746,7 +605,7 @@ function submitQuickSearch(): void {
                   type="button"
                   :disabled="playingAlbumId === alb.id"
                   :aria-label="t('domainUi.explorePlayAll')"
-                  class="absolute right-2 bottom-2 flex size-9 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-md transition-all duration-200 group-hover:opacity-100"
+                  class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground opacity-90 shadow-md transition-all duration-200 sm:size-9 sm:opacity-0 sm:group-hover:opacity-100"
                   @click.prevent.stop="playAlbumDirect(alb)"
                 >
                   <LuPlay class="ml-0.5 size-4 fill-current" aria-hidden="true" />

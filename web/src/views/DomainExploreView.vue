@@ -585,6 +585,8 @@ onMounted(() => {
           :error="homeData.error.value"
           :overview="homeData.bookOverview.value"
           :pool-covers="homeData.poolCovers.value"
+          :pool-preview="homeData.poolPreview.value"
+          :binding-ids="homeData.bindingPoolIds.value"
           :online-sources="onlineSources"
           :remote-sources="remoteProtocolSources"
           :pool-libraries="poolLibraries"
@@ -594,6 +596,7 @@ onMounted(() => {
           @enter-plugin="enterOnlinePlugin"
           @enter-remote="enterRemoteSource"
           @enter-pool="enterPoolLibrary"
+          @bind-pool-item="homeData.bindPoolPreviewItem('book', $event)"
         />
         <ExploreComicHome
           v-else-if="domain === 'comic'"
@@ -601,6 +604,8 @@ onMounted(() => {
           :error="homeData.error.value"
           :overview="homeData.comicOverview.value"
           :pool-covers="homeData.poolCovers.value"
+          :pool-preview="homeData.poolPreview.value"
+          :binding-ids="homeData.bindingPoolIds.value"
           :online-sources="onlineSources"
           :remote-sources="remoteProtocolSources"
           :pool-libraries="poolLibraries"
@@ -610,6 +615,7 @@ onMounted(() => {
           @enter-plugin="enterOnlinePlugin"
           @enter-remote="enterRemoteSource"
           @enter-pool="enterPoolLibrary"
+          @bind-pool-item="homeData.bindPoolPreviewItem('comic', $event)"
         />
         <ExploreMusicHome
           v-else-if="domain === 'music'"
@@ -618,6 +624,8 @@ onMounted(() => {
           :overview="homeData.musicOverview.value"
           :refreshing-random="homeData.refreshingRandomMusic.value"
           :pool-covers="homeData.poolCovers.value"
+          :pool-preview="homeData.poolPreview.value"
+          :binding-ids="homeData.bindingPoolIds.value"
           :online-sources="onlineSources"
           :remote-sources="remoteProtocolSources"
           :pool-libraries="poolLibraries"
@@ -628,6 +636,7 @@ onMounted(() => {
           @enter-plugin="enterOnlinePlugin"
           @enter-remote="enterRemoteSource"
           @enter-pool="enterPoolLibrary"
+          @bind-pool-item="homeData.bindPoolPreviewItem('music', $event)"
         />
         <ExploreAppleTvHome
           v-else
@@ -636,6 +645,8 @@ onMounted(() => {
           :error="homeData.error.value"
           :shelves="homeData.shelves.value"
           :pool-covers="homeData.poolCovers.value"
+          :pool-preview="homeData.poolPreview.value"
+          :binding-ids="homeData.bindingPoolIds.value"
           :online-sources="onlineSources"
           :remote-sources="remoteProtocolSources"
           :pool-libraries="poolLibraries"
@@ -644,6 +655,7 @@ onMounted(() => {
           @enter-plugin="enterOnlinePlugin"
           @enter-remote="enterRemoteSource"
           @enter-pool="enterPoolLibrary"
+          @bind-pool-item="homeData.bindPoolPreviewItem(domain, $event)"
         />
       </template>
 

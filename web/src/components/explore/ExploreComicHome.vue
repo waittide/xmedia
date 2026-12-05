@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import {
+  LuCheck,
   LuChevronLeft,
   LuChevronRight,
   LuCloud,
   LuDatabase,
   LuGlobe,
   LuImage,
+  LuLoader2,
   LuPlus,
   LuSearch,
   LuSettings,
@@ -20,19 +22,21 @@ import type { RemoteSourceSummaryDto } from '@/api/appHost'
 import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { Button, Input, MediaCoverImage, Skeleton } from '@/components/ui'
 import type {
-  ContinueReadingItemDto,
   HomeOverviewDto as ComicHomeOverviewDto,
   SeriesSummaryDto,
 } from '@/domains/comic/types'
 import { libraryRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import type { CoreLibraryDto } from '@/types/api'
+import type { ExplorePoolPreviewItem } from './useExploreHomeData'
 
 const props = defineProps<{
   loading: boolean
   error: string | null
   overview: ComicHomeOverviewDto | null
   poolCovers: Readonly<Record<string, string | null>>
+  poolPreview: readonly ExplorePoolPreviewItem[]
+  bindingIds: ReadonlySet<string>
   onlineSources: readonly OnlineSourceSummaryDto[]
   remoteSources: readonly RemoteSourceSummaryDto[]
   poolLibraries: readonly CoreLibraryDto[]
@@ -45,6 +49,7 @@ const emit = defineEmits<{
   'enter-plugin': [sourceId: string | null]
   'enter-remote': [sourceId: string | null]
   'enter-pool': [libraryId: string | null]
+  'bind-pool-item': [item: ExplorePoolPreviewItem]
 }>()
 
 const { t } = useI18n()
@@ -62,33 +67,18 @@ const hasAnySources = computed(
     enabledOnlineSources.value.length > 0,
 )
 
-const continueReading = computed<ContinueReadingItemDto[]>(
-  () => props.overview?.continue_reading ?? [],
-)
-const recentlyUpdated = computed<SeriesSummaryDto[]>(() => props.overview?.recently_updated ?? [])
-const recentlyAddedDistinct = computed<SeriesSummaryDto[]>(() => {
-  const added = props.overview?.recently_added ?? []
-  if (recentlyUpdated.value.length === 0) return added
-  const updatedIds = new Set(recentlyUpdated.value.map((s) => s.id))
-  const unique = added.filter((s) => !updatedIds.has(s.id))
-  return unique
+const recentlyUpdated = computed<SeriesSummaryDto[]>(() => {
+  const upd = props.overview?.recently_updated ?? []
+  if (upd.length > 0) return upd
+  return props.overview?.recently_added ?? []
 })
 
 const hasContent = computed(
-  () =>
-    continueReading.value.length > 0 ||
-    recentlyUpdated.value.length > 0 ||
-    recentlyAddedDistinct.value.length > 0,
+  () => props.poolPreview.length > 0 || recentlyUpdated.value.length > 0,
 )
 
 function comicCover(url: string | null | undefined): string | null {
   return url ? withAuthToken(url) : null
-}
-
-function progressPct(item: ContinueReadingItemDto): number {
-  const { current_page, total_pages } = item.pointer
-  if (total_pages <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((current_page / total_pages) * 100)))
 }
 
 function setShelfRef(key: string, el: unknown): void {
@@ -115,7 +105,7 @@ function submitQuickSearch(): void {
 
 <template>
   <div class="space-y-6">
-    <!-- 1. Comic Quick Search + Vertical-Cover Source Strip -->
+    <!-- 1. Comic Quick Search + Portrait-Cover Source Strip -->
     <section class="space-y-3">
       <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <form
@@ -131,7 +121,7 @@ function submitQuickSearch(): void {
             v-model="quickSearchText"
             type="search"
             :placeholder="t('domainUi.exploreComicSearchPlaceholder')"
-            class="h-10 rounded-full bg-card/80 pl-10 pr-4 text-sm shadow-xs ring-1 ring-border/50 focus-visible:ring-primary/60"
+            class="h-10 rounded-full bg-card/85 pl-10 pr-4 text-sm shadow-xs ring-1 ring-border/50 focus-visible:ring-primary/60"
           />
         </form>
 
@@ -293,24 +283,18 @@ function submitQuickSearch(): void {
     </section>
 
     <!-- Loading Skeleton -->
-    <div v-if="loading && !overview" class="space-y-6">
+    <div v-if="loading && !overview && poolPreview.length === 0" class="space-y-6">
       <div class="space-y-2.5">
-        <Skeleton class="h-5 w-24 rounded-md" />
+        <Skeleton class="h-5 w-28 rounded-md" />
         <div class="flex gap-3.5 overflow-hidden">
-          <Skeleton v-for="i in 3" :key="`sk-cw-${i}`" class="h-28 w-72 shrink-0 rounded-2xl" />
-        </div>
-      </div>
-      <div class="space-y-2.5">
-        <Skeleton class="h-5 w-24 rounded-md" />
-        <div class="flex gap-3.5 overflow-hidden">
-          <Skeleton v-for="i in 7" :key="`sk-co-${i}`" class="aspect-[2/3] w-28 shrink-0 rounded-xl sm:w-34" />
+          <Skeleton v-for="i in 6" :key="`sk-co-${i}`" class="aspect-[2/3] w-[31vw] max-w-[140px] shrink-0 rounded-xl sm:w-34" />
         </div>
       </div>
     </div>
 
     <!-- Error State -->
     <div
-      v-else-if="error && !overview"
+      v-else-if="error && !overview && poolPreview.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card/70 px-6 py-10 text-center ring-1 ring-border/50"
     >
       <p class="text-sm text-muted-foreground">{{ error }}</p>
@@ -320,27 +304,28 @@ function submitQuickSearch(): void {
     </div>
 
     <template v-else>
-      <!-- 2. Continue Reading — Serialized Chapter Progress Cards -->
-      <section v-if="continueReading.length > 0" class="space-y-3">
+      <!-- 2. From Remote Libraries — Quick-Bind Unbound Comics Preview -->
+      <section v-if="poolPreview.length > 0" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
             <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-              {{ t('domainUi.exploreComicReadingTitle') }}
+              {{ t('domainUi.explorePoolPreviewTitle') }}
             </h2>
-            <RouterLink
-              :to="libraryRoute('comic')"
-              class="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            <button
+              type="button"
+              class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              @click="emit('enter-pool', null)"
             >
               <span>{{ t('domainUi.exploreViewAll') }}</span>
               <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </RouterLink>
+            </button>
           </div>
-          <div v-if="continueReading.length > 2" class="hidden items-center gap-1 sm:flex">
+          <div v-if="poolPreview.length > 4" class="hidden items-center gap-1 sm:flex">
             <button
               type="button"
               :aria-label="t('domainUi.exploreScrollLeft')"
               class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('comic-continue', -1)"
+              @click="scrollShelf('comic-pool-preview', -1)"
             >
               <LuChevronLeft class="size-3.5" aria-hidden="true" />
             </button>
@@ -348,7 +333,7 @@ function submitQuickSearch(): void {
               type="button"
               :aria-label="t('domainUi.exploreScrollRight')"
               class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('comic-continue', 1)"
+              @click="scrollShelf('comic-pool-preview', 1)"
             >
               <LuChevronRight class="size-3.5" aria-hidden="true" />
             </button>
@@ -356,68 +341,65 @@ function submitQuickSearch(): void {
         </div>
 
         <div
-          :ref="(el) => setShelfRef('comic-continue', el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
+          :ref="(el) => setShelfRef('comic-pool-preview', el)"
+          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3.5 sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
-          <RouterLink
-            v-for="item in continueReading"
-            :key="`cw-${item.series.id}`"
-            :to="{ path: `/comic/play/${encodeURIComponent(item.pointer.chapter_id)}` }"
-            class="group flex w-68 shrink-0 snap-start items-center gap-3.5 rounded-2xl bg-card/85 p-2.5 shadow-xs ring-1 ring-border/50 transition-all duration-200 hover:bg-card hover:ring-primary/35 hover:shadow-md sm:w-76"
+          <div
+            v-for="item in poolPreview"
+            :key="`pool-comic-${item.id}`"
+            class="group flex w-[31vw] min-w-[112px] max-w-[144px] shrink-0 snap-start flex-col gap-1.5 sm:w-32 md:w-36"
           >
-            <div class="relative aspect-[2/3] w-16 shrink-0 overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-black/10">
+            <div
+              class="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40"
+            >
               <MediaCoverImage
-                :src="comicCover(item.series.cover_url)"
-                :alt="item.series.title"
+                :src="item.coverUrl"
+                :alt="item.title"
                 aspect-class="aspect-[2/3]"
                 rounded="rounded-xl"
                 cover-style="plain"
                 :fallback-icon="LuImage"
-                class="transition-transform duration-300 group-hover:scale-[1.04]"
-              />
-            </div>
-
-            <div class="flex min-w-0 flex-1 flex-col justify-between gap-2 self-stretch py-0.5">
-              <div class="space-y-1">
-                <p
-                  class="line-clamp-2 text-sm font-semibold leading-snug text-foreground transition-colors group-hover:text-primary"
+                class="cursor-pointer transition-transform duration-300 group-hover:scale-[1.04]"
+                @click="emit('enter-pool', item.libraryId)"
+              >
+                <span
+                  v-if="item.badge"
+                  class="pointer-events-none absolute top-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white backdrop-blur-xs"
                 >
-                  {{ item.series.title }}
-                </p>
-                <div class="flex items-center gap-1.5">
-                  <span
-                    v-if="item.pointer.chapter_number"
-                    class="shrink-0 rounded-md bg-violet-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-400"
-                  >
-                    #{{ item.pointer.chapter_number }}
-                  </span>
-                  <span class="truncate text-xs text-muted-foreground">
-                    {{ item.pointer.chapter_title || item.series.writers[0] || '' }}
-                  </span>
-                </div>
-              </div>
+                  {{ item.badge }}
+                </span>
 
-              <div class="space-y-1">
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    class="h-full rounded-full bg-violet-500 transition-all dark:bg-violet-400"
-                    :style="{ width: `${progressPct(item)}%` }"
+                <button
+                  type="button"
+                  :disabled="item.bound || bindingIds.has(item.id)"
+                  class="absolute right-1.5 bottom-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-xs transition-all disabled:cursor-default"
+                  :class="
+                    item.bound
+                      ? 'bg-emerald-600/90 text-white'
+                      : 'bg-black/70 text-white hover:bg-primary hover:text-primary-foreground'
+                  "
+                  @click.stop="emit('bind-pool-item', item)"
+                >
+                  <LuLoader2
+                    v-if="bindingIds.has(item.id)"
+                    class="size-3 animate-spin"
+                    aria-hidden="true"
                   />
-                </div>
-                <div class="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
-                  <span v-if="item.pointer.total_pages > 0">
-                    {{
-                      t('domainUi.exploreComicPageProgress', {
-                        current: item.pointer.current_page,
-                        total: item.pointer.total_pages,
-                      })
-                    }}
-                  </span>
-                  <span class="font-medium text-foreground">{{ progressPct(item) }}%</span>
-                </div>
-              </div>
+                  <LuCheck v-else-if="item.bound" class="size-3" aria-hidden="true" />
+                  <LuPlus v-else class="size-3" aria-hidden="true" />
+                  <span>{{ item.bound ? t('pool.boundLabel') : t('pool.bindBtn') }}</span>
+                </button>
+              </MediaCoverImage>
             </div>
-          </RouterLink>
+            <div class="min-w-0 space-y-0.5 px-0.5">
+              <p class="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
+                {{ item.title }}
+              </p>
+              <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
+                {{ item.subtitle }}
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -464,67 +446,7 @@ function submitQuickSearch(): void {
             v-for="s in recentlyUpdated"
             :key="`upd-${s.id}`"
             :to="{ path: `/comic/item/${encodeURIComponent(s.id)}` }"
-            class="group flex w-28 shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-32 md:w-36"
-          >
-            <div
-              class="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
-            >
-              <MediaCoverImage
-                :src="comicCover(s.cover_url)"
-                :alt="s.title"
-                aspect-class="aspect-[2/3]"
-                rounded="rounded-xl"
-                cover-style="plain"
-                :fallback-icon="LuImage"
-                class="transition-transform duration-300 group-hover:scale-[1.04]"
-              >
-                <span
-                  v-if="s.chapter_count > 0"
-                  class="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white backdrop-blur-xs"
-                >
-                  {{ s.chapter_count }} Ch
-                </span>
-              </MediaCoverImage>
-            </div>
-            <div class="min-w-0 space-y-0.5 px-0.5">
-              <p
-                class="line-clamp-2 text-[13px] font-medium leading-snug text-foreground transition-colors group-hover:text-primary"
-              >
-                {{ s.title }}
-              </p>
-              <p v-if="s.writers[0]" class="truncate text-[11px] text-muted-foreground">
-                {{ s.writers[0] }}
-              </p>
-            </div>
-          </RouterLink>
-        </div>
-      </section>
-
-      <!-- 4. Newly Added (only distinct series not already in Recently Updated) -->
-      <section v-if="recentlyAddedDistinct.length > 0" class="space-y-3">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-              {{ t('domainUi.exploreComicAddedTitle') }}
-            </h2>
-            <RouterLink
-              :to="libraryRoute('comic')"
-              class="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <span>{{ t('domainUi.exploreViewAll') }}</span>
-              <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </RouterLink>
-          </div>
-        </div>
-
-        <div
-          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3.5 sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          <RouterLink
-            v-for="s in recentlyAddedDistinct"
-            :key="`add-${s.id}`"
-            :to="{ path: `/comic/item/${encodeURIComponent(s.id)}` }"
-            class="group flex w-28 shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-32 md:w-36"
+            class="group flex w-[31vw] min-w-[112px] max-w-[144px] shrink-0 snap-start flex-col gap-1.5 outline-none sm:w-32 md:w-36"
           >
             <div
               class="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"

@@ -338,6 +338,8 @@ export default {
     exploreFeaturedBadge: 'Featured',
     explorePlayAll: 'Play All',
     exploreLocalLibraryBadge: 'Local',
+    explorePoolPreviewTitle: 'From Remote Libraries',
+    explorePoolPreviewHint: 'Add favorites straight to your library',
     exploreBookSourcesTitle: 'Book Sources & Libraries',
     exploreBookSearchPlaceholder: 'Search books, authors, or keywords…',
     exploreBookReadingTitle: 'Currently Reading',

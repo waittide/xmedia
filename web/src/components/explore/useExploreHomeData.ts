@@ -11,6 +11,7 @@ import type { HomeOverviewDto as MusicHomeOverviewDto } from '@/domains/music/ty
 import { api as videoApi, buildPosterUrl as buildVideoPosterUrl } from '@/domains/video/api'
 import type { VideoSummaryDto } from '@/domains/video/types'
 import { libraryRoute } from '@/sources'
+import { useSnackbarStore } from '@/stores/snackbar'
 import type { MediaKind } from '@/types/api'
 import { formatDuration } from '@/utils/format'
 
@@ -35,6 +36,19 @@ export interface ExploreShelf {
   aspect: 'poster' | 'video' | 'square'
   items: ExploreShelfItem[]
 }
+
+export interface ExplorePoolPreviewItem {
+  id: string
+  libraryId: string
+  title: string
+  subtitle?: string
+  badge?: string
+  durationSecs?: number
+  coverUrl: string | null
+  bound: boolean
+}
+
+const MAX_POOL_PREVIEW = 12
 
 function formatRemainingDuration(v: VideoSummaryDto): string {
   const p = v.progress
@@ -70,8 +84,15 @@ function authCover(url: string | null | undefined): string | null {
   return withAuthToken(url)
 }
 
+function prioritizeUnbound(items: ExplorePoolPreviewItem[]): ExplorePoolPreviewItem[] {
+  const unbound = items.filter((item) => !item.bound)
+  if (unbound.length === 0) return []
+  return unbound.slice(0, MAX_POOL_PREVIEW)
+}
+
 export function useExploreHomeData(domain: Ref<MediaKind>) {
   const { t } = useI18n()
+  const snackbarStore = useSnackbarStore()
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -81,6 +102,8 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
   const musicOverview = ref<MusicHomeOverviewDto | null>(null)
   const refreshingRandomMusic = ref(false)
   const poolCovers = ref<Record<string, string | null>>({})
+  const poolPreview = ref<ExplorePoolPreviewItem[]>([])
+  const bindingPoolIds = ref<Set<string>>(new Set())
 
   let loadSeq = 0
   let coverSeq = 0
@@ -93,8 +116,11 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     const seq = ++coverSeq
     if (libraryIds.length === 0) {
       poolCovers.value = {}
+      poolPreview.value = []
       return
     }
+    const collectedPreview: ExplorePoolPreviewItem[] = []
+
     const entries = await Promise.all(
       libraryIds.map(async (libId): Promise<[string, string | null]> => {
         try {
@@ -104,20 +130,89 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
               res.shows.find((s) => s.poster_key)?.poster_key ??
               res.movies.find((m) => m.poster_key)?.poster_key ??
               null
+            for (const sh of res.shows.slice(0, 12)) {
+              collectedPreview.push({
+                id: sh.id,
+                libraryId: libId,
+                title: sh.title,
+                subtitle: [
+                  sh.year ? String(sh.year) : '',
+                  sh.episode_count > 0 ? `${sh.episode_count} EP` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                badge: sh.rating != null ? `★ ${sh.rating.toFixed(1)}` : undefined,
+                coverUrl: buildVideoPosterUrl(sh.poster_key, 480),
+                bound: sh.bound,
+              })
+            }
+            for (const mv of res.movies.slice(0, 6)) {
+              collectedPreview.push({
+                id: mv.id,
+                libraryId: libId,
+                title: mv.title,
+                subtitle: [
+                  mv.year ? String(mv.year) : '',
+                  mv.duration_secs > 0 ? formatDuration(mv.duration_secs) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                badge: mv.rating != null ? `★ ${mv.rating.toFixed(1)}` : undefined,
+                coverUrl: buildVideoPosterUrl(mv.poster_key, 480),
+                bound: mv.bound,
+              })
+            }
             return [libId, buildVideoPosterUrl(pk, 560)]
           }
+
           if (targetDomain === 'comic') {
             const list = await comicApi.listPool({ library_id: libId })
             const rawUrl = list.find((s) => s.cover_url)?.cover_url ?? null
+            for (const s of list.slice(0, 14)) {
+              collectedPreview.push({
+                id: s.id,
+                libraryId: libId,
+                title: s.title,
+                subtitle: s.writers?.[0] || undefined,
+                badge: s.chapter_count > 0 ? `${s.chapter_count} Ch` : undefined,
+                coverUrl: authCover(s.cover_url),
+                bound: s.bound,
+              })
+            }
             return [libId, authCover(rawUrl)]
           }
+
           if (targetDomain === 'book') {
-            const res = await bookApi.listPool({ library_id: libId, page: 1, page_size: 4 })
+            const res = await bookApi.listPool({ library_id: libId, page: 1, page_size: 14 })
             const first = res.items.find((b) => b.has_cover)
+            for (const b of res.items) {
+              collectedPreview.push({
+                id: b.id,
+                libraryId: libId,
+                title: b.metadata.title,
+                subtitle: b.metadata.authors.join(', ') || b.format.toUpperCase(),
+                badge: b.format.toUpperCase(),
+                coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
+                bound: b.bound,
+              })
+            }
             return [libId, first ? bookApi.coverUrl(first.id, first.updated_at) : null]
           }
-          const res = await musicApi.listPool({ library_id: libId, page: 1, page_size: 4 })
+
+          const res = await musicApi.listPool({ library_id: libId, page: 1, page_size: 12 })
           const first = res.items.find((tr) => tr.cover_key)
+          for (const tr of res.items) {
+            collectedPreview.push({
+              id: tr.id,
+              libraryId: libId,
+              title: tr.title,
+              subtitle: [tr.artist_name, tr.album_title].filter(Boolean).join(' · '),
+              badge: tr.is_lossless ? tr.format.toUpperCase() : undefined,
+              durationSecs: tr.duration_secs,
+              coverUrl: tr.cover_key ? buildMusicCoverUrl(tr.id, 240) : null,
+              bound: tr.bound,
+            })
+          }
           return [libId, first ? buildMusicCoverUrl(first.id, 400) : null]
         } catch {
           return [libId, null]
@@ -126,6 +221,42 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     )
     if (seq !== coverSeq) return
     poolCovers.value = Object.fromEntries(entries)
+    poolPreview.value = prioritizeUnbound(collectedPreview)
+  }
+
+  async function bindPoolPreviewItem(
+    targetDomain: MediaKind,
+    item: ExplorePoolPreviewItem,
+  ): Promise<void> {
+    if (item.bound || bindingPoolIds.value.has(item.id)) return
+    const nextBusy = new Set(bindingPoolIds.value)
+    nextBusy.add(item.id)
+    bindingPoolIds.value = nextBusy
+    try {
+      if (targetDomain === 'video') {
+        await videoApi.bindItems({ item_ids: [item.id] })
+      } else if (targetDomain === 'comic') {
+        await comicApi.bindItems({ item_ids: [item.id] })
+      } else if (targetDomain === 'book') {
+        await bookApi.bindItems({ item_ids: [item.id] })
+      } else {
+        await musicApi.bindItems({ item_ids: [item.id] })
+      }
+      poolPreview.value = poolPreview.value.map((p) =>
+        p.id === item.id ? { ...p, bound: true } : p,
+      )
+      snackbarStore.show(t('pool.boundToast', { count: 1 }))
+      void load(targetDomain)
+    } catch (err) {
+      snackbarStore.show({
+        message: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      })
+    } finally {
+      const done = new Set(bindingPoolIds.value)
+      done.delete(item.id)
+      bindingPoolIds.value = done
+    }
   }
 
   async function refreshRandomMusic(): Promise<void> {
@@ -151,6 +282,7 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     if (lastDomain !== targetDomain) {
       shelves.value = []
       poolCovers.value = {}
+      poolPreview.value = []
       bookOverview.value = null
       comicOverview.value = null
       musicOverview.value = null
@@ -288,8 +420,11 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     musicOverview,
     refreshingRandomMusic,
     poolCovers,
+    poolPreview,
+    bindingPoolIds,
     load,
     loadPoolCovers,
+    bindPoolPreviewItem,
     refreshRandomMusic,
   }
 }
