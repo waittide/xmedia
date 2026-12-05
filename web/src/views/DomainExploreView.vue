@@ -24,6 +24,9 @@ import {
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
 import ExploreAppleTvHome from '@/components/explore/ExploreAppleTvHome.vue'
+import ExploreBookHome from '@/components/explore/ExploreBookHome.vue'
+import ExploreComicHome from '@/components/explore/ExploreComicHome.vue'
+import ExploreMusicHome from '@/components/explore/ExploreMusicHome.vue'
 import { useExploreHomeData } from '@/components/explore/useExploreHomeData'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
 import {
@@ -333,6 +336,40 @@ function enterPoolLibrary(libraryId: string | null): void {
   pushExploreQuery(query, false)
 }
 
+function handleQuickSearch(keyword: string): void {
+  const trimmed = keyword.trim()
+  if (!trimmed) return
+  searchInput.value = trimmed
+  committedQuery.value = trimmed
+  searchOpen.value = false
+  isDrilledIn.value = true
+
+  if (enabledOnlineSources.value.length > 0) {
+    activeScope.value = 'online'
+    selectedOnlineSourceId.value = null
+    pushExploreQuery({ scope: 'online', all: '1', q: trimmed }, false)
+    return
+  }
+  if (poolLibraries.value.length > 0) {
+    activeScope.value = 'pool'
+    selectedPoolLibraryId.value = null
+    pushExploreQuery({ scope: 'pool', q: trimmed }, false)
+    return
+  }
+  if (remoteProtocolSources.value.length > 0) {
+    activeScope.value = 'remote'
+    selectedRemoteSourceId.value = remoteProtocolSources.value[0]?.id ?? null
+    const query: LocationQueryRaw = selectedRemoteSourceId.value
+      ? { scope: 'remote', source: selectedRemoteSourceId.value, q: trimmed }
+      : { scope: 'remote', all: '1', q: trimmed }
+    pushExploreQuery(query, false)
+    return
+  }
+  activeScope.value = 'online'
+  selectedOnlineSourceId.value = null
+  pushExploreQuery({ scope: 'online', all: '1', q: trimmed }, false)
+}
+
 function backToHub(): void {
   isDrilledIn.value = false
   searchInput.value = ''
@@ -539,24 +576,76 @@ onMounted(() => {
       </Teleport>
 
       <!-- =============================================================== -->
-      <!-- MODE A: APPLE TV+ MINIMALIST IMMERSIVE EXPLORE HOME             -->
+      <!-- MODE A: DOMAIN-TAILORED EXPLORE HOME                            -->
       <!-- =============================================================== -->
-      <ExploreAppleTvHome
-        v-if="!isDrilledIn"
-        :domain="domain"
-        :loading="homeData.loading.value"
-        :error="homeData.error.value"
-        :shelves="homeData.shelves.value"
-        :pool-covers="homeData.poolCovers.value"
-        :online-sources="onlineSources"
-        :remote-sources="remoteProtocolSources"
-        :pool-libraries="poolLibraries"
-        :has-store-support="hasStoreSupport"
-        @retry="homeData.load(domain)"
-        @enter-plugin="enterOnlinePlugin"
-        @enter-remote="enterRemoteSource"
-        @enter-pool="enterPoolLibrary"
-      />
+      <template v-if="!isDrilledIn">
+        <ExploreBookHome
+          v-if="domain === 'book'"
+          :loading="homeData.loading.value"
+          :error="homeData.error.value"
+          :overview="homeData.bookOverview.value"
+          :pool-covers="homeData.poolCovers.value"
+          :online-sources="onlineSources"
+          :remote-sources="remoteProtocolSources"
+          :pool-libraries="poolLibraries"
+          :has-store-support="hasStoreSupport"
+          @retry="homeData.load(domain)"
+          @quick-search="handleQuickSearch"
+          @enter-plugin="enterOnlinePlugin"
+          @enter-remote="enterRemoteSource"
+          @enter-pool="enterPoolLibrary"
+        />
+        <ExploreComicHome
+          v-else-if="domain === 'comic'"
+          :loading="homeData.loading.value"
+          :error="homeData.error.value"
+          :overview="homeData.comicOverview.value"
+          :pool-covers="homeData.poolCovers.value"
+          :online-sources="onlineSources"
+          :remote-sources="remoteProtocolSources"
+          :pool-libraries="poolLibraries"
+          :has-store-support="hasStoreSupport"
+          @retry="homeData.load(domain)"
+          @quick-search="handleQuickSearch"
+          @enter-plugin="enterOnlinePlugin"
+          @enter-remote="enterRemoteSource"
+          @enter-pool="enterPoolLibrary"
+        />
+        <ExploreMusicHome
+          v-else-if="domain === 'music'"
+          :loading="homeData.loading.value"
+          :error="homeData.error.value"
+          :overview="homeData.musicOverview.value"
+          :refreshing-random="homeData.refreshingRandomMusic.value"
+          :pool-covers="homeData.poolCovers.value"
+          :online-sources="onlineSources"
+          :remote-sources="remoteProtocolSources"
+          :pool-libraries="poolLibraries"
+          :has-store-support="hasStoreSupport"
+          @retry="homeData.load(domain)"
+          @refresh-random="homeData.refreshRandomMusic()"
+          @quick-search="handleQuickSearch"
+          @enter-plugin="enterOnlinePlugin"
+          @enter-remote="enterRemoteSource"
+          @enter-pool="enterPoolLibrary"
+        />
+        <ExploreAppleTvHome
+          v-else
+          :domain="domain"
+          :loading="homeData.loading.value"
+          :error="homeData.error.value"
+          :shelves="homeData.shelves.value"
+          :pool-covers="homeData.poolCovers.value"
+          :online-sources="onlineSources"
+          :remote-sources="remoteProtocolSources"
+          :pool-libraries="poolLibraries"
+          :has-store-support="hasStoreSupport"
+          @retry="homeData.load(domain)"
+          @enter-plugin="enterOnlinePlugin"
+          @enter-remote="enterRemoteSource"
+          @enter-pool="enterPoolLibrary"
+        />
+      </template>
 
       <!-- =============================================================== -->
       <!-- MODE B: DEDICATED PLUGIN / REMOTE / POOL EXPLORE DISPLAY PAGE   -->

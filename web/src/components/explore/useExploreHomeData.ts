@@ -3,10 +3,11 @@ import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import { withAuthToken } from '@/api/client'
 import { api as bookApi } from '@/domains/book/api'
+import type { BookHomeOverviewDto } from '@/domains/book/types'
 import { api as comicApi } from '@/domains/comic/api'
+import type { HomeOverviewDto as ComicHomeOverviewDto } from '@/domains/comic/types'
 import { api as musicApi, buildCoverUrl as buildMusicCoverUrl } from '@/domains/music/api'
-import { usePlayerStore as useMusicPlayerStore } from '@/domains/music/player'
-import type { TrackDto as MusicTrackDto } from '@/domains/music/types'
+import type { HomeOverviewDto as MusicHomeOverviewDto } from '@/domains/music/types'
 import { api as videoApi, buildPosterUrl as buildVideoPosterUrl } from '@/domains/video/api'
 import type { VideoSummaryDto } from '@/domains/video/types'
 import { libraryRoute } from '@/sources'
@@ -71,11 +72,14 @@ function authCover(url: string | null | undefined): string | null {
 
 export function useExploreHomeData(domain: Ref<MediaKind>) {
   const { t } = useI18n()
-  const musicPlayer = useMusicPlayerStore()
 
   const loading = ref(false)
   const error = ref<string | null>(null)
   const shelves = ref<ExploreShelf[]>([])
+  const bookOverview = ref<BookHomeOverviewDto | null>(null)
+  const comicOverview = ref<ComicHomeOverviewDto | null>(null)
+  const musicOverview = ref<MusicHomeOverviewDto | null>(null)
+  const refreshingRandomMusic = ref(false)
   const poolCovers = ref<Record<string, string | null>>({})
 
   let loadSeq = 0
@@ -124,20 +128,38 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     poolCovers.value = Object.fromEntries(entries)
   }
 
+  async function refreshRandomMusic(): Promise<void> {
+    if (refreshingRandomMusic.value || !musicOverview.value) return
+    refreshingRandomMusic.value = true
+    try {
+      const nextRandom = await musicApi.randomTracks(16)
+      if (musicOverview.value) {
+        musicOverview.value = {
+          ...musicOverview.value,
+          random_tracks: nextRandom,
+        }
+      }
+    } catch {
+      // keep existing list if random refresh fails
+    } finally {
+      refreshingRandomMusic.value = false
+    }
+  }
+
   async function load(targetDomain: MediaKind = domain.value): Promise<void> {
     const seq = ++loadSeq
     if (lastDomain !== targetDomain) {
       shelves.value = []
       poolCovers.value = {}
+      bookOverview.value = null
+      comicOverview.value = null
+      musicOverview.value = null
       lastDomain = targetDomain
     }
     loading.value = true
     error.value = null
 
     try {
-      // ======================================================================
-      // 1. VIDEO DOMAIN: 远程源 → 继续 → 最新 (+ 最新影片)
-      // ======================================================================
       if (targetDomain === 'video') {
         const data = await videoApi.homeOverview()
         if (seq !== loadSeq) return
@@ -230,236 +252,23 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
         return
       }
 
-      // ======================================================================
-      // 2. COMIC DOMAIN: 远程源 → 继续 → 最新
-      // ======================================================================
-      if (targetDomain === 'comic') {
-        const data = await comicApi.homeOverview()
-        if (seq !== loadSeq) return
-
-        const nextShelves: ExploreShelf[] = []
-        if (data.continue_reading.length > 0) {
-          nextShelves.push({
-            key: 'comic-continue',
-            title: t('domainUi.continueWatching'),
-            seeAllTo: libraryRoute('comic'),
-            aspect: 'poster',
-            items: data.continue_reading.map(({ series: s, pointer: p }) => {
-              const pct =
-                p.total_pages > 0
-                  ? Math.min(100, Math.round((p.current_page / p.total_pages) * 100))
-                  : null
-              const chapterBadge = p.chapter_number ? `#${p.chapter_number}` : undefined
-              return {
-                key: s.id,
-                title: s.title,
-                subtitle:
-                  p.chapter_title || (p.chapter_number ? `#${p.chapter_number}` : undefined),
-                coverUrl: authCover(s.cover_url),
-                aspect: 'poster',
-                badgeTopLeft: chapterBadge,
-                badgeTopRight: pct != null ? `${pct}%` : undefined,
-                progressPercent: pct,
-                to: { path: `/comic/play/${encodeURIComponent(p.chapter_id)}` },
-              }
-            }),
-          })
-        }
-
-        // Merge recently_updated + recently_added deduplicated into one crisp "最新" shelf
-        const seenLatestIds = new Set<string>()
-        const latestSeries = [...data.recently_updated, ...data.recently_added].filter((s) => {
-          if (seenLatestIds.has(s.id)) return false
-          seenLatestIds.add(s.id)
-          return true
-        })
-        if (latestSeries.length > 0) {
-          nextShelves.push({
-            key: 'comic-latest',
-            title: t('domainUi.exploreRecentShows'),
-            seeAllTo: libraryRoute('comic'),
-            aspect: 'poster',
-            items: latestSeries.slice(0, 16).map((s) => ({
-              key: s.id,
-              title: s.title,
-              subtitle: [
-                s.writers[0] ?? '',
-                s.chapter_count > 0 ? `${s.chapter_count} Ch` : '',
-              ]
-                .filter(Boolean)
-                .join(' · '),
-              coverUrl: authCover(s.cover_url),
-              aspect: 'poster',
-              badgeTopRight: s.chapter_count > 0 ? `${s.chapter_count} Ch` : undefined,
-              to: { path: `/comic/item/${encodeURIComponent(s.id)}` },
-            })),
-          })
-        }
-
-        shelves.value = nextShelves
-        return
-      }
-
-      // ======================================================================
-      // 3. BOOK DOMAIN: 远程源 → 继续 → 最新
-      // ======================================================================
       if (targetDomain === 'book') {
         const data = await bookApi.homeOverview()
         if (seq !== loadSeq) return
-
-        const nextShelves: ExploreShelf[] = []
-        if (data.continue_reading.length > 0) {
-          nextShelves.push({
-            key: 'book-continue',
-            title: t('domainUi.continueWatching'),
-            seeAllTo: libraryRoute('book'),
-            aspect: 'poster',
-            items: data.continue_reading.map((b) => {
-              const pct = b.progress
-                ? Math.min(100, Math.round(b.progress.progress_percent))
-                : null
-              return {
-                key: b.id,
-                title: b.metadata.title,
-                subtitle: b.metadata.authors.join(', ') || b.format.toUpperCase(),
-                coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
-                aspect: 'poster',
-                badgeTopLeft: b.format.toUpperCase(),
-                badgeTopRight: pct != null ? `${pct}%` : undefined,
-                progressPercent: pct,
-                to: { path: `/book/play/${encodeURIComponent(b.id)}` },
-              }
-            }),
-          })
-        }
-        if (data.recently_added.length > 0) {
-          nextShelves.push({
-            key: 'book-latest',
-            title: t('domainUi.exploreRecentShows'),
-            seeAllTo: libraryRoute('book'),
-            aspect: 'poster',
-            items: data.recently_added.map((b) => ({
-              key: b.id,
-              title: b.metadata.title,
-              subtitle: b.metadata.authors.join(', ') || b.format.toUpperCase(),
-              coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
-              aspect: 'poster',
-              badgeTopLeft: b.format.toUpperCase(),
-              badgeTopRight:
-                b.metadata.rating != null ? `★ ${b.metadata.rating.toFixed(1)}` : undefined,
-              to: { path: `/book/item/${encodeURIComponent(b.id)}` },
-            })),
-          })
-        }
-
-        shelves.value = nextShelves
+        bookOverview.value = data
         return
       }
 
-      // ======================================================================
-      // 4. MUSIC DOMAIN: 远程源 → 继续 → 最新 (+ 常听专辑)
-      // ======================================================================
+      if (targetDomain === 'comic') {
+        const data = await comicApi.homeOverview()
+        if (seq !== loadSeq) return
+        comicOverview.value = data
+        return
+      }
+
       const data = await musicApi.homeOverview()
       if (seq !== loadSeq) return
-
-      const nextShelves: ExploreShelf[] = []
-
-      // "继续": combine bookmarks (with progress) + recent played tracks (deduplicated)
-      const continueQueue: MusicTrackDto[] = []
-      const continueItems: ExploreShelfItem[] = []
-      const seenContinueTrackIds = new Set<string>()
-
-      for (const bm of data.bookmarks) {
-        if (seenContinueTrackIds.has(bm.track.id)) continue
-        seenContinueTrackIds.add(bm.track.id)
-        const idx = continueQueue.length
-        continueQueue.push(bm.track)
-        const posSecs = Math.max(0, Math.round(bm.position_ms / 1000))
-        const dur = Math.max(1, bm.track.duration_secs || 1)
-        const pct = Math.min(100, Math.round((posSecs / dur) * 100))
-        continueItems.push({
-          key: `bm-${bm.track.id}`,
-          title: bm.track.title,
-          subtitle: bm.track.artist_name || bm.track.album_title,
-          coverUrl: bm.track.cover_key ? buildMusicCoverUrl(bm.track.id, 400) : null,
-          aspect: 'square',
-          badgeTopRight:
-            bm.track.duration_secs > 0 ? formatDuration(bm.track.duration_secs) : undefined,
-          progressPercent: pct > 0 ? pct : null,
-          onClick: () => {
-            musicPlayer.playQueue(continueQueue, idx)
-          },
-        })
-      }
-
-      for (const tr of data.recent_played_tracks) {
-        if (seenContinueTrackIds.has(tr.id)) continue
-        seenContinueTrackIds.add(tr.id)
-        const idx = continueQueue.length
-        continueQueue.push(tr)
-        continueItems.push({
-          key: tr.id,
-          title: tr.title,
-          subtitle: tr.artist_name || tr.album_title,
-          coverUrl: tr.cover_key ? buildMusicCoverUrl(tr.id, 400) : null,
-          aspect: 'square',
-          badgeTopRight: tr.duration_secs > 0 ? formatDuration(tr.duration_secs) : undefined,
-          onClick: () => {
-            musicPlayer.playQueue(continueQueue, idx)
-          },
-        })
-      }
-
-      if (continueItems.length > 0) {
-        nextShelves.push({
-          key: 'music-continue',
-          title: t('domainUi.continueWatching'),
-          seeAllTo: libraryRoute('music', { view: 'tracks' }),
-          aspect: 'square',
-          items: continueItems,
-        })
-      }
-
-      // "最新": latest added albums (falling back to random/recent tracks if no albums)
-      if (data.recent_added_albums.length > 0) {
-        nextShelves.push({
-          key: 'music-latest',
-          title: t('domainUi.exploreRecentShows'),
-          seeAllTo: libraryRoute('music', { view: 'albums' }),
-          aspect: 'square',
-          items: data.recent_added_albums.map((alb) => ({
-            key: alb.id,
-            title: alb.title,
-            subtitle: [alb.album_artist_name, alb.year ? String(alb.year) : '']
-              .filter(Boolean)
-              .join(' · '),
-            coverUrl: alb.cover_key ? buildMusicCoverUrl(alb.id, 400) : null,
-            aspect: 'square',
-            to: { path: `/music/item/${encodeURIComponent(alb.id)}` },
-          })),
-        })
-      }
-
-      if (data.frequent_albums.length > 0) {
-        nextShelves.push({
-          key: 'music-frequent-albums',
-          title: t('domainUi.exploreFrequentAlbums'),
-          seeAllTo: libraryRoute('music', { view: 'albums' }),
-          aspect: 'square',
-          items: data.frequent_albums.map((alb) => ({
-            key: alb.id,
-            title: alb.title,
-            subtitle: [alb.album_artist_name, alb.year ? String(alb.year) : '']
-              .filter(Boolean)
-              .join(' · '),
-            coverUrl: alb.cover_key ? buildMusicCoverUrl(alb.id, 400) : null,
-            aspect: 'square',
-            to: { path: `/music/item/${encodeURIComponent(alb.id)}` },
-          })),
-        })
-      }
-
-      shelves.value = nextShelves
+      musicOverview.value = data
     } catch (err) {
       if (seq !== loadSeq) return
       error.value = err instanceof Error ? err.message : String(err)
@@ -474,8 +283,13 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
     loading,
     error,
     shelves,
+    bookOverview,
+    comicOverview,
+    musicOverview,
+    refreshingRandomMusic,
     poolCovers,
     load,
     loadPoolCovers,
+    refreshRandomMusic,
   }
 }
