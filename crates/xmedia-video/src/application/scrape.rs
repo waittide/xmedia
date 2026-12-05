@@ -571,10 +571,7 @@ impl VideoIngestService {
                         title,
                         summary,
                         year,
-                        genres: None,
-                        tags: None,
-                        season_number: None,
-                        episode_number: None,
+                        ..Default::default()
                     },
                 )
                 .await?;
@@ -681,6 +678,13 @@ impl VideoIngestService {
                 !show.title.trim().is_empty(),
                 meta.series_or_album.as_deref().or(meta.title.as_deref()),
             ),
+            original_title: policy
+                .pick_str(
+                    "original_title",
+                    show.original_title.is_some(),
+                    meta.original_title.as_deref(),
+                )
+                .map(Some),
             summary: policy.pick_str(
                 "summary",
                 !show.summary.trim().is_empty(),
@@ -689,6 +693,24 @@ impl VideoIngestService {
             year: policy
                 .pick_opt("year", show.year.is_some(), meta.year.filter(|&y| y > 0))
                 .map(Some),
+            rating: policy
+                .pick_opt("rating", show.rating.is_some(), meta.rating.map(f64::from))
+                .map(Some),
+            studio: policy
+                .pick_str(
+                    "studio",
+                    show.studio.is_some(),
+                    meta.publisher_or_studio.as_deref(),
+                )
+                .map(Some),
+            premiered: policy
+                .pick_str(
+                    "premiered",
+                    show.premiered.is_some(),
+                    meta.published_date.as_deref(),
+                )
+                .map(Some),
+            content_rating: None,
             genres: policy.pick_vec("tags", !show.genres.is_empty(), &meta.genres),
             tags: policy.pick_vec("tags", !show.tags.is_empty(), &meta.tags),
         })?;
@@ -819,6 +841,13 @@ impl VideoIngestService {
                         !existing.title.trim().is_empty(),
                         meta.title.as_deref(),
                     ),
+                    original_title: policy
+                        .pick_str(
+                            "original_title",
+                            existing.original_title.is_some(),
+                            meta.original_title.as_deref(),
+                        )
+                        .map(Some),
                     summary: policy.pick_str(
                         "summary",
                         !existing.summary.trim().is_empty(),
@@ -831,6 +860,28 @@ impl VideoIngestService {
                             meta.year.filter(|&y| y > 0),
                         )
                         .map(Some),
+                    rating: policy
+                        .pick_opt(
+                            "rating",
+                            existing.rating.is_some(),
+                            meta.rating.map(f64::from),
+                        )
+                        .map(Some),
+                    studio: policy
+                        .pick_str(
+                            "studio",
+                            existing.studio.is_some(),
+                            meta.publisher_or_studio.as_deref(),
+                        )
+                        .map(Some),
+                    premiered: policy
+                        .pick_str(
+                            "premiered",
+                            existing.premiered.is_some(),
+                            meta.published_date.as_deref(),
+                        )
+                        .map(Some),
+                    content_rating: None,
                     genres: policy.pick_vec("tags", !existing.genres.is_empty(), &meta.genres),
                     tags: policy.pick_vec("tags", !existing.tags.is_empty(), &meta.tags),
                     season_number: None,

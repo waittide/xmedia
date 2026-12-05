@@ -73,6 +73,9 @@ const episodeTag = computed(() => {
 
 const subtitleText = computed(() => {
   const parts: string[] = []
+  if (props.video.rating != null && !props.video.show_id) {
+    parts.push(`★ ${props.video.rating.toFixed(1)}`)
+  }
   if (props.video.show_title) {
     parts.push(episodeTag.value ? `${props.video.show_title} ${episodeTag.value}` : props.video.show_title)
   } else if (episodeTag.value) {

@@ -37,13 +37,26 @@ const videoStore = useVideoStore()
 const snackbar = useSnackbarStore()
 
 const title = ref('')
+const originalTitle = ref('')
 const summary = ref('')
 const yearInput = ref('')
+const ratingInput = ref('')
+const studioInput = ref('')
+const premieredInput = ref('')
+const contentRatingInput = ref('')
 const seasonInput = ref('')
 const episodeInput = ref('')
 const genresInput = ref('')
 const tagsInput = ref('')
 const saving = ref(false)
+
+function parseOptionalRating(raw: string): number | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const n = Number.parseFloat(trimmed)
+  if (!Number.isFinite(n) || n < 0) return null
+  return Math.round(Math.min(10, n) * 10) / 10
+}
 
 const { pendingPosterFile, previewPosterUrl, clearPendingPoster, selectPosterFile } =
   usePosterUploadPreview(() => props.video?.poster_key)
@@ -55,8 +68,13 @@ watch(
     const v = props.video
     if (isOpen && v) {
       title.value = v.title
+      originalTitle.value = v.original_title ?? ''
       summary.value = v.summary
       yearInput.value = v.year != null ? String(v.year) : ''
+      ratingInput.value = v.rating != null ? String(v.rating) : ''
+      studioInput.value = v.studio ?? ''
+      premieredInput.value = v.premiered ?? ''
+      contentRatingInput.value = v.content_rating ?? ''
       seasonInput.value = v.season_number != null ? String(v.season_number) : ''
       episodeInput.value = v.episode_number != null ? String(v.episode_number) : ''
       genresInput.value = v.genres.join(', ')
@@ -72,8 +90,13 @@ async function handleSave(): Promise<void> {
   try {
     let updated = await api.updateVideo(props.video.id, {
       title: title.value.trim(),
+      original_title: originalTitle.value.trim() || null,
       summary: summary.value.trim(),
       year: parseOptionalInt(yearInput.value),
+      rating: parseOptionalRating(ratingInput.value),
+      studio: studioInput.value.trim() || null,
+      premiered: premieredInput.value.trim() || null,
+      content_rating: contentRatingInput.value.trim() || null,
       season_number: parseOptionalInt(seasonInput.value),
       episode_number: parseOptionalInt(episodeInput.value),
       genres: parseCsvList(genresInput.value),
@@ -110,7 +133,9 @@ async function handleSave(): Promise<void> {
         :button-label="t('common.uploadPoster')"
         :pending-file-name="pendingPosterFile?.name ?? null"
         @select-file="selectPosterFile"
-      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><div class="grid grid-cols-3 gap-3">
+      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><FormField size="sm" v-model="originalTitle" :label="t('metadata.fieldOriginalTitle')" /><div class="grid grid-cols-3 gap-3">
         <FormField size="sm" v-model="yearInput" type="number" :label="t('metadata.fieldYear')" /><FormField size="sm" v-model="seasonInput" type="number" :label="t('metadata.fieldSeason')" /><FormField size="sm" v-model="episodeInput" type="number" :label="t('metadata.fieldEpisode')" />
-      </div><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="3" :label="t('metadata.fieldSummary')" />
+      </div><div class="grid grid-cols-3 gap-3">
+        <FormField size="sm" v-model="ratingInput" type="number" step="0.1" min="0" max="10" :label="t('metadata.fieldRating')" /><FormField size="sm" v-model="studioInput" :label="t('metadata.fieldStudio')" /><FormField size="sm" v-model="contentRatingInput" :label="t('metadata.fieldContentRating')" />
+      </div><FormField size="sm" v-model="premieredInput" placeholder="YYYY-MM-DD" :label="t('metadata.fieldPremiered')" /><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="3" :label="t('metadata.fieldSummary')" />
     </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</Button><Button :loading="saving" :disabled="!title.trim()" @click="handleSave">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog></template>

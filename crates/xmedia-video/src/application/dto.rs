@@ -114,8 +114,18 @@ pub struct VideoSummaryDto {
     pub season_number: Option<u32>,
     pub episode_number: Option<u32>,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub premiered: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rating: Option<String>,
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub container: VideoContainer,
@@ -151,8 +161,18 @@ pub struct ShowSummaryDto {
     pub id: ShowId,
     pub library_id: LibraryId,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub premiered: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rating: Option<String>,
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub poster_key: Option<String>,

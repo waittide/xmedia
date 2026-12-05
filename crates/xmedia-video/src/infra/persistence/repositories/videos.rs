@@ -22,8 +22,13 @@ impl ToastyVideoCatalogRepository {
             season_number: m.season_number.and_then(|v| u32::try_from(v).ok()),
             episode_number: m.episode_number.and_then(|v| u32::try_from(v).ok()),
             title: m.title,
+            original_title: m.original_title,
             summary: m.summary,
             year: m.year.and_then(|y| i32::try_from(y).ok()),
+            rating: m.rating,
+            studio: m.studio,
+            premiered: m.premiered,
+            content_rating: m.content_rating,
             genres: m.genres.0,
             tags: m.tags.0,
             container,
@@ -165,8 +170,13 @@ impl ToastyVideoCatalogRepository {
                 .season_number(season_i64)
                 .episode_number(ep_i64)
                 .title(&v.title)
+                .original_title(v.original_title.clone())
                 .summary(&v.summary)
                 .year(year_i64)
+                .rating(v.rating)
+                .studio(v.studio.clone())
+                .premiered(v.premiered.clone())
+                .content_rating(v.content_rating.clone())
                 .genres(toasty::Json(v.genres.clone()))
                 .tags(toasty::Json(v.tags.clone()))
                 .container(v.container.as_ref())
@@ -195,8 +205,13 @@ impl ToastyVideoCatalogRepository {
                 season_number: season_i64,
                 episode_number: ep_i64,
                 title: v.title.clone(),
+                original_title: v.original_title.clone(),
                 summary: v.summary.clone(),
                 year: year_i64,
+                rating: v.rating,
+                studio: v.studio.clone(),
+                premiered: v.premiered.clone(),
+                content_rating: v.content_rating.clone(),
                 genres: toasty::Json(v.genres.clone()),
                 tags: toasty::Json(v.tags.clone()),
                 container: v.container.to_string(),

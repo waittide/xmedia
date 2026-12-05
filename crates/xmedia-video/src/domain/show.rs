@@ -29,8 +29,18 @@ pub struct VideoShow {
     #[serde(default)]
     pub source: ShowSource,
     pub title: String,
+    #[serde(default)]
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i32>,
+    #[serde(default)]
+    pub rating: Option<f64>,
+    #[serde(default)]
+    pub studio: Option<String>,
+    #[serde(default)]
+    pub premiered: Option<String>,
+    #[serde(default)]
+    pub content_rating: Option<String>,
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub poster_key: Option<String>,
@@ -43,8 +53,14 @@ pub struct VideoShow {
 #[derive(Debug, Clone, Default)]
 pub struct MissingShowMetadata<'a> {
     pub summary: Option<&'a str>,
+    pub original_title: Option<&'a str>,
     pub year: Option<i32>,
+    pub rating: Option<f64>,
+    pub studio: Option<&'a str>,
+    pub premiered: Option<&'a str>,
+    pub content_rating: Option<&'a str>,
     pub genres: Option<&'a [String]>,
+    pub tags: Option<&'a [String]>,
     pub poster_key: Option<&'a str>,
     pub detail_url: Option<&'a str>,
 }
@@ -70,8 +86,13 @@ impl VideoShow {
             show_key,
             source: ShowSource::Local,
             title: clean_title,
+            original_title: None,
             summary: String::new(),
             year,
+            rating: None,
+            studio: None,
+            premiered: None,
+            content_rating: None,
             genres,
             tags: Vec::new(),
             poster_key,
@@ -107,8 +128,13 @@ impl VideoShow {
                 detail_url: normalize_optional_text(detail_url),
             },
             title: title.trim().to_string(),
+            original_title: None,
             summary: summary.trim().to_string(),
             year,
+            rating: None,
+            studio: None,
+            premiered: None,
+            content_rating: None,
             genres,
             tags: Vec::new(),
             poster_key,
@@ -146,8 +172,44 @@ impl VideoShow {
             self.summary = intro.to_string();
             dirty = true;
         }
+        if self.original_title.is_none()
+            && let Some(orig) = missing
+                .original_title
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            self.original_title = Some(orig.to_string());
+            dirty = true;
+        }
         if self.year.is_none() && missing.year.is_some() {
             self.year = missing.year;
+            dirty = true;
+        }
+        if self.rating.is_none()
+            && let Some(r) = missing.rating.and_then(normalize_rating)
+        {
+            self.rating = Some(r);
+            dirty = true;
+        }
+        if self.studio.is_none()
+            && let Some(st) = missing.studio.map(str::trim).filter(|s| !s.is_empty())
+        {
+            self.studio = Some(st.to_string());
+            dirty = true;
+        }
+        if self.premiered.is_none()
+            && let Some(pr) = missing.premiered.map(str::trim).filter(|s| !s.is_empty())
+        {
+            self.premiered = Some(pr.to_string());
+            dirty = true;
+        }
+        if self.content_rating.is_none()
+            && let Some(cr) = missing
+                .content_rating
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            self.content_rating = Some(cr.to_string());
             dirty = true;
         }
         if self.genres.is_empty()
@@ -155,6 +217,13 @@ impl VideoShow {
             && !genres.is_empty()
         {
             self.genres = genres.to_vec();
+            dirty = true;
+        }
+        if self.tags.is_empty()
+            && let Some(tags) = missing.tags
+            && !tags.is_empty()
+        {
+            self.tags = tags.to_vec();
             dirty = true;
         }
         if self.poster_key.is_none()
@@ -193,11 +262,26 @@ impl VideoShow {
                 title_changed = true;
             }
         }
+        if let Some(original_title) = patch.original_title {
+            self.original_title = normalize_optional_text(original_title);
+        }
         if let Some(summary) = patch.summary {
             self.summary = summary.trim().to_string();
         }
         if let Some(year) = patch.year {
             self.year = year;
+        }
+        if let Some(rating) = patch.rating {
+            self.rating = rating.and_then(normalize_rating);
+        }
+        if let Some(studio) = patch.studio {
+            self.studio = normalize_optional_text(studio);
+        }
+        if let Some(premiered) = patch.premiered {
+            self.premiered = normalize_optional_text(premiered);
+        }
+        if let Some(content_rating) = patch.content_rating {
+            self.content_rating = normalize_optional_text(content_rating);
         }
         if let Some(genres) = patch.genres {
             self.genres = normalize_string_list(genres);
@@ -208,6 +292,14 @@ impl VideoShow {
         self.updated_at = Timestamp::now();
         Ok(title_changed)
     }
+}
+
+pub(crate) fn normalize_rating(val: f64) -> Option<f64> {
+    if !val.is_finite() || val < 0.0 {
+        return None;
+    }
+    let clamped = val.clamp(0.0, 10.0);
+    Some((clamped * 10.0).round() / 10.0)
 }
 
 fn compute_tracked_unique_key(source_id: Uuid, item_id: &str) -> String {
@@ -229,8 +321,13 @@ fn validate_show_title(raw: &str) -> DomainResult<String> {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ShowMetadataPatch {
     pub title: Option<String>,
+    pub original_title: Option<Option<String>>,
     pub summary: Option<String>,
     pub year: Option<Option<i32>>,
+    pub rating: Option<Option<f64>>,
+    pub studio: Option<Option<String>>,
+    pub premiered: Option<Option<String>>,
+    pub content_rating: Option<Option<String>>,
     pub genres: Option<Vec<String>>,
     pub tags: Option<Vec<String>>,
 }
@@ -279,8 +376,13 @@ mod tests {
             show_key: VideoShow::compute_show_key(library_id, "Frieren"),
             source: ShowSource::Local,
             title: "Frieren".into(),
+            original_title: None,
             summary: String::new(),
             year: Some(2023),
+            rating: None,
+            studio: None,
+            premiered: None,
+            content_rating: None,
             genres: vec!["Anime".into()],
             tags: vec![],
             poster_key: None,
@@ -315,6 +417,7 @@ mod tests {
                     "slice of life".into(),
                     "".into(),
                 ]),
+                ..Default::default()
             })
             .unwrap();
 

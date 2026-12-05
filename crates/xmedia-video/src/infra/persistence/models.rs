@@ -26,8 +26,13 @@ pub(crate) struct VideoShowModel {
     pub online_detail_url: Option<String>,
 
     pub title: String,
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i64>,
+    pub rating: Option<f64>,
+    pub studio: Option<String>,
+    pub premiered: Option<String>,
+    pub content_rating: Option<String>,
 
     #[column(type = text)]
     pub genres: toasty::Json<Vec<String>>,
@@ -61,8 +66,13 @@ pub(crate) struct VideoItemModel {
     pub episode_number: Option<i64>,
 
     pub title: String,
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i64>,
+    pub rating: Option<f64>,
+    pub studio: Option<String>,
+    pub premiered: Option<String>,
+    pub content_rating: Option<String>,
 
     #[column(type = text)]
     pub genres: toasty::Json<Vec<String>>,

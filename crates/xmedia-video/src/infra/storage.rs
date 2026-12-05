@@ -479,7 +479,8 @@ impl VideoScannerPort for LocalVideoScanner {
 
                 let sidecar_subtitles = discover_sidecar_subtitles(&root, path, video_stem);
                 let directory_poster_path = discover_video_poster(&root, path);
-                let (nfo, mut tracked_sidecars) = discover_and_parse_nfo(
+                let show_poster_path = discover_show_poster(&root, path);
+                let (nfo, show_nfo, mut tracked_sidecars) = discover_and_parse_nfo(
                     &root,
                     path,
                     parsed_guess.is_episode,
@@ -488,6 +489,9 @@ impl VideoScannerPort for LocalVideoScanner {
 
                 if let Some(ref poster_p) = directory_poster_path {
                     tracked_sidecars.push(PathBuf::from(poster_p));
+                }
+                if let Some(ref show_poster_p) = show_poster_path {
+                    tracked_sidecars.push(PathBuf::from(show_poster_p));
                 }
                 for sub in &sidecar_subtitles {
                     tracked_sidecars.push(root.join(&sub.path_or_key));
@@ -502,7 +506,9 @@ impl VideoScannerPort for LocalVideoScanner {
                     file_mtime,
                     sidecar_subtitles,
                     directory_poster_path,
+                    show_poster_path,
                     nfo,
+                    show_nfo,
                 });
             }
 
@@ -656,12 +662,44 @@ fn discover_video_poster(root: &Path, video_path: &Path) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+fn discover_show_poster(root: &Path, video_path: &Path) -> Option<String> {
+    let parent = video_path.parent()?;
+    let show_dir = if (is_season_dir(parent) || is_regular_non_symlink(&parent.join("season.nfo")))
+        && let Some(up) = parent.parent()
+        && up != root
+        && up.starts_with(root)
+    {
+        up
+    } else if parent != root
+        && parent.starts_with(root)
+        && is_regular_non_symlink(&parent.join("tvshow.nfo"))
+    {
+        parent
+    } else {
+        return None;
+    };
+    ["poster.jpg", "poster.jpeg", "poster.png", "poster.webp"]
+        .into_iter()
+        .map(|n| show_dir.join(n))
+        .find(|p| p.starts_with(root) && is_regular_non_symlink(p))
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 fn nfo_meta_to_parsed(m: VideoNfoMeta) -> ParsedNfoMetadata {
+    let rating = m
+        .rating
+        .map(f64::from)
+        .and_then(crate::domain::show::normalize_rating);
     ParsedNfoMetadata {
         title: m.title,
+        original_title: m.original_title,
         show_title: m.show_title,
         summary: m.summary,
         year: m.year,
+        rating,
+        studio: m.studio,
+        premiered: m.premiered,
+        content_rating: m.mpaa,
         season: m.season_number,
         episode: m.episode_number,
         genres: m.genres,
@@ -683,8 +721,12 @@ fn discover_and_parse_nfo(
     video_path: &Path,
     is_episode_guess: bool,
     shared_nfo_cache: &mut HashMap<PathBuf, Option<ParsedNfoMetadata>>,
-) -> (Option<ParsedNfoMetadata>, Vec<PathBuf>) {
-    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
+) -> (
+    Option<ParsedNfoMetadata>,
+    Option<ParsedNfoMetadata>,
+    Vec<PathBuf>,
+) {
+    let mut candidates: Vec<(PathBuf, bool, bool)> = Vec::new();
     if let Some(existing) = find_existing_nfo(video_path, is_episode_guess)
         && existing.starts_with(root)
     {
@@ -692,24 +734,25 @@ fn discover_and_parse_nfo(
             .file_name()
             .and_then(|s| s.to_str())
             .is_some_and(|n| n.eq_ignore_ascii_case("movie.nfo"));
-        candidates.push((existing, is_shared));
+        candidates.push((existing, is_shared, false));
     }
     if let Some(season_nfo) = find_season_nfo_for_episode(video_path)
         && season_nfo.starts_with(root)
     {
-        candidates.push((season_nfo, true));
+        candidates.push((season_nfo, true, false));
     }
     if let Some(show_nfo) = find_show_nfo_for_episode(video_path)
         && show_nfo.starts_with(root)
         && show_nfo.parent() != Some(root)
     {
-        candidates.push((show_nfo, true));
+        candidates.push((show_nfo, true, true));
     }
 
-    let tracked: Vec<PathBuf> = candidates.iter().map(|(p, _)| p.clone()).collect();
+    let tracked: Vec<PathBuf> = candidates.iter().map(|(p, _, _)| p.clone()).collect();
     let mut primary: Option<ParsedNfoMetadata> = None;
+    let mut show_meta: Option<ParsedNfoMetadata> = None;
 
-    for (p, is_shared) in candidates {
+    for (p, is_shared, is_show_nfo) in candidates {
         let parsed = if is_shared {
             shared_nfo_cache
                 .entry(p)
@@ -719,12 +762,30 @@ fn discover_and_parse_nfo(
             read_and_parse_nfo(&p)
         };
         if let Some(parsed) = parsed {
+            if is_show_nfo && show_meta.is_none() {
+                show_meta = Some(parsed.clone());
+            }
             if let Some(ref mut base) = primary {
                 if base.show_title.is_none() {
                     base.show_title = parsed.show_title.or(parsed.title);
                 }
+                if base.original_title.is_none() {
+                    base.original_title = parsed.original_title;
+                }
                 if base.year.is_none() {
                     base.year = parsed.year;
+                }
+                if base.rating.is_none() {
+                    base.rating = parsed.rating;
+                }
+                if base.studio.is_none() {
+                    base.studio = parsed.studio;
+                }
+                if base.premiered.is_none() {
+                    base.premiered = parsed.premiered;
+                }
+                if base.content_rating.is_none() {
+                    base.content_rating = parsed.content_rating;
                 }
                 if base.season.is_none() {
                     base.season = parsed.season;
@@ -749,7 +810,7 @@ fn discover_and_parse_nfo(
         base.season = parse_season_dir_number(parent_dir);
     }
 
-    (primary, tracked)
+    (primary, show_meta, tracked)
 }
 
 #[cfg(test)]
@@ -822,9 +883,10 @@ mod tests {
 
         std::fs::write(
             show_dir.join("tvshow.nfo"),
-            "<tvshow><title>Spice &amp; Wolf</title><year>2024</year><genre>Fantasy &amp; Romance</genre></tvshow>",
+            "<tvshow><title>Spice &amp; Wolf</title><originaltitle>狼と香辛料</originaltitle><plot>A traveling merchant meets a wolf deity.</plot><rating>8.6</rating><year>2024</year><premiered>2024-04-02</premiered><mpaa>PG-13</mpaa><studio>Passione</studio><genre>Fantasy &amp; Romance</genre><tag>Merchant</tag></tvshow>",
         )
         .unwrap();
+        std::fs::write(show_dir.join("poster.png"), b"fake-png").unwrap();
 
         for ep in 1..=3 {
             std::fs::write(season_dir.join(format!("0{ep} - Ep{ep}.mp4")), b"fake-mp4").unwrap();
@@ -843,9 +905,29 @@ mod tests {
         assert_eq!(entries.len(), 3);
         for (idx, entry) in entries.iter().enumerate() {
             let nfo = entry.nfo.as_ref().expect("tvshow.nfo merged");
+            let show_nfo = entry
+                .show_nfo
+                .as_ref()
+                .expect("tvshow.nfo preserved separately");
             assert_eq!(nfo.show_title.as_deref(), Some("Spice & Wolf"));
             assert_eq!(nfo.year, Some(2024));
             assert_eq!(nfo.genres, vec!["Fantasy & Romance"]);
+            assert_eq!(
+                show_nfo.summary.as_deref(),
+                Some("A traveling merchant meets a wolf deity.")
+            );
+            assert_eq!(show_nfo.original_title.as_deref(), Some("狼と香辛料"));
+            assert_eq!(show_nfo.rating, Some(8.6));
+            assert_eq!(show_nfo.studio.as_deref(), Some("Passione"));
+            assert_eq!(show_nfo.premiered.as_deref(), Some("2024-04-02"));
+            assert_eq!(show_nfo.content_rating.as_deref(), Some("PG-13"));
+            assert_eq!(show_nfo.tags, vec!["Merchant"]);
+            assert!(
+                entry
+                    .show_poster_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("poster.png"))
+            );
             assert_eq!(entry.sidecar_subtitles.len(), 1);
             assert!(entry.sidecar_subtitles[0].path_or_key.ends_with(&format!(
                 "0{} - Ep{}.zh.srt",

@@ -78,8 +78,13 @@ export interface VideoSummaryDto {
   season_number: number | null
   episode_number: number | null
   title: string
+  original_title?: string | null
   summary: string
   year: number | null
+  rating?: number | null
+  studio?: string | null
+  premiered?: string | null
+  content_rating?: string | null
   genres: string[]
   tags: string[]
   container: VideoContainer
@@ -112,8 +117,13 @@ export interface ShowSummaryDto {
   id: string
   library_id: string
   title: string
+  original_title?: string | null
   summary: string
   year: number | null
+  rating?: number | null
+  studio?: string | null
+  premiered?: string | null
+  content_rating?: string | null
   genres: string[]
   tags: string[]
   poster_key: string | null
@@ -185,8 +195,13 @@ export interface VideoShelfDetailDto {
 
 export interface VideoMetadataPatch {
   title?: string
+  original_title?: string | null
   summary?: string
   year?: number | null
+  rating?: number | null
+  studio?: string | null
+  premiered?: string | null
+  content_rating?: string | null
   genres?: string[]
   tags?: string[]
   season_number?: number | null
@@ -195,8 +210,13 @@ export interface VideoMetadataPatch {
 
 export interface ShowMetadataPatch {
   title?: string
+  original_title?: string | null
   summary?: string
   year?: number | null
+  rating?: number | null
+  studio?: string | null
+  premiered?: string | null
+  content_rating?: string | null
   genres?: string[]
   tags?: string[]
 }

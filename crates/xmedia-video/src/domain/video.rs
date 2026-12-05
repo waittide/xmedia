@@ -261,8 +261,18 @@ pub struct VideoItem {
     pub season_number: Option<u32>,
     pub episode_number: Option<u32>,
     pub title: String,
+    #[serde(default)]
+    pub original_title: Option<String>,
     pub summary: String,
     pub year: Option<i32>,
+    #[serde(default)]
+    pub rating: Option<f64>,
+    #[serde(default)]
+    pub studio: Option<String>,
+    #[serde(default)]
+    pub premiered: Option<String>,
+    #[serde(default)]
+    pub content_rating: Option<String>,
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub container: VideoContainer,
@@ -298,8 +308,13 @@ impl VideoItem {
             season_number,
             episode_number: seed.episode_number,
             title: seed.title,
+            original_title: None,
             summary: seed.summary,
             year: seed.year,
+            rating: None,
+            studio: None,
+            premiered: None,
+            content_rating: None,
             genres: seed.genres,
             tags: Vec::new(),
             container: VideoContainer::Mp4,
@@ -374,11 +389,26 @@ impl VideoItem {
         if let Some(title) = patch.title {
             self.title = validate_non_empty_title(&title)?;
         }
+        if let Some(original_title) = patch.original_title {
+            self.original_title = normalize_optional_meta_text(original_title);
+        }
         if let Some(summary) = patch.summary {
             self.summary = summary.trim().to_string();
         }
         if let Some(year) = patch.year {
             self.year = year;
+        }
+        if let Some(rating) = patch.rating {
+            self.rating = rating.and_then(crate::domain::show::normalize_rating);
+        }
+        if let Some(studio) = patch.studio {
+            self.studio = normalize_optional_meta_text(studio);
+        }
+        if let Some(premiered) = patch.premiered {
+            self.premiered = normalize_optional_meta_text(premiered);
+        }
+        if let Some(content_rating) = patch.content_rating {
+            self.content_rating = normalize_optional_meta_text(content_rating);
         }
         if let Some(genres) = patch.genres {
             self.genres = normalize_string_list(genres);
@@ -568,11 +598,20 @@ fn compare_episode_order(a: &VideoItem, b: &VideoItem) -> std::cmp::Ordering {
         .then_with(|| a.title.cmp(&b.title))
 }
 
+fn normalize_optional_meta_text(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct VideoMetadataPatch {
     pub title: Option<String>,
+    pub original_title: Option<Option<String>>,
     pub summary: Option<String>,
     pub year: Option<Option<i32>>,
+    pub rating: Option<Option<f64>>,
+    pub studio: Option<Option<String>>,
+    pub premiered: Option<Option<String>>,
+    pub content_rating: Option<Option<String>>,
     pub genres: Option<Vec<String>>,
     pub tags: Option<Vec<String>>,
     pub season_number: Option<Option<u32>>,
@@ -695,8 +734,13 @@ mod tests {
             season_number: None,
             episode_number: None,
             title: "Interstellar".into(),
+            original_title: None,
             summary: String::new(),
             year: Some(2014),
+            rating: None,
+            studio: None,
+            premiered: None,
+            content_rating: None,
             genres: vec![],
             tags: vec![],
             container: VideoContainer::Mp4,
@@ -739,6 +783,7 @@ mod tests {
                 ]),
                 season_number: Some(Some(1)),
                 episode_number: Some(Some(2)),
+                ..Default::default()
             })
             .unwrap();
 

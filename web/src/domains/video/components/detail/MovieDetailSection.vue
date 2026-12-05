@@ -11,6 +11,7 @@ import {
   LuPlay,
   LuRefreshCw,
   LuSparkles,
+  LuStar,
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import {
@@ -61,12 +62,21 @@ const displaySubtitle = computed(() => {
   if (!v) return ''
   return [
     v.year ? String(v.year) : '',
+    v.studio ?? '',
     v.duration_secs > 0 ? formatDuration(v.duration_secs) : '',
     v.resolution || '',
   ]
     .filter(Boolean)
     .join(' · ')
 })
+
+const hasHeroMeta = computed(
+  () =>
+    Boolean(movieTracking.value) ||
+    video.value?.rating != null ||
+    Boolean(video.value?.content_rating) ||
+    Boolean(video.value?.original_title && video.value.original_title !== video.value.title),
+)
 
 const displayProgress = computed<{ percent: number | null; label: string }>(() => {
   const v = video.value
@@ -114,6 +124,21 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
   const d = props.detail
   const v = d.video
   const specs: MediaDetailSpec[] = []
+  if (v.original_title && v.original_title !== v.title) {
+    specs.push({ label: t('detail.originalTitle'), value: v.original_title })
+  }
+  if (v.rating != null) {
+    specs.push({ label: t('detail.rating'), value: `${v.rating.toFixed(1)} / 10` })
+  }
+  if (v.studio) {
+    specs.push({ label: t('detail.studio'), value: v.studio })
+  }
+  if (v.premiered) {
+    specs.push({ label: t('detail.premiered'), value: v.premiered })
+  }
+  if (v.content_rating) {
+    specs.push({ label: t('detail.contentRating'), value: v.content_rating })
+  }
   if (v.resolution) {
     const dims = v.width && v.height ? ` (${v.width}×${v.height})` : ''
     specs.push({ label: t('detail.resolution'), value: `${v.resolution}${dims}` })
@@ -185,9 +210,29 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
     @back="emit('back')"
     @retry="emit('retry')"
   >
-    <template v-if="movieTracking" #hero-meta>
-      <div class="mt-1 flex flex-wrap items-center gap-2">
+    <template v-if="hasHeroMeta" #hero-meta>
+      <div class="mt-1.5 flex flex-wrap items-center gap-2">
         <span
+          v-if="video?.rating != null"
+          class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-amber-500"
+        >
+          <LuStar class="size-3.5 shrink-0 fill-current" aria-hidden="true" />
+          <span>{{ video.rating.toFixed(1) }}</span>
+        </span>
+        <span
+          v-if="video?.content_rating"
+          class="inline-flex items-center rounded-full border border-border/80 bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+        >
+          {{ video.content_rating }}
+        </span>
+        <span
+          v-if="video?.original_title && video.original_title !== video.title"
+          class="truncate text-xs text-muted-foreground"
+        >
+          {{ video.original_title }}
+        </span>
+        <span
+          v-if="movieTracking"
           class="text-xs font-medium inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
           :class="movieTracking.cached ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-foreground'"
         >

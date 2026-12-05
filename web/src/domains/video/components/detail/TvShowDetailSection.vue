@@ -13,10 +13,15 @@ import {
   LuPlay,
   LuRefreshCw,
   LuSparkles,
+  LuStar,
   LuTrash2,
   LuTv,
 } from 'vue-icons-plus/lu'
-import { MediaDetailTemplate, type MediaDetailTag } from '@/components/domain'
+import {
+  MediaDetailTemplate,
+  type MediaDetailSpec,
+  type MediaDetailTag,
+} from '@/components/domain'
 import {
   Button,
   DropdownMenu,
@@ -125,6 +130,7 @@ const displaySubtitle = computed(() => {
   if (!sh) return ''
   return [
     sh.year ? String(sh.year) : '',
+    sh.studio ?? '',
     t('common.seasonsCount', { count: sh.season_count }),
     t('common.watchedProgress', {
       watched: sh.watched_episode_count,
@@ -134,6 +140,36 @@ const displaySubtitle = computed(() => {
     .filter(Boolean)
     .join(' · ')
 })
+
+const showSpecs = computed<MediaDetailSpec[]>(() => {
+  const sh = show.value
+  if (!sh) return []
+  const specs: MediaDetailSpec[] = []
+  if (sh.original_title && sh.original_title !== sh.title) {
+    specs.push({ label: t('detail.originalTitle'), value: sh.original_title })
+  }
+  if (sh.rating != null) {
+    specs.push({ label: t('detail.rating'), value: `${sh.rating.toFixed(1)} / 10` })
+  }
+  if (sh.studio) {
+    specs.push({ label: t('detail.studio'), value: sh.studio })
+  }
+  if (sh.premiered) {
+    specs.push({ label: t('detail.premiered'), value: sh.premiered })
+  }
+  if (sh.content_rating) {
+    specs.push({ label: t('detail.contentRating'), value: sh.content_rating })
+  }
+  return specs
+})
+
+const hasHeroMeta = computed(
+  () =>
+    showTrackedStats.value.isTracked ||
+    show.value?.rating != null ||
+    Boolean(show.value?.content_rating) ||
+    Boolean(show.value?.original_title && show.value.original_title !== show.value.title),
+)
 
 const displayProgress = computed<{ percent: number | null; label: string }>(() => {
   const sh = show.value
@@ -217,16 +253,36 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
     :primary-action-to="primaryActionTo"
     :description="show?.summary ?? null"
     :tags="displayTags"
-    :specs="[]"
+    :specs="showSpecs"
     :specs-title="t('detail.specsTitle')"
     :loading="loading"
     :error="error"
     @back="emit('back')"
     @retry="emit('retry')"
   >
-    <template v-if="showTrackedStats.isTracked" #hero-meta>
-      <div class="mt-1 flex flex-wrap items-center gap-2">
+    <template v-if="hasHeroMeta" #hero-meta>
+      <div class="mt-1.5 flex flex-wrap items-center gap-2">
         <span
+          v-if="show?.rating != null"
+          class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-amber-500"
+        >
+          <LuStar class="size-3.5 shrink-0 fill-current" aria-hidden="true" />
+          <span>{{ show.rating.toFixed(1) }}</span>
+        </span>
+        <span
+          v-if="show?.content_rating"
+          class="inline-flex items-center rounded-full border border-border/80 bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+        >
+          {{ show.content_rating }}
+        </span>
+        <span
+          v-if="show?.original_title && show.original_title !== show.title"
+          class="truncate text-xs text-muted-foreground"
+        >
+          {{ show.original_title }}
+        </span>
+        <span
+          v-if="showTrackedStats.isTracked"
           class="text-xs font-medium inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground"
         >
           <LuCloud class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>

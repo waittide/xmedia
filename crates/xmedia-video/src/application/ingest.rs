@@ -440,7 +440,9 @@ impl VideoIngestService {
                     stored.file_hash,
                     probed,
                     None,
+                    None,
                     poster_key,
+                    None,
                     VideoSource::Managed {
                         storage_key: stored.storage_key,
                         sidecar_subtitles,
@@ -596,7 +598,9 @@ impl VideoIngestService {
         file_hash: String,
         probed: ProbedVideoInfo,
         nfo: Option<ParsedNfoMetadata>,
+        show_nfo: Option<ParsedNfoMetadata>,
         poster_key: Option<String>,
+        show_poster_key: Option<String>,
         source: VideoSource,
     ) -> DomainResult<VideoItem> {
         let now = Timestamp::now();
@@ -607,9 +611,14 @@ impl VideoIngestService {
             .and_then(|n| n.title.clone())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(parsed.title);
-        let show_title = nfo
+        let original_title = nfo
             .as_ref()
-            .and_then(|n| n.show_title.clone())
+            .and_then(|n| n.original_title.clone())
+            .filter(|s| !s.trim().is_empty());
+        let show_title = show_nfo
+            .as_ref()
+            .and_then(|n| n.show_title.clone().or_else(|| n.title.clone()))
+            .or_else(|| nfo.as_ref().and_then(|n| n.show_title.clone()))
             .filter(|s| !s.trim().is_empty())
             .or(parsed.show_title);
         let season_number = nfo.as_ref().and_then(|n| n.season).or(parsed.season_number);
@@ -618,6 +627,19 @@ impl VideoIngestService {
             .and_then(|n| n.episode)
             .or(parsed.episode_number);
         let year = nfo.as_ref().and_then(|n| n.year).or(parsed.year);
+        let rating = nfo.as_ref().and_then(|n| n.rating);
+        let studio = nfo
+            .as_ref()
+            .and_then(|n| n.studio.clone())
+            .filter(|s| !s.trim().is_empty());
+        let premiered = nfo
+            .as_ref()
+            .and_then(|n| n.premiered.clone())
+            .filter(|s| !s.trim().is_empty());
+        let content_rating = nfo
+            .as_ref()
+            .and_then(|n| n.content_rating.clone())
+            .filter(|s| !s.trim().is_empty());
         let summary = nfo
             .as_ref()
             .and_then(|n| n.summary.clone())
@@ -626,8 +648,58 @@ impl VideoIngestService {
         let tags = nfo.as_ref().map(|n| n.tags.clone()).unwrap_or_default();
 
         let show_id = if let Some(ref s_title) = show_title {
+            let show_summary = show_nfo
+                .as_ref()
+                .and_then(|n| n.summary.as_deref())
+                .or_else(|| (!summary.is_empty()).then_some(summary.as_str()));
+            let show_orig = show_nfo
+                .as_ref()
+                .and_then(|n| n.original_title.as_deref())
+                .or(original_title.as_deref());
+            let show_year = show_nfo.as_ref().and_then(|n| n.year).or(year);
+            let show_rating = show_nfo.as_ref().and_then(|n| n.rating).or(rating);
+            let show_studio = show_nfo
+                .as_ref()
+                .and_then(|n| n.studio.as_deref())
+                .or(studio.as_deref());
+            let show_premiered = show_nfo
+                .as_ref()
+                .and_then(|n| n.premiered.as_deref())
+                .or(premiered.as_deref());
+            let show_content_rating = show_nfo
+                .as_ref()
+                .and_then(|n| n.content_rating.as_deref())
+                .or(content_rating.as_deref());
+            let show_genres: &[String] = show_nfo
+                .as_ref()
+                .filter(|n| !n.genres.is_empty())
+                .map(|n| n.genres.as_slice())
+                .unwrap_or(&genres);
+            let show_tags: &[String] = show_nfo
+                .as_ref()
+                .filter(|n| !n.tags.is_empty())
+                .map(|n| n.tags.as_slice())
+                .unwrap_or(&tags);
+            let effective_show_poster = show_poster_key.as_deref().or(poster_key.as_deref());
+
             let show = self
-                .upsert_show(library_id, s_title, year, &genres, poster_key.as_deref())
+                .upsert_show(
+                    library_id,
+                    s_title,
+                    MissingShowMetadata {
+                        summary: show_summary,
+                        original_title: show_orig,
+                        year: show_year,
+                        rating: show_rating,
+                        studio: show_studio,
+                        premiered: show_premiered,
+                        content_rating: show_content_rating,
+                        genres: Some(show_genres),
+                        tags: Some(show_tags),
+                        poster_key: effective_show_poster,
+                        detail_url: None,
+                    },
+                )
                 .await?;
             Some(show.id)
         } else {
@@ -642,8 +714,13 @@ impl VideoIngestService {
             season_number,
             episode_number,
             title,
+            original_title,
             summary,
             year,
+            rating,
+            studio,
+            premiered,
+            content_rating,
             genres,
             tags,
             container,
@@ -668,9 +745,7 @@ impl VideoIngestService {
         &self,
         library_id: LibraryId,
         title: &str,
-        year: Option<i32>,
-        genres: &[String],
-        poster_key: Option<&str>,
+        meta: MissingShowMetadata<'_>,
     ) -> DomainResult<VideoShow> {
         let now = Timestamp::now();
         let show_key = VideoShow::compute_show_key(library_id, title);
@@ -681,15 +756,7 @@ impl VideoIngestService {
             .into_iter()
             .next()
         {
-            if existing.fill_missing_metadata(
-                MissingShowMetadata {
-                    year,
-                    genres: Some(genres),
-                    poster_key,
-                    ..Default::default()
-                },
-                now,
-            ) {
+            if existing.fill_missing_metadata(meta, now) {
                 self.catalog
                     .save(VideoCatalogMutation::Show(&existing))
                     .await?;
@@ -697,18 +764,40 @@ impl VideoIngestService {
             return Ok(existing);
         }
 
-        let created = VideoShow::new_local(
+        let mut created = VideoShow::new_local(
             library_id,
             title,
-            year,
-            genres.to_vec(),
-            poster_key.map(str::to_string),
+            meta.year,
+            meta.genres.map(<[String]>::to_vec).unwrap_or_default(),
+            meta.poster_key.map(str::to_string),
             now,
         );
+        created.fill_missing_metadata(meta, now);
         self.catalog
             .save(VideoCatalogMutation::Show(&created))
             .await?;
         Ok(created)
+    }
+
+    pub(in crate::application) async fn backfill_show_metadata(
+        &self,
+        show_id: ShowId,
+        meta: MissingShowMetadata<'_>,
+    ) -> DomainResult<bool> {
+        let Some(mut show) = self
+            .catalog
+            .query_shows(ShowScope::Id(show_id))
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return Ok(false);
+        };
+        if show.fill_missing_metadata(meta, Timestamp::now()) {
+            self.catalog.save(VideoCatalogMutation::Show(&show)).await?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub(in crate::application) async fn delete_video_without_bindings(

@@ -37,8 +37,13 @@ impl ToastyVideoCatalogRepository {
             show_key: m.show_key,
             source,
             title: m.title,
+            original_title: m.original_title,
             summary: m.summary,
             year: m.year.and_then(|y| i32::try_from(y).ok()),
+            rating: m.rating,
+            studio: m.studio,
+            premiered: m.premiered,
+            content_rating: m.content_rating,
             genres: m.genres.0,
             tags: m.tags.0,
             poster_key: m.poster_key,
@@ -157,8 +162,13 @@ impl ToastyVideoCatalogRepository {
                 .online_item_id(online_item_id)
                 .online_detail_url(online_detail_url)
                 .title(&s.title)
+                .original_title(s.original_title.clone())
                 .summary(&s.summary)
                 .year(year_i64)
+                .rating(s.rating)
+                .studio(s.studio.clone())
+                .premiered(s.premiered.clone())
+                .content_rating(s.content_rating.clone())
                 .genres(toasty::Json(s.genres.clone()))
                 .tags(toasty::Json(s.tags.clone()))
                 .poster_key(s.poster_key.clone())
@@ -178,8 +188,13 @@ impl ToastyVideoCatalogRepository {
                 online_item_id,
                 online_detail_url,
                 title: s.title.clone(),
+                original_title: s.original_title.clone(),
                 summary: s.summary.clone(),
                 year: year_i64,
+                rating: s.rating,
+                studio: s.studio.clone(),
+                premiered: s.premiered.clone(),
+                content_rating: s.content_rating.clone(),
                 genres: toasty::Json(s.genres.clone()),
                 tags: toasty::Json(s.tags.clone()),
                 poster_key: s.poster_key.clone(),

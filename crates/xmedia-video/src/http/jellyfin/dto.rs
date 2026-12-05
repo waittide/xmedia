@@ -523,7 +523,24 @@ pub fn build_series_item(s: &ShowSummaryDto) -> Value {
 
     if let Some(year) = s.year {
         obj["ProductionYear"] = json!(year);
-        obj["PremiereDate"] = json!(format!("{year}-01-01T00:00:00.0000000Z"));
+        if s.premiered.is_none() {
+            obj["PremiereDate"] = json!(format!("{year}-01-01T00:00:00.0000000Z"));
+        }
+    }
+    if let Some(ref premiered) = s.premiered {
+        obj["PremiereDate"] = json!(premiered);
+    }
+    if let Some(rating) = s.rating {
+        obj["CommunityRating"] = json!(rating);
+    }
+    if let Some(ref orig) = s.original_title {
+        obj["OriginalTitle"] = json!(orig);
+    }
+    if let Some(ref studio) = s.studio {
+        obj["Studios"] = json!([{ "Name": studio }]);
+    }
+    if let Some(ref cr) = s.content_rating {
+        obj["OfficialRating"] = json!(cr);
     }
 
     obj

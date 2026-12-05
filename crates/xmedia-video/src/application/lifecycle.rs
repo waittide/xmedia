@@ -20,7 +20,7 @@ use crate::domain::repository::{
     ShowScope, VideoCatalogDelete, VideoCatalogMutation, VideoCatalogRepository, VideoScope,
     VideoWatchPurge, VideoWatchRepository,
 };
-use crate::domain::video::{ShowQueryFilter, VideoItem, VideoSource};
+use crate::domain::video::{MissingShowMetadata, ShowQueryFilter, VideoItem, VideoSource};
 
 #[derive(Clone)]
 pub struct VideoDomainLifecycle {
@@ -104,6 +104,8 @@ impl MediaDomainLifecycle for VideoDomainLifecycle {
         reporter.start().await;
 
         let mut seen_rel: HashSet<String> = HashSet::new();
+        let mut backfilled_shows: HashSet<ShowId> = HashSet::new();
+        let mut show_poster_cache: HashMap<String, Option<String>> = HashMap::new();
         let mut added_count = 0u64;
         let mut updated_count = 0u64;
 
@@ -121,13 +123,128 @@ impl MediaDomainLifecycle for VideoDomainLifecycle {
                 && existing.file_size == entry.file_size
                 && sidecar_subtitles == &entry.sidecar_subtitles
             {
+                let mut item_dirty = false;
                 if existing.is_missing {
                     existing.is_missing = false;
+                    item_dirty = true;
+                }
+                if let Some(ref nfo) = entry.nfo {
+                    if existing.summary.is_empty()
+                        && let Some(ref s) = nfo.summary
+                        && !s.trim().is_empty()
+                    {
+                        existing.summary = s.trim().to_string();
+                        item_dirty = true;
+                    }
+                    if existing.original_title.is_none()
+                        && let Some(ref orig) = nfo.original_title
+                        && !orig.trim().is_empty()
+                    {
+                        existing.original_title = Some(orig.trim().to_string());
+                        item_dirty = true;
+                    }
+                    if existing.rating.is_none() && nfo.rating.is_some() {
+                        existing.rating = nfo.rating;
+                        item_dirty = true;
+                    }
+                    if existing.studio.is_none()
+                        && let Some(ref st) = nfo.studio
+                        && !st.trim().is_empty()
+                    {
+                        existing.studio = Some(st.trim().to_string());
+                        item_dirty = true;
+                    }
+                    if existing.premiered.is_none()
+                        && let Some(ref pr) = nfo.premiered
+                        && !pr.trim().is_empty()
+                    {
+                        existing.premiered = Some(pr.trim().to_string());
+                        item_dirty = true;
+                    }
+                    if existing.content_rating.is_none()
+                        && let Some(ref cr) = nfo.content_rating
+                        && !cr.trim().is_empty()
+                    {
+                        existing.content_rating = Some(cr.trim().to_string());
+                        item_dirty = true;
+                    }
+                    if existing.genres.is_empty() && !nfo.genres.is_empty() {
+                        existing.genres = nfo.genres.clone();
+                        item_dirty = true;
+                    }
+                    if existing.tags.is_empty() && !nfo.tags.is_empty() {
+                        existing.tags = nfo.tags.clone();
+                        item_dirty = true;
+                    }
+                }
+                if item_dirty {
                     existing.updated_at = Timestamp::now();
                     self.catalog_repo
                         .save(VideoCatalogMutation::Video(&existing))
                         .await?;
                     updated_count += 1;
+                }
+                if let Some(show_id) = existing.show_id
+                    && backfilled_shows.insert(show_id)
+                    && (entry.show_nfo.is_some() || entry.nfo.is_some())
+                {
+                    let src_nfo = entry.show_nfo.as_ref().or(entry.nfo.as_ref());
+                    let fallback_nfo = entry.nfo.as_ref();
+                    if let Some(sn) = src_nfo {
+                        let _ = self
+                            .ingest
+                            .backfill_show_metadata(
+                                show_id,
+                                MissingShowMetadata {
+                                    summary: sn
+                                        .summary
+                                        .as_deref()
+                                        .or_else(|| fallback_nfo.and_then(|n| n.summary.as_deref()))
+                                        .or_else(|| {
+                                            (!existing.summary.is_empty())
+                                                .then_some(existing.summary.as_str())
+                                        }),
+                                    original_title: sn.original_title.as_deref().or_else(|| {
+                                        fallback_nfo.and_then(|n| n.original_title.as_deref())
+                                    }),
+                                    year: sn
+                                        .year
+                                        .or_else(|| fallback_nfo.and_then(|n| n.year))
+                                        .or(existing.year),
+                                    rating: sn
+                                        .rating
+                                        .or_else(|| fallback_nfo.and_then(|n| n.rating))
+                                        .or(existing.rating),
+                                    studio: sn
+                                        .studio
+                                        .as_deref()
+                                        .or_else(|| fallback_nfo.and_then(|n| n.studio.as_deref())),
+                                    premiered: sn.premiered.as_deref().or_else(|| {
+                                        fallback_nfo.and_then(|n| n.premiered.as_deref())
+                                    }),
+                                    content_rating: sn.content_rating.as_deref().or_else(|| {
+                                        fallback_nfo.and_then(|n| n.content_rating.as_deref())
+                                    }),
+                                    genres: (!sn.genres.is_empty())
+                                        .then_some(sn.genres.as_slice())
+                                        .or_else(|| {
+                                            fallback_nfo
+                                                .filter(|n| !n.genres.is_empty())
+                                                .map(|n| n.genres.as_slice())
+                                        }),
+                                    tags: (!sn.tags.is_empty())
+                                        .then_some(sn.tags.as_slice())
+                                        .or_else(|| {
+                                            fallback_nfo
+                                                .filter(|n| !n.tags.is_empty())
+                                                .map(|n| n.tags.as_slice())
+                                        }),
+                                    poster_key: existing.poster_key.as_deref(),
+                                    detail_url: None,
+                                },
+                            )
+                            .await;
+                    }
                 }
                 reporter.advance().await;
                 continue;
@@ -220,6 +337,24 @@ impl MediaDomainLifecycle for VideoDomainLifecycle {
                     None
                 };
 
+                let show_poster_key = if let Some(ref sp_path) = entry.show_poster_path {
+                    if let Some(cached) = show_poster_cache.get(sp_path) {
+                        cached.clone()
+                    } else {
+                        let saved = if let Ok(Some(bytes)) =
+                            self.scanner.read_external_image(sp_path).await
+                        {
+                            self.storage.save_poster_bytes(&bytes).await.ok()
+                        } else {
+                            None
+                        };
+                        show_poster_cache.insert(sp_path.clone(), saved.clone());
+                        saved
+                    }
+                } else {
+                    None
+                };
+
                 let rel_path_clone = entry.relative_path.clone();
                 self.ingest
                     .build_and_upsert_video(
@@ -232,7 +367,9 @@ impl MediaDomainLifecycle for VideoDomainLifecycle {
                         file_hash,
                         probed,
                         entry.nfo,
+                        entry.show_nfo,
                         poster_key,
+                        show_poster_key,
                         VideoSource::LocalPath {
                             relative_path: entry.relative_path,
                             file_mtime: entry.file_mtime,

@@ -57,6 +57,19 @@ const VIDEO_SHOWS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
     SqlColumnSpec::uuid_nullable("online_source_id"),
     SqlColumnSpec::text_nullable("online_item_id"),
     SqlColumnSpec::text_nullable("online_detail_url"),
+    SqlColumnSpec::text_nullable("original_title"),
+    SqlColumnSpec::real_nullable("rating"),
+    SqlColumnSpec::text_nullable("studio"),
+    SqlColumnSpec::text_nullable("premiered"),
+    SqlColumnSpec::text_nullable("content_rating"),
+];
+
+const VIDEO_ITEMS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
+    SqlColumnSpec::text_nullable("original_title"),
+    SqlColumnSpec::real_nullable("rating"),
+    SqlColumnSpec::text_nullable("studio"),
+    SqlColumnSpec::text_nullable("premiered"),
+    SqlColumnSpec::text_nullable("content_rating"),
 ];
 
 pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
@@ -70,6 +83,8 @@ pub async fn ensure_video_schema(db: &mut Db, database_url: &str) -> DomainResul
         }
         return Ok(());
     }
+
+    ensure_sql_columns(db, "video_items", VIDEO_ITEMS_LEGACY_COLUMNS).await?;
 
     let mut missing = ModelSet::new();
     let mut labels = Vec::new();

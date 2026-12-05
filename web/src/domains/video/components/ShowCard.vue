@@ -40,13 +40,15 @@ const progressPercent = computed<number | undefined>(() => {
 })
 
 const subtitleText = computed(() => {
-  const parts: string[] = [
-    t('common.seasonsCount', { count: props.show.season_count }),
-    t('common.episodesCount', { count: props.show.episode_count }),
-  ]
+  const parts: string[] = []
+  if (props.show.rating != null) {
+    parts.push(`★ ${props.show.rating.toFixed(1)}`)
+  }
   if (props.show.year) {
     parts.push(String(props.show.year))
   }
+  parts.push(t('common.seasonsCount', { count: props.show.season_count }))
+  parts.push(t('common.episodesCount', { count: props.show.episode_count }))
   return parts.join(' · ')
 })
 

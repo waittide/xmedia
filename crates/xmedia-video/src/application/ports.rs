@@ -48,9 +48,14 @@ pub struct StoredManagedVideo {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedNfoMetadata {
     pub title: Option<String>,
+    pub original_title: Option<String>,
     pub show_title: Option<String>,
     pub summary: Option<String>,
     pub year: Option<i32>,
+    pub rating: Option<f64>,
+    pub studio: Option<String>,
+    pub premiered: Option<String>,
+    pub content_rating: Option<String>,
     pub season: Option<u32>,
     pub episode: Option<u32>,
     pub genres: Vec<String>,
@@ -66,7 +71,9 @@ pub struct ScannedVideoEntry {
     pub file_mtime: i64,
     pub sidecar_subtitles: Vec<SidecarSubtitle>,
     pub directory_poster_path: Option<String>,
+    pub show_poster_path: Option<String>,
     pub nfo: Option<ParsedNfoMetadata>,
+    pub show_nfo: Option<ParsedNfoMetadata>,
 }
 
 #[derive(Debug, Clone)]

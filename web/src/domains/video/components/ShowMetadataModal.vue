@@ -37,11 +37,24 @@ const videoStore = useVideoStore()
 const snackbar = useSnackbarStore()
 
 const title = ref('')
+const originalTitle = ref('')
 const summary = ref('')
 const yearInput = ref('')
+const ratingInput = ref('')
+const studioInput = ref('')
+const premieredInput = ref('')
+const contentRatingInput = ref('')
 const genresInput = ref('')
 const tagsInput = ref('')
 const saving = ref(false)
+
+function parseOptionalRating(raw: string): number | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const n = Number.parseFloat(trimmed)
+  if (!Number.isFinite(n) || n < 0) return null
+  return Math.round(Math.min(10, n) * 10) / 10
+}
 
 const { pendingPosterFile, previewPosterUrl, clearPendingPoster, selectPosterFile } =
   usePosterUploadPreview(() => props.show?.poster_key)
@@ -53,8 +66,13 @@ watch(
     const s = props.show
     if (isOpen && s) {
       title.value = s.title
+      originalTitle.value = s.original_title ?? ''
       summary.value = s.summary
       yearInput.value = s.year != null ? String(s.year) : ''
+      ratingInput.value = s.rating != null ? String(s.rating) : ''
+      studioInput.value = s.studio ?? ''
+      premieredInput.value = s.premiered ?? ''
+      contentRatingInput.value = s.content_rating ?? ''
       genresInput.value = s.genres.join(', ')
       tagsInput.value = s.tags.join(', ')
     }
@@ -68,8 +86,13 @@ async function handleSave(): Promise<void> {
   try {
     let updated = await api.updateShow(props.show.id, {
       title: title.value.trim(),
+      original_title: originalTitle.value.trim() || null,
       summary: summary.value.trim(),
       year: parseOptionalInt(yearInput.value),
+      rating: parseOptionalRating(ratingInput.value),
+      studio: studioInput.value.trim() || null,
+      premiered: premieredInput.value.trim() || null,
+      content_rating: contentRatingInput.value.trim() || null,
       genres: parseCsvList(genresInput.value),
       tags: parseCsvList(tagsInput.value),
     })
@@ -104,5 +127,5 @@ async function handleSave(): Promise<void> {
         :button-label="t('common.uploadPoster')"
         :pending-file-name="pendingPosterFile?.name ?? null"
         @select-file="selectPosterFile"
-      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><FormField size="sm" v-model="yearInput" type="number" :label="t('metadata.fieldYear')" /><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="4" :label="t('metadata.fieldSummary')" />
+      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><FormField size="sm" v-model="originalTitle" :label="t('metadata.fieldOriginalTitle')" /><div class="grid grid-cols-3 gap-3"><FormField size="sm" v-model="yearInput" type="number" :label="t('metadata.fieldYear')" /><FormField size="sm" v-model="ratingInput" type="number" step="0.1" min="0" max="10" :label="t('metadata.fieldRating')" /><FormField size="sm" v-model="contentRatingInput" :label="t('metadata.fieldContentRating')" /></div><div class="grid grid-cols-2 gap-3"><FormField size="sm" v-model="studioInput" :label="t('metadata.fieldStudio')" /><FormField size="sm" v-model="premieredInput" placeholder="YYYY-MM-DD" :label="t('metadata.fieldPremiered')" /></div><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="4" :label="t('metadata.fieldSummary')" />
     </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</Button><Button :loading="saving" :disabled="!title.trim()" @click="handleSave">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog></template>
