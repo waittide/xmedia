@@ -6150,6 +6150,7 @@ dependencies = [
  "tracing",
  "uuid",
  "xmedia-formats",
+ "zeroize",
 ]
 
 [[package]]
@@ -6160,11 +6161,13 @@ dependencies = [
  "blake3",
  "chardetng",
  "encoding_rs",
+ "flate2",
  "hex",
  "image",
  "jiff",
  "lofty",
  "lopdf",
+ "lru",
  "quick-xml",
  "regex",
  "serde",
@@ -6251,6 +6254,7 @@ dependencies = [
  "hex",
  "hmac",
  "jiff",
+ "lru",
  "md-5",
  "quick-xml",
  "regex",

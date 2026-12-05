@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+use zeroize::Zeroize;
 
 use crate::application::ports::{AuthClaims, PasswordHasherPort, TokenServicePort};
 use crate::domain::error::{DomainError, DomainResult};
@@ -184,13 +185,7 @@ pub struct SecurityManager {
 
 impl Drop for SecurityManager {
     fn drop(&mut self) {
-        for b in &mut self.cipher_key {
-            // SAFETY: `b` is a valid, aligned mutable reference to a byte owned by `self`.
-            unsafe {
-                std::ptr::write_volatile(b, 0);
-            }
-        }
-        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        self.cipher_key.zeroize();
     }
 }
 
@@ -199,9 +194,10 @@ impl SecurityManager {
         let mut sha = Sha256::new();
         sha.update(b"xmedia-subsonic-secret-v1:");
         sha.update(server_secret.as_bytes());
-        let digest = sha.finalize();
+        let mut digest = sha.finalize();
         let mut cipher_key = [0u8; 32];
         cipher_key.copy_from_slice(&digest);
+        digest.as_mut_slice().zeroize();
         Self {
             cipher_key,
             verify_cache: Arc::new(PasswordVerifyCache::default()),

@@ -82,14 +82,21 @@ pub(crate) fn client_ip_from_headers(
 
     if may_trust_forwarded {
         if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            let parsed: Vec<IpAddr> = xff
+            const MAX_XFF_HOPS: usize = 32;
+            let mut first_valid: Option<IpAddr> = None;
+            for ip in xff
                 .rsplit(',')
+                .take(MAX_XFF_HOPS)
                 .filter_map(parse_forwarded_ip_token)
-                .collect();
-            if let Some(non_loopback) = parsed.iter().copied().find(|ip| !ip.is_loopback()) {
-                return Some(non_loopback);
+            {
+                if first_valid.is_none() {
+                    first_valid = Some(ip);
+                }
+                if !ip.is_loopback() {
+                    return Some(ip);
+                }
             }
-            if let Some(any_ip) = parsed.first().copied() {
+            if let Some(any_ip) = first_valid {
                 return Some(any_ip);
             }
         }

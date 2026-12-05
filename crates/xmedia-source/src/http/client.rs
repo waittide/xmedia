@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use encoding_rs::Encoding;
+use lru::LruCache;
 use regex::Regex;
 use reqwest::header::{COOKIE, HeaderMap, HeaderName, HeaderValue, SET_COOKIE, USER_AGENT};
 
@@ -207,15 +209,58 @@ impl ClientCacheKey {
     }
 }
 
-static BLOCKING_CLIENT_CACHE: LazyLock<Mutex<HashMap<ClientCacheKey, reqwest::blocking::Client>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static BLOCKING_CLIENT_CACHE: LazyLock<Mutex<LruCache<ClientCacheKey, reqwest::blocking::Client>>> =
+    LazyLock::new(|| {
+        Mutex::new(LruCache::new(
+            NonZeroUsize::new(MAX_CACHED_CLIENTS).expect("MAX_CACHED_CLIENTS > 0"),
+        ))
+    });
 
 static NO_REDIRECT_BLOCKING_CLIENT_CACHE: LazyLock<
-    Mutex<HashMap<ClientCacheKey, reqwest::blocking::Client>>,
-> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    Mutex<LruCache<ClientCacheKey, reqwest::blocking::Client>>,
+> = LazyLock::new(|| {
+    Mutex::new(LruCache::new(
+        NonZeroUsize::new(MAX_CACHED_CLIENTS).expect("MAX_CACHED_CLIENTS > 0"),
+    ))
+});
 
-static ASYNC_CLIENT_CACHE: LazyLock<Mutex<HashMap<ClientCacheKey, reqwest::Client>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static ASYNC_CLIENT_CACHE: LazyLock<Mutex<LruCache<ClientCacheKey, reqwest::Client>>> =
+    LazyLock::new(|| {
+        Mutex::new(LruCache::new(
+            NonZeroUsize::new(MAX_CACHED_CLIENTS).expect("MAX_CACHED_CLIENTS > 0"),
+        ))
+    });
+
+static HTTP_CLIENT_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static HTTP_CLIENT_CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct HttpClientCacheStats {
+    pub blocking_entries: usize,
+    pub no_redirect_blocking_entries: usize,
+    pub async_entries: usize,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+pub fn http_client_cache_stats() -> HttpClientCacheStats {
+    HttpClientCacheStats {
+        blocking_entries: BLOCKING_CLIENT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len(),
+        no_redirect_blocking_entries: NO_REDIRECT_BLOCKING_CLIENT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len(),
+        async_entries: ASYNC_CLIENT_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len(),
+        hits: HTTP_CLIENT_CACHE_HITS.load(Ordering::Relaxed),
+        misses: HTTP_CLIENT_CACHE_MISSES.load(Ordering::Relaxed),
+    }
+}
 
 /// Returns a pooled, cached `reqwest::blocking::Client` shared across calls with identical config.
 pub fn get_or_build_blocking_client(
@@ -223,13 +268,15 @@ pub fn get_or_build_blocking_client(
 ) -> Result<reqwest::blocking::Client, String> {
     let key = ClientCacheKey::from_config(config);
     {
-        let guard = BLOCKING_CLIENT_CACHE
+        let mut guard = BLOCKING_CLIENT_CACHE
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if let Some(client) = guard.get(&key) {
+            HTTP_CLIENT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(client.clone());
         }
     }
+    HTTP_CLIENT_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
 
     let has_proxy = key.proxy_url.is_some();
     let mut builder = reqwest::blocking::Client::builder()
@@ -258,10 +305,11 @@ pub fn get_or_build_blocking_client(
     let mut guard = BLOCKING_CLIENT_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if guard.len() >= MAX_CACHED_CLIENTS && !guard.contains_key(&key) {
-        guard.clear();
+    if let Some(existing) = guard.get(&key) {
+        return Ok(existing.clone());
     }
-    Ok(guard.entry(key).or_insert(client).clone())
+    guard.put(key, client.clone());
+    Ok(client)
 }
 
 fn get_or_build_no_redirect_blocking_client(
@@ -269,13 +317,15 @@ fn get_or_build_no_redirect_blocking_client(
 ) -> Result<reqwest::blocking::Client, String> {
     let key = ClientCacheKey::from_config(config);
     {
-        let guard = NO_REDIRECT_BLOCKING_CLIENT_CACHE
+        let mut guard = NO_REDIRECT_BLOCKING_CLIENT_CACHE
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if let Some(client) = guard.get(&key) {
+            HTTP_CLIENT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(client.clone());
         }
     }
+    HTTP_CLIENT_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
 
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(key.timeout_secs))
@@ -299,10 +349,11 @@ fn get_or_build_no_redirect_blocking_client(
     let mut guard = NO_REDIRECT_BLOCKING_CLIENT_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if guard.len() >= MAX_CACHED_CLIENTS && !guard.contains_key(&key) {
-        guard.clear();
+    if let Some(existing) = guard.get(&key) {
+        return Ok(existing.clone());
     }
-    Ok(guard.entry(key).or_insert(client).clone())
+    guard.put(key, client.clone());
+    Ok(client)
 }
 
 /// Returns a pooled, cached async `reqwest::Client` for cover proxy & async fetches.
@@ -320,22 +371,29 @@ pub fn get_or_build_async_client(
             .map(str::to_string),
     };
     {
-        let guard = ASYNC_CLIENT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = ASYNC_CLIENT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(client) = guard.get(&key) {
+            HTTP_CLIENT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(client.clone());
         }
     }
+    HTTP_CLIENT_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
 
+    let has_proxy = key.proxy_url.is_some();
+    // When an outbound proxy is configured, `SsrfSafeResolver` cannot intercept proxy-side DNS;
+    // enforce DNS-resolving SSRF validation on every redirect hop to prevent proxied redirect SSRF.
+    let redirect_policy = if has_proxy {
+        ssrf_blocking_redirect_policy(key.allow_private_ips, true, MAX_REDIRECT_HOPS)
+    } else {
+        ssrf_redirect_policy(key.allow_private_ips, MAX_REDIRECT_HOPS)
+    };
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(key.timeout_secs))
         .connect_timeout(Duration::from_secs(key.timeout_secs.min(10)))
         .user_agent(DEFAULT_WEBVIEW_UA)
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(90))
-        .redirect(ssrf_redirect_policy(
-            key.allow_private_ips,
-            MAX_REDIRECT_HOPS,
-        ));
+        .redirect(redirect_policy);
     if let Some(ref proxy) = key.proxy_url {
         let p = reqwest::Proxy::all(proxy.as_str()).map_err(|e| format!("代理配置无效: {e}"))?;
         builder = builder.proxy(p);
@@ -350,10 +408,11 @@ pub fn get_or_build_async_client(
         .map_err(|e| format!("创建异步 HTTP 客户端失败: {e}"))?;
 
     let mut guard = ASYNC_CLIENT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.len() >= MAX_CACHED_CLIENTS && !guard.contains_key(&key) {
-        guard.clear();
+    if let Some(existing) = guard.get(&key) {
+        return Ok(existing.clone());
     }
-    Ok(guard.entry(key).or_insert(client).clone())
+    guard.put(key, client.clone());
+    Ok(client)
 }
 
 #[derive(Debug, Clone)]

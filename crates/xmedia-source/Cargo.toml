@@ -23,6 +23,7 @@ getrandom.workspace = true
 hex.workspace = true
 hmac.workspace = true
 jiff.workspace = true
+lru.workspace = true
 md-5.workspace = true
 quick-xml.workspace = true
 regex.workspace = true

@@ -21,6 +21,7 @@ server = [
     "dep:md-5",
     "dep:sha2",
     "dep:toasty",
+    "dep:zeroize",
 ]
 db-postgres = ["server", "toasty/postgresql"]
 db-mysql = ["server", "toasty/mysql"]
@@ -52,6 +53,7 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 xmedia-formats.workspace = true
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
