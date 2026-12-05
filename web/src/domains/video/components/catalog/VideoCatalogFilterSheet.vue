@@ -47,12 +47,6 @@ const tagOptions = computed<SelectOption[]>(() => [
   { value: '', label: t('catalog.allTags') },
   ...videoStore.tags.map((tg) => ({ value: tg.name, label: `#${tg.name}`, badge: tg.count })),
 ])
-
-const kindOptions = computed<SelectOption[]>(() => [
-  { value: 'all', label: t('catalog.kindAll') },
-  { value: 'standalone', label: t('catalog.kindStandalone') },
-  { value: 'episodes', label: t('catalog.kindEpisodes') },
-])
 </script>
 
 <template><div class="space-y-4">
@@ -75,10 +69,6 @@ const kindOptions = computed<SelectOption[]>(() => [
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('catalog.tagLabel') }}
       </span><SimpleSelect size="sm" :model-value="selectedTag" :options="tagOptions" searchable @change="emit('patchQuery', { tag: $event || null })" />
-    </div><div v-if="activeView === 'items'" class="space-y-1.5">
-      <span class="text-xs font-medium block text-muted-foreground">
-        {{ t('catalog.kindLabel') }}
-      </span><SimpleSelect size="sm" :model-value="kindFilter" :options="kindOptions" @change="emit('patchQuery', { kind: $event === 'all' ? null : $event })" />
     </div><div v-if="showVideoSort" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('catalog.sortLabel') }}

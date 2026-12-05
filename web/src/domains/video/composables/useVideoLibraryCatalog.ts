@@ -14,9 +14,20 @@ import type {
 import { useSourceFilter, type SourceScope } from '@/sources'
 import { useUploadStore } from '@/stores/uploads'
 
-export type VideoLibraryView = 'items' | 'shows' | 'movies' | 'genres' | 'tags'
+export type VideoLibraryView = 'items' | 'shows' | 'movies' | 'episodes' | 'genres' | 'tags'
 
-const VALID_VIEWS: readonly VideoLibraryView[] = ['items', 'shows', 'movies', 'genres', 'tags']
+export type VideoCatalogEntry =
+  | { kind: 'show'; key: string; show: ShowSummaryDto }
+  | { kind: 'movie'; key: string; video: VideoSummaryDto }
+
+const VALID_VIEWS: readonly VideoLibraryView[] = [
+  'items',
+  'shows',
+  'movies',
+  'episodes',
+  'genres',
+  'tags',
+]
 
 function isValidView(raw: string): raw is VideoLibraryView {
   return (VALID_VIEWS as readonly string[]).includes(raw)
@@ -80,6 +91,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
   const selectedTag = computed(() => readQueryStr('tag'))
   const kindFilter = computed<VideoKindFilter>(() => {
     if (activeView.value === 'movies') return 'standalone'
+    if (activeView.value === 'episodes') return 'episodes'
     const raw = readQueryStr('kind')
     if (raw === 'standalone' || raw === 'episodes') return raw
     return 'all'
@@ -140,7 +152,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
   function handleViewChange(nextView: VideoLibraryView): void {
     updateLibraryQuery({
       view: nextView === 'items' ? null : nextView,
-      kind: nextView === 'movies' ? null : kindFilter.value === 'all' ? null : kindFilter.value,
+      kind: null,
     })
   }
 
@@ -215,8 +227,9 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
 
   const viewChipOptions = computed<Array<{ value: VideoLibraryView; label: string }>>(() => [
     { value: 'items', label: t('catalog.allViews') },
-    { value: 'movies', label: t('catalog.moviesView') },
     { value: 'shows', label: t('catalog.showsView') },
+    { value: 'movies', label: t('catalog.moviesView') },
+    { value: 'episodes', label: t('catalog.episodesView') },
     { value: 'genres', label: t('catalog.genresView') },
     { value: 'tags', label: t('catalog.tagsView') },
   ])
@@ -240,7 +253,6 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (selectedLibrary.value) count += 1
     if (selectedGenre.value) count += 1
     if (selectedTag.value) count += 1
-    if (activeView.value === 'items' && kindFilter.value !== 'all') count += 1
     return count
   })
 
@@ -251,11 +263,88 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
       activeView.value !== 'tags',
   )
 
-  const showVideoSort = computed(
-    () =>
-      showLocalFilterControls.value &&
-      (activeView.value === 'items' || activeView.value === 'movies'),
-  )
+  const showVideoSort = computed(() => showLocalFilterControls.value)
+
+  function compareItems(
+    a: { title: string; year: number | null; created_at: string; durationOrCount: number },
+    b: { title: string; year: number | null; created_at: string; durationOrCount: number },
+  ): number {
+    const dir = sortOrder.value === 'asc' ? 1 : -1
+    if (sortBy.value === 'title') {
+      return a.title.localeCompare(b.title) * dir
+    }
+    if (sortBy.value === 'year') {
+      const diff = (a.year ?? 0) - (b.year ?? 0)
+      if (diff !== 0) return diff * dir
+      return a.title.localeCompare(b.title)
+    }
+    if (sortBy.value === 'duration') {
+      const diff = a.durationOrCount - b.durationOrCount
+      if (diff !== 0) return diff * dir
+      return a.title.localeCompare(b.title)
+    }
+    const diff = a.created_at.localeCompare(b.created_at)
+    if (diff !== 0) return diff * dir
+    return a.title.localeCompare(b.title)
+  }
+
+  const sortedShows = computed<ShowSummaryDto[]>(() => {
+    const list = [...shows.value]
+    list.sort((a, b) =>
+      compareItems(
+        { title: a.title, year: a.year, created_at: a.created_at, durationOrCount: a.episode_count },
+        { title: b.title, year: b.year, created_at: b.created_at, durationOrCount: b.episode_count },
+      ),
+    )
+    return list
+  })
+
+  const catalogEntries = computed<VideoCatalogEntry[]>(() => {
+    const entries: VideoCatalogEntry[] = [
+      ...shows.value.map((show): VideoCatalogEntry => ({
+        kind: 'show',
+        key: `show:${show.id}`,
+        show,
+      })),
+      ...videos.value.map((video): VideoCatalogEntry => ({
+        kind: 'movie',
+        key: `movie:${video.id}`,
+        video,
+      })),
+    ]
+    entries.sort((a, b) => {
+      const metaA =
+        a.kind === 'show'
+          ? {
+              title: a.show.title,
+              year: a.show.year,
+              created_at: a.show.created_at,
+              durationOrCount: a.show.episode_count,
+            }
+          : {
+              title: a.video.title,
+              year: a.video.year,
+              created_at: a.video.created_at,
+              durationOrCount: a.video.duration_secs,
+            }
+      const metaB =
+        b.kind === 'show'
+          ? {
+              title: b.show.title,
+              year: b.show.year,
+              created_at: b.show.created_at,
+              durationOrCount: b.show.episode_count,
+            }
+          : {
+              title: b.video.title,
+              year: b.video.year,
+              created_at: b.video.created_at,
+              durationOrCount: b.video.duration_secs,
+            }
+      return compareItems(metaA, metaB)
+    })
+    return entries
+  })
 
   const filteredGenres = computed(() => {
     const q = routeQueryQ.value.toLowerCase()
@@ -277,6 +366,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (selectedTag.value) return `#${selectedTag.value}`
     if (activeView.value === 'shows') return t('catalog.showsView')
     if (activeView.value === 'movies') return t('catalog.moviesView')
+    if (activeView.value === 'episodes') return t('catalog.episodesView')
     if (activeView.value === 'genres') return t('catalog.genresView')
     if (activeView.value === 'tags') return t('catalog.tagsView')
     return t('nav.library')
@@ -290,6 +380,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (activeView.value === 'genres') return filteredGenres.value.length
     if (activeView.value === 'tags') return filteredTags.value.length
     if (activeView.value === 'shows') return shows.value.length
+    if (activeView.value === 'items') return catalogEntries.value.length
     return videos.value.length
   })
 
@@ -315,6 +406,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (activeView.value === 'genres') return filteredGenres.value.length === 0
     if (activeView.value === 'tags') return filteredTags.value.length === 0
     if (activeView.value === 'shows') return shows.value.length === 0
+    if (activeView.value === 'items') return catalogEntries.value.length === 0
     return videos.value.length === 0
   })
 
@@ -322,7 +414,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
   const emptyDescription = computed(() => '')
 
   const skeletonAspect = computed<'video' | 'poster'>(() =>
-    activeView.value === 'shows' ? 'poster' : 'video',
+    activeView.value === 'items' || activeView.value === 'shows' ? 'poster' : 'video',
   )
 
   async function fetchActiveData(): Promise<void> {
@@ -339,6 +431,30 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     try {
       if (activeView.value === 'genres' || activeView.value === 'tags') {
         await videoStore.refreshSidebar(false)
+        return
+      }
+
+      if (activeView.value === 'items') {
+        const [showList, standaloneMovies] = await Promise.all([
+          api.listShows({
+            library_id: selectedLibrary.value || undefined,
+            genre: selectedGenre.value || undefined,
+            tag: selectedTag.value || undefined,
+            search: routeQueryQ.value || undefined,
+          }),
+          api.listVideos({
+            library_id: selectedLibrary.value || undefined,
+            kind: 'standalone',
+            genre: selectedGenre.value || undefined,
+            tag: selectedTag.value || undefined,
+            search: routeQueryQ.value || undefined,
+            sort_by: sortBy.value,
+            sort_desc: sortOrder.value === 'desc',
+          }),
+        ])
+        if (seq !== fetchSeq) return
+        shows.value = showList
+        videos.value = standaloneMovies
         return
       }
 
@@ -437,7 +553,8 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     filterSheetOpen,
     editingVideo,
     videos,
-    shows,
+    shows: sortedShows,
+    catalogEntries,
     manualRefreshing,
     activeScope,
     onlineSourceId,

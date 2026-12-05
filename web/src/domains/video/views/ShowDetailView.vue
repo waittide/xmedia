@@ -33,7 +33,15 @@ const isMovieQuery = computed(() => route.query.kind === 'movie')
 const mode = ref<'show' | 'movie'>(isMovieQuery.value ? 'movie' : 'show')
 const showDetail = ref<ShowDetailDto | null>(null)
 const movieDetail = ref<VideoDetailDto | null>(null)
-const selectedSeason = ref<string>('')
+const selectedSeason = computed<string>(() => {
+  const raw = route.query.season
+  if (typeof raw === 'string') return raw.trim()
+  if (Array.isArray(raw)) {
+    const first = raw.find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    return first?.trim() ?? ''
+  }
+  return ''
+})
 const loading = ref(true)
 const errorMessage = ref<string | null>(null)
 
@@ -136,13 +144,11 @@ async function loadItem(): Promise<void> {
       mode.value = 'show'
       showDetail.value = res
       movieDetail.value = null
-      if (res.seasons.length > 0) {
-        const exists = res.seasons.some((s) => String(s.season_number) === selectedSeason.value)
-        if (!exists) {
-          selectedSeason.value = String(res.seasons[0]!.season_number)
-        }
-      } else {
-        selectedSeason.value = ''
+      if (
+        selectedSeason.value &&
+        !res.seasons.some((s) => String(s.season_number) === selectedSeason.value)
+      ) {
+        updateSelectedSeason('')
       }
       return
     } catch (showErr) {
@@ -169,11 +175,21 @@ async function loadItem(): Promise<void> {
   }
 }
 
+function updateSelectedSeason(nextSeason: string): void {
+  const trimmed = nextSeason.trim()
+  if (trimmed === selectedSeason.value) return
+  const nextQuery = { ...route.query }
+  if (trimmed) {
+    nextQuery.season = trimmed
+    void router.push({ query: nextQuery })
+  } else {
+    delete nextQuery.season
+    void router.replace({ query: nextQuery })
+  }
+}
+
 function handleBack(): void {
-  navigateBackOrFallback(
-    router,
-    mode.value === 'show' ? libraryRoute('video', { view: 'shows' }) : libraryRoute('video'),
-  )
+  navigateBackOrFallback(router, libraryRoute('video'))
 }
 
 async function handleToggleVideoWatched(video: VideoSummaryDto): Promise<void> {
@@ -266,10 +282,10 @@ async function handleRefreshTrackedShow(): Promise<void> {
     const updated = await onlineVideoApi.refreshTrackedShow(showDetail.value.show.id)
     showDetail.value = updated
     if (
-      updated.seasons.length > 0 &&
+      selectedSeason.value &&
       !updated.seasons.some((s) => String(s.season_number) === selectedSeason.value)
     ) {
-      selectedSeason.value = String(updated.seasons[0]!.season_number)
+      updateSelectedSeason('')
     }
     videoStore.bumpCatalogVersion()
     void videoStore.refreshSidebar(true)
@@ -378,7 +394,7 @@ watch([itemId, isMovieQuery], () => {
       :caching-video-ids="cachingVideoIds"
       @back="handleBack"
       @retry="loadItem"
-      @update:selected-season="selectedSeason = $event"
+      @update:selected-season="updateSelectedSeason"
       @refresh-tracked-show="handleRefreshTrackedShow"
       @cache-tracked-show="handleCacheTrackedShow"
       @cache-video="handleCacheTrackedVideo"

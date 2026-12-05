@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import {
+  LuArrowLeft,
   LuCheck,
   LuCloud,
   LuDownload,
@@ -25,11 +26,10 @@ import {
   MdEmptyState,
   MediaCoverImage,
   Progress,
-  type TabItem,
 } from '@/components/ui'
 import { buildPosterUrl } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
-import type { ShowDetailDto, VideoSummaryDto } from '@/domains/video/types'
+import type { SeasonGroupDto, ShowDetailDto, VideoSummaryDto } from '@/domains/video/types'
 import { libraryRoute } from '@/sources'
 import { formatDuration, formatTime } from '@/utils/format'
 
@@ -66,24 +66,32 @@ const { t: globalT } = useGlobalI18n()
 
 const show = computed(() => props.detail?.show ?? null)
 
-const seasonTabs = computed<TabItem<string>[]>(() => {
-  if (!props.detail) return []
-  return props.detail.seasons.map((sg) => ({
-    value: String(sg.season_number),
-    label:
-      sg.season_number === 0
-        ? t('catalog.specialsHeader')
-        : t('catalog.seasonHeader', { season: sg.season_number }),
-    badge: sg.episodes.length,
-  }))
-})
+function formatSeasonLabel(seasonNumber: number): string {
+  return seasonNumber === 0
+    ? t('catalog.specialsHeader')
+    : t('catalog.seasonHeader', { season: seasonNumber })
+}
 
-const activeSeasonGroup = computed(() => {
-  if (!props.detail) return null
+function seasonPosterUrl(sg: SeasonGroupDto): string | null {
+  const epPoster = sg.episodes.find((ep) => ep.poster_key)?.poster_key ?? null
+  return buildPosterUrl(epPoster ?? show.value?.poster_key ?? null, 480)
+}
+
+function seasonWatchedCount(sg: SeasonGroupDto): number {
+  return sg.episodes.filter((ep) => ep.progress?.completed).length
+}
+
+function seasonProgressPercent(sg: SeasonGroupDto): number {
+  if (sg.episodes.length <= 0) return 0
+  const watched = seasonWatchedCount(sg)
+  if (watched <= 0) return 0
+  return Math.min(100, Math.round((watched / sg.episodes.length) * 100))
+}
+
+const activeSeasonGroup = computed<SeasonGroupDto | null>(() => {
+  if (!props.detail || !props.selectedSeason) return null
   return (
-    props.detail.seasons.find((s) => String(s.season_number) === props.selectedSeason) ??
-    props.detail.seasons[0] ??
-    null
+    props.detail.seasons.find((s) => String(s.season_number) === props.selectedSeason) ?? null
   )
 })
 
@@ -211,12 +219,9 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
     :tags="displayTags"
     :specs="[]"
     :specs-title="t('detail.specsTitle')"
-    :tabs="seasonTabs"
-    :active-tab="selectedSeason"
     :loading="loading"
     :error="error"
     @back="emit('back')"
-    @update:active-tab="emit('update:selectedSeason', $event)"
     @retry="emit('retry')"
   >
     <template v-if="showTrackedStats.isTracked" #hero-meta>
@@ -263,7 +268,104 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
           emit('unbind')
         "><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
     </template><template v-if="detail">
-      <div v-if="activeSeasonGroup && activeSeasonGroup.episodes.length > 0" class="space-y-2">
+      <!-- Level 1: Seasons Grid (always shown first, even for single-season shows) -->
+      <section v-if="!activeSeasonGroup && detail.seasons.length > 0" class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-base font-semibold tracking-tight text-foreground">
+            {{ t('catalog.seasonsTitle') }}
+            <span class="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+              {{ detail.seasons.length }}
+            </span>
+          </h2>
+        </div>
+        <div class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <button
+            v-for="sg in detail.seasons"
+            :key="sg.season_number"
+            type="button"
+            class="group flex flex-col overflow-hidden rounded-lg bg-card text-left transition-colors duration-150 hover:bg-muted/80 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-secondary cursor-pointer"
+            @click="emit('update:selectedSeason', String(sg.season_number))"
+          >
+            <div class="relative w-full overflow-hidden">
+              <MediaCoverImage
+                :src="seasonPosterUrl(sg)"
+                :alt="formatSeasonLabel(sg.season_number)"
+                aspect="poster"
+                cover-style="plain"
+                :fallback-icon="LuTv"
+                icon-size="md"
+              >
+                <span
+                  class="pointer-events-none absolute right-2 bottom-2 rounded-sm bg-black/75 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white"
+                >
+                  {{ t('common.episodesCount', { count: sg.episodes.length }) }}
+                </span>
+                <div
+                  v-if="seasonProgressPercent(sg) > 0"
+                  class="pointer-events-none absolute right-0 bottom-0 left-0"
+                >
+                  <Progress
+                    :model-value="seasonProgressPercent(sg)"
+                    :aria-label="`${formatSeasonLabel(sg.season_number)} ${seasonProgressPercent(sg)}%`"
+                  />
+                </div>
+              </MediaCoverImage>
+            </div>
+            <div class="flex flex-col gap-0.5 p-2.5">
+              <span class="truncate text-sm font-medium text-foreground">
+                {{ formatSeasonLabel(sg.season_number) }}
+              </span>
+              <span class="truncate text-xs text-muted-foreground tabular-nums">
+                {{
+                  seasonWatchedCount(sg) > 0
+                    ? t('common.watchedProgress', {
+                        watched: seasonWatchedCount(sg),
+                        total: sg.episodes.length,
+                      })
+                    : t('common.episodesCount', { count: sg.episodes.length })
+                }}
+              </span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Level 2: Episodes inside Selected Season -->
+      <section v-else-if="activeSeasonGroup" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+          <div class="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              class="gap-1 px-2 text-muted-foreground hover:text-foreground"
+              @click="emit('update:selectedSeason', '')"
+            >
+              <LuArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{{ t('catalog.backToSeasons') }}</span>
+            </Button>
+            <span class="text-border">/</span>
+            <h2 class="text-sm font-semibold text-foreground">
+              {{ formatSeasonLabel(activeSeasonGroup.season_number) }}
+            </h2>
+            <span class="text-xs text-muted-foreground tabular-nums">
+              {{ t('common.episodesCount', { count: activeSeasonGroup.episodes.length }) }}
+            </span>
+          </div>
+          <div v-if="detail.seasons.length > 1" class="flex flex-wrap items-center gap-1">
+            <Button
+              v-for="sg in detail.seasons"
+              :key="sg.season_number"
+              size="xs"
+              :variant="sg.season_number === activeSeasonGroup.season_number ? 'default' : 'outline'"
+              class="h-7 rounded-md text-xs"
+              @click="emit('update:selectedSeason', String(sg.season_number))"
+            >
+              {{ formatSeasonLabel(sg.season_number) }}
+            </Button>
+          </div>
+        </div>
+
+        <div v-if="activeSeasonGroup.episodes.length > 0" class="space-y-2">
         <div
           v-for="ep in activeSeasonGroup.episodes"
           :key="ep.id"
@@ -351,7 +453,15 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
                 </div></DropdownMenuContent></DropdownMenu>
           </div>
         </div>
-      </div><MdEmptyState
+        </div>
+        <MdEmptyState
+          v-else
+          compact
+          :icon="LuFilm"
+          :title="t('common.noResults')"
+        />
+      </section>
+      <MdEmptyState
         v-else
         compact
         :icon="LuFilm"

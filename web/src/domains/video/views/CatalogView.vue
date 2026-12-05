@@ -32,6 +32,7 @@ const {
   editingVideo,
   videos,
   shows,
+  catalogEntries,
   manualRefreshing,
   activeView,
   selectedLibrary,
@@ -137,6 +138,27 @@ const hasToolbarChips = computed(
                 : { tag: item.name, view: null },
             )
           " class="h-7 rounded-md text-xs"><component :is="activeView === 'genres' ? LuSparkles : LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${activeView === 'tags' ? '#' : ''}${item.name} (${item.count})` }}</span></Button>
+      </div><div
+        v-else-if="activeView === 'items'"
+        :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"
+      >
+        <template v-for="entry in catalogEntries" :key="entry.key">
+          <ShowCard
+            v-if="entry.kind === 'show'"
+            :show="entry.show"
+            :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
+            @unbound="fetchActiveData"
+          />
+          <VideoCard
+            v-else
+            :video="entry.video"
+            aspect="poster"
+            :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
+            @edit="editingVideo = $event"
+            @deleted="fetchActiveData"
+            @updated="fetchActiveData"
+          />
+        </template>
       </div><div
         v-else-if="activeView === 'shows'"
         :class="viewMode === 'list' ? mediaListClass() : mediaGridClassFor('poster')"

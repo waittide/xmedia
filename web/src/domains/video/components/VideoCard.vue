@@ -30,10 +30,12 @@ const props = withDefaults(
     /** When true (e.g. Continue Watching), primary click jumps straight to playback. */
     preferPlay?: boolean
     layout?: MediaItemCardLayout
+    aspect?: 'video' | 'poster'
   }>(),
   {
     preferPlay: false,
     layout: 'vertical',
+    aspect: 'video',
   },
 )
 
@@ -187,7 +189,7 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
 
 <template><MediaItemCard
     :item="cardVM"
-    aspect="video"
+    :aspect="aspect"
     :layout="layout"
     cover-style="plain"
     :fallback-icon="LuFilm"
