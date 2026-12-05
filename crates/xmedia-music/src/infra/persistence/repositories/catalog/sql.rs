@@ -1,19 +1,17 @@
 use std::collections::HashSet;
 
-use jiff::Timestamp;
 use toasty::stmt::Value;
-use toasty::{Db, Dialect, SqlPlaceholder};
-use uuid::Uuid;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::LibraryId;
+pub(super) use xmedia_core::infra::persistence::sql::{
+    SqlBuilder, row_fields, val_bool, val_i64, val_opt_i64, val_opt_string, val_string,
+    val_timestamp, val_uuid,
+};
 
 use crate::domain::catalog::{
     Album, AlbumId, Artist, ArtistId, AudioFormat, ReplayGain, SortOrder, Track, TrackId,
     TrackQuery, TrackSortField, TrackSource,
 };
-use crate::infra::persistence::repositories::db_err;
-
-const INLINE_UUID_IN_LIMIT: usize = 500;
 
 pub(super) const TRACK_SELECT_COLUMNS: &str = "t.id, t.library_id, t.album_id, t.artist_id, \
     t.album_artist_id, t.title, t.artist_name, t.album_artist_name, t.album_title, \
@@ -27,131 +25,13 @@ pub(super) const PROJECTED_ALBUM_SELECT_COLUMNS: &str = "a.id, a.library_id, a.a
     MAX(COALESCE(t.disc_number, 1)), COUNT(t.id), COALESCE(SUM(t.duration_secs), 0), \
     a.is_compilation, a.cover_key, a.created_at, a.updated_at";
 
-pub(super) struct SqlBuilder {
-    dialect: Dialect,
-    placeholder: SqlPlaceholder,
-    params: Vec<Value>,
+pub(super) trait SqlBuilderTrackExt {
+    fn bind_track_scope(&mut self, col: &str, allowed: &HashSet<TrackId>) -> String;
 }
 
-impl SqlBuilder {
-    pub(super) fn new(db: &Db) -> Self {
-        let cap = db.capability();
-        Self {
-            dialect: cap.sql.unwrap_or(Dialect::Sqlite),
-            placeholder: cap
-                .sql_placeholder
-                .unwrap_or(SqlPlaceholder::NumberedQuestionMark),
-            params: Vec::new(),
-        }
-    }
-
-    pub(super) fn bind_val(&mut self, val: impl Into<Value>) -> String {
-        self.params.push(val.into());
-        let idx = self.params.len();
-        match self.placeholder {
-            SqlPlaceholder::NumberedQuestionMark => format!("?{idx}"),
-            SqlPlaceholder::DollarNumber => format!("${idx}"),
-            SqlPlaceholder::QuestionMark => "?".to_string(),
-        }
-    }
-
-    pub(super) fn bind_bool(&mut self, val: bool) -> String {
-        self.bind_val(val)
-    }
-
-    pub(super) fn not_missing(&mut self, col: &str) -> String {
-        let p = self.bind_bool(false);
-        format!("{col} = {p}")
-    }
-
-    pub(super) fn bind_uuid(&mut self, id: Uuid) -> String {
-        match self.dialect {
-            Dialect::Sqlite => self.bind_val(id.as_bytes().to_vec()),
-            Dialect::Postgresql | Dialect::Mysql | Dialect::MariaDb => self.bind_val(id),
-        }
-    }
-
-    pub(super) fn bind_uuid_set<I>(&mut self, col: &str, uuids: I, count: usize) -> String
-    where
-        I: IntoIterator<Item = Uuid>,
-    {
-        if count <= INLINE_UUID_IN_LIMIT {
-            let placeholders: Vec<String> = uuids.into_iter().map(|u| self.bind_uuid(u)).collect();
-            return format!("{col} IN ({})", placeholders.join(", "));
-        }
-        match self.dialect {
-            Dialect::Sqlite => {
-                let hex_list: Vec<String> =
-                    uuids.into_iter().map(|u| u.simple().to_string()).collect();
-                let json_arr =
-                    serde_json::to_string(&hex_list).unwrap_or_else(|_| "[]".to_string());
-                let p = self.bind_val(json_arr);
-                format!("{col} IN (SELECT unhex(value) FROM json_each({p}))")
-            }
-            Dialect::Postgresql => {
-                let list = Value::List(uuids.into_iter().map(Value::Uuid).collect());
-                let p = self.bind_val(list);
-                format!("{col} = ANY({p})")
-            }
-            Dialect::Mysql | Dialect::MariaDb => {
-                let placeholders: Vec<String> =
-                    uuids.into_iter().map(|u| self.bind_uuid(u)).collect();
-                format!("{col} IN ({})", placeholders.join(", "))
-            }
-        }
-    }
-
-    pub(super) fn bind_track_scope(&mut self, col: &str, allowed: &HashSet<TrackId>) -> String {
+impl SqlBuilderTrackExt for SqlBuilder {
+    fn bind_track_scope(&mut self, col: &str, allowed: &HashSet<TrackId>) -> String {
         self.bind_uuid_set(col, allowed.iter().map(|t| t.0), allowed.len())
-    }
-
-    pub(super) fn not_online_tracked_cond(&self, col: &str) -> String {
-        match self.dialect {
-            Dialect::Sqlite => {
-                format!("COALESCE(json_extract({col}, '$.kind'), '') != 'online_tracked'")
-            }
-            Dialect::Postgresql => {
-                format!("COALESCE({col}::jsonb ->> 'kind', '') != 'online_tracked'")
-            }
-            Dialect::Mysql | Dialect::MariaDb => format!(
-                "COALESCE(JSON_UNQUOTE(JSON_EXTRACT({col}, '$.kind')), '') != 'online_tracked'"
-            ),
-        }
-    }
-
-    pub(super) fn contains_any_lower(&mut self, cols: &[&str], kw_lower: &str) -> String {
-        let parts: Vec<String> = cols
-            .iter()
-            .map(|col| {
-                let p = self.bind_val(kw_lower.to_string());
-                match self.dialect {
-                    Dialect::Postgresql => format!("STRPOS(LOWER({col}), {p}) > 0"),
-                    Dialect::Sqlite | Dialect::Mysql | Dialect::MariaDb => {
-                        format!("INSTR(LOWER({col}), {p}) > 0")
-                    }
-                }
-            })
-            .collect();
-        if parts.len() == 1 {
-            parts.into_iter().next().unwrap_or_default()
-        } else {
-            format!("({})", parts.join(" OR "))
-        }
-    }
-
-    pub(super) fn random_order_sql(&self) -> &'static str {
-        match self.dialect {
-            Dialect::Mysql | Dialect::MariaDb => "RAND()",
-            Dialect::Sqlite | Dialect::Postgresql => "RANDOM()",
-        }
-    }
-
-    pub(super) async fn exec_rows(self, sql: String, db: &mut Db) -> DomainResult<Vec<Value>> {
-        let mut query = toasty::sql::query(sql);
-        for param in self.params {
-            query = query.bind(param);
-        }
-        query.exec(db).await.map_err(db_err)
     }
 }
 
@@ -247,97 +127,6 @@ pub(super) fn track_order_by_sql(sort_by: TrackSortField, sort_order: SortOrder)
         (TrackSortField::TrackOrder, SortOrder::Desc) => {
             "COALESCE(t.disc_number, 1) DESC, COALESCE(t.track_number, 4294967295) DESC, LOWER(t.title) DESC"
         }
-    }
-}
-
-pub(super) fn row_fields(row: &Value) -> DomainResult<&[Value]> {
-    match row {
-        Value::Record(rec) => Ok(rec.as_slice()),
-        other => Err(DomainError::Persistence(format!(
-            "unexpected SQL row value: {other:?}"
-        ))),
-    }
-}
-
-pub(super) fn val_uuid(val: &Value) -> DomainResult<Uuid> {
-    match val {
-        Value::Bytes(bytes) => Uuid::from_slice(bytes)
-            .map_err(|e| DomainError::Persistence(format!("invalid SQLite UUID blob: {e}"))),
-        Value::Uuid(u) => Ok(*u),
-        Value::String(s) => Uuid::parse_str(s)
-            .map_err(|e| DomainError::Persistence(format!("invalid SQLite UUID text: {e}"))),
-        other => Err(DomainError::Persistence(format!(
-            "expected UUID column, got {other:?}"
-        ))),
-    }
-}
-
-pub(super) fn val_i64(val: &Value) -> DomainResult<i64> {
-    match val {
-        Value::I64(v) => Ok(*v),
-        Value::U64(v) => Ok(*v as i64),
-        Value::I32(v) => Ok(i64::from(*v)),
-        Value::U32(v) => Ok(i64::from(*v)),
-        Value::I16(v) => Ok(i64::from(*v)),
-        Value::U16(v) => Ok(i64::from(*v)),
-        Value::I8(v) => Ok(i64::from(*v)),
-        Value::U8(v) => Ok(i64::from(*v)),
-        other => Err(DomainError::Persistence(format!(
-            "expected integer column, got {other:?}"
-        ))),
-    }
-}
-
-pub(super) fn val_opt_i64(val: &Value) -> DomainResult<Option<i64>> {
-    match val {
-        Value::Null => Ok(None),
-        other => val_i64(other).map(Some),
-    }
-}
-
-pub(super) fn val_bool(val: &Value) -> DomainResult<bool> {
-    match val {
-        Value::Bool(b) => Ok(*b),
-        other => val_i64(other).map(|n| n != 0).map_err(|_| {
-            DomainError::Persistence(format!("expected boolean column, got {other:?}"))
-        }),
-    }
-}
-
-pub(super) fn val_string(val: &Value) -> DomainResult<String> {
-    match val {
-        Value::String(s) => Ok(s.clone()),
-        other => Err(DomainError::Persistence(format!(
-            "expected text column, got {other:?}"
-        ))),
-    }
-}
-
-pub(super) fn val_opt_string(val: &Value) -> DomainResult<Option<String>> {
-    match val {
-        Value::Null => Ok(None),
-        other => val_string(other).map(Some),
-    }
-}
-
-pub(super) fn val_timestamp(val: &Value) -> DomainResult<Timestamp> {
-    match val {
-        Value::Timestamp(ts) => Ok(*ts),
-        Value::DateTime(dt) => dt
-            .to_zoned(jiff::tz::TimeZone::UTC)
-            .map(|z| z.timestamp())
-            .map_err(|e| DomainError::Persistence(format!("invalid datetime '{dt}': {e}"))),
-        Value::String(s) => s
-            .parse::<Timestamp>()
-            .or_else(|_| {
-                s.parse::<jiff::civil::DateTime>()
-                    .and_then(|dt| dt.to_zoned(jiff::tz::TimeZone::UTC))
-                    .map(|z| z.timestamp())
-            })
-            .map_err(|e| DomainError::Persistence(format!("invalid SQL timestamp '{s}': {e}"))),
-        other => Err(DomainError::Persistence(format!(
-            "expected timestamp column, got {other:?}"
-        ))),
     }
 }
 

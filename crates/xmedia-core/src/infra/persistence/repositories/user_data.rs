@@ -315,17 +315,14 @@ impl ToastyUserMediaBindingRepository {
 
     async fn count_item_users(&self, media_kind: MediaKind, item_id: Uuid) -> DomainResult<u64> {
         let mut db = self.db.clone();
-        let rows = UserMediaBindingModel::filter_by_item_id(item_id)
-            .exec(&mut db)
-            .await
-            .map_err(|e| binding_err("count", e))?;
-        let wanted = media_kind.as_str();
-        let unique_users: HashSet<Uuid> = rows
-            .into_iter()
-            .filter(|m| m.media_kind == wanted)
-            .map(|m| m.user_id)
-            .collect();
-        Ok(unique_users.len() as u64)
+        let mut qb = crate::infra::persistence::sql::SqlBuilder::new(&db);
+        let p1 = qb.bind_val(media_kind.as_str().to_string());
+        let p2 = qb.bind_uuid(item_id);
+        let sql = format!(
+            "SELECT COUNT(DISTINCT user_id) FROM user_media_bindings WHERE media_kind = {p1} AND item_id = {p2}"
+        );
+        let rows = qb.exec_rows(sql, &mut db).await?;
+        Ok(extract_sql_u64(&rows))
     }
 }
 

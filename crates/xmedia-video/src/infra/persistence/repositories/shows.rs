@@ -1,9 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use uuid::Uuid;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::LibraryId;
+use xmedia_core::infra::persistence::sql::{
+    SqlBuilder, row_fields, val_i64, val_opt_string, val_uuid,
+};
 
 use crate::domain::id::ShowId;
 use crate::domain::repository::{
@@ -11,7 +14,7 @@ use crate::domain::repository::{
 };
 use crate::domain::video::{ShowQueryFilter, ShowSource, VideoItem, VideoShow};
 
-use super::super::models::{VideoFavoriteModel, VideoItemModel, VideoShowModel};
+use super::super::models::VideoShowModel;
 use super::{ToastyVideoCatalogRepository, db_err};
 
 impl ToastyVideoCatalogRepository {
@@ -204,73 +207,103 @@ impl ToastyVideoCatalogRepository {
 
     async fn recompute_show_aggregates_impl(&self) -> DomainResult<()> {
         let mut db = self.db.clone();
-        let all_videos = VideoItemModel::all().exec(&mut db).await.map_err(db_err)?;
-        let all_shows = VideoShowModel::all().exec(&mut db).await.map_err(db_err)?;
 
-        let mut ep_counts: HashMap<Uuid, i64> = HashMap::new();
-        let mut total_refs: HashMap<Uuid, i64> = HashMap::new();
-        let mut seasons_by_show: HashMap<Uuid, HashSet<i64>> = HashMap::new();
-        let mut fallback_poster: HashMap<Uuid, String> = HashMap::new();
-
-        for v in all_videos {
-            if let Some(sid) = v.show_id {
-                *total_refs.entry(sid).or_default() += 1;
-                if v.is_missing {
-                    continue;
-                }
-                *ep_counts.entry(sid).or_default() += 1;
-                seasons_by_show
-                    .entry(sid)
-                    .or_default()
-                    .insert(v.season_number.unwrap_or(1));
-                if let Some(ref pk) = v.poster_key {
-                    fallback_poster.entry(sid).or_insert_with(|| pk.clone());
-                }
-            }
+        // Single SQL aggregation over video_items avoids loading and deserializing every
+        // VideoItemModel (including audio/subtitle stream JSON) into Rust memory.
+        struct ShowAgg {
+            total_refs: i64,
+            ep_count: i64,
+            season_count: i64,
+            fallback_poster: Option<String>,
         }
-
-        let mut orphan_shows: Vec<VideoShowModel> = Vec::new();
-        for mut show in all_shows {
-            let total_ref_count = total_refs.get(&show.id).copied().unwrap_or(0);
-            if total_ref_count == 0 {
-                orphan_shows.push(show);
+        let mut agg_b = SqlBuilder::new(&db);
+        let not_missing_expr = agg_b.not_missing("is_missing");
+        let agg_sql = format!(
+            "SELECT show_id, \
+                    COUNT(*) AS total_refs, \
+                    SUM(CASE WHEN {not_missing_expr} THEN 1 ELSE 0 END) AS ep_count, \
+                    COUNT(DISTINCT CASE WHEN {not_missing_expr} THEN COALESCE(season_number, 1) END) AS season_count, \
+                    MIN(CASE WHEN {not_missing_expr} AND poster_key IS NOT NULL THEN poster_key END) AS fallback_poster \
+             FROM video_items \
+             WHERE show_id IS NOT NULL \
+             GROUP BY show_id"
+        );
+        let agg_rows = agg_b.exec_rows(agg_sql, &mut db).await?;
+        let mut stats_by_show: HashMap<Uuid, ShowAgg> = HashMap::with_capacity(agg_rows.len());
+        for row in agg_rows {
+            let f = row_fields(&row)?;
+            if f.len() < 5 {
                 continue;
             }
-            let ep_count = ep_counts.get(&show.id).copied().unwrap_or(0);
-            let season_count = seasons_by_show
-                .get(&show.id)
-                .map(|set| set.len() as i64)
-                .unwrap_or(0);
-            let poster = show
-                .poster_key
-                .clone()
-                .or_else(|| fallback_poster.get(&show.id).cloned());
-            let changed = show.episode_count != ep_count
-                || show.season_count != season_count
-                || show.poster_key != poster;
-            if changed {
-                show.update()
-                    .episode_count(ep_count)
-                    .season_count(season_count)
-                    .poster_key(poster)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
+            let sid = val_uuid(&f[0])?;
+            stats_by_show.insert(
+                sid,
+                ShowAgg {
+                    total_refs: val_i64(&f[1])?,
+                    ep_count: val_i64(&f[2])?,
+                    season_count: val_i64(&f[3])?,
+                    fallback_poster: val_opt_string(&f[4])?,
+                },
+            );
+        }
+
+        // Fetch only the 4 lightweight columns needed from video_shows (skipping summary/genres/tags).
+        let show_rows = SqlBuilder::new(&db)
+            .exec_rows(
+                "SELECT id, episode_count, season_count, poster_key FROM video_shows".to_string(),
+                &mut db,
+            )
+            .await?;
+
+        let mut orphan_ids: Vec<Uuid> = Vec::new();
+        for row in show_rows {
+            let f = row_fields(&row)?;
+            if f.len() < 4 {
+                continue;
+            }
+            let show_id = val_uuid(&f[0])?;
+            let cur_ep = val_i64(&f[1])?;
+            let cur_season = val_i64(&f[2])?;
+            let cur_poster = val_opt_string(&f[3])?;
+
+            let Some(agg) = stats_by_show.get(&show_id).filter(|a| a.total_refs > 0) else {
+                orphan_ids.push(show_id);
+                continue;
+            };
+
+            let next_poster = cur_poster.clone().or_else(|| agg.fallback_poster.clone());
+            if cur_ep != agg.ep_count || cur_season != agg.season_count || cur_poster != next_poster
+            {
+                let mut ub = SqlBuilder::new(&db);
+                let p_ep = ub.bind_val(agg.ep_count);
+                let p_sc = ub.bind_val(agg.season_count);
+                let p_pk = match next_poster {
+                    Some(pk) => ub.bind_val(pk),
+                    None => "NULL".to_string(),
+                };
+                let p_id = ub.bind_uuid(show_id);
+                let update_sql = format!(
+                    "UPDATE video_shows SET episode_count = {p_ep}, season_count = {p_sc}, poster_key = {p_pk} WHERE id = {p_id}"
+                );
+                ub.exec_stmt(update_sql, &mut db).await?;
             }
         }
-        if !orphan_shows.is_empty() {
-            let orphan_ids: HashSet<Uuid> = orphan_shows.iter().map(|s| s.id).collect();
-            let favs = VideoFavoriteModel::all()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            for fav in favs {
-                if fav.kind == "show" && orphan_ids.contains(&fav.target_id) {
-                    fav.delete().exec(&mut db).await.map_err(db_err)?;
-                }
-            }
-            for show in orphan_shows {
-                show.delete().exec(&mut db).await.map_err(db_err)?;
+
+        if !orphan_ids.is_empty() {
+            for chunk in orphan_ids.chunks(200) {
+                let mut fb = SqlBuilder::new(&db);
+                let p_kind = fb.bind_val("show".to_string());
+                let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
+                fb.exec_stmt(
+                    format!("DELETE FROM video_favorites WHERE kind = {p_kind} AND {in_targets}"),
+                    &mut db,
+                )
+                .await?;
+
+                let mut sb = SqlBuilder::new(&db);
+                let in_shows = sb.bind_uuid_set("id", chunk.iter().copied(), chunk.len());
+                sb.exec_stmt(format!("DELETE FROM video_shows WHERE {in_shows}"), &mut db)
+                    .await?;
             }
         }
         Ok(())

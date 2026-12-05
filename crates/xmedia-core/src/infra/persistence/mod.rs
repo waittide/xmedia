@@ -1,5 +1,6 @@
 pub(crate) mod models;
 pub mod repositories;
+pub mod sql;
 
 use std::path::Path;
 

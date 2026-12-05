@@ -30,6 +30,10 @@ pub async fn ensure_comic_indexes(db: &mut Db) -> DomainResult<()> {
             "idx_comic_chapters_online_lookup",
             "comic_chapters (series_id, online_chapter_url)",
         ),
+        (
+            "idx_comic_series_library_title",
+            "comic_series (library_id, sort_title)",
+        ),
     ] {
         ensure_sql_index(db, idx, spec).await?;
     }

@@ -6,8 +6,8 @@ use xmedia_core::domain::library::LibraryId;
 
 use super::ToastyMusicCatalogRepository;
 use super::sql::{
-    PROJECTED_ALBUM_SELECT_COLUMNS, SqlBuilder, row_fields, row_to_projected_album,
-    row_to_projected_artist, val_i64, val_uuid,
+    PROJECTED_ALBUM_SELECT_COLUMNS, SqlBuilder, SqlBuilderTrackExt, row_fields,
+    row_to_projected_album, row_to_projected_artist, val_i64, val_uuid,
 };
 use crate::domain::catalog::{
     Album, AlbumId, AlbumListQuery, AlbumListType, Artist, ArtistId, ArtistQuery, ArtistRoleFilter,

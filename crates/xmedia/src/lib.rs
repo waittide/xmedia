@@ -770,6 +770,10 @@ async fn connect_and_migrate_db(database_url: &str) -> anyhow::Result<(Db, bool)
         db.push_schema()
             .await
             .map_err(|e| anyhow::anyhow!("failed to push unified database schema: {e}"))?;
+        #[cfg(feature = "book")]
+        xmedia_book::ensure_book_indexes(&mut db)
+            .await
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
         #[cfg(feature = "comic")]
         xmedia_comic::ensure_comic_indexes(&mut db)
             .await

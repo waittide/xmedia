@@ -6,6 +6,7 @@ use toasty::Db;
 use uuid::Uuid;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::user::UserId;
+use xmedia_core::infra::persistence::sql::{SqlBuilder, prune_json_uuid_shelf_column};
 
 use crate::domain::id::{ShowId, VideoId, VideoShelfId};
 use crate::domain::repository::{
@@ -201,36 +202,21 @@ impl ToastyVideoWatchRepository {
         deleted_show_id: Option<ShowId>,
     ) -> DomainResult<()> {
         let mut db = self.db.clone();
-        for row in VideoFavoriteModel::all()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?
-        {
-            let match_video = row.kind == "video" && row.target_id == video_id.0;
-            let match_show =
-                row.kind == "show" && deleted_show_id.is_some_and(|sid| sid.0 == row.target_id);
-            if match_video || match_show {
-                row.delete().exec(&mut db).await.map_err(db_err)?;
-            }
-        }
-        for mut shelf in VideoShelfModel::all().exec(&mut db).await.map_err(db_err)? {
-            if shelf.video_ids.0.contains(&video_id) {
-                let filtered: Vec<VideoId> = shelf
-                    .video_ids
-                    .0
-                    .iter()
-                    .copied()
-                    .filter(|&id| id != video_id)
-                    .collect();
-                shelf
-                    .update()
-                    .video_ids(toasty::Json(filtered))
-                    .updated_at(Timestamp::now())
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-            }
-        }
+        let mut fb = SqlBuilder::new(&db);
+        let p_vkind = fb.bind_val("video".to_string());
+        let p_vid = fb.bind_uuid(video_id.0);
+        let fav_sql = if let Some(sid) = deleted_show_id {
+            let p_skind = fb.bind_val("show".to_string());
+            let p_sid = fb.bind_uuid(sid.0);
+            format!(
+                "DELETE FROM video_favorites WHERE (kind = {p_vkind} AND target_id = {p_vid}) OR (kind = {p_skind} AND target_id = {p_sid})"
+            )
+        } else {
+            format!("DELETE FROM video_favorites WHERE kind = {p_vkind} AND target_id = {p_vid}")
+        };
+        fb.exec_stmt(fav_sql, &mut db).await?;
+
+        prune_json_uuid_shelf_column(&mut db, "video_shelves", "video_ids", &[video_id.0]).await?;
         Ok(())
     }
 
@@ -243,60 +229,40 @@ impl ToastyVideoWatchRepository {
             return Ok(());
         }
         let mut db = self.db.clone();
-        let video_id_set: HashSet<VideoId> = video_ids.iter().copied().collect();
-        let video_uuid_set: HashSet<Uuid> = video_ids.iter().map(|id| id.0).collect();
-        let show_uuid_set: HashSet<Uuid> = show_ids.iter().map(|id| id.0).collect();
+        let raw_video_ids: Vec<Uuid> = video_ids.iter().map(|id| id.0).collect();
+        let raw_show_ids: Vec<Uuid> = show_ids.iter().map(|id| id.0).collect();
 
-        if !video_uuid_set.is_empty() {
-            let raw_video_ids: Vec<Uuid> = video_uuid_set.iter().copied().collect();
-            for chunk in raw_video_ids.chunks(200) {
-                for row in VideoProgressModel::filter(
-                    VideoProgressModel::fields()
-                        .video_id()
-                        .in_list(chunk.to_vec()),
-                )
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
-                }
-            }
+        for chunk in raw_video_ids.chunks(200) {
+            let mut pb = SqlBuilder::new(&db);
+            let in_vids = pb.bind_uuid_set("video_id", chunk.iter().copied(), chunk.len());
+            pb.exec_stmt(
+                format!("DELETE FROM video_watch_progress WHERE {in_vids}"),
+                &mut db,
+            )
+            .await?;
+
+            let mut fb = SqlBuilder::new(&db);
+            let p_kind = fb.bind_val("video".to_string());
+            let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
+            fb.exec_stmt(
+                format!("DELETE FROM video_favorites WHERE kind = {p_kind} AND {in_targets}"),
+                &mut db,
+            )
+            .await?;
         }
 
-        for row in VideoFavoriteModel::all()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?
-        {
-            let match_video = row.kind == "video" && video_uuid_set.contains(&row.target_id);
-            let match_show = row.kind == "show" && show_uuid_set.contains(&row.target_id);
-            if match_video || match_show {
-                row.delete().exec(&mut db).await.map_err(db_err)?;
-            }
+        for chunk in raw_show_ids.chunks(200) {
+            let mut fb = SqlBuilder::new(&db);
+            let p_kind = fb.bind_val("show".to_string());
+            let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
+            fb.exec_stmt(
+                format!("DELETE FROM video_favorites WHERE kind = {p_kind} AND {in_targets}"),
+                &mut db,
+            )
+            .await?;
         }
 
-        if !video_id_set.is_empty() {
-            for mut shelf in VideoShelfModel::all().exec(&mut db).await.map_err(db_err)? {
-                if shelf.video_ids.0.iter().any(|id| video_id_set.contains(id)) {
-                    let filtered: Vec<VideoId> = shelf
-                        .video_ids
-                        .0
-                        .iter()
-                        .copied()
-                        .filter(|id| !video_id_set.contains(id))
-                        .collect();
-                    shelf
-                        .update()
-                        .video_ids(toasty::Json(filtered))
-                        .updated_at(Timestamp::now())
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
-                }
-            }
-        }
-
+        prune_json_uuid_shelf_column(&mut db, "video_shelves", "video_ids", &raw_video_ids).await?;
         Ok(())
     }
 

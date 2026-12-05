@@ -4,7 +4,7 @@ use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::LibraryId;
 
 use super::ToastyMusicCatalogRepository;
-use super::sql::{SqlBuilder, row_fields, val_i64, val_string, val_uuid};
+use super::sql::{SqlBuilder, SqlBuilderTrackExt, row_fields, val_i64, val_string, val_uuid};
 use crate::domain::catalog::{
     AlbumId, ArtistId, BoundCatalogCounts, GenreStat, MusicTagStat, TrackId,
 };

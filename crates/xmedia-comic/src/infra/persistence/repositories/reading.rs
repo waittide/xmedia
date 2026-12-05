@@ -397,24 +397,13 @@ impl ComicReadingRepository for ToastyComicReadingRepository {
                     .exec(&mut db)
                     .await
                     .map_err(db_err)?;
-                for mut shelf in ComicShelfModel::all().exec(&mut db).await.map_err(db_err)? {
-                    if shelf.series_ids.0.contains(&series_id.0) {
-                        let filtered: Vec<Uuid> = shelf
-                            .series_ids
-                            .0
-                            .iter()
-                            .copied()
-                            .filter(|&id| id != series_id.0)
-                            .collect();
-                        shelf
-                            .update()
-                            .series_ids(toasty::Json(filtered))
-                            .updated_at(Timestamp::now())
-                            .exec(&mut db)
-                            .await
-                            .map_err(db_err)?;
-                    }
-                }
+                xmedia_core::infra::persistence::sql::prune_json_uuid_shelf_column(
+                    &mut db,
+                    "comic_shelves",
+                    "series_ids",
+                    &[series_id.0],
+                )
+                .await?;
             }
             ComicReadingDeleteScope::User(user_id) => {
                 ComicChapterProgressModel::filter_by_user_id(user_id.0)

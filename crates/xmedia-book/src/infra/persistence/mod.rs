@@ -6,12 +6,25 @@ use toasty::schema::{Model, ModelSet};
 use tracing::info;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::infra::persistence::{
-    SqlColumnSpec, ensure_sql_columns, push_model_set, sql_table_exists,
+    SqlColumnSpec, ensure_sql_columns, ensure_sql_index, push_model_set, sql_table_exists,
 };
 
 use models::{
     BookBookmarkModel, BookFavoriteModel, BookModel, BookReadingProgressModel, BookShelfModel,
 };
+
+pub async fn ensure_book_indexes(db: &mut Db) -> DomainResult<()> {
+    for (idx, spec) in [
+        (
+            "idx_books_library_missing_title",
+            "book_books (library_id, is_missing, title_lower)",
+        ),
+        ("idx_books_file_hash", "book_books (file_hash)"),
+    ] {
+        ensure_sql_index(db, idx, spec).await?;
+    }
+    Ok(())
+}
 
 pub fn register_book_models(set: &mut ModelSet) {
     <BookModel as Model>::register(set);
@@ -32,7 +45,9 @@ pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult
         info!("initializing book database schema via toasty");
         let mut set = ModelSet::new();
         register_book_models(&mut set);
-        return push_model_set(database_url, "book database", set).await;
+        push_model_set(database_url, "book database", set).await?;
+        ensure_book_indexes(db).await?;
+        return Ok(());
     }
 
     ensure_sql_columns(db, "book_books", BOOK_LEGACY_COLUMNS).await?;
@@ -60,6 +75,7 @@ pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult
         info!("migrating book tables ({joined}) via toasty");
         push_model_set(database_url, &joined, missing).await?;
     }
+    ensure_book_indexes(db).await?;
     Ok(())
 }
 

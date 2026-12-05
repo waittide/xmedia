@@ -21,6 +21,18 @@ pub async fn ensure_video_indexes(db: &mut Db) -> DomainResult<()> {
             "idx_video_shows_online_tracked",
             "video_shows (online_source_id, online_item_id)",
         ),
+        (
+            "idx_video_items_library_show",
+            "video_items (library_id, show_id)",
+        ),
+        (
+            "idx_video_items_show_missing",
+            "video_items (show_id, is_missing)",
+        ),
+        (
+            "idx_video_favorites_kind_target",
+            "video_favorites (kind, target_id)",
+        ),
     ] {
         ensure_sql_index(db, idx, spec).await?;
     }

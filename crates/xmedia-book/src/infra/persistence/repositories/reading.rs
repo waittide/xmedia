@@ -236,24 +236,14 @@ impl ToastyBookReadingRepository {
                 .map_err(db_err)?;
         }
 
-        for mut shelf in BookShelfModel::all().exec(&mut db).await.map_err(db_err)? {
-            if shelf.book_ids.0.iter().any(|id| remove_set.contains(id)) {
-                let filtered: Vec<Uuid> = shelf
-                    .book_ids
-                    .0
-                    .iter()
-                    .copied()
-                    .filter(|id| !remove_set.contains(id))
-                    .collect();
-                shelf
-                    .update()
-                    .book_ids(toasty::Json(filtered))
-                    .updated_at(Timestamp::now())
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-            }
-        }
+        let remove_vec: Vec<Uuid> = remove_set.into_iter().collect();
+        xmedia_core::infra::persistence::sql::prune_json_uuid_shelf_column(
+            &mut db,
+            "book_shelves",
+            "book_ids",
+            &remove_vec,
+        )
+        .await?;
         Ok(())
     }
 }
