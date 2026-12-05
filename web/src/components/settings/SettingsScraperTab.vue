@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import {
   LuArrowDown,
   LuArrowUp,
@@ -13,6 +14,7 @@ import {
   LuPlay,
   LuRefreshCw,
   LuSave,
+  LuSettings,
   LuSlidersHorizontal,
   LuSparkles,
   LuTrash2,
@@ -55,12 +57,19 @@ import type { CoreLibraryDto, MediaKind } from '@/types/api'
 import { formatBytes } from '@/utils/format'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const eventsStore = useEventsStore()
 const snackbar = useSnackbarStore()
 
 type ScraperTab = 'audit' | 'review' | 'settings'
-const activeTab = ref<ScraperTab>('audit')
+function resolveInitialTab(): ScraperTab {
+  const raw = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
+  if (raw === 'settings' || raw === 'review' || raw === 'audit') return raw
+  return 'audit'
+}
+const activeTab = ref<ScraperTab>(resolveInitialTab())
 
 // Audit state + pagination + debounced search
 const filterDomain = ref<'all' | MediaKind>('all')
@@ -95,8 +104,6 @@ const providers = ref<ProviderStatusDto[]>([])
 const cacheStats = ref<ScrapeCacheStatsDto | null>(null)
 const providerFilterDomain = ref<'all' | MediaKind>('all')
 
-const formTmdbKey = ref('')
-const formBangumiToken = ref('')
 const formHttpProxy = ref('')
 const formLocale = ref('zh-CN')
 const formAdult = ref(false)
@@ -268,8 +275,6 @@ async function loadSettingsAndProviders(): Promise<void> {
     formHttpProxy.value = s.http_proxy ?? ''
     formLocale.value = s.default_scrape_locale || 'zh-CN'
     formAdult.value = s.enable_adult_scrapers
-    formTmdbKey.value = ''
-    formBangumiToken.value = ''
   } catch (err) {
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
@@ -389,16 +394,11 @@ async function handleSaveSettings(): Promise<void> {
   if (savingSettings.value) return
   savingSettings.value = true
   try {
-    const payload: Record<string, unknown> = {
+    await scraperApi.updateSettings({
       http_proxy: formHttpProxy.value,
       default_scrape_locale: formLocale.value,
       enable_adult_scrapers: formAdult.value,
-    }
-    if (formTmdbKey.value.trim()) payload.tmdb_api_key = formTmdbKey.value.trim()
-    if (formBangumiToken.value.trim()) {
-      payload.bangumi_access_token = formBangumiToken.value.trim()
-    }
-    await scraperApi.updateSettings(payload)
+    })
     snackbar.show(t('scraper.settingsSavedToast'))
     await loadSettingsAndProviders()
   } catch (err) {
@@ -411,12 +411,13 @@ async function handleSaveSettings(): Promise<void> {
   }
 }
 
-async function clearCredentialField(field: 'tmdb_api_key' | 'bangumi_access_token'): Promise<void> {
+async function toggleAdultScrapers(next: boolean): Promise<void> {
+  formAdult.value = next
   try {
-    await scraperApi.updateSettings({ [field]: '' })
-    snackbar.show(t('scraper.secretClearedToast'))
+    await scraperApi.updateSettings({ enable_adult_scrapers: next })
     await loadSettingsAndProviders()
   } catch (err) {
+    formAdult.value = !next
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
       tone: 'error',
@@ -424,11 +425,22 @@ async function clearCredentialField(field: 'tmdb_api_key' | 'bangumi_access_toke
   }
 }
 
+function openProviderSettings(prov: ProviderStatusDto): void {
+  void router.push({
+    name: 'settings-scraper-provider',
+    params: { providerId: prov.id },
+  })
+}
+
 async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Promise<void> {
+  const existing = settingsDto.value?.provider_configs?.[prov.id] ?? {}
   try {
     await scraperApi.updateSettings({
       provider_configs: {
-        [prov.id]: { enabled: next },
+        [prov.id]: {
+          ...existing,
+          enabled: next,
+        },
       },
     })
     await loadSettingsAndProviders()
@@ -518,6 +530,9 @@ watch(
 onMounted(() => {
   if (authStore.isAdmin) {
     void Promise.all([loadAudit(), loadReviewQueue()])
+    if (activeTab.value === 'settings') {
+      void loadSettingsAndProviders()
+    }
   }
 })
 
@@ -905,46 +920,6 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div class="flex items-end gap-1.5">
-            <div class="min-w-0 flex-1">
-              <FormField
-                v-model="formTmdbKey"
-                type="password"
-                :label="t('scraper.tmdbKeyLabel')"
-                :placeholder="settingsDto?.tmdb_api_key_masked || t('scraper.tmdbKeyPlaceholder')"
-              />
-            </div>
-            <Button
-              v-if="settingsDto?.has_tmdb_api_key"
-              size="sm"
-              variant="ghost"
-              class="mb-0.5 shrink-0 text-muted-foreground hover:text-destructive"
-              @click="clearCredentialField('tmdb_api_key')"
-            >
-              {{ t('scraper.clearSecretBtn') }}
-            </Button>
-          </div>
-          <div class="flex items-end gap-1.5">
-            <div class="min-w-0 flex-1">
-              <FormField
-                v-model="formBangumiToken"
-                type="password"
-                :label="t('scraper.bangumiTokenLabel')"
-                :placeholder="
-                  settingsDto?.bangumi_token_masked || t('scraper.bangumiTokenPlaceholder')
-                "
-              />
-            </div>
-            <Button
-              v-if="settingsDto?.has_bangumi_token"
-              size="sm"
-              variant="ghost"
-              class="mb-0.5 shrink-0 text-muted-foreground hover:text-destructive"
-              @click="clearCredentialField('bangumi_access_token')"
-            >
-              {{ t('scraper.clearSecretBtn') }}
-            </Button>
-          </div>
           <FormField
             v-model="formHttpProxy"
             :label="t('scraper.httpProxyLabel')"
@@ -963,13 +938,20 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/50 px-3.5 py-2.5"
+          class="mt-4 flex items-center justify-between gap-3 rounded-md bg-muted/50 px-3.5 py-2.5"
         >
-          <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
-            <Switch v-model="formAdult" />
-            <span>{{ t('scraper.adultLabel') }}</span>
-          </label>
-          <div v-if="cacheStats" class="flex items-center gap-2 text-xs text-muted-foreground">
+          <span class="text-sm font-medium text-foreground">{{ t('scraper.nsfwLabel') }}</span>
+          <Switch
+            :model-value="formAdult"
+            @update:model-value="toggleAdultScrapers(Boolean($event))"
+          />
+        </div>
+
+        <div
+          v-if="cacheStats"
+          class="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground"
+        >
+          <div class="flex items-center gap-2">
             <LuDatabase class="size-3.5 shrink-0" />
             <span>
               {{
@@ -980,16 +962,16 @@ onBeforeUnmount(() => {
                 })
               }}
             </span>
-            <Button
-              size="xs"
-              variant="outline"
-              :loading="clearingCache"
-              @click="handleClearCache"
-            >
-              <LuTrash2 v-if="!clearingCache" class="size-3.5 shrink-0" />
-              <span>{{ t('scraper.clearCacheBtn') }}</span>
-            </Button>
           </div>
+          <Button
+            size="xs"
+            variant="outline"
+            :loading="clearingCache"
+            @click="handleClearCache"
+          >
+            <LuTrash2 v-if="!clearingCache" class="size-3.5 shrink-0" />
+            <span>{{ t('scraper.clearCacheBtn') }}</span>
+          </Button>
         </div>
       </Card>
 
@@ -1073,6 +1055,15 @@ onBeforeUnmount(() => {
                   <LuArrowDown class="size-3.5" />
                 </Button>
               </template>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                :title="t('scraper.providerSettingsBtn')"
+                :aria-label="t('scraper.providerSettingsBtn')"
+                @click="openProviderSettings(prov)"
+              >
+                <LuSettings class="size-3.5" />
+              </Button>
               <Switch
                 :model-value="prov.enabled"
                 @update:model-value="toggleProviderEnabled(prov, Boolean($event))"

@@ -84,6 +84,28 @@ export interface ScrapeCacheStatsDto {
   total_bytes: number
 }
 
+export type ScrapeCacheEntryKind = 'search' | 'detail'
+
+export interface ScrapeCacheEntryDto {
+  key: string
+  provider_id: string
+  entry_kind: ScrapeCacheEntryKind
+  target: ScrapeTargetKind | null
+  label: string
+  external_id: string | null
+  locale: string
+  result_count: number
+  bytes: number
+  created_at_ms: number
+  expired: boolean
+}
+
+export interface ScrapeProviderCacheDto {
+  provider_id: string
+  stats: ScrapeCacheStatsDto
+  entries: ScrapeCacheEntryDto[]
+}
+
 export interface ScrapeQueryDto {
   target?: ScrapeTargetKind | null
   providers?: string[]
@@ -347,6 +369,19 @@ export const scraperApi = {
   },
   getCacheStats: () => requestJson<ScrapeCacheStatsDto>('/scraper/cache'),
   clearCache: () => requestJson<{ cleared: number }>('/scraper/cache', { method: 'DELETE' }),
+  getProviderCache: (providerId: string) =>
+    requestJson<ScrapeProviderCacheDto>(
+      `/scraper/providers/${encodeURIComponent(providerId)}/cache`,
+    ),
+  clearProviderCache: (providerId: string) =>
+    requestJson<{ cleared: number }>(
+      `/scraper/providers/${encodeURIComponent(providerId)}/cache`,
+      { method: 'DELETE' },
+    ),
+  deleteCacheEntry: (key: string) =>
+    requestJson<{ removed: boolean }>(`/scraper/cache/${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
   audit: (
     params: {
       media_kind?: MediaKind | 'all'

@@ -361,6 +361,8 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navAppearance')
     case 'account':
       return t('settings.navAccountSecurity')
+    case 'scraper':
+      return t('scraper.navTitle')
     case 'sync':
       return t('settings.navSync')
     case 'about':
@@ -393,6 +395,13 @@ const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>
         title: label,
         backTo: `/${d}/settings`,
       }
+    }
+  }
+
+  if (route.path.startsWith('/settings/scraper/providers/')) {
+    return {
+      title: t('scraper.providerSettingsBtn'),
+      backTo: '/settings/scraper?tab=settings',
     }
   }
 

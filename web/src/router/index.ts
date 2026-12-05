@@ -335,6 +335,11 @@ export const router = createRouter({
             return true
           },
         },
+        {
+          path: 'settings/scraper/providers/:providerId',
+          name: 'settings-scraper-provider',
+          component: () => import('@/views/SettingsScraperProviderView.vue'),
+        },
       ],
     },
 
@@ -434,7 +439,10 @@ router.beforeEach(async (to) => {
     return target ? { path: `/${target}/library`, replace: true } : { name: 'settings', replace: true }
   }
 
-  const isSettingsTarget = to.name === 'settings' || to.name === 'settings-section'
+  const isSettingsTarget =
+    to.name === 'settings' ||
+    to.name === 'settings-section' ||
+    to.name === 'settings-scraper-provider'
   const routeDomain = to.meta.domain as MediaKind | undefined
   if (routeDomain && !auth.hasModule(routeDomain)) {
     const fallback = resolvePreferredDomain(domainStore.activeDomain, auth.enabledModules)
