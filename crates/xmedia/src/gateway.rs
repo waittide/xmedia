@@ -66,6 +66,13 @@ impl SseConnectionLimiter {
         Self::default()
     }
 
+    pub fn active_connections(&self) -> usize {
+        self.counts
+            .lock()
+            .map(|guard| guard.values().copied().sum())
+            .unwrap_or(0)
+    }
+
     pub fn try_acquire(&self, user_id: UserId) -> Option<SseConnectionPermit> {
         let mut guard = self.counts.lock().ok()?;
         let count = guard.entry(user_id).or_insert(0);
@@ -210,6 +217,7 @@ pub fn core_api_router() -> Router<GatewayState> {
         .route("/libraries/{id}/scan", post(trigger_library_scan))
         .route("/system/capabilities", get(system_capabilities))
         .route("/system/overview", get(system_overview))
+        .route("/system/metrics", get(system_metrics))
         .route(
             "/system/backups",
             get(list_system_backups).post(create_system_backup),
@@ -722,6 +730,106 @@ fn require_admin_user(user: &User) -> Result<(), DomainError> {
             "administrator privileges required".into(),
         ))
     }
+}
+
+#[derive(Deserialize, Default)]
+struct MetricsQueryParams {
+    format: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SystemMetricsDto {
+    pub zip_index_cache: xmedia_formats::ZipIndexCacheStats,
+    pub thumbnail_cache: xmedia_core::infra::thumbnail::ThumbnailCacheStats,
+    pub js_bytecode_cache: xmedia_source::js_runtime::JsBytecodeCacheStats,
+    pub http_client_cache: xmedia_source::http::HttpClientCacheStats,
+    pub sse_active_connections: usize,
+}
+
+impl SystemMetricsDto {
+    fn to_prometheus_text(&self) -> String {
+        format!(
+            "# HELP xmedia_zip_index_cache_archives Number of cached ZIP/EPUB/CBZ archive indexes.\n\
+             # TYPE xmedia_zip_index_cache_archives gauge\n\
+             xmedia_zip_index_cache_archives {}\n\
+             # HELP xmedia_zip_index_cache_hits_total Total ZIP index cache hits.\n\
+             # TYPE xmedia_zip_index_cache_hits_total counter\n\
+             xmedia_zip_index_cache_hits_total {}\n\
+             # HELP xmedia_zip_index_cache_misses_total Total ZIP index cache misses.\n\
+             # TYPE xmedia_zip_index_cache_misses_total counter\n\
+             xmedia_zip_index_cache_misses_total {}\n\
+             # HELP xmedia_thumbnail_cache_hits_total Total disk thumbnail cache hits.\n\
+             # TYPE xmedia_thumbnail_cache_hits_total counter\n\
+             xmedia_thumbnail_cache_hits_total {}\n\
+             # HELP xmedia_thumbnail_cache_misses_total Total disk thumbnail cache misses.\n\
+             # TYPE xmedia_thumbnail_cache_misses_total counter\n\
+             xmedia_thumbnail_cache_misses_total {}\n\
+             # HELP xmedia_thumbnail_singleflight_coalesced_total Concurrent thumbnail misses coalesced via single-flight.\n\
+             # TYPE xmedia_thumbnail_singleflight_coalesced_total counter\n\
+             xmedia_thumbnail_singleflight_coalesced_total {}\n\
+             # HELP xmedia_js_bytecode_cache_modules Number of compiled QuickJS ESM modules cached.\n\
+             # TYPE xmedia_js_bytecode_cache_modules gauge\n\
+             xmedia_js_bytecode_cache_modules {}\n\
+             # HELP xmedia_js_bytecode_cache_hits_total Total QuickJS ESM bytecode cache hits.\n\
+             # TYPE xmedia_js_bytecode_cache_hits_total counter\n\
+             xmedia_js_bytecode_cache_hits_total {}\n\
+             # HELP xmedia_js_bytecode_cache_misses_total Total QuickJS ESM bytecode cache misses.\n\
+             # TYPE xmedia_js_bytecode_cache_misses_total counter\n\
+             xmedia_js_bytecode_cache_misses_total {}\n\
+             # HELP xmedia_http_client_cache_entries Total cached reqwest HTTP client pools.\n\
+             # TYPE xmedia_http_client_cache_entries gauge\n\
+             xmedia_http_client_cache_entries {}\n\
+             # HELP xmedia_http_client_cache_hits_total Total HTTP client pool cache hits.\n\
+             # TYPE xmedia_http_client_cache_hits_total counter\n\
+             xmedia_http_client_cache_hits_total {}\n\
+             # HELP xmedia_sse_active_connections Currently open SSE event streams.\n\
+             # TYPE xmedia_sse_active_connections gauge\n\
+             xmedia_sse_active_connections {}\n",
+            self.zip_index_cache.cached_archives,
+            self.zip_index_cache.hits,
+            self.zip_index_cache.misses,
+            self.thumbnail_cache.disk_hits,
+            self.thumbnail_cache.disk_misses,
+            self.thumbnail_cache.singleflight_coalesced,
+            self.js_bytecode_cache.cached_modules,
+            self.js_bytecode_cache.hits,
+            self.js_bytecode_cache.misses,
+            self.http_client_cache.blocking_entries
+                + self.http_client_cache.no_redirect_blocking_entries
+                + self.http_client_cache.async_entries,
+            self.http_client_cache.hits,
+            self.sse_active_connections,
+        )
+    }
+}
+
+async fn system_metrics(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Query(params): Query<MetricsQueryParams>,
+) -> ApiResult<Response> {
+    require_admin_user(&user)?;
+    let metrics = SystemMetricsDto {
+        zip_index_cache: xmedia_formats::zip_index_cache_stats(),
+        thumbnail_cache: xmedia_core::infra::thumbnail::thumbnail_cache_stats(),
+        js_bytecode_cache: xmedia_source::js_runtime::js_bytecode_cache_stats(),
+        http_client_cache: xmedia_source::http::http_client_cache_stats(),
+        sse_active_connections: state.sse_limiter.active_connections(),
+    };
+    if params
+        .format
+        .as_deref()
+        .is_some_and(|f| f.eq_ignore_ascii_case("prometheus"))
+    {
+        let mut res = Response::new(Body::from(metrics.to_prometheus_text()));
+        *res.status_mut() = StatusCode::OK;
+        res.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+        );
+        return Ok(res);
+    }
+    Ok(Json(metrics).into_response())
 }
 
 async fn list_system_backups(

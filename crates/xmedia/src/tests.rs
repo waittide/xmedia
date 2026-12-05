@@ -2444,4 +2444,164 @@ mod custom_font_and_preferences_tests {
             .expect("data_dir lock must be released immediately after serve() returns");
         drop(restarted);
     }
+
+    #[tokio::test]
+    async fn system_metrics_enforces_admin_rbac_and_serves_json_and_prometheus() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = XMediaConfig {
+            data_dir: tmp.path().to_path_buf(),
+            database_url: format!("sqlite:{}", tmp.path().join("xmedia.db").display()),
+            secret: "test-metrics-secret-key-0123456789".to_string(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "ffmpeg-nonexistent-bin".to_string(),
+            external_web_dir: None,
+        };
+        let app = XMediaApp::init(cfg).await.unwrap();
+        let router = app.router.clone();
+
+        // Setup admin
+        let setup_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/setup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "metrics-admin",
+                            "password": "strong-password-123"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(setup_res.status(), StatusCode::CREATED);
+        let setup_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let admin_token = setup_json["token"].as_str().unwrap().to_string();
+
+        // Create standard user
+        let create_user_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/users")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "regular-viewer",
+                            "display_name": "Viewer",
+                            "password": "viewer-password-123",
+                            "role": "member"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_user_res.status(), StatusCode::CREATED);
+
+        let login_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "regular-viewer",
+                            "password": "viewer-password-123"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        let login_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(login_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let user_token = login_json["token"].as_str().unwrap().to_string();
+
+        // Unauthenticated -> 401
+        let unauth_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
+
+        // Non-admin -> 403
+        let forbidden_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/metrics")
+                    .header("authorization", format!("Bearer {user_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden_res.status(), StatusCode::FORBIDDEN);
+
+        // Admin JSON -> 200
+        let json_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/metrics")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(json_res.status(), StatusCode::OK);
+        let metrics_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(json_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert!(metrics_json["zip_index_cache"].is_object());
+        assert!(metrics_json["thumbnail_cache"].is_object());
+        assert!(metrics_json["js_bytecode_cache"].is_object());
+        assert!(metrics_json["http_client_cache"].is_object());
+        assert_eq!(metrics_json["sse_active_connections"], 0);
+
+        // Admin Prometheus -> 200 text/plain
+        let prom_res = router
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/metrics?format=prometheus")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(prom_res.status(), StatusCode::OK);
+        let prom_body = String::from_utf8(
+            to_bytes(prom_res.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(prom_body.contains("xmedia_zip_index_cache_hits_total"));
+        assert!(prom_body.contains("xmedia_js_bytecode_cache_hits_total"));
+        assert!(prom_body.contains("xmedia_thumbnail_singleflight_coalesced_total"));
+    }
 }
