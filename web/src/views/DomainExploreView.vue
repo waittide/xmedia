@@ -271,8 +271,13 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
     poolLibraries.value = libsRes.value.filter(
       (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
     )
+    void homeData.loadPoolCovers(
+      targetDomain,
+      poolLibraries.value.map((l) => l.id),
+    )
   } else {
     poolLibraries.value = []
+    void homeData.loadPoolCovers(targetDomain, [])
   }
 
   if (onlineRes.status === 'fulfilled') {
@@ -541,8 +546,8 @@ onMounted(() => {
         :domain="domain"
         :loading="homeData.loading.value"
         :error="homeData.error.value"
-        :hero-slides="homeData.heroSlides.value"
         :shelves="homeData.shelves.value"
+        :pool-covers="homeData.poolCovers.value"
         :online-sources="onlineSources"
         :remote-sources="remoteProtocolSources"
         :pool-libraries="poolLibraries"

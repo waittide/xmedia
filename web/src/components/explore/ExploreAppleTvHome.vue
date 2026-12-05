@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import {
   LuBookOpen,
   LuChevronLeft,
@@ -15,7 +15,6 @@ import {
   LuPlay,
   LuSettings,
   LuSparkles,
-  LuStar,
   LuStore,
 } from 'vue-icons-plus/lu'
 import type { RemoteSourceSummaryDto } from '@/api/appHost'
@@ -23,14 +22,14 @@ import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { Button, MediaCoverImage, Skeleton } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
-import type { ExploreHeroSlide, ExploreShelf, ExploreShelfItem } from './useExploreHomeData'
+import type { ExploreShelf, ExploreShelfItem } from './useExploreHomeData'
 
 const props = defineProps<{
   domain: MediaKind
   loading: boolean
   error: string | null
-  heroSlides: readonly ExploreHeroSlide[]
   shelves: readonly ExploreShelf[]
+  poolCovers: Readonly<Record<string, string | null>>
   onlineSources: readonly OnlineSourceSummaryDto[]
   remoteSources: readonly RemoteSourceSummaryDto[]
   poolLibraries: readonly CoreLibraryDto[]
@@ -45,7 +44,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const router = useRouter()
 const authStore = useAuthStore()
 
 const shelfRefs = new Map<string, HTMLElement>()
@@ -66,12 +64,13 @@ const domainFallbackIcon = computed<Component>(() => {
   }
 })
 
-const hasAnySourcePills = computed(
-  () =>
-    props.poolLibraries.length > 0 ||
-    props.remoteSources.length > 0 ||
-    enabledOnlineSources.value.length > 0,
-)
+const totalSourceCards = computed(() => {
+  let n = props.poolLibraries.length + props.remoteSources.length + enabledOnlineSources.value.length
+  if (enabledOnlineSources.value.length > 1) n += 1
+  return n
+})
+
+const hasAnySources = computed(() => totalSourceCards.value > 0)
 
 function setShelfRef(key: string, el: unknown): void {
   if (el instanceof HTMLElement) {
@@ -86,16 +85,6 @@ function scrollShelf(key: string, direction: -1 | 1): void {
   if (!el) return
   const step = Math.max(280, Math.round(el.clientWidth * 0.78))
   el.scrollBy({ left: step * direction, behavior: 'smooth' })
-}
-
-function handleHeroPrimary(slide: ExploreHeroSlide): void {
-  if (slide.onPrimary) {
-    slide.onPrimary()
-    return
-  }
-  if (slide.primaryTo) {
-    void router.push(slide.primaryTo)
-  }
 }
 
 function handleShelfItemClick(item: ExploreShelfItem): void {
@@ -118,88 +107,174 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
 </script>
 
 <template>
-  <div class="space-y-5 sm:space-y-6">
-    <!-- 1. Top Minimalist Capsule Bar (Sources, Pools & Quick Links) -->
-    <div
-      class="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
-    >
-      <!-- Shared Pool Libraries -->
-      <button
-        v-if="poolLibraries.length > 1"
-        type="button"
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-secondary/80 px-3.5 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary"
-        @click="emit('enter-pool', null)"
-      >
-        <LuDatabase class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <span>{{ t('domainUi.exploreAllPools') }}</span>
-      </button>
-      <button
-        v-for="lib in poolLibraries"
-        :key="`pool-${lib.id}`"
-        type="button"
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-medium text-foreground ring-1 ring-border/60 transition-colors hover:bg-accent"
-        @click="emit('enter-pool', lib.id)"
-      >
-        <LuDatabase class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span class="max-w-36 truncate">{{ lib.name }}</span>
-      </button>
+  <div class="space-y-6">
+    <!-- 1. Jellyfin-Style "Remote Sources / My Media" 16:9 Cover Row -->
+    <section class="space-y-2.5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
+            {{ t('domainUi.exploreRemoteSectionTitle') }}
+          </h2>
+          <RouterLink
+            v-if="hasStoreSupport"
+            :to="`/${domain}/settings/store`"
+            class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <LuStore class="size-3.5" aria-hidden="true" />
+            <span>{{ t('settings.navDomainStore') }}</span>
+          </RouterLink>
+          <RouterLink
+            :to="`/${domain}/settings/sources`"
+            class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <LuSettings class="size-3.5" aria-hidden="true" />
+            <span>{{ t('domainUi.manageSourcesEntry') }}</span>
+          </RouterLink>
+        </div>
 
-      <!-- Remote Protocol Servers -->
-      <button
-        v-for="srv in remoteSources"
-        :key="`remote-${srv.id}`"
-        type="button"
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-medium text-foreground ring-1 ring-border/60 transition-colors hover:bg-accent"
-        @click="emit('enter-remote', srv.id)"
-      >
-        <LuCloud class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <span class="max-w-36 truncate">{{ srv.name }}</span>
-      </button>
+        <div v-if="totalSourceCards > 3" class="hidden items-center gap-1 sm:flex">
+          <button
+            type="button"
+            :aria-label="t('domainUi.exploreScrollLeft')"
+            class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            @click="scrollShelf('remote-sources-row', -1)"
+          >
+            <LuChevronLeft class="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            :aria-label="t('domainUi.exploreScrollRight')"
+            class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            @click="scrollShelf('remote-sources-row', 1)"
+          >
+            <LuChevronRight class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
-      <!-- Online Plugins -->
-      <button
-        v-if="enabledOnlineSources.length > 1"
-        type="button"
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary/12 px-3.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
-        @click="emit('enter-plugin', null)"
+      <div
+        v-if="hasAnySources"
+        :ref="(el) => setShelfRef('remote-sources-row', el)"
+        class="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
       >
-        <LuGlobe class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{{ t('domainUi.exploreAllOnlinePill') }}</span>
-      </button>
-      <button
-        v-for="src in enabledOnlineSources"
-        :key="`src-${src.id}`"
-        type="button"
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-medium text-foreground ring-1 ring-border/60 transition-colors hover:bg-accent"
-        @click="emit('enter-plugin', src.id)"
-      >
-        <LuSparkles class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span class="max-w-36 truncate">{{ src.name }}</span>
-      </button>
+        <!-- Local Mounted Pool Libraries (Jellyfin My Media 16:9 Cards with First Series Cover) -->
+        <button
+          v-for="lib in poolLibraries"
+          :key="`pool-${lib.id}`"
+          type="button"
+          class="group flex w-48 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
+          @click="emit('enter-pool', lib.id)"
+        >
+          <div
+            class="relative aspect-video w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/50 transition-shadow duration-200 group-hover:shadow-md"
+          >
+            <MediaCoverImage
+              :src="poolCovers[lib.id] ?? null"
+              :alt="lib.name"
+              aspect-class="aspect-video"
+              rounded="rounded-xl"
+              cover-style="plain"
+              :fallback-icon="domainFallbackIcon"
+              fallback-icon-class="size-8 text-muted-foreground/45"
+              class="transition-transform duration-300 group-hover:scale-[1.04]"
+            >
+              <div
+                class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent"
+              />
+              <span
+                v-if="lib.item_count > 0"
+                class="pointer-events-none absolute right-2 bottom-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white backdrop-blur-xs"
+              >
+                {{ lib.item_count }}
+              </span>
+            </MediaCoverImage>
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
+          >
+            {{ lib.name }}
+          </p>
+        </button>
 
-      <!-- Subtle shortcut pills to Settings -> Plugins / Store when no online plugins yet -->
-      <RouterLink
-        v-if="!hasAnySourcePills && hasStoreSupport"
-        :to="`/${domain}/settings/store`"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <LuStore class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{{ t('settings.navDomainStore') }}</span>
-      </RouterLink>
-      <RouterLink
-        :to="`/${domain}/settings/sources`"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <LuSettings class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{{ t('domainUi.manageSourcesEntry') }}</span>
-      </RouterLink>
-    </div>
+        <!-- Remote Protocol Servers (OPDS / Subsonic / Jellyfin) -->
+        <button
+          v-for="srv in remoteSources"
+          :key="`remote-${srv.id}`"
+          type="button"
+          class="group flex w-48 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
+          @click="emit('enter-remote', srv.id)"
+        >
+          <div
+            class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary/20 via-card to-muted shadow-xs ring-1 ring-border/50 transition-all duration-200 group-hover:shadow-md"
+          >
+            <LuCloud class="size-8 text-primary/80 transition-transform duration-300 group-hover:scale-110" aria-hidden="true" />
+            <span
+              class="pointer-events-none absolute right-2 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-white"
+            >
+              {{ srv.protocol }}
+            </span>
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
+          >
+            {{ srv.name }}
+          </p>
+        </button>
+
+        <!-- All Enabled Online Plugins Aggregate Card -->
+        <button
+          v-if="enabledOnlineSources.length > 1"
+          type="button"
+          class="group flex w-48 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
+          @click="emit('enter-plugin', null)"
+        >
+          <div
+            class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary/25 via-primary/10 to-muted shadow-xs ring-1 ring-border/50 transition-all duration-200 group-hover:shadow-md"
+          >
+            <LuGlobe class="size-8 text-primary transition-transform duration-300 group-hover:scale-110" aria-hidden="true" />
+            <span
+              class="pointer-events-none absolute right-2 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white"
+            >
+              {{ enabledOnlineSources.length }}
+            </span>
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
+          >
+            {{ t('domainUi.exploreAllOnlinePill') }}
+          </p>
+        </button>
+
+        <!-- Individual Enabled Online Plugin Cards -->
+        <button
+          v-for="src in enabledOnlineSources"
+          :key="`src-${src.id}`"
+          type="button"
+          class="group flex w-48 shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none sm:w-56"
+          @click="emit('enter-plugin', src.id)"
+        >
+          <div
+            class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-secondary/80 via-card to-muted shadow-xs ring-1 ring-border/50 transition-all duration-200 group-hover:shadow-md"
+          >
+            <LuSparkles class="size-7 text-muted-foreground transition-transform duration-300 group-hover:scale-110 group-hover:text-primary" aria-hidden="true" />
+            <span
+              v-if="src.group_name"
+              class="pointer-events-none absolute right-2 bottom-1.5 max-w-28 truncate rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white"
+            >
+              {{ src.group_name }}
+            </span>
+          </div>
+          <p
+            class="truncate px-0.5 text-center text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
+          >
+            {{ src.name }}
+          </p>
+        </button>
+      </div>
+    </section>
 
     <!-- Loading Skeleton -->
-    <div v-if="loading && heroSlides.length === 0 && shelves.length === 0" class="space-y-5">
-      <div class="flex gap-3 overflow-hidden">
-        <Skeleton v-for="i in 3" :key="`sk-feat-${i}`" class="h-[118px] w-[320px] shrink-0 rounded-xl" />
-      </div>
+    <div v-if="loading && shelves.length === 0" class="space-y-5">
       <div class="space-y-2.5">
         <Skeleton class="h-5 w-32 rounded-md" />
         <div class="flex gap-3 overflow-hidden">
@@ -210,8 +285,8 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
 
     <!-- Error State -->
     <div
-      v-else-if="error && heroSlides.length === 0 && shelves.length === 0"
-      class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card/70 px-6 py-16 text-center"
+      v-else-if="error && shelves.length === 0"
+      class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card/70 px-6 py-12 text-center"
     >
       <p class="text-sm text-muted-foreground">{{ error }}</p>
       <Button size="sm" variant="secondary" @click="emit('retry')">
@@ -220,159 +295,38 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
     </div>
 
     <template v-else>
-      <!-- 2. Compact Multi-Card Featured Strip (Never Stretched Full-Width) -->
-      <section v-if="heroSlides.length > 0" class="space-y-2.5">
-        <div class="flex items-center justify-between gap-3">
-          <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
-            {{ t('domainUi.exploreFeaturedBadge') }}
-          </h2>
-          <div v-if="heroSlides.length > 1" class="hidden items-center gap-1 sm:flex">
-            <button
-              type="button"
-              :aria-label="t('domainUi.exploreScrollLeft')"
-              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('featured-strip', -1)"
-            >
-              <LuChevronLeft class="size-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              :aria-label="t('domainUi.exploreScrollRight')"
-              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              @click="scrollShelf('featured-strip', 1)"
-            >
-              <LuChevronRight class="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div
-          :ref="(el) => setShelfRef('featured-strip', el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          <button
-            v-for="slide in heroSlides"
-            :key="slide.key"
-            type="button"
-            class="group relative flex w-[290px] shrink-0 cursor-pointer snap-start items-center gap-3 overflow-hidden rounded-xl bg-card/95 p-2.5 text-left ring-1 ring-border/60 transition-all duration-200 hover:bg-accent/60 hover:ring-border sm:w-[348px]"
-            @click="handleHeroPrimary(slide)"
-          >
-            <!-- Subtle Ambient Tint Behind Card -->
-            <div
-              v-if="slide.coverUrl"
-              class="pointer-events-none absolute inset-0 overflow-hidden opacity-12 transition-opacity group-hover:opacity-20"
-            >
-              <img
-                :src="slide.coverUrl"
-                alt=""
-                class="h-full w-full scale-125 object-cover blur-2xl"
-              />
-            </div>
-
-            <!-- Left Crisp Thumbnail -->
-            <div
-              class="relative z-10 shrink-0 overflow-hidden rounded-lg bg-muted shadow-xs ring-1 ring-border/40"
-              :class="
-                slide.coverAspect === 'video'
-                  ? 'w-28 aspect-video'
-                  : slide.coverAspect === 'square'
-                    ? 'w-20 aspect-square'
-                    : 'w-[68px] aspect-[2/3]'
-              "
-            >
-              <MediaCoverImage
-                :src="slide.coverUrl"
-                :alt="slide.title"
-                :aspect-class="coverAspectClass(slide.coverAspect)"
-                rounded="rounded-lg"
-                cover-style="plain"
-                :fallback-icon="domainFallbackIcon"
-                class="transition-transform duration-300 group-hover:scale-[1.04]"
-              />
-            </div>
-
-            <!-- Right Metadata & Synopsis -->
-            <div class="relative z-10 flex min-w-0 flex-1 flex-col gap-1">
-              <div class="flex items-center gap-1.5">
-                <h3 class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
-                  {{ slide.title }}
-                </h3>
-                <span
-                  v-if="slide.rating != null"
-                  class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-500"
-                >
-                  <LuStar class="size-2.5 shrink-0 fill-current" aria-hidden="true" />
-                  <span>{{ slide.rating.toFixed(1) }}</span>
-                </span>
-              </div>
-
-              <p v-if="slide.meta" class="truncate text-[11px] text-muted-foreground">
-                {{ slide.meta }}
-              </p>
-
-              <p
-                v-if="slide.description"
-                class="line-clamp-2 text-[11px] leading-snug text-muted-foreground/85"
-              >
-                {{ slide.description }}
-              </p>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      <!-- Empty Onboarding Hero (when library has no items yet) -->
+      <!-- Empty Onboarding State (only when no shelves at all) -->
       <section
-        v-else
-        class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-card via-card to-muted/70 px-6 py-12 text-center ring-1 ring-border/60 sm:px-10 sm:py-16"
+        v-if="shelves.length === 0"
+        class="rounded-2xl bg-card/70 px-6 py-10 text-center ring-1 ring-border/60"
       >
-        <div class="mx-auto flex max-w-lg flex-col items-center gap-4">
-          <div class="flex size-14 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-            <component :is="domainFallbackIcon" class="size-7" aria-hidden="true" />
+        <div class="mx-auto flex max-w-md flex-col items-center gap-3">
+          <div class="flex size-12 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <component :is="domainFallbackIcon" class="size-6" aria-hidden="true" />
           </div>
-          <div class="space-y-1.5">
-            <h2 class="text-xl font-semibold tracking-tight text-foreground">
+          <div class="space-y-1">
+            <h3 class="text-base font-semibold text-foreground">
               {{ t('domainUi.emptyDomainTitle', { domain: t(`app.domains.${domain}`) }) }}
-            </h2>
-            <p class="text-sm text-muted-foreground">
+            </h3>
+            <p class="text-xs text-muted-foreground">
               {{ authStore.isAdmin ? t('domainUi.emptyAdminDesc') : t('domainUi.emptyMemberDesc') }}
             </p>
           </div>
-          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
             <Button
               v-if="poolLibraries.length > 0"
               size="sm"
-              class="rounded-full px-5"
+              class="rounded-full px-4"
               @click="emit('enter-pool', null)"
             >
-              <LuDatabase class="size-4 shrink-0" aria-hidden="true" />
+              <LuDatabase class="size-3.5 shrink-0" aria-hidden="true" />
               <span>{{ t('domainUi.browsePoolBtn') }}</span>
-            </Button>
-            <Button
-              v-if="enabledOnlineSources.length > 0"
-              size="sm"
-              variant="secondary"
-              class="rounded-full px-5"
-              @click="emit('enter-plugin', null)"
-            >
-              <LuGlobe class="size-4 shrink-0" aria-hidden="true" />
-              <span>{{ t('domainUi.exploreAllOnlinePill') }}</span>
-            </Button>
-            <Button
-              v-if="hasStoreSupport"
-              size="sm"
-              variant="outline"
-              class="rounded-full px-5"
-              :to="`/${domain}/settings/store`"
-            >
-              <LuStore class="size-4 shrink-0" aria-hidden="true" />
-              <span>{{ t('settings.navDomainStore') }}</span>
             </Button>
             <Button
               v-if="authStore.isAdmin"
               size="sm"
               variant="outline"
-              class="rounded-full px-5"
+              class="rounded-full px-4"
               :to="`/${domain}/settings/libraries`"
             >
               <span>{{ t('domainUi.addLibraryBtn') }}</span>
@@ -381,7 +335,7 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
         </div>
       </section>
 
-      <!-- 3. Horizontal Content Shelves (Always showing Continue Watching/Reading + Latest) -->
+      <!-- 2. Horizontal Content Shelves (Continue Watching/Reading + Latest Shows/Movies/etc.) -->
       <section
         v-for="shelf in shelves"
         :key="shelf.key"

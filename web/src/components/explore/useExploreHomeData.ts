@@ -11,23 +11,6 @@ import { libraryRoute } from '@/sources'
 import type { MediaKind } from '@/types/api'
 import { formatDuration } from '@/utils/format'
 
-export interface ExploreHeroSlide {
-  key: string
-  badge: string
-  title: string
-  meta: string
-  rating?: number | null
-  description?: string | null
-  coverUrl: string | null
-  coverAspect: 'poster' | 'video' | 'square'
-  progressPercent?: number | null
-  primaryLabel: string
-  primaryTo?: RouteLocationRaw
-  onPrimary?: () => void
-  detailLabel?: string
-  detailTo?: RouteLocationRaw
-}
-
 export interface ExploreShelfItem {
   key: string
   title: string
@@ -85,10 +68,53 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
 
   const loading = ref(false)
   const error = ref<string | null>(null)
-  const heroSlides = ref<ExploreHeroSlide[]>([])
   const shelves = ref<ExploreShelf[]>([])
+  const poolCovers = ref<Record<string, string | null>>({})
 
   let loadSeq = 0
+  let coverSeq = 0
+
+  async function loadPoolCovers(
+    targetDomain: MediaKind,
+    libraryIds: readonly string[],
+  ): Promise<void> {
+    const seq = ++coverSeq
+    if (libraryIds.length === 0) {
+      poolCovers.value = {}
+      return
+    }
+    const entries = await Promise.all(
+      libraryIds.map(async (libId): Promise<[string, string | null]> => {
+        try {
+          if (targetDomain === 'video') {
+            const res = await videoApi.listPool({ library_id: libId })
+            const pk =
+              res.shows.find((s) => s.poster_key)?.poster_key ??
+              res.movies.find((m) => m.poster_key)?.poster_key ??
+              null
+            return [libId, buildVideoPosterUrl(pk, 560)]
+          }
+          if (targetDomain === 'comic') {
+            const list = await comicApi.listPool({ library_id: libId })
+            const url = list.find((s) => s.cover_url)?.cover_url ?? null
+            return [libId, url]
+          }
+          if (targetDomain === 'book') {
+            const res = await bookApi.listPool({ library_id: libId, page: 1, page_size: 4 })
+            const first = res.items.find((b) => b.has_cover)
+            return [libId, first ? bookApi.coverUrl(first.id, first.updated_at) : null]
+          }
+          const res = await musicApi.listPool({ library_id: libId, page: 1, page_size: 4 })
+          const first = res.items.find((tr) => tr.cover_key)
+          return [libId, first ? buildMusicCoverUrl(first.id, 400) : null]
+        } catch {
+          return [libId, null]
+        }
+      }),
+    )
+    if (seq !== coverSeq) return
+    poolCovers.value = Object.fromEntries(entries)
+  }
 
   async function load(targetDomain: MediaKind = domain.value): Promise<void> {
     const seq = ++loadSeq
@@ -100,95 +126,7 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
         const data = await videoApi.homeOverview()
         if (seq !== loadSeq) return
 
-        const slides: ExploreHeroSlide[] = []
-        const seenHeroShowIds = new Set<string>()
-        const showById = new Map(data.recent_shows.map((sh) => [sh.id, sh]))
-
-        // Prioritize series & standalone movies in top Spotlight so Continue Watching has its own dedicated row below
-        for (const sh of data.recent_shows) {
-          if (slides.length >= 5) break
-          if (seenHeroShowIds.has(sh.id)) continue
-          seenHeroShowIds.add(sh.id)
-          const metaParts = [
-            sh.year ? String(sh.year) : '',
-            sh.studio ?? '',
-            sh.season_count > 0 ? `${sh.season_count} S` : '',
-            sh.episode_count > 0 ? `${sh.episode_count} EP` : '',
-          ].filter(Boolean)
-          slides.push({
-            key: `show-${sh.id}`,
-            badge: t('domainUi.exploreFeaturedBadge'),
-            title: sh.title,
-            meta: metaParts.join(' · '),
-            rating: sh.rating ?? null,
-            description: sh.summary || null,
-            coverUrl: buildVideoPosterUrl(sh.poster_key, 720),
-            coverAspect: 'poster',
-            primaryLabel: t('common.viewDetails'),
-            primaryTo: { path: `/video/item/${encodeURIComponent(sh.id)}` },
-          })
-        }
-
         const standaloneMovies = data.recent_videos.filter((v) => !v.show_id)
-        for (const mv of standaloneMovies) {
-          if (slides.length >= 5) break
-          if (seenHeroShowIds.has(mv.id)) continue
-          seenHeroShowIds.add(mv.id)
-          const metaParts = [
-            mv.year ? String(mv.year) : '',
-            mv.studio ?? '',
-            mv.duration_secs > 0 ? formatDuration(mv.duration_secs) : '',
-            mv.resolution ?? '',
-          ].filter(Boolean)
-          slides.push({
-            key: `movie-${mv.id}`,
-            badge: t('domainUi.exploreFeaturedBadge'),
-            title: mv.title,
-            meta: metaParts.join(' · '),
-            rating: mv.rating ?? null,
-            description: mv.summary || null,
-            coverUrl: buildVideoPosterUrl(mv.poster_key, 720),
-            coverAspect: 'poster',
-            primaryLabel: t('common.playNow'),
-            primaryTo: { path: `/video/play/${encodeURIComponent(mv.id)}` },
-            detailLabel: t('common.viewDetails'),
-            detailTo: { path: `/video/item/${encodeURIComponent(mv.id)}`, query: { kind: 'movie' } },
-          })
-        }
-
-        if (slides.length === 0) {
-          for (const v of data.continue_watching.slice(0, 5)) {
-            const epTag = formatEpisodeTag(v)
-            const matchedShow = v.show_id ? showById.get(v.show_id) : undefined
-            const detailTo: RouteLocationRaw = v.show_id
-              ? { path: `/video/item/${encodeURIComponent(v.show_id)}` }
-              : { path: `/video/item/${encodeURIComponent(v.id)}`, query: { kind: 'movie' } }
-            const metaParts = [
-              v.year || matchedShow?.year ? String(v.year || matchedShow?.year) : '',
-              v.studio || matchedShow?.studio || '',
-              epTag,
-              v.duration_secs > 0 ? formatDuration(v.duration_secs) : '',
-            ].filter(Boolean)
-            slides.push({
-              key: `cw-${v.id}`,
-              badge: epTag
-                ? `${t('domainUi.continueWatching')} · ${epTag}`
-                : t('domainUi.continueWatching'),
-              title: v.show_title || v.title,
-              meta: metaParts.join(' · '),
-              rating: v.rating ?? matchedShow?.rating ?? null,
-              description: v.summary || matchedShow?.summary || null,
-              coverUrl: buildVideoPosterUrl(matchedShow?.poster_key ?? v.poster_key, 720),
-              coverAspect: matchedShow?.poster_key ? 'poster' : 'video',
-              progressPercent: computeVideoProgress(v),
-              primaryLabel: t('common.playNow'),
-              primaryTo: { path: `/video/play/${encodeURIComponent(v.id)}` },
-              detailLabel: t('common.viewDetails'),
-              detailTo,
-            })
-          }
-        }
-
         const nextShelves: ExploreShelf[] = []
         if (data.continue_watching.length > 0) {
           nextShelves.push({
@@ -209,7 +147,11 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
                 coverUrl: buildVideoPosterUrl(v.poster_key, 560),
                 aspect: 'video',
                 badgeTopLeft: epTag || undefined,
-                badgeTopRight: remain ? `-${remain}` : (v.duration_secs > 0 ? formatDuration(v.duration_secs) : undefined),
+                badgeTopRight: remain
+                  ? `-${remain}`
+                  : v.duration_secs > 0
+                    ? formatDuration(v.duration_secs)
+                    : undefined,
                 progressPercent: pct,
                 to: { path: `/video/play/${encodeURIComponent(v.id)}` },
               }
@@ -268,7 +210,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
           })
         }
 
-        heroSlides.value = slides
         shelves.value = nextShelves
         return
       }
@@ -276,58 +217,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
       if (targetDomain === 'comic') {
         const data = await comicApi.homeOverview()
         if (seq !== loadSeq) return
-
-        const slides: ExploreHeroSlide[] = []
-        const seenIds = new Set<string>()
-
-        for (const item of data.continue_reading.slice(0, 2)) {
-          const s = item.series
-          const p = item.pointer
-          seenIds.add(s.id)
-          const pct =
-            p.total_pages > 0
-              ? Math.min(100, Math.round((p.current_page / p.total_pages) * 100))
-              : null
-          slides.push({
-            key: `comic-cw-${s.id}`,
-            badge: t('domainUi.continueReading'),
-            title: s.title,
-            meta: [
-              p.chapter_title || (p.chapter_number ? `#${p.chapter_number}` : ''),
-              s.writers.slice(0, 2).join(', '),
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            coverUrl: s.cover_url,
-            coverAspect: 'poster',
-            progressPercent: pct,
-            primaryLabel: t('common.startReading'),
-            primaryTo: { path: `/comic/play/${encodeURIComponent(p.chapter_id)}` },
-            detailLabel: t('common.viewDetails'),
-            detailTo: { path: `/comic/item/${encodeURIComponent(s.id)}` },
-          })
-        }
-
-        for (const s of [...data.recently_updated, ...data.recently_added]) {
-          if (slides.length >= 5) break
-          if (seenIds.has(s.id)) continue
-          seenIds.add(s.id)
-          slides.push({
-            key: `comic-${s.id}`,
-            badge: t('domainUi.exploreFeaturedBadge'),
-            title: s.title,
-            meta: [
-              s.writers.slice(0, 2).join(', '),
-              s.chapter_count > 0 ? `${s.chapter_count} Ch` : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            coverUrl: s.cover_url,
-            coverAspect: 'poster',
-            primaryLabel: t('common.viewDetails'),
-            primaryTo: { path: `/comic/item/${encodeURIComponent(s.id)}` },
-          })
-        }
 
         const nextShelves: ExploreShelf[] = []
         if (data.continue_reading.length > 0) {
@@ -397,7 +286,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
           })
         }
 
-        heroSlides.value = slides
         shelves.value = nextShelves
         return
       }
@@ -405,60 +293,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
       if (targetDomain === 'book') {
         const data = await bookApi.homeOverview()
         if (seq !== loadSeq) return
-
-        const slides: ExploreHeroSlide[] = []
-        const seenIds = new Set<string>()
-
-        for (const b of data.continue_reading.slice(0, 2)) {
-          seenIds.add(b.id)
-          const pct = b.progress ? Math.min(100, Math.round(b.progress.progress_percent)) : null
-          slides.push({
-            key: `book-cw-${b.id}`,
-            badge: t('domainUi.continueReading'),
-            title: b.metadata.title,
-            meta: [
-              b.metadata.authors.slice(0, 2).join(', '),
-              b.format.toUpperCase(),
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            rating: b.metadata.rating ?? null,
-            description: b.metadata.description ?? null,
-            coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
-            coverAspect: 'poster',
-            progressPercent: pct,
-            primaryLabel: t('common.startReading'),
-            primaryTo: { path: `/book/play/${encodeURIComponent(b.id)}` },
-            detailLabel: t('common.viewDetails'),
-            detailTo: { path: `/book/item/${encodeURIComponent(b.id)}` },
-          })
-        }
-
-        for (const b of data.recently_added) {
-          if (slides.length >= 5) break
-          if (seenIds.has(b.id)) continue
-          seenIds.add(b.id)
-          slides.push({
-            key: `book-${b.id}`,
-            badge: t('domainUi.exploreFeaturedBadge'),
-            title: b.metadata.title,
-            meta: [
-              b.metadata.authors.slice(0, 2).join(', '),
-              b.metadata.publisher ?? '',
-              b.format.toUpperCase(),
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            rating: b.metadata.rating ?? null,
-            description: b.metadata.description ?? null,
-            coverUrl: b.has_cover ? bookApi.coverUrl(b.id, b.updated_at) : null,
-            coverAspect: 'poster',
-            primaryLabel: t('common.startReading'),
-            primaryTo: { path: `/book/play/${encodeURIComponent(b.id)}` },
-            detailLabel: t('common.viewDetails'),
-            detailTo: { path: `/book/item/${encodeURIComponent(b.id)}` },
-          })
-        }
 
         const nextShelves: ExploreShelf[] = []
         if (data.continue_reading.length > 0) {
@@ -503,7 +337,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
           })
         }
 
-        heroSlides.value = slides
         shelves.value = nextShelves
         return
       }
@@ -511,32 +344,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
       // Music domain
       const data = await musicApi.homeOverview()
       if (seq !== loadSeq) return
-
-      const slides: ExploreHeroSlide[] = []
-      const seenAlbumIds = new Set<string>()
-      const albumPool = [...data.frequent_albums, ...data.recent_added_albums]
-      for (const alb of albumPool) {
-        if (slides.length >= 5) break
-        if (seenAlbumIds.has(alb.id)) continue
-        seenAlbumIds.add(alb.id)
-        slides.push({
-          key: `alb-${alb.id}`,
-          badge: t('domainUi.exploreFeaturedBadge'),
-          title: alb.title,
-          meta: [
-            alb.album_artist_name,
-            alb.year ? String(alb.year) : '',
-            alb.genre ?? '',
-            alb.track_count > 0 ? `${alb.track_count} Tracks` : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
-          coverUrl: alb.cover_key ? buildMusicCoverUrl(alb.id, 640) : null,
-          coverAspect: 'square',
-          primaryLabel: t('common.viewDetails'),
-          primaryTo: { path: `/music/item/${encodeURIComponent(alb.id)}` },
-        })
-      }
 
       const nextShelves: ExploreShelf[] = []
       if (data.recent_played_tracks.length > 0) {
@@ -596,7 +403,6 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
         })
       }
 
-      heroSlides.value = slides
       shelves.value = nextShelves
     } catch (err) {
       if (seq !== loadSeq) return
@@ -611,8 +417,9 @@ export function useExploreHomeData(domain: Ref<MediaKind>) {
   return {
     loading,
     error,
-    heroSlides,
     shelves,
+    poolCovers,
     load,
+    loadPoolCovers,
   }
 }
