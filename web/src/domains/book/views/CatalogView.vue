@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCompass,
@@ -10,7 +10,6 @@ import { DomainLibraryTemplate, useLibraryViewMode } from '@/components/domain'
 import {
   Button,
 } from '@/components/ui'
-import BookContinueShelf from '@/domains/book/components/BookContinueShelf.vue'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
@@ -59,8 +58,6 @@ const {
   clearOnlineSearch: () => {},
 })
 
-const continueShelfRef = ref<InstanceType<typeof BookContinueShelf> | null>(null)
-
 const hasToolbarChips = computed(
   () =>
     activeView.value !== 'items' ||
@@ -70,16 +67,27 @@ const hasToolbarChips = computed(
     catalogStore.filterTags.length > 0,
 )
 
-const showContinueShelf = computed(
-  () =>
-    isShowingBooksGrid.value &&
-    activeFilterCount.value === 0 &&
-    !searchInput.value.trim() &&
-    catalogStore.page === 1,
-)
+const shelfGroupTabs = computed(() => [
+  { key: 'all', section: 'all' as const, shelfId: '', label: t('nav.allBooks') },
+  { key: 'recent', section: 'recent' as const, shelfId: '', label: t('nav.recentReading') },
+  { key: 'favorites', section: 'favorites' as const, shelfId: '', label: t('nav.favorites') },
+  ...catalogStore.shelves.map((sh) => ({
+    key: `shelf-${sh.id}`,
+    section: 'shelf' as const,
+    shelfId: sh.id,
+    label: sh.name,
+  })),
+])
 
-async function handleRefreshWithContinue(): Promise<void> {
-  await Promise.allSettled([handleRefresh(), continueShelfRef.value?.refresh()])
+function isShelfTabActive(tab: { section: string; shelfId: string }): boolean {
+  if (tab.section === 'shelf') {
+    return catalogStore.activeSection === 'shelf' && catalogStore.activeShelfId === tab.shelfId
+  }
+  return catalogStore.activeSection === tab.section
+}
+
+function selectShelfTab(tab: { section: 'all' | 'recent' | 'favorites' | 'shelf'; shelfId: string }): void {
+  catalogStore.selectSection(tab.section, tab.shelfId)
 }
 
 </script>
@@ -113,8 +121,8 @@ async function handleRefreshWithContinue(): Promise<void> {
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
       @update:page="handlePageChange"
-      @retry="handleRefreshWithContinue"
-      @refresh="handleRefreshWithContinue"
+      @retry="handleRefresh"
+      @refresh="handleRefresh"
       @reset-filters="handleResetFilters"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
@@ -128,8 +136,26 @@ async function handleRefreshWithContinue(): Promise<void> {
                 : t('search.tagModeAny')
              }}</span></Button><Button size="xs" variant="default" v-for="tg in catalogStore.filterTags" :key="`tg-${tg}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${tg}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeTagChip(tg)">×</span></Button>
         </template>
-      </template><template v-if="showContinueShelf" #subheader>
-        <BookContinueShelf ref="continueShelfRef" />
+      </template><template v-if="isShowingBooksGrid" #subheader>
+        <!-- Legado-MD3 Single-Row Bookshelf Group Tab Strip -->
+        <div
+          class="no-scrollbar -mx-4 mb-2.5 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+        >
+          <button
+            v-for="tab in shelfGroupTabs"
+            :key="tab.key"
+            type="button"
+            class="inline-flex h-7.5 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors"
+            :class="
+              isShelfTabActive(tab)
+                ? 'bg-primary text-primary-foreground shadow-2xs'
+                : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
+            "
+            @click="selectShelfTab(tab)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
       </template><template #filter-sheet>
         <BookCatalogFilterSheet
           :active-view="activeView"
