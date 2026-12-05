@@ -22,7 +22,6 @@ import {
   DialogContent,
   DialogFooter,
   DialogTitle,
-  type SelectOption,
   SimpleSelect,
   Switch,
   TabBar,
@@ -30,6 +29,12 @@ import {
 } from '@/components/ui'
 import { clearOnlineItemStateCache } from '@/sources'
 import { useSnackbarStore } from '@/stores/snackbar'
+import {
+  defaultOauthRedirectUri,
+  parseOauthCallbackCodeAndState,
+  sameCookieHosts,
+  selectOptionsFor,
+} from './loginModalHelpers'
 import {
   extractApiError,
   flattenPluginSettingLeafFields,
@@ -462,14 +467,6 @@ async function startQrLogin(): Promise<void> {
   }
 }
 
-function sameCookieHosts(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
-}
-
 async function initContractAuth(src: S): Promise<void> {
   if (!props.runPluginAuth || !src.auth) return
   const sourceId = src.id
@@ -595,83 +592,120 @@ function handleSwitchAuthTab(nextVal: string): void {
   }
 }
 
-async function handleSendOtp(): Promise<void> {
-  const src = props.source
-  const phone = otpPhone.value.trim()
-  if (!src || !props.runPluginAuth || !phone || otpSending.value || otpCooldown.value > 0) return
-  const sourceId = src.id
+async function runGuardedAuthAction(opts: {
+  sourceId: string
+  busyFlag: { value: boolean }
+  payload: PluginAuthActionPayload
+  emitUpdate?: boolean
+  onResult: (res: PluginAuthActionResponseDto<S>) => void
+  onError?: () => void
+}): Promise<void> {
+  if (!props.runPluginAuth || opts.busyFlag.value) return
+  const { sourceId, busyFlag } = opts
   const currentSession = sessionSeq
   const seq = ++actionSeq
-  otpSending.value = true
+  busyFlag.value = true
   try {
-    const res = await props.runPluginAuth(sourceId, {
-      action: 'otp_send',
-      country_code: otpCountryCode.value.trim() || '86',
-      phone,
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    if (res.ok) {
-      startOtpCountdown(res.cooldown_secs ?? 60)
-      snackbar.show({
-        message: res.message || t('onlineSources.login.otpSentToast'),
-      })
-    } else {
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
+    const res = await props.runPluginAuth(sourceId, opts.payload)
+    if (
+      currentSession !== sessionSeq ||
+      seq !== actionSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
     }
+    if (opts.emitUpdate) {
+      statusSeq += 1
+      loadingStatus.value = false
+      emit('updated', res.source)
+    }
+    opts.onResult(res)
   } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
+    if (
+      currentSession !== sessionSeq ||
+      seq !== actionSeq ||
+      !props.open ||
+      props.source?.id !== sourceId
+    ) {
+      return
+    }
+    opts.onError?.()
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   } finally {
     if (currentSession === sessionSeq && seq === actionSeq) {
-      otpSending.value = false
+      busyFlag.value = false
     }
   }
+}
+
+function handleAuthLoginOutcome(
+  sourceId: string,
+  res: PluginAuthActionResponseDto<S>,
+  onSuccess: () => void,
+  onFailure?: () => void,
+): void {
+  if (res.ok) {
+    if (res.profile) authProfile.value = res.profile
+    onSuccess()
+    emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
+    snackbar.show({ message: res.message || t('onlineSources.login.authSuccessToast') })
+  } else {
+    onFailure?.()
+    snackbar.show({
+      message: res.message || t('onlineSources.login.authFailedToast'),
+      tone: 'error',
+    })
+  }
+}
+
+async function handleSendOtp(): Promise<void> {
+  const src = props.source
+  const phone = otpPhone.value.trim()
+  if (!src || !phone || otpCooldown.value > 0) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: otpSending,
+    payload: {
+      action: 'otp_send',
+      country_code: otpCountryCode.value.trim() || '86',
+      phone,
+    },
+    onResult(res) {
+      if (res.ok) {
+        startOtpCountdown(res.cooldown_secs ?? 60)
+        snackbar.show({ message: res.message || t('onlineSources.login.otpSentToast') })
+      } else {
+        snackbar.show({
+          message: res.message || t('onlineSources.login.authFailedToast'),
+          tone: 'error',
+        })
+      }
+    },
+  })
 }
 
 async function handleVerifyOtp(): Promise<void> {
   const src = props.source
   const phone = otpPhone.value.trim()
   const code = otpCode.value.trim()
-  if (!src || !props.runPluginAuth || !phone || !code || otpVerifying.value) return
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  otpVerifying.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, {
+  if (!src || !phone || !code) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: otpVerifying,
+    emitUpdate: true,
+    payload: {
       action: 'otp_verify',
       country_code: otpCountryCode.value.trim() || '86',
       phone,
       code,
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    statusSeq += 1
-    loadingStatus.value = false
-    emit('updated', res.source)
-    if (res.ok) {
-      if (res.profile) authProfile.value = res.profile
-      otpCode.value = ''
-      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authSuccessToast'),
+    },
+    onResult(res) {
+      handleAuthLoginOutcome(src.id, res, () => {
+        otpCode.value = ''
       })
-    } else {
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      otpVerifying.value = false
-    }
-  }
+    },
+  })
 }
 
 async function handlePasswordLogin(): Promise<void> {
@@ -680,121 +714,65 @@ async function handlePasswordLogin(): Promise<void> {
   const password = pwdPassword.value
   const needsCaptcha = Boolean(src?.auth?.password_captcha)
   const captchaCode = pwdCaptchaCode.value.trim()
-  if (
-    !src ||
-    !props.runPluginAuth ||
-    !username ||
-    !password ||
-    (needsCaptcha && !captchaCode) ||
-    pwdSubmitting.value
-  ) {
-    return
+  if (!src || !username || !password || (needsCaptcha && !captchaCode)) return
+  const refreshCaptchaIfNeeded = () => {
+    if (needsCaptcha) {
+      pwdCaptchaCode.value = ''
+      void fetchPasswordCaptcha()
+    }
   }
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  pwdSubmitting.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, {
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: pwdSubmitting,
+    emitUpdate: true,
+    payload: {
       action: 'password_login',
       username,
       password,
       captcha_id: needsCaptcha ? pwdCaptchaId.value || null : null,
       captcha_code: needsCaptcha ? captchaCode : null,
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    statusSeq += 1
-    loadingStatus.value = false
-    emit('updated', res.source)
-    if (res.ok) {
-      if (res.profile) authProfile.value = res.profile
-      pwdPassword.value = ''
-      pwdCaptchaCode.value = ''
-      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authSuccessToast'),
-      })
-    } else {
-      if (needsCaptcha) {
-        pwdCaptchaCode.value = ''
-        void fetchPasswordCaptcha()
-      }
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    if (needsCaptcha) {
-      pwdCaptchaCode.value = ''
-      void fetchPasswordCaptcha()
-    }
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      pwdSubmitting.value = false
-    }
-  }
-}
-
-function defaultOauthRedirectUri(): string {
-  if (typeof window === 'undefined') return 'https://localhost/oauth/callback'
-  return `${window.location.origin}/oauth/callback`
-}
-
-function parseOauthCallbackCodeAndState(raw: string): { code: string; state: string | null } {
-  const trimmed = raw.trim()
-  if (!trimmed) return { code: '', state: null }
-  if (trimmed.includes('code=')) {
-    try {
-      const parsed = trimmed.startsWith('http://') || trimmed.startsWith('https://')
-        ? new URL(trimmed)
-        : new URL(trimmed.startsWith('?') ? trimmed : `?${trimmed}`, 'http://localhost')
-      const code = parsed.searchParams.get('code')?.trim() ?? ''
-      const state = parsed.searchParams.get('state')?.trim() || oauthState.value || null
-      if (code) return { code, state }
-    } catch {
-      // fall back to raw code
-    }
-  }
-  return { code: trimmed, state: oauthState.value || null }
+    },
+    onResult(res) {
+      handleAuthLoginOutcome(
+        src.id,
+        res,
+        () => {
+          pwdPassword.value = ''
+          pwdCaptchaCode.value = ''
+        },
+        refreshCaptchaIfNeeded,
+      )
+    },
+    onError: refreshCaptchaIfNeeded,
+  })
 }
 
 async function handleStartOauth(): Promise<void> {
   const src = props.source
-  if (!src || !props.runPluginAuth || !src.auth?.oauth || oauthStarting.value) return
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  oauthStarting.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, {
+  if (!src || !src.auth?.oauth) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: oauthStarting,
+    payload: {
       action: 'oauth_start',
       redirect_uri: defaultOauthRedirectUri(),
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    oauthUrl.value = res.oauth_url ?? ''
-    oauthState.value = res.oauth_state ?? ''
-    if (res.ok && oauthUrl.value && isSafeHttpUrl(oauthUrl.value)) {
-      window.open(oauthUrl.value, '_blank', 'noopener,noreferrer')
-      snackbar.show({ message: res.message || t('onlineSources.login.oauthOpenedToast') })
-    } else if (!isSafeHttpUrl(oauthUrl.value)) {
-      snackbar.show({ message: t('onlineSources.login.blockedExternalUrl'), tone: 'error' })
-    } else {
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      oauthStarting.value = false
-    }
-  }
+    },
+    onResult(res) {
+      oauthUrl.value = res.oauth_url ?? ''
+      oauthState.value = res.oauth_state ?? ''
+      if (res.ok && oauthUrl.value && isSafeHttpUrl(oauthUrl.value)) {
+        window.open(oauthUrl.value, '_blank', 'noopener,noreferrer')
+        snackbar.show({ message: res.message || t('onlineSources.login.oauthOpenedToast') })
+      } else if (!isSafeHttpUrl(oauthUrl.value)) {
+        snackbar.show({ message: t('onlineSources.login.blockedExternalUrl'), tone: 'error' })
+      } else {
+        snackbar.show({
+          message: res.message || t('onlineSources.login.authFailedToast'),
+          tone: 'error',
+        })
+      }
+    },
+  })
 }
 
 async function handleCopyOauthUrl(): Promise<void> {
@@ -809,125 +787,66 @@ async function handleCopyOauthUrl(): Promise<void> {
 
 async function handleExchangeOauth(): Promise<void> {
   const src = props.source
-  const { code, state } = parseOauthCallbackCodeAndState(oauthCallbackInput.value)
-  if (!src || !props.runPluginAuth || !code || oauthExchanging.value) return
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  oauthExchanging.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, {
+  const { code, state } = parseOauthCallbackCodeAndState(oauthCallbackInput.value, oauthState.value)
+  if (!src || !code) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: oauthExchanging,
+    emitUpdate: true,
+    payload: {
       action: 'oauth_exchange',
       code,
       state,
       redirect_uri: defaultOauthRedirectUri(),
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    statusSeq += 1
-    loadingStatus.value = false
-    emit('updated', res.source)
-    if (res.ok) {
-      if (res.profile) authProfile.value = res.profile
-      oauthCallbackInput.value = ''
-      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authSuccessToast'),
+    },
+    onResult(res) {
+      handleAuthLoginOutcome(src.id, res, () => {
+        oauthCallbackInput.value = ''
       })
-    } else {
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      oauthExchanging.value = false
-    }
-  }
+    },
+  })
 }
 
 async function handleCookieLogin(): Promise<void> {
   const src = props.source
   const cookie = cookieInput.value.trim()
-  if (!src || !props.runPluginAuth || !cookie || cookieSubmitting.value) return
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  cookieSubmitting.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, {
+  if (!src || !cookie) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: cookieSubmitting,
+    emitUpdate: true,
+    payload: {
       action: 'cookie_login',
       cookie,
-    })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    statusSeq += 1
-    loadingStatus.value = false
-    emit('updated', res.source)
-    if (res.ok) {
-      if (res.profile) authProfile.value = res.profile
-      cookieInput.value = ''
-      emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authSuccessToast'),
+    },
+    onResult(res) {
+      handleAuthLoginOutcome(src.id, res, () => {
+        cookieInput.value = ''
       })
-    } else {
-      snackbar.show({
-        message: res.message || t('onlineSources.login.authFailedToast'),
-        tone: 'error',
-      })
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      cookieSubmitting.value = false
-    }
-  }
+    },
+  })
 }
 
 async function handleContractLogout(): Promise<void> {
   const src = props.source
-  if (!src || !props.runPluginAuth || loggingOut.value) return
-  const sourceId = src.id
-  const currentSession = sessionSeq
-  const seq = ++actionSeq
-  loggingOut.value = true
-  try {
-    const res = await props.runPluginAuth(sourceId, { action: 'logout' })
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    statusSeq += 1
-    loadingStatus.value = false
-    authProfile.value = res.profile ?? { logged_in: false }
-    hydrateSettingsFromSource(res.source)
-    emit('updated', res.source)
-    emitAuthStateInvalidated(sourceId, res.refreshed_scopes)
-    snackbar.show({
-      message: res.message || t('onlineSources.login.loggedOutToast'),
-    })
-    if (src.auth?.qr_code && activeAuthTab.value === 'qr') {
-      void startQrLogin()
-    } else if (src.auth?.password_captcha && activeAuthTab.value === 'password') {
-      void fetchPasswordCaptcha()
-    }
-  } catch (err) {
-    if (currentSession !== sessionSeq || seq !== actionSeq || !props.open || props.source?.id !== sourceId) return
-    snackbar.show({ message: extractApiError(err), tone: 'error' })
-  } finally {
-    if (currentSession === sessionSeq && seq === actionSeq) {
-      loggingOut.value = false
-    }
-  }
-}
-
-function selectOptionsFor(field: PluginSettingFieldDto): SelectOption[] {
-  return (field.options ?? []).map((opt) => ({
-    label: opt.label,
-    value: opt.value,
-  }))
+  if (!src) return
+  await runGuardedAuthAction({
+    sourceId: src.id,
+    busyFlag: loggingOut,
+    emitUpdate: true,
+    payload: { action: 'logout' },
+    onResult(res) {
+      authProfile.value = res.profile ?? { logged_in: false }
+      hydrateSettingsFromSource(res.source)
+      emitAuthStateInvalidated(src.id, res.refreshed_scopes)
+      snackbar.show({ message: res.message || t('onlineSources.login.loggedOutToast') })
+      if (src.auth?.qr_code && activeAuthTab.value === 'qr') {
+        void startQrLogin()
+      } else if (src.auth?.password_captcha && activeAuthTab.value === 'password') {
+        void fetchPasswordCaptcha()
+      }
+    },
+  })
 }
 
 async function handleSaveSettings(): Promise<void> {
