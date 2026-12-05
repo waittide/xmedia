@@ -5,6 +5,7 @@ import {
   LuCheck,
   LuChevronUp,
   LuDisc3,
+  LuHeart,
   LuLibrary,
   LuListMusic,
   LuMic2,
@@ -29,10 +30,12 @@ import {
 } from '@/components/ui'
 import MediaCoverImage from '@/components/ui/MediaCoverImage.vue'
 import { useDialogStore } from '@/stores/dialog'
+import { useSnackbarStore } from '@/stores/snackbar'
 import { formatTime } from '@/utils/format'
 import { buildCoverUrl } from '../api'
 import { usePlayerTransportControls } from '../composables/usePlayerTransportControls'
 import { useMusicI18n as useI18n } from '../i18n'
+import { useMusicStore } from '../store'
 import MusicQualityPickerButton from './MusicQualityPickerButton.vue'
 import PlayerOptionsMenuContent from './PlayerOptionsMenuContent.vue'
 
@@ -40,6 +43,26 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const dialogStore = useDialogStore()
+const musicStore = useMusicStore()
+const snackbarStore = useSnackbarStore()
+const togglingStar = ref(false)
+
+async function handleToggleCurrentStar(): Promise<void> {
+  const tr = playerStore.currentLocalTrack
+  if (!tr || togglingStar.value) return
+  togglingStar.value = true
+  try {
+    const starred = await musicStore.toggleTrackStar(tr)
+    snackbarStore.show(starred ? t('playlist.likedToast') : t('playlist.unlikedToast'))
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    togglingStar.value = false
+  }
+}
 
 const {
   playerStore,
@@ -339,7 +362,37 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div v-if="playerStore.isCurrentOnline" class="hidden sm:flex">
+        <div v-if="playerStore.currentLocalTrack" class="hidden sm:flex">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :disabled="togglingStar"
+            :title="
+              playerStore.currentLocalTrack.starred_at
+                ? t('common.unfavorite')
+                : t('common.favorite')
+            "
+            :aria-label="
+              playerStore.currentLocalTrack.starred_at
+                ? t('common.unfavorite')
+                : t('common.favorite')
+            "
+            :class="
+              playerStore.currentLocalTrack.starred_at
+                ? 'text-rose-500 hover:text-rose-600'
+                : 'text-muted-foreground hover:text-rose-500'
+            "
+            @click="handleToggleCurrentStar"
+          >
+            <LuHeart
+              class="h-4 w-4"
+              :class="playerStore.currentLocalTrack.starred_at ? 'fill-current' : ''"
+              aria-hidden="true"
+            />
+          </Button>
+        </div>
+
+        <div v-else-if="playerStore.isCurrentOnline" class="hidden sm:flex">
           <Button variant="ghost" size="icon-sm" :title="
               playerStore.isCurrentOnlineTracked
                 ? t('online.trackedInLibrary')

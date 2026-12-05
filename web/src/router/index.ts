@@ -253,6 +253,12 @@ export const router = createRouter({
           meta: { domain: 'music' as MediaKind },
         },
         {
+          path: 'music/playlist/:id',
+          name: 'music-playlist-detail',
+          component: () => import('@/domains/music/views/PlaylistDetailView.vue'),
+          meta: { domain: 'music' as MediaKind },
+        },
+        {
           path: 'music/item/:id',
           name: 'music-album-detail',
           component: () => import('@/domains/music/views/AlbumDetailView.vue'),

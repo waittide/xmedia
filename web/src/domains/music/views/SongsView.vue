@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { LuCompass, LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
+import { LuCompass, LuPlay, LuPlus, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
 import {
   DomainLibraryTemplate,
   mediaGridClassFor,
@@ -15,6 +15,7 @@ import AlbumCard from '../components/AlbumCard.vue'
 import ArtistCard from '../components/ArtistCard.vue'
 import LibraryArtistPanel from '../components/LibraryArtistPanel.vue'
 import MusicCatalogFilterSheet from '../components/MusicCatalogFilterSheet.vue'
+import MusicPlaylistHub from '../components/MusicPlaylistHub.vue'
 import TrackTable from '../components/TrackTable.vue'
 import {
   useMusicLibraryCatalog,
@@ -30,6 +31,7 @@ const playerStore = usePlayerStore()
 const viewMode = useLibraryViewMode('music')
 
 const manualRefreshing = ref(false)
+const playlistHubRef = ref<InstanceType<typeof MusicPlaylistHub> | null>(null)
 
 const {
   musicStore,
@@ -76,7 +78,7 @@ const {
 const hasToolbarChips = computed(
   () =>
     isLocalCatalogMode.value &&
-    (activeView.value !== 'items' ||
+    (activeView.value !== 'playlists' ||
       Boolean(selectedLibrary.value && activeLibraryName.value) ||
       Boolean(selectedGenre.value) ||
       Boolean(selectedTag.value)),
@@ -84,11 +86,16 @@ const hasToolbarChips = computed(
 
 function handleViewChange(nextView: MusicViewMode): void {
   const patch: Record<string, string | null> = {
-    view: nextView === 'items' ? null : nextView,
+    view: nextView === 'playlists' ? null : nextView,
     sort: null,
     order: null,
   }
-  if (nextView === 'artists' || nextView === 'genres' || nextView === 'tags') {
+  if (
+    nextView === 'playlists' ||
+    nextView === 'artists' ||
+    nextView === 'genres' ||
+    nextView === 'tags'
+  ) {
     patch.library = null
     patch.genre = null
     patch.tag = null
@@ -143,7 +150,13 @@ async function handleRefresh(): Promise<void> {
   if (manualRefreshing.value) return
   manualRefreshing.value = true
   try {
-    await Promise.allSettled([musicStore.refreshSidebar(), fetchLocalCatalog()])
+    const tasks: Array<Promise<unknown>> = [musicStore.refreshSidebar()]
+    if (activeView.value === 'playlists' && playlistHubRef.value) {
+      tasks.push(playlistHubRef.value.refresh())
+    } else {
+      tasks.push(fetchLocalCatalog())
+    }
+    await Promise.allSettled(tasks)
   } finally {
     manualRefreshing.value = false
   }
@@ -190,8 +203,21 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
       @retry="fetchLocalCatalog"
       @refresh="handleRefresh"
     >
+      <template v-if="isLocalCatalogMode && activeView === 'playlists'" #toolbar-trailing>
+        <Button
+          size="xs"
+          variant="secondary"
+          class="h-8 rounded-full px-3 text-xs"
+          :title="t('playlist.createBtn')"
+          :aria-label="t('playlist.createBtn')"
+          @click="playlistHubRef?.openCreatePlaylist()"
+        >
+          <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="hidden sm:inline">{{ t('playlist.createBtn') }}</span>
+        </Button>
+      </template>
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChips.find((c) => c.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><Button size="xs" variant="default" v-if="selectedLibrary && activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ library: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ genre: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ tag: null }, true)">×</span></Button><template v-if="activeView === 'tracks' && tracks.length > 0">
+        <Button size="xs" variant="default" v-if="activeView !== 'playlists'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChips.find((c) => c.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('playlists')">×</span></Button><Button size="xs" variant="default" v-if="selectedLibrary && activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ library: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ genre: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ tag: null }, true)">×</span></Button><template v-if="activeView === 'tracks' && tracks.length > 0">
           <Button size="xs" variant="default" @click="playerStore.playQueue(tracks, 0)" class="h-7 rounded-md text-xs ml-auto shrink-0"><component :is="LuPlay" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('common.playAllBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('common.shufflePlay')" :aria-label="t('common.shufflePlay')" @click="playerStore.shuffleAndPlay(tracks)"><component :is="LuShuffle" class="size-4" aria-hidden="true" /></Button>
         </template>
       </template><template v-if="isLocalCatalogMode" #filter-sheet>
@@ -225,8 +251,12 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
         :artist-id="activeArtistId"
         @back="updateQuery({ artist: null, view: 'artists' }, true)"
       /><template v-else>
-        <TrackTable
-          v-if="activeView === 'tracks'"
+        <MusicPlaylistHub
+          v-if="activeView === 'playlists'"
+          ref="playlistHubRef"
+          :search-query="committedQuery"
+        /><TrackTable
+          v-else-if="activeView === 'tracks'"
           :tracks="tracks"
           @tags-updated="handleTagsUpdated"
         /><div

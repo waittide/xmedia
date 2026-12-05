@@ -6,6 +6,8 @@ import {
   LuCloud,
   LuDisc3,
   LuDownload,
+  LuHeart,
+  LuListMusic,
   LuListPlus,
   LuLoader2,
   LuMoreHorizontal,
@@ -14,6 +16,7 @@ import {
   LuTag,
   LuTrash2,
   LuVolume2,
+  LuX,
 } from 'vue-icons-plus/lu'
 import {
   Button,
@@ -35,6 +38,7 @@ import { onlineMusicApi } from '../onlineApi'
 import { usePlayerStore } from '../player'
 import { useMusicStore } from '../store'
 import type { TrackDto } from '../types'
+import AddToPlaylistSheet from './AddToPlaylistSheet.vue'
 
 const MAX_INLINE_TAGS = 2
 
@@ -45,16 +49,21 @@ const props = withDefaults(
     showCover?: boolean
     /** Render inline disc header rows when tracks span multiple discs while keeping a single unified queue. */
     groupByDisc?: boolean
+    /** Show a "Remove from playlist" action inside the row overflow menu. */
+    removable?: boolean
   }>(),
   {
     showAlbum: true,
     showCover: true,
     groupByDisc: false,
+    removable: false,
   },
 )
 
 const emit = defineEmits<{
   'tags-updated': [payload: { trackId: string; tags: string[] }]
+  'star-toggled': [payload: { track: TrackDto; starred: boolean }]
+  'remove-track': [payload: { track: TrackDto; index: number }]
 }>()
 
 const { t } = useI18n()
@@ -68,7 +77,34 @@ const snackbarStore = useSnackbarStore()
 const clientTransfers = useClientTransfersStore()
 const cachingTrackIds = ref<Set<string>>(new Set())
 const downloadingTrackIds = ref<Set<string>>(new Set())
+const starringTrackIds = ref<Set<string>>(new Set())
 const cachedTrackOverrides = ref<Record<string, boolean>>({})
+const addToPlaylistTarget = ref<TrackDto | null>(null)
+
+async function handleToggleStar(track: TrackDto): Promise<void> {
+  if (starringTrackIds.value.has(track.id)) return
+  const next = new Set(starringTrackIds.value)
+  next.add(track.id)
+  starringTrackIds.value = next
+  try {
+    const starred = await musicStore.toggleTrackStar(track)
+    emit('star-toggled', { track, starred })
+    snackbarStore.show(starred ? t('playlist.likedToast') : t('playlist.unlikedToast'))
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    const done = new Set(starringTrackIds.value)
+    done.delete(track.id)
+    starringTrackIds.value = done
+  }
+}
+
+function openAddToPlaylist(track: TrackDto): void {
+  addToPlaylistTarget.value = track
+}
 
 function isTrackedCached(tr: TrackDto): boolean {
   return Boolean(cachedTrackOverrides.value[tr.id] || tr.online_tracking?.cached)
@@ -415,18 +451,37 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               +{{ overflowTagCount(entry.track) }}
             </span>
           </div>
-        </div><!-- Trailing Quality + Duration + Overflow Menu --><div class="flex shrink-0 items-center gap-2" @click.stop>
+        </div><!-- Trailing Quality + Heart + Duration + Overflow Menu --><div class="flex shrink-0 items-center gap-1.5 sm:gap-2" @click.stop>
           <span
             class="text-[11px] font-medium hidden items-center truncate rounded-sm px-1.5 py-0.5 font-mono xl:inline-flex"
             :class="entry.track.is_lossless ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'"
           >
             {{ formatQuality(entry.track) }}
-          </span><span class="text-xs font-medium hidden font-mono tabular-nums text-muted-foreground sm:inline">
+          </span><Button
+            variant="ghost"
+            size="icon-sm"
+            :disabled="starringTrackIds.has(entry.track.id)"
+            :title="entry.track.starred_at ? t('common.unfavorite') : t('common.favorite')"
+            :aria-label="entry.track.starred_at ? t('common.unfavorite') : t('common.favorite')"
+            class="transition-opacity duration-150"
+            :class="
+              entry.track.starred_at
+                ? 'text-rose-500 hover:text-rose-600'
+                : 'text-muted-foreground/70 opacity-100 hover:text-rose-500 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100'
+            "
+            @click="handleToggleStar(entry.track)"
+          ><LuHeart class="size-4" :class="entry.track.starred_at ? 'fill-current' : ''" aria-hidden="true" /></Button><span class="text-xs font-medium hidden w-10 text-right font-mono tabular-nums text-muted-foreground sm:inline">
             {{ formatDuration(entry.track.duration_secs) }}
-          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem @select="handleEnqueueNext(entry.track)"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="editTrackTags(entry.track)"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('musicTags.editTags') }}</span></DropdownMenuItem><DropdownMenuItem v-if="entry.track.online_tracking && !isTrackedCached(entry.track)" :disabled="cachingTrackIds.has(entry.track.id)" @select="handleCacheTrackedTrack(entry.track)"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheTrackBtn') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="downloadingTrackIds.has(entry.track.id)" @select="handleDownloadLocalTrack(entry.track)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div class="my-1 border-t border-border/40 pt-1">
+          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem @select="handleEnqueueNext(entry.track)"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addToQueue') }}</span></DropdownMenuItem><DropdownMenuItem @select="openAddToPlaylist(entry.track)"><component :is="LuListMusic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.addToPlaylist') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleToggleStar(entry.track)"><component :is="LuHeart" class="size-4 shrink-0" :class="entry.track.starred_at ? 'fill-current text-rose-500' : 'text-muted-foreground'" aria-hidden="true" /><span class="flex-1 truncate">{{ entry.track.starred_at ? t('common.unfavorite') : t('common.favorite') }}</span></DropdownMenuItem><DropdownMenuItem v-if="removable" @select="emit('remove-track', { track: entry.track, index: entry.index })"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.removeTrack') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="editTrackTags(entry.track)"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('musicTags.editTags') }}</span></DropdownMenuItem><DropdownMenuItem v-if="entry.track.online_tracking && !isTrackedCached(entry.track)" :disabled="cachingTrackIds.has(entry.track.id)" @select="handleCacheTrackedTrack(entry.track)"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheTrackBtn') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="downloadingTrackIds.has(entry.track.id)" @select="handleDownloadLocalTrack(entry.track)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div class="my-1 border-t border-border/40 pt-1">
               <DropdownMenuItem variant="destructive" @select="confirmUnbindTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" @select="confirmDeleteTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
             </div></DropdownMenuContent></DropdownMenu>
         </div>
       </div>
     </template>
-  </div></template>
+  </div>
+  <AddToPlaylistSheet
+    :open="addToPlaylistTarget !== null"
+    :track-ids="addToPlaylistTarget ? [addToPlaylistTarget.id] : []"
+    :track-title="addToPlaylistTarget ? `${addToPlaylistTarget.title} · ${addToPlaylistTarget.artist_name}` : ''"
+    @update:open="(v) => { if (!v) addToPlaylistTarget = null }"
+  /></template>

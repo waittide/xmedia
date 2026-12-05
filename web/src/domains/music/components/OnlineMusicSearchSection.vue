@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
-import { LuArrowLeft, LuCompass, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
+import { useRouter } from 'vue-router'
+import { LuArrowLeft, LuCompass, LuHeart, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
 import { PaginationBar } from '@/components/domain'
 import MediaItemCard from '@/components/domain/MediaItemCard.vue'
 import {
@@ -23,6 +24,8 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { type MediaItemVM } from '@/sources'
+import { useSnackbarStore } from '@/stores/snackbar'
+import { api } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
 import {
   onlineMusicApi,
@@ -32,6 +35,7 @@ import {
 } from '../onlineApi'
 import { onlineTrackToTrackedRef } from '../onlineTrackRef'
 import { buildOnlineTrackKey, usePlayerStore } from '../player'
+import { useMusicStore } from '../store'
 import OnlineTrackTable from './OnlineTrackTable.vue'
 
 const props = withDefaults(
@@ -54,7 +58,61 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const router = useRouter()
 const playerStore = usePlayerStore()
+const musicStore = useMusicStore()
+const snackbarStore = useSnackbarStore()
+
+const savingPlaylist = ref(false)
+
+async function handleSaveOnlinePlaylist(): Promise<void> {
+  if (!activePlaylist.value || playlistTracks.value.length === 0 || savingPlaylist.value) return
+  savingPlaylist.value = true
+  try {
+    const createdTracks = await onlineMusicApi.trackOnlineTracksBatch(
+      playlistTracks.value.map((tr) => ({
+        source_id: tr.source_id,
+        track_id: tr.track_id,
+        title: tr.title,
+        artist: tr.artist,
+        album: tr.album,
+        duration_secs: tr.duration_secs,
+        cover_url: tr.cover_url,
+        cover_id: tr.cover_id,
+        url_id: tr.url_id,
+        lyric_id: tr.lyric_id,
+        play_url: tr.play_url,
+        detail_url: tr.detail_url,
+        format: tr.format,
+        quality: tr.qualities?.[0] ?? null,
+      })),
+    )
+    const detail = await api.createPlaylist({
+      name: activePlaylist.value.title,
+      comment: activePlaylist.value.description?.trim() || undefined,
+      track_ids: createdTracks.map((tr) => tr.id),
+    })
+    musicStore.bumpCatalogVersion()
+    void musicStore.refreshSidebar()
+    snackbarStore.show({
+      message: t('playlist.savedOnlinePlaylistToast', {
+        name: detail.playlist.name,
+        count: createdTracks.length,
+      }),
+      actionLabel: t('playlist.openPlaylistAction'),
+      onAction: () => {
+        void router.push(`/music/playlist/${encodeURIComponent(detail.playlist.id)}`)
+      },
+    })
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    savingPlaylist.value = false
+  }
+}
 
 const pageLimit = 20
 let cachedEnabledCount = 0
@@ -433,8 +491,8 @@ defineExpose({
 
 <template><!-- Active Online Playlist Drill-Down View --><div v-if="activePlaylist" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <Button variant="ghost" @click="closePlaylist"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.back') }}</Button><div v-if="playlistTracks.length > 0" class="flex items-center gap-2">
-        <Button variant="secondary" @click="playerStore.playOnlineTracks(playlistTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(playlistTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
+      <Button variant="ghost" @click="closePlaylist"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.back') }}</Button><div v-if="playlistTracks.length > 0" class="flex flex-wrap items-center gap-2">
+        <Button variant="default" size="sm" :loading="savingPlaylist" :disabled="savingPlaylist" @click="handleSaveOnlinePlaylist"><component :is="LuHeart" v-if="!savingPlaylist" class="size-4 shrink-0" aria-hidden="true" />{{ savingPlaylist ? t('playlist.savingOnlinePlaylist') : t('playlist.saveOnlinePlaylist') }}</Button><Button variant="secondary" @click="playerStore.playOnlineTracks(playlistTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(playlistTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
       </div>
     </div><div
       class="flex flex-col gap-4 rounded-lg bg-card p-4 sm:flex-row sm:items-center"

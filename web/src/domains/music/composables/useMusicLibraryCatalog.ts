@@ -3,6 +3,7 @@ import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
   LuDisc3,
+  LuListMusic,
   LuMic,
   LuMusic,
   LuRadio,
@@ -24,9 +25,16 @@ import type {
   TrackSortField,
 } from '../types'
 
-export type MusicViewMode = 'items' | 'tracks' | 'artists' | 'genres' | 'tags'
+export type MusicViewMode = 'playlists' | 'items' | 'tracks' | 'artists' | 'genres' | 'tags'
 
-const VALID_VIEWS: readonly MusicViewMode[] = ['items', 'tracks', 'artists', 'genres', 'tags']
+const VALID_VIEWS: readonly MusicViewMode[] = [
+  'playlists',
+  'items',
+  'tracks',
+  'artists',
+  'genres',
+  'tags',
+]
 const TRACKS_PAGE_SIZE = 50
 const ALBUMS_PAGE_SIZE = 36
 const ARTISTS_PAGE_SIZE = 48
@@ -59,10 +67,12 @@ export function useMusicLibraryCatalog() {
   const isSubDetailView = computed(() => Boolean(activeArtistId.value))
 
   const activeView = computed<MusicViewMode>(() => {
-    const raw = readSingleQuery('view') as MusicViewMode
-    if (VALID_VIEWS.includes(raw)) return raw
+    const raw = readSingleQuery('view')
+    if (raw === 'albums') return 'items'
+    if (VALID_VIEWS.includes(raw as MusicViewMode)) return raw as MusicViewMode
     if (readSingleQuery('tag')) return 'tracks'
-    return 'items'
+    if (readSingleQuery('genre') || readSingleQuery('library')) return 'items'
+    return 'playlists'
   })
 
   const selectedLibrary = computed(() => readSingleQuery('library'))
@@ -121,6 +131,7 @@ export function useMusicLibraryCatalog() {
 
   const viewChips = computed<Array<{ value: MusicViewMode; label: string; icon: typeof LuDisc3 }>>(
     () => [
+      { value: 'playlists', label: t('nav.collections'), icon: LuListMusic },
       { value: 'items', label: t('nav.albums'), icon: LuDisc3 },
       { value: 'tracks', label: t('nav.songs'), icon: LuMusic },
       { value: 'artists', label: t('nav.artists'), icon: LuMic },
@@ -171,7 +182,7 @@ export function useMusicLibraryCatalog() {
   const activeFilterCount = computed(() => {
     if (!isLocalCatalogMode.value) return 0
     return (
-      (activeView.value !== 'items' ? 1 : 0) +
+      (activeView.value !== 'playlists' ? 1 : 0) +
       (selectedLibrary.value ? 1 : 0) +
       (selectedGenre.value ? 1 : 0) +
       (selectedTag.value ? 1 : 0)
@@ -311,6 +322,11 @@ export function useMusicLibraryCatalog() {
 
   async function fetchLocalCatalog(): Promise<void> {
     if (!isLocalCatalogMode.value) return
+    if (activeView.value === 'playlists') {
+      fetchError.value = null
+      loading.value = false
+      return
+    }
     if (activeView.value === 'genres' || activeView.value === 'tags') {
       fetchError.value = null
       loading.value = false
