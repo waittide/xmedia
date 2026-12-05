@@ -41,7 +41,8 @@ use xmedia_core::infra::persistence::repositories::{
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
 use xmedia_core::{
-    ensure_core_schema, ensure_sqlite_parent_dir, is_core_schema_initialized, register_core_models,
+    configure_sqlite_pragmas, ensure_core_schema, ensure_sqlite_parent_dir,
+    is_core_schema_initialized, register_core_models,
 };
 use xmedia_source::crud::{PluginDomainHandler, PluginRegistry, plugins_router};
 
@@ -757,6 +758,10 @@ async fn connect_and_migrate_db(database_url: &str) -> anyhow::Result<(Db, bool)
         .connect(database_url)
         .await
         .map_err(|e| anyhow::anyhow!("database connection failed: {e}"))?;
+
+    configure_sqlite_pragmas(&mut db, database_url)
+        .await
+        .map_err(|e| anyhow::anyhow!("failed to configure SQLite PRAGMAs: {e}"))?;
 
     let bindings_table_created = if !is_core_schema_initialized(&mut db).await {
         tracing::info!(

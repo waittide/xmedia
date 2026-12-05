@@ -269,3 +269,37 @@ pub fn ensure_sqlite_parent_dir(url: &str) -> DomainResult<()> {
     }
     Ok(())
 }
+
+/// Applies production-grade SQLite engine PRAGMAs (WAL journal mode, NORMAL synchronous,
+/// busy timeout, memory temp store, 64 MiB page cache, 256 MiB mmap, foreign keys).
+/// No-op for non-SQLite backends.
+pub async fn configure_sqlite_pragmas(db: &mut Db, database_url: &str) -> DomainResult<()> {
+    if !matches!(db.capability().sql, Some(toasty::Dialect::Sqlite)) {
+        return Ok(());
+    }
+
+    let is_file_backed = sqlite_db_path(database_url).is_some();
+    // Some SQLite PRAGMAs return the effective value row (requiring `sql::query`),
+    // while others return no rows (requiring `sql::statement`).
+    let mut pragmas: Vec<(&'static str, bool)> = vec![
+        ("PRAGMA busy_timeout = 5000", true),
+        ("PRAGMA foreign_keys = ON", false),
+        ("PRAGMA temp_store = MEMORY", false),
+        ("PRAGMA cache_size = -64000", false),
+    ];
+    if is_file_backed {
+        pragmas.push(("PRAGMA journal_mode = WAL", true));
+        pragmas.push(("PRAGMA synchronous = NORMAL", false));
+        pragmas.push(("PRAGMA mmap_size = 268435456", true));
+    }
+
+    for (stmt, returns_rows) in pragmas {
+        let res = if returns_rows {
+            toasty::sql::query(stmt).exec(db).await.map(|_| ())
+        } else {
+            toasty::sql::statement(stmt).exec(db).await.map(|_| ())
+        };
+        res.map_err(|e| DomainError::Persistence(format!("failed to execute '{stmt}': {e}")))?;
+    }
+    Ok(())
+}

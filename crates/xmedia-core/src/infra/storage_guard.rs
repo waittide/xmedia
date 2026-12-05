@@ -1,11 +1,15 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use toasty::Db;
+use tokio::sync::Mutex;
 
 use crate::domain::error::{DomainError, DomainResult};
+
+static HOT_BACKUP_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 const LOCK_FILENAME: &str = "xmedia.lock";
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
@@ -252,7 +256,15 @@ pub async fn create_sqlite_hot_backup(
     let final_path = canonical_dir.join(&filename);
     let _ = tokio::fs::remove_file(&tmp_path).await;
 
-    let escaped_tmp = tmp_path.to_string_lossy().replace('\'', "''");
+    let _backup_guard = HOT_BACKUP_MUTEX.lock().await;
+
+    let tmp_str = tmp_path.to_string_lossy();
+    if tmp_str.chars().any(|c| c.is_control()) {
+        return Err(DomainError::Validation(
+            "backup destination path contains invalid control characters".into(),
+        ));
+    }
+    let escaped_tmp = tmp_str.replace('\'', "''");
     let mut db_conn = db.clone();
     if let Err(err) = toasty::sql::statement(format!("VACUUM INTO '{escaped_tmp}'"))
         .exec(&mut db_conn)
@@ -593,12 +605,20 @@ mod tests {
             .connect(&db_url)
             .await
             .expect("connect sqlite");
+        crate::configure_sqlite_pragmas(&mut db, &db_url)
+            .await
+            .expect("configure sqlite pragmas should succeed");
         ensure_core_schema(&mut db, &db_url).await.unwrap();
 
-        let snap = create_sqlite_hot_backup(&db, &db_url, &backups_dir)
-            .await
-            .expect("hot backup should succeed");
+        let (snap_a, snap_b) = tokio::join!(
+            create_sqlite_hot_backup(&db, &db_url, &backups_dir),
+            create_sqlite_hot_backup(&db, &db_url, &backups_dir),
+        );
+        let snap = snap_a.expect("concurrent hot backup #1 should succeed");
+        let snap2 = snap_b.expect("concurrent hot backup #2 should succeed");
         assert!(snap.size_bytes >= MIN_SQLITE_BYTES);
+        assert!(snap2.size_bytes >= MIN_SQLITE_BYTES);
+        assert_ne!(snap.filename, snap2.filename);
 
         let staged = stage_sqlite_restore(&backups_dir, &db_url, &snap.filename)
             .await
