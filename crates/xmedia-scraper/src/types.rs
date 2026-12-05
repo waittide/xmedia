@@ -56,6 +56,35 @@ pub struct ScrapeCacheStatsDto {
     pub total_bytes: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrapeCacheEntryKind {
+    Search,
+    Detail,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScrapeCacheEntryDto {
+    pub key: String,
+    pub provider_id: String,
+    pub entry_kind: ScrapeCacheEntryKind,
+    pub target: Option<ScrapeTargetKind>,
+    pub label: String,
+    pub external_id: Option<String>,
+    pub locale: String,
+    pub result_count: usize,
+    pub bytes: u64,
+    pub created_at_ms: u64,
+    pub expired: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ScrapeProviderCacheDto {
+    pub provider_id: String,
+    pub stats: ScrapeCacheStatsDto,
+    pub entries: Vec<ScrapeCacheEntryDto>,
+}
+
 /// Domain-neutral search query passed to any `ScraperProviderPort`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ScrapeQuery {

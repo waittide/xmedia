@@ -1172,3 +1172,143 @@ async fn encrypted_settings_0600_locked_fields_and_show_season_episode_batch_scr
     assert!(ep2_nfo.contains("Half Loop"));
     assert!(s1_dir.join("Severance S01E01-thumb.png").exists());
 }
+
+#[tokio::test]
+async fn provider_cache_endpoints_list_delete_and_clear_per_provider() {
+    let tmp = TempDir::new().unwrap();
+    let (cover_url, _server_handle) = spawn_artwork_server().await;
+    let (app, admin_token, member_token) = setup_app_with_mock(&tmp, cover_url).await;
+    let router = app.router.clone();
+
+    // Non-admin must be rejected with 403
+    let forbidden = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/providers/mock_primary/cache")
+                .header(header::AUTHORIZATION, format!("Bearer {member_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+    // Populate search + detail cache entries for mock_primary
+    let search_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/search")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "target": "book",
+                        "providers": ["mock_primary"],
+                        "keyword": "Dune"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(search_res.status(), StatusCode::OK);
+
+    let detail_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/detail")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "provider_id": "mock_primary",
+                        "external_id": "exact:Dune",
+                        "target": "book"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_res.status(), StatusCode::OK);
+
+    // List provider cache entries
+    let list_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/providers/mock_primary/cache")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(list_res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["provider_id"], "mock_primary");
+    let entries = body["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "expected search + detail cached entries");
+    assert_eq!(body["stats"]["valid_entries"], 2);
+
+    // Delete single cache entry
+    let first_key = entries[0]["key"].as_str().unwrap().to_string();
+    let del_one = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/v1/scraper/cache/{first_key}"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_one.status(), StatusCode::OK);
+    let del_one_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(del_one.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(del_one_json["removed"], true);
+
+    // Clear remaining entries for mock_primary
+    let clear_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/scraper/providers/mock_primary/cache")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(clear_res.status(), StatusCode::OK);
+    let clear_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(clear_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(clear_json["cleared"], 1);
+
+    let after_res = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/providers/mock_primary/cache")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let after_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(after_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(after_json["entries"].as_array().unwrap().len(), 0);
+}

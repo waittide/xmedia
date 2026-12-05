@@ -28,8 +28,9 @@ pub use providers::build_default_scraper_providers;
 pub use types::{
     AggregateScrapeResponse, ArtworkCandidate, ConfidenceTier, FieldSourceBadge,
     MergedScrapedResult, ProviderBriefDto, ProviderDescriptor, ProviderStatusDto,
-    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeConfidence, ScrapeQuery, ScrapeTargetKind,
-    ScrapedMetadata, compute_match_confidence, fallback_metadata_from_candidate,
-    filter_scraped_metadata_by_groups, is_compatible_secondary_source, merge_scraped_by_priority,
-    merge_scraped_with_field_priorities, promote_exact_match_anchor, score_candidate_relevance,
+    ScrapeCacheEntryDto, ScrapeCacheEntryKind, ScrapeCacheStatsDto, ScrapeCandidate,
+    ScrapeConfidence, ScrapeProviderCacheDto, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
+    compute_match_confidence, fallback_metadata_from_candidate, filter_scraped_metadata_by_groups,
+    is_compatible_secondary_source, merge_scraped_by_priority, merge_scraped_with_field_priorities,
+    promote_exact_match_anchor, score_candidate_relevance,
 };

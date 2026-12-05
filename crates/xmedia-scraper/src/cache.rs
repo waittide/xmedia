@@ -11,7 +11,8 @@ use xmedia_core::domain::error::{DomainError, DomainResult};
 
 use crate::ports::{ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite};
 use crate::types::{
-    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
+    ScrapeCacheEntryDto, ScrapeCacheEntryKind, ScrapeCacheStatsDto, ScrapeCandidate,
+    ScrapeProviderCacheDto, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
 };
 
 const DEFAULT_MAX_MEMORY_ENTRIES: usize = 2048;
@@ -20,8 +21,25 @@ const MAX_DISK_ENTRIES: usize = 2048;
 static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedEntryMeta {
+    provider_id: String,
+    entry_kind: ScrapeCacheEntryKind,
+    #[serde(default)]
+    target: Option<ScrapeTargetKind>,
+    label: String,
+    #[serde(default)]
+    external_id: Option<String>,
+    #[serde(default)]
+    locale: String,
+    #[serde(default)]
+    result_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedEnvelope<T> {
     created_at_ms: u64,
+    #[serde(default)]
+    meta: Option<CachedEntryMeta>,
     value: T,
 }
 
@@ -34,6 +52,7 @@ enum MemoryPayload {
 struct MemorySlot {
     created_at_ms: u64,
     seq: u64,
+    meta: CachedEntryMeta,
     payload: MemoryPayload,
 }
 
@@ -58,6 +77,7 @@ impl MemoryCacheState {
         max_entries: usize,
         digest: String,
         created_at_ms: u64,
+        meta: CachedEntryMeta,
         payload: MemoryPayload,
     ) {
         self.next_seq = self.next_seq.wrapping_add(1);
@@ -78,6 +98,7 @@ impl MemoryCacheState {
             MemorySlot {
                 created_at_ms,
                 seq,
+                meta,
                 payload,
             },
         );
@@ -88,8 +109,20 @@ impl MemoryCacheState {
         }
     }
 
-    fn remove(&mut self, digest: &str) {
-        self.entries.remove(digest);
+    fn remove(&mut self, digest: &str) -> bool {
+        self.entries.remove(digest).is_some()
+    }
+
+    fn remove_by_provider(&mut self, provider_id: &str) -> usize {
+        let before = self.entries.len();
+        self.entries
+            .retain(|_, slot| slot.meta.provider_id != provider_id);
+        let removed = before.saturating_sub(self.entries.len());
+        if removed > 0 {
+            self.order
+                .retain(|(k, g)| self.entries.get(k).is_some_and(|s| s.seq == *g));
+        }
+        removed
     }
 
     fn clear(&mut self) -> usize {
@@ -100,11 +133,18 @@ impl MemoryCacheState {
     }
 }
 
-/// In-memory index of disk cache entries (`digest -> (created_at_ms, bytes)`) so `stats()` is O(1)
+#[derive(Debug, Clone)]
+struct DiskIndexEntry {
+    created_at_ms: u64,
+    bytes: u64,
+    meta: Option<CachedEntryMeta>,
+}
+
+/// In-memory index of disk cache entries (`digest -> DiskIndexEntry`) so `stats()` is O(1)
 /// with zero file reads or JSON parsing.
 struct DiskIndexState {
     initialized: bool,
-    entries: HashMap<String, (u64, u64)>,
+    entries: HashMap<String, DiskIndexEntry>,
     total_bytes: u64,
 }
 
@@ -146,21 +186,44 @@ impl DiskIndexState {
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
             let len = meta.len();
-            self.entries.insert(stem.to_string(), (created_ms, len));
+            self.entries.insert(
+                stem.to_string(),
+                DiskIndexEntry {
+                    created_at_ms: created_ms,
+                    bytes: len,
+                    meta: None,
+                },
+            );
             self.total_bytes = self.total_bytes.saturating_add(len);
         }
     }
 
-    fn record_put(&mut self, digest: String, created_at_ms: u64, bytes: u64) {
-        if let Some((_, old_len)) = self.entries.insert(digest, (created_at_ms, bytes)) {
-            self.total_bytes = self.total_bytes.saturating_sub(old_len);
+    fn record_put(
+        &mut self,
+        digest: String,
+        created_at_ms: u64,
+        bytes: u64,
+        meta: CachedEntryMeta,
+    ) {
+        if let Some(old) = self.entries.insert(
+            digest,
+            DiskIndexEntry {
+                created_at_ms,
+                bytes,
+                meta: Some(meta),
+            },
+        ) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
         }
         self.total_bytes = self.total_bytes.saturating_add(bytes);
     }
 
-    fn record_remove(&mut self, digest: &str) {
-        if let Some((_, old_len)) = self.entries.remove(digest) {
-            self.total_bytes = self.total_bytes.saturating_sub(old_len);
+    fn record_remove(&mut self, digest: &str) -> bool {
+        if let Some(old) = self.entries.remove(digest) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            true
+        } else {
+            false
         }
     }
 
@@ -168,6 +231,151 @@ impl DiskIndexState {
         self.entries.clear();
         self.total_bytes = 0;
         self.initialized = true;
+    }
+}
+
+fn is_valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn build_search_meta(
+    provider_id: &str,
+    query: &ScrapeQuery,
+    locale: &str,
+    items: &[ScrapeCandidate],
+) -> CachedEntryMeta {
+    let kw = query.keyword.trim();
+    let creator = query
+        .artist_or_author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let label = if !kw.is_empty() {
+        match creator {
+            Some(c) if !kw.to_lowercase().contains(&c.to_lowercase()) => format!("{kw} · {c}"),
+            _ => kw.to_string(),
+        }
+    } else if let Some(isbn) = query
+        .isbn
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        format!("ISBN {isbn}")
+    } else {
+        items
+            .first()
+            .map(|c| c.title.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| provider_id.to_string())
+    };
+    CachedEntryMeta {
+        provider_id: provider_id.to_string(),
+        entry_kind: ScrapeCacheEntryKind::Search,
+        target: query.target.or_else(|| items.first().map(|c| c.target)),
+        label,
+        external_id: None,
+        locale: locale.trim().to_string(),
+        result_count: items.len(),
+    }
+}
+
+fn build_detail_meta(
+    provider_id: &str,
+    target: ScrapeTargetKind,
+    external_id: &str,
+    locale: &str,
+    detail: &ScrapedMetadata,
+) -> CachedEntryMeta {
+    let ext = external_id.trim();
+    let label = detail
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| ext.to_string());
+    CachedEntryMeta {
+        provider_id: provider_id.to_string(),
+        entry_kind: ScrapeCacheEntryKind::Detail,
+        target: Some(target),
+        label,
+        external_id: (!ext.is_empty()).then(|| ext.to_string()),
+        locale: locale.trim().to_string(),
+        result_count: 1,
+    }
+}
+
+fn inspect_disk_cache_meta(path: &Path) -> Option<(u64, CachedEntryMeta)> {
+    let bytes = std::fs::read(path).ok()?;
+    let env: CachedEnvelope<serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    if let Some(meta) = env.meta {
+        return Some((env.created_at_ms, meta));
+    }
+    // Backward compatibility with legacy cache envelopes written without `meta`.
+    match env.value {
+        serde_json::Value::Array(arr) => {
+            let first = arr.first()?.as_object()?;
+            let provider_id = first.get("provider_id")?.as_str()?.to_string();
+            let target = first
+                .get("target")
+                .and_then(|v| serde_json::from_value::<ScrapeTargetKind>(v.clone()).ok());
+            let label = first
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&provider_id)
+                .to_string();
+            Some((
+                env.created_at_ms,
+                CachedEntryMeta {
+                    provider_id,
+                    entry_kind: ScrapeCacheEntryKind::Search,
+                    target,
+                    label,
+                    external_id: None,
+                    locale: String::new(),
+                    result_count: arr.len(),
+                },
+            ))
+        }
+        serde_json::Value::Object(obj) => {
+            let provider_id = obj.get("provider_id")?.as_str()?.to_string();
+            let target = obj
+                .get("target")
+                .and_then(|v| serde_json::from_value::<ScrapeTargetKind>(v.clone()).ok());
+            let external_id = obj
+                .get("external_id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let label = obj
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| external_id.clone())
+                .unwrap_or_else(|| provider_id.clone());
+            Some((
+                env.created_at_ms,
+                CachedEntryMeta {
+                    provider_id,
+                    entry_kind: ScrapeCacheEntryKind::Detail,
+                    target,
+                    label,
+                    external_id,
+                    locale: String::new(),
+                    result_count: 1,
+                },
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -288,12 +496,19 @@ impl ScrapeMetadataCache {
         Some((env.created_at_ms, env.value))
     }
 
-    fn persist_disk_async<T: Serialize>(&self, digest: String, created_at_ms: u64, value: &T) {
+    fn persist_disk_async<T: Serialize>(
+        &self,
+        digest: String,
+        created_at_ms: u64,
+        meta: CachedEntryMeta,
+        value: &T,
+    ) {
         let Some(ref dir) = self.cache_dir else {
             return;
         };
         let env = CachedEnvelope {
             created_at_ms,
+            meta: Some(meta.clone()),
             value,
         };
         let Ok(bytes) = serde_json::to_vec(&env) else {
@@ -302,7 +517,7 @@ impl ScrapeMetadataCache {
         let byte_len = bytes.len() as u64;
         if let Ok(mut idx) = self.disk_index.write() {
             idx.ensure_seeded(dir);
-            idx.record_put(digest.clone(), created_at_ms, byte_len);
+            idx.record_put(digest.clone(), created_at_ms, byte_len, meta);
         }
 
         let dir_owned = dir.clone();
@@ -344,12 +559,14 @@ impl ScrapeMetadataCache {
             return Some(arc);
         }
         let (ts, items) = self.load_from_disk::<Vec<ScrapeCandidate>>(&digest, ttl_ms)?;
+        let meta = build_search_meta(provider_id, query, locale, &items);
         let arc = Arc::new(items);
         if let Ok(mut g) = self.memory.write() {
             g.insert(
                 self.max_memory_entries,
                 digest,
                 ts,
+                meta,
                 MemoryPayload::Search(Arc::clone(&arc)),
             );
         }
@@ -369,16 +586,18 @@ impl ScrapeMetadataCache {
         }
         let digest = hash_cache_key(&Self::build_search_key(provider_id, query, locale));
         let now = current_epoch_ms();
+        let meta = build_search_meta(provider_id, query, locale, items);
         let arc = Arc::new(items.to_vec());
         if let Ok(mut g) = self.memory.write() {
             g.insert(
                 self.max_memory_entries,
                 digest.clone(),
                 now,
+                meta.clone(),
                 MemoryPayload::Search(arc),
             );
         }
-        self.persist_disk_async(digest, now, &items);
+        self.persist_disk_async(digest, now, meta, &items);
     }
 
     pub fn get_detail(
@@ -399,12 +618,14 @@ impl ScrapeMetadataCache {
             return Some(arc);
         }
         let (ts, detail) = self.load_from_disk::<ScrapedMetadata>(&digest, ttl_ms)?;
+        let meta = build_detail_meta(provider_id, target, external_id, locale, &detail);
         let arc = Arc::new(detail);
         if let Ok(mut g) = self.memory.write() {
             g.insert(
                 self.max_memory_entries,
                 digest,
                 ts,
+                meta,
                 MemoryPayload::Detail(Arc::clone(&arc)),
             );
         }
@@ -430,16 +651,18 @@ impl ScrapeMetadataCache {
             locale,
         ));
         let now = current_epoch_ms();
+        let meta = build_detail_meta(provider_id, target, external_id, locale, detail);
         let arc = Arc::new(detail.clone());
         if let Ok(mut g) = self.memory.write() {
             g.insert(
                 self.max_memory_entries,
                 digest.clone(),
                 now,
+                meta.clone(),
                 MemoryPayload::Detail(arc),
             );
         }
-        self.persist_disk_async(digest, now, detail);
+        self.persist_disk_async(digest, now, meta, detail);
     }
 
     fn prune_disk_cache(dir: &Path, disk_index: &Arc<RwLock<DiskIndexState>>, max_entries: usize) {
@@ -510,7 +733,7 @@ impl ScrapeMetadataCache {
             let valid_entries = if ttl_ms > 0 {
                 idx.entries
                     .values()
-                    .filter(|(ts, _)| now.saturating_sub(*ts) < ttl_ms)
+                    .filter(|e| now.saturating_sub(e.created_at_ms) < ttl_ms)
                     .count()
             } else {
                 0
@@ -523,6 +746,177 @@ impl ScrapeMetadataCache {
         }
 
         ScrapeCacheStatsDto::default()
+    }
+
+    fn hydrate_missing_disk_meta(&self, dir: &Path) {
+        let missing_digests: Vec<String> = {
+            let Ok(mut idx) = self.disk_index.write() else {
+                return;
+            };
+            idx.ensure_seeded(dir);
+            idx.entries
+                .iter()
+                .filter(|(_, e)| e.meta.is_none())
+                .map(|(digest, _)| digest.clone())
+                .collect()
+        };
+        if missing_digests.is_empty() {
+            return;
+        }
+        let mut resolved: Vec<(String, Option<(u64, CachedEntryMeta)>)> =
+            Vec::with_capacity(missing_digests.len());
+        for digest in missing_digests {
+            let path = dir.join(format!("{digest}.json"));
+            resolved.push((digest, inspect_disk_cache_meta(&path)));
+        }
+        if let Ok(mut idx) = self.disk_index.write() {
+            for (digest, found) in resolved {
+                if let Some((created_at_ms, meta)) = found
+                    && let Some(entry) = idx.entries.get_mut(&digest)
+                {
+                    entry.created_at_ms = created_at_ms;
+                    entry.meta = Some(meta);
+                }
+            }
+        }
+    }
+
+    pub fn list_provider_cache(&self, provider_id: &str, ttl_ms: u64) -> ScrapeProviderCacheDto {
+        let pid = provider_id.trim();
+        let now = current_epoch_ms();
+        let mut entries = Vec::new();
+        let mut total_bytes = 0u64;
+        let mut valid_entries = 0usize;
+
+        if let Some(ref dir) = self.cache_dir {
+            self.hydrate_missing_disk_meta(dir);
+            if let Ok(idx) = self.disk_index.read() {
+                for (digest, item) in &idx.entries {
+                    let Some(ref meta) = item.meta else {
+                        continue;
+                    };
+                    if meta.provider_id != pid {
+                        continue;
+                    }
+                    let expired = ttl_ms == 0 || now.saturating_sub(item.created_at_ms) >= ttl_ms;
+                    if !expired {
+                        valid_entries += 1;
+                    }
+                    total_bytes = total_bytes.saturating_add(item.bytes);
+                    entries.push(ScrapeCacheEntryDto {
+                        key: digest.clone(),
+                        provider_id: meta.provider_id.clone(),
+                        entry_kind: meta.entry_kind,
+                        target: meta.target,
+                        label: meta.label.clone(),
+                        external_id: meta.external_id.clone(),
+                        locale: meta.locale.clone(),
+                        result_count: meta.result_count,
+                        bytes: item.bytes,
+                        created_at_ms: item.created_at_ms,
+                        expired,
+                    });
+                }
+            }
+        } else if let Ok(guard) = self.memory.read() {
+            for (digest, slot) in &guard.entries {
+                if slot.meta.provider_id != pid {
+                    continue;
+                }
+                let expired = ttl_ms == 0 || now.saturating_sub(slot.created_at_ms) >= ttl_ms;
+                if !expired {
+                    valid_entries += 1;
+                }
+                entries.push(ScrapeCacheEntryDto {
+                    key: digest.clone(),
+                    provider_id: slot.meta.provider_id.clone(),
+                    entry_kind: slot.meta.entry_kind,
+                    target: slot.meta.target,
+                    label: slot.meta.label.clone(),
+                    external_id: slot.meta.external_id.clone(),
+                    locale: slot.meta.locale.clone(),
+                    result_count: slot.meta.result_count,
+                    bytes: 0,
+                    created_at_ms: slot.created_at_ms,
+                    expired,
+                });
+            }
+        }
+
+        entries.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
+        let total_entries = entries.len();
+        ScrapeProviderCacheDto {
+            provider_id: pid.to_string(),
+            stats: ScrapeCacheStatsDto {
+                total_entries,
+                valid_entries,
+                total_bytes,
+            },
+            entries,
+        }
+    }
+
+    pub fn clear_provider(&self, provider_id: &str) -> DomainResult<usize> {
+        let pid = provider_id.trim();
+        if pid.is_empty() {
+            return Ok(0);
+        }
+        let mut mem_removed = 0usize;
+        if let Ok(mut guard) = self.memory.write() {
+            mem_removed = guard.remove_by_provider(pid);
+        }
+
+        let mut disk_removed = 0usize;
+        if let Some(ref dir) = self.cache_dir {
+            self.hydrate_missing_disk_meta(dir);
+            let digests: Vec<String> = if let Ok(idx) = self.disk_index.read() {
+                idx.entries
+                    .iter()
+                    .filter(|(_, e)| e.meta.as_ref().is_some_and(|m| m.provider_id == pid))
+                    .map(|(digest, _)| digest.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            for digest in &digests {
+                let path = dir.join(format!("{digest}.json"));
+                if std::fs::remove_file(&path).is_ok() {
+                    disk_removed += 1;
+                }
+            }
+            if !digests.is_empty()
+                && let Ok(mut idx) = self.disk_index.write()
+            {
+                for digest in &digests {
+                    idx.record_remove(digest);
+                }
+            }
+        }
+        Ok(mem_removed.max(disk_removed))
+    }
+
+    pub fn delete_entry(&self, digest: &str) -> DomainResult<bool> {
+        let clean = digest.trim();
+        if !is_valid_digest(clean) {
+            return Err(DomainError::Validation("无效的缓存条目键".into()));
+        }
+        let mut removed = false;
+        if let Ok(mut guard) = self.memory.write() {
+            removed |= guard.remove(clean);
+        }
+        if let Ok(mut idx) = self.disk_index.write() {
+            if let Some(ref dir) = self.cache_dir {
+                idx.ensure_seeded(dir);
+            }
+            removed |= idx.record_remove(clean);
+        }
+        if let Some(ref dir) = self.cache_dir {
+            let path = dir.join(format!("{clean}.json"));
+            if path.is_file() && std::fs::remove_file(&path).is_ok() {
+                removed = true;
+            }
+        }
+        Ok(removed)
     }
 
     pub fn clear(&self) -> DomainResult<usize> {
@@ -630,8 +1024,20 @@ impl ScrapeCachePort for ScrapeMetadataCache {
         Self::stats(self, ttl_ms)
     }
 
+    fn list_provider_cache(&self, provider_id: &str, ttl_ms: u64) -> ScrapeProviderCacheDto {
+        Self::list_provider_cache(self, provider_id, ttl_ms)
+    }
+
     fn clear(&self) -> DomainResult<usize> {
         Self::clear(self)
+    }
+
+    fn clear_provider(&self, provider_id: &str) -> DomainResult<usize> {
+        Self::clear_provider(self, provider_id)
+    }
+
+    fn delete_entry(&self, digest: &str) -> DomainResult<bool> {
+        Self::delete_entry(self, digest)
     }
 }
 
@@ -748,5 +1154,88 @@ mod tests {
                 .get_detail("tmdb", ScrapeTargetKind::Movie, "new", "zh-CN", 60_000)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn scrape_cache_lists_and_clears_entries_per_provider_including_legacy_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = ScrapeMetadataCache::new(Some(tmp.path().to_path_buf()));
+
+        let tmdb_meta = ScrapedMetadata {
+            provider_id: "tmdb".into(),
+            external_id: "550".into(),
+            target: Some(ScrapeTargetKind::Movie),
+            title: Some("Fight Club".into()),
+            ..Default::default()
+        };
+        let bgm_cand = ScrapeCandidate {
+            provider_id: "bangumi".into(),
+            provider_name: "Bangumi".into(),
+            external_id: "100".into(),
+            target: ScrapeTargetKind::Comic,
+            title: "进击的巨人".into(),
+            subtitle: None,
+            year: Some(2009),
+            summary: None,
+            cover_url: None,
+            synced_lyrics: None,
+            plain_lyrics: None,
+        };
+        let query = ScrapeQuery {
+            target: Some(ScrapeTargetKind::Comic),
+            keyword: "进击的巨人".into(),
+            ..Default::default()
+        };
+
+        cache.put_detail(
+            "tmdb",
+            ScrapeTargetKind::Movie,
+            "550",
+            "zh-CN",
+            60_000,
+            &tmdb_meta,
+        );
+        cache.put_search("bangumi", &query, "zh-CN", 60_000, &[bgm_cand]);
+
+        // Re-open cache on the same directory to verify disk metadata hydration.
+        let reopened = ScrapeMetadataCache::new(Some(tmp.path().to_path_buf()));
+        let tmdb_list = reopened.list_provider_cache("tmdb", 60_000);
+        assert_eq!(tmdb_list.entries.len(), 1);
+        assert_eq!(tmdb_list.entries[0].label, "Fight Club");
+        assert_eq!(
+            tmdb_list.entries[0].entry_kind,
+            ScrapeCacheEntryKind::Detail
+        );
+        assert_eq!(tmdb_list.stats.valid_entries, 1);
+
+        let bgm_list = reopened.list_provider_cache("bangumi", 60_000);
+        assert_eq!(bgm_list.entries.len(), 1);
+        assert_eq!(bgm_list.entries[0].label, "进击的巨人");
+        assert_eq!(bgm_list.entries[0].entry_kind, ScrapeCacheEntryKind::Search);
+
+        // Single entry delete removes only that entry.
+        assert!(reopened.delete_entry(&tmdb_list.entries[0].key).unwrap());
+        assert_eq!(
+            reopened.list_provider_cache("tmdb", 60_000).entries.len(),
+            0
+        );
+        assert_eq!(
+            reopened
+                .list_provider_cache("bangumi", 60_000)
+                .entries
+                .len(),
+            1
+        );
+
+        // Provider clear removes remaining bangumi entries.
+        assert_eq!(reopened.clear_provider("bangumi").unwrap(), 1);
+        assert_eq!(
+            reopened
+                .list_provider_cache("bangumi", 60_000)
+                .entries
+                .len(),
+            0
+        );
+        assert!(reopened.delete_entry("../escape").is_err());
     }
 }

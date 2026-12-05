@@ -17,10 +17,10 @@ use crate::ports::{
 };
 use crate::types::{
     AggregateScrapeResponse, FieldSourceBadge, ProviderBriefDto, ProviderStatusDto,
-    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
-    compute_match_confidence, fallback_metadata_from_candidate, is_compatible_secondary_source,
-    merge_scraped_with_field_priorities, normalize_title_for_match, promote_exact_match_anchor,
-    score_candidate_relevance,
+    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeProviderCacheDto, ScrapeQuery, ScrapeTargetKind,
+    ScrapedMetadata, compute_match_confidence, fallback_metadata_from_candidate,
+    is_compatible_secondary_source, merge_scraped_with_field_priorities, normalize_title_for_match,
+    promote_exact_match_anchor, score_candidate_relevance,
 };
 
 const PROVIDER_SOFT_TIMEOUT: Duration = Duration::from_secs(12);
@@ -294,11 +294,23 @@ impl ScraperEngine {
         self.cache.stats(ttl_ms)
     }
 
+    pub fn provider_cache(&self, provider_id: &str, ttl_ms: u64) -> ScrapeProviderCacheDto {
+        self.cache.list_provider_cache(provider_id, ttl_ms)
+    }
+
     pub fn clear_cache(&self) -> DomainResult<usize> {
         if let Ok(mut guard) = self.image_proxy_cache.lock() {
             *guard = ImageProxyCache::default();
         }
         self.cache.clear()
+    }
+
+    pub fn clear_provider_cache(&self, provider_id: &str) -> DomainResult<usize> {
+        self.cache.clear_provider(provider_id)
+    }
+
+    pub fn delete_cache_entry(&self, digest: &str) -> DomainResult<bool> {
+        self.cache.delete_entry(digest)
     }
 
     pub async fn download_artwork(

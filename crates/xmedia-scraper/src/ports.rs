@@ -6,8 +6,8 @@ use xmedia_core::domain::error::DomainResult;
 use crate::audit::SeasonEpisodeMetadata;
 use crate::config::ProviderCredentials;
 use crate::types::{
-    ProviderDescriptor, ScrapeCacheStatsDto, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind,
-    ScrapedMetadata,
+    ProviderDescriptor, ScrapeCacheStatsDto, ScrapeCandidate, ScrapeProviderCacheDto, ScrapeQuery,
+    ScrapeTargetKind, ScrapedMetadata,
 };
 
 pub enum ScrapeCacheLookup<'a> {
@@ -55,7 +55,22 @@ pub trait ScrapeCachePort: Send + Sync {
     fn get(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue>;
     fn put(&self, entry: ScrapeCacheWrite<'_>, ttl_ms: u64);
     fn stats(&self, ttl_ms: u64) -> ScrapeCacheStatsDto;
+    fn list_provider_cache(&self, provider_id: &str, ttl_ms: u64) -> ScrapeProviderCacheDto {
+        let _ = ttl_ms;
+        ScrapeProviderCacheDto {
+            provider_id: provider_id.to_string(),
+            ..Default::default()
+        }
+    }
     fn clear(&self) -> DomainResult<usize>;
+    fn clear_provider(&self, provider_id: &str) -> DomainResult<usize> {
+        let _ = provider_id;
+        Ok(0)
+    }
+    fn delete_entry(&self, digest: &str) -> DomainResult<bool> {
+        let _ = digest;
+        Ok(false)
+    }
 }
 
 /// Port for rate-limited outbound scraper HTTP transport & SSRF-guarded artwork downloads.

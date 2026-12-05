@@ -584,8 +584,36 @@ impl ServerScraperService {
         self.engine.cache_stats(ttl)
     }
 
+    pub async fn provider_cache(
+        &self,
+        provider_id: &str,
+    ) -> DomainResult<xmedia_scraper::ScrapeProviderCacheDto> {
+        let ttl = self.settings.read().await.scrape_cache_ttl_ms;
+        let engine = self.engine.clone();
+        let pid = provider_id.trim().to_string();
+        tokio::task::spawn_blocking(move || engine.provider_cache(&pid, ttl))
+            .await
+            .map_err(|e| DomainError::Storage(format!("provider cache task panicked: {e}")))
+    }
+
     pub fn clear_cache(&self) -> DomainResult<usize> {
         self.engine.clear_cache()
+    }
+
+    pub async fn clear_provider_cache(&self, provider_id: &str) -> DomainResult<usize> {
+        let engine = self.engine.clone();
+        let pid = provider_id.trim().to_string();
+        tokio::task::spawn_blocking(move || engine.clear_provider_cache(&pid))
+            .await
+            .map_err(|e| DomainError::Storage(format!("clear provider cache task panicked: {e}")))?
+    }
+
+    pub async fn delete_cache_entry(&self, digest: &str) -> DomainResult<bool> {
+        let engine = self.engine.clone();
+        let key = digest.trim().to_string();
+        tokio::task::spawn_blocking(move || engine.delete_cache_entry(&key))
+            .await
+            .map_err(|e| DomainError::Storage(format!("delete cache entry task panicked: {e}")))?
     }
 
     pub async fn proxy_image(&self, url: &str) -> DomainResult<(Vec<u8>, String)> {

@@ -17,8 +17,8 @@ use xmedia_core::domain::user::User;
 use xmedia_core::http::{ApiError, ApiResult, WebAuth};
 use xmedia_scraper::{
     AggregateScrapeResponse, ProviderStatusDto, PublicScraperSettingsDto, ScrapeApplyReport,
-    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeEntityKind, ScrapeQuery, ScrapeTargetKind,
-    ScrapedMetadata, UpdateScraperSettingsInput,
+    ScrapeCacheStatsDto, ScrapeCandidate, ScrapeEntityKind, ScrapeProviderCacheDto, ScrapeQuery,
+    ScrapeTargetKind, ScrapedMetadata, UpdateScraperSettingsInput,
 };
 
 use super::{
@@ -61,7 +61,12 @@ pub fn scraper_router(auth: Arc<AuthService>, scraper: Arc<ServerScraperService>
     Router::new()
         .route("/settings", get(get_settings).put(update_settings))
         .route("/providers", get(list_providers))
+        .route(
+            "/providers/{id}/cache",
+            get(get_provider_cache).delete(clear_provider_cache),
+        )
         .route("/cache", get(get_cache_stats).delete(clear_cache))
+        .route("/cache/{key}", delete(delete_cache_entry))
         .route("/image-proxy", get(image_proxy))
         .route("/audit", get(audit_catalog))
         .route("/entity-query", get(resolve_entity_query))
@@ -153,6 +158,32 @@ async fn clear_cache(
 ) -> ApiResult<Json<ClearCacheDto>> {
     let cleared = state.scraper.clear_cache()?;
     Ok(Json(ClearCacheDto { cleared }))
+}
+
+async fn get_provider_cache(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ScrapeProviderCacheDto>> {
+    Ok(Json(state.scraper.provider_cache(&id).await?))
+}
+
+async fn clear_provider_cache(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ClearCacheDto>> {
+    let cleared = state.scraper.clear_provider_cache(&id).await?;
+    Ok(Json(ClearCacheDto { cleared }))
+}
+
+async fn delete_cache_entry(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(key): Path<String>,
+) -> ApiResult<Json<BoolOutcomeDto>> {
+    let removed = state.scraper.delete_cache_entry(&key).await?;
+    Ok(Json(BoolOutcomeDto { removed }))
 }
 
 async fn image_proxy(
