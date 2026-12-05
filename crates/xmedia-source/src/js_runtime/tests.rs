@@ -230,3 +230,59 @@ async fn sandbox_http_request_quota_and_html_selectors() {
     assert_eq!(hits.load(Ordering::SeqCst), 3);
     server.abort();
 }
+
+#[test]
+fn esm_plugin_bytecode_cache_hits_on_repeat_loads_and_resolves_nested_methods() {
+    let js = r#"
+        export default definePlugin({
+          id: "bc-test",
+          name: "BytecodeCacheTest",
+          domain: "book",
+          baseUrl: "https://example.com",
+          auth: {
+            qrCode: {
+              create(ctx, payload) {
+                return { echo: payload.nonce, src: ctx.settings.tag || "" };
+              }
+            }
+          }
+        });
+    "#;
+    let meta = SourceMetadata {
+        source_name: "BytecodeCacheTest".into(),
+        source_url: "https://example.com".into(),
+        ..Default::default()
+    };
+
+    let before = super::js_bytecode_cache_stats();
+    for round in 0..3 {
+        let (http, _) = make_test_http(true);
+        let mut ctx = JsExecutionContext::new(
+            &meta,
+            http,
+            Arc::new(Mutex::new(SourceRuntimeState::default())),
+            Arc::new(Mutex::new(ExecutionDiagnostics::default())),
+            JsSandboxConfig::default(),
+        )
+        .unwrap();
+        ctx.load_v2_plugin(js, &serde_json::json!({ "tag": format!("r{round}") }))
+            .unwrap();
+        let matched = ctx
+            .find_first_v2_method(&[&["auth", "missing"], &["auth", "qrCode", "create"]])
+            .unwrap();
+        assert_eq!(matched, Some(1));
+        let out = ctx
+            .call_v2_method(
+                &["auth", "qrCode", "create"],
+                &[serde_json::json!({ "nonce": round })],
+            )
+            .unwrap();
+        assert_eq!(out["echo"], round);
+        assert_eq!(out["src"], format!("r{round}"));
+    }
+    let after = super::js_bytecode_cache_stats();
+    assert!(
+        after.hits >= before.hits + 2,
+        "expected >= 2 bytecode cache hits; before={before:?}, after={after:?}"
+    );
+}

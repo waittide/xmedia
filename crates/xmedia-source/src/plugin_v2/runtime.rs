@@ -718,21 +718,15 @@ impl PluginV2Runner {
 
         let exec_res = (|| -> Result<serde_json::Value, String> {
             js.load_v2_plugin(js_code, &effective_settings)?;
-            let candidates_json =
-                serde_json::to_string(candidate_paths).map_err(|e| e.to_string())?;
-            let match_expr = format!(
-                "(function() {{ var candidates = {candidates_json}; for (var c = 0; c < candidates.length; c++) {{ var p = candidates[c]; var t = globalThis.__x_v2_plugin; for (var i = 0; i < p.length; i++) {{ if (t == null) break; t = t[p[i]]; }} if (typeof t === 'function') return c; }} return -1; }})()"
-            );
-            let matched_idx = js.eval_v2_json(&match_expr)?.as_i64().unwrap_or(-1);
-            if matched_idx < 0 {
+            let Some(matched_idx) = js.find_first_v2_method(candidate_paths)? else {
                 let names = candidate_paths
                     .iter()
                     .map(|p| p.join("."))
                     .collect::<Vec<_>>()
                     .join(" / ");
                 return Err(format!("插件「{}」未实现方法: {names}", manifest.name));
-            }
-            js.call_v2_method(candidate_paths[matched_idx as usize], args)
+            };
+            js.call_v2_method(candidate_paths[matched_idx], args)
         })();
 
         let mut final_state = state_arc.lock().unwrap_or_else(|e| e.into_inner()).clone();
