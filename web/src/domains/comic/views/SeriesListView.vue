@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuBookOpen,
@@ -18,6 +18,7 @@ import {
   Button,
   DropdownMenuItem,
 } from '@/components/ui'
+import ComicContinueShelf from '@/domains/comic/components/ComicContinueShelf.vue'
 import ComicCatalogFilterSheet from '@/domains/comic/components/catalog/ComicCatalogFilterSheet.vue'
 import { useComicLibraryCatalog } from '@/domains/comic/composables/useComicLibraryCatalog'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
@@ -65,9 +66,22 @@ const {
   refreshOnlineSearch: async () => {},
 })
 
+const continueShelfRef = ref<InstanceType<typeof ComicContinueShelf> | null>(null)
+
 const hasToolbarChips = computed(
   () => activeView.value !== 'items' || activeFilterChips.value.length > 0,
 )
+
+const showContinueShelf = computed(
+  () =>
+    isLocalItemsView.value &&
+    activeFilterCount.value === 0 &&
+    !searchInput.value.trim(),
+)
+
+async function handleRefreshWithContinue(): Promise<void> {
+  await Promise.allSettled([refreshActiveView(), continueShelfRef.value?.refresh()])
+}
 </script>
 
 <template><div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
@@ -97,11 +111,13 @@ const hasToolbarChips = computed(
       @search-clear="handleSearchClear"
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="resetLocalFilters"
-      @retry="refreshActiveView"
-      @refresh="refreshActiveView"
+      @retry="handleRefreshWithContinue"
+      @refresh="handleRefreshWithContinue"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
         <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewOptions.find((o) => o.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><Button size="xs" variant="default" v-for="chip in activeFilterChips" :key="chip.key" class="h-7 rounded-md text-xs shrink-0"><span>{{ chip.label }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeFilterChip(chip.key)">×</span></Button><Button variant="ghost" size="sm" v-if="activeFilterChips.length > 0" @click="resetLocalFilters" class="shrink-0">{{ t('series.clearFilters') }}</Button>
+      </template><template v-if="showContinueShelf" #subheader>
+        <ComicContinueShelf ref="continueShelfRef" />
       </template><template #filter-sheet>
         <ComicCatalogFilterSheet
           :active-view="activeView"

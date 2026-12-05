@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCompass,
@@ -19,6 +19,7 @@ import {
 import VideoCatalogFilterSheet from '../components/catalog/VideoCatalogFilterSheet.vue'
 import ShowCard from '../components/ShowCard.vue'
 import VideoCard from '../components/VideoCard.vue'
+import VideoContinueShelf from '../components/VideoContinueShelf.vue'
 import VideoMetadataModal from '../components/VideoMetadataModal.vue'
 import { useVideoLibraryCatalog } from '../composables/useVideoLibraryCatalog'
 import { useVideoI18n as useI18n } from '../i18n'
@@ -72,6 +73,8 @@ const {
   refreshOnlineSearch: async () => {},
 })
 
+const continueShelfRef = ref<InstanceType<typeof VideoContinueShelf> | null>(null)
+
 const hasToolbarChips = computed(
   () =>
     activeView.value !== 'items' ||
@@ -79,6 +82,17 @@ const hasToolbarChips = computed(
     Boolean(selectedGenre.value) ||
     Boolean(selectedTag.value),
 )
+
+const showContinueShelf = computed(
+  () =>
+    activeView.value === 'items' &&
+    activeFilterCount.value === 0 &&
+    !routeQueryQ.value.trim(),
+)
+
+async function handleRefreshWithContinue(): Promise<void> {
+  await Promise.allSettled([handleRefresh(), continueShelfRef.value?.refresh()])
+}
 </script>
 
 <template><div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
@@ -106,12 +120,14 @@ const hasToolbarChips = computed(
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
       @retry="fetchActiveData"
-      @refresh="handleRefresh"
+      @refresh="handleRefreshWithContinue"
       @update:filter-sheet-open="filterSheetOpen = $event"
       @reset-filters="handleResetFilters"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
         <Button size="xs" variant="default" v-if="activeView !== 'items'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChipOptions.find((o) => o.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('items')">×</span></Button><Button size="xs" variant="outline" v-if="activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ library: null })">×</span></Button><Button size="xs" variant="outline" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ genre: null })">×</span></Button><Button size="xs" variant="outline" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateLibraryQuery({ tag: null })">×</span></Button>
+      </template><template v-if="showContinueShelf" #subheader>
+        <VideoContinueShelf ref="continueShelfRef" />
       </template><template #filter-sheet>
         <VideoCatalogFilterSheet
           :selected-library="selectedLibrary"

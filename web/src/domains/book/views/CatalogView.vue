@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuCompass,
@@ -10,6 +10,7 @@ import { DomainLibraryTemplate, useLibraryViewMode } from '@/components/domain'
 import {
   Button,
 } from '@/components/ui'
+import BookContinueShelf from '@/domains/book/components/BookContinueShelf.vue'
 import BookCatalogBooksGrid from '@/domains/book/components/catalog/BookCatalogBooksGrid.vue'
 import BookCatalogFilterSheet from '@/domains/book/components/catalog/BookCatalogFilterSheet.vue'
 import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibraryCatalog'
@@ -58,6 +59,8 @@ const {
   clearOnlineSearch: () => {},
 })
 
+const continueShelfRef = ref<InstanceType<typeof BookContinueShelf> | null>(null)
+
 const hasToolbarChips = computed(
   () =>
     activeView.value !== 'items' ||
@@ -66,6 +69,18 @@ const hasToolbarChips = computed(
     catalogStore.filterAuthors.length > 0 ||
     catalogStore.filterTags.length > 0,
 )
+
+const showContinueShelf = computed(
+  () =>
+    isShowingBooksGrid.value &&
+    activeFilterCount.value === 0 &&
+    !searchInput.value.trim() &&
+    catalogStore.page === 1,
+)
+
+async function handleRefreshWithContinue(): Promise<void> {
+  await Promise.allSettled([handleRefresh(), continueShelfRef.value?.refresh()])
+}
 
 </script>
 
@@ -98,8 +113,8 @@ const hasToolbarChips = computed(
       @search-submit="handleSearchSubmit"
       @search-clear="handleSearchClear"
       @update:page="handlePageChange"
-      @retry="handleRefresh"
-      @refresh="handleRefresh"
+      @retry="handleRefreshWithContinue"
+      @refresh="handleRefreshWithContinue"
       @reset-filters="handleResetFilters"
     >
       <template v-if="hasToolbarChips" #toolbar-chips>
@@ -113,6 +128,8 @@ const hasToolbarChips = computed(
                 : t('search.tagModeAny')
              }}</span></Button><Button size="xs" variant="default" v-for="tg in catalogStore.filterTags" :key="`tg-${tg}`" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${tg}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="removeTagChip(tg)">×</span></Button>
         </template>
+      </template><template v-if="showContinueShelf" #subheader>
+        <BookContinueShelf ref="continueShelfRef" />
       </template><template #filter-sheet>
         <BookCatalogFilterSheet
           :active-view="activeView"

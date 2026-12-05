@@ -419,7 +419,7 @@ defineExpose({
             :key="`liked-${tr.id}`"
             role="button"
             tabindex="0"
-            class="group flex w-32 shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
+            class="group flex w-[38vw] max-w-[152px] shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
             @click="playTrackFromList(searchNeedle ? filteredLikedTracks : likedTracks, idx)"
             @keydown.enter.prevent="
               playTrackFromList(searchNeedle ? filteredLikedTracks : likedTracks, idx)
@@ -449,11 +449,11 @@ defineExpose({
                 </button>
 
                 <span
-                  class="pointer-events-none absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200"
+                  class="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200 sm:size-9"
                   :class="
                     isCurrentTrack(tr)
                       ? 'translate-y-0 opacity-100'
-                      : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
+                      : 'opacity-90 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100'
                   "
                 >
                   <LuPause
@@ -625,7 +625,7 @@ defineExpose({
               :key="`pl-${pl.id}-${tr.id}-${idx}`"
               role="button"
               tabindex="0"
-              class="group flex w-32 shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
+              class="group flex w-[38vw] max-w-[152px] shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
               @click="
                 playTrackFromList(
                   searchNeedle ? visibleTracksForPlaylist(pl) : (playlistTracksMap[pl.id] ?? []),
@@ -660,7 +660,7 @@ defineExpose({
                     :class="
                       tr.starred_at
                         ? 'text-rose-400 opacity-100'
-                        : 'text-white/85 opacity-0 group-hover:opacity-100'
+                        : 'text-white/85 opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
                     "
                     @click.stop="handleToggleStar(tr)"
                   >
@@ -672,11 +672,11 @@ defineExpose({
                   </button>
 
                   <span
-                    class="pointer-events-none absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200"
+                    class="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200 sm:size-9"
                     :class="
                       isCurrentTrack(tr)
                         ? 'translate-y-0 opacity-100'
-                        : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
+                        : 'opacity-90 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100'
                     "
                   >
                     <LuPause
@@ -951,7 +951,7 @@ defineExpose({
             :key="`latest-${tr.id}`"
             role="button"
             tabindex="0"
-            class="group flex w-32 shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
+            class="group flex w-[38vw] max-w-[152px] shrink-0 cursor-pointer snap-start flex-col gap-1.5 outline-none sm:w-36 md:w-40"
             @click="playTrackFromList(filteredLatestTracks, idx)"
             @keydown.enter.prevent="playTrackFromList(filteredLatestTracks, idx)"
           >
@@ -983,7 +983,7 @@ defineExpose({
                   :class="
                     tr.starred_at
                       ? 'text-rose-400 opacity-100'
-                      : 'text-white/85 opacity-0 group-hover:opacity-100'
+                      : 'text-white/85 opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
                   "
                   @click.stop="handleToggleStar(tr)"
                 >
@@ -995,11 +995,11 @@ defineExpose({
                 </button>
 
                 <span
-                  class="pointer-events-none absolute right-2 bottom-2 flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200"
+                  class="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-200 sm:size-9"
                   :class="
                     isCurrentTrack(tr)
                       ? 'translate-y-0 opacity-100'
-                      : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
+                      : 'opacity-90 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100'
                   "
                 >
                   <LuPause
