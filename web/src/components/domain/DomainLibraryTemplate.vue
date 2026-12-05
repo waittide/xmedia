@@ -221,9 +221,11 @@ const resetLabel = computed(() => t('common.reset'))
 const doneLabel = computed(() => t('common.done'))
 
 const hasFilterSheet = computed(() => Boolean(slots['filter-sheet']))
+const hasActionsMenuExtra = computed(() => Boolean(slots['actions-menu-extra']))
 const hasActionsMenu = computed(
   () =>
     hasFilterSheet.value ||
+    hasActionsMenuExtra.value ||
     props.showRefresh ||
     showLocalUploadBtn.value ||
     props.showViewMode,
@@ -363,6 +365,8 @@ defineExpose({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-48">
+            <slot name="actions-menu-extra" />
+            <DropdownMenuSeparator v-if="hasActionsMenuExtra && (hasFilterSheet || showRefresh || showLocalUploadBtn)" />
             <DropdownMenuItem
               v-if="hasFilterSheet"
               @select="emit('update:filterSheetOpen', !filterSheetOpen)"
@@ -459,6 +463,8 @@ defineExpose({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="w-48">
+              <slot name="actions-menu-extra" />
+              <DropdownMenuSeparator v-if="hasActionsMenuExtra && (hasFilterSheet || showRefresh || showLocalUploadBtn)" />
               <DropdownMenuItem
                 v-if="hasFilterSheet"
                 @select="emit('update:filterSheetOpen', !filterSheetOpen)"

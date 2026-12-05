@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import {
   LuBookOpen,
+  LuCheck,
+  LuFolderMinus,
+  LuFolderPlus,
   LuHeart,
   LuMoreVertical,
   LuTrash2,
@@ -14,6 +18,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   MediaCoverImage,
 } from '@/components/ui'
@@ -25,19 +30,30 @@ import { itemRoute, playRoute } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
+import type { BookGridCols } from './BookShelfLayoutSheet.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     books: readonly BookSummaryDto[]
     viewMode?: LibraryViewMode
+    gridCols?: BookGridCols
+    selectionMode?: boolean
+    selectedIds?: ReadonlySet<string>
+    activeShelfId?: string
   }>(),
   {
     viewMode: 'grid',
+    gridCols: 'auto',
+    selectionMode: false,
+    selectedIds: () => new Set<string>(),
+    activeShelfId: '',
   },
 )
 
 const emit = defineEmits<{
   mutated: []
+  'toggle-select': [bookId: string]
+  'assign-shelf': [book: BookSummaryDto]
 }>()
 
 const { t } = useBookI18n()
@@ -45,6 +61,23 @@ const { t: globalT } = useGlobalI18n()
 const authStore = useAuthStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
+
+const gridContainerClass = computed(() => {
+  switch (props.gridCols) {
+    case 3:
+      return 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6'
+    case 4:
+      return 'grid grid-cols-4 gap-1.5 sm:grid-cols-5 sm:gap-2 md:grid-cols-6 lg:grid-cols-7'
+    case 5:
+      return 'grid grid-cols-5 gap-1.5 sm:grid-cols-6 sm:gap-2 md:grid-cols-7 lg:grid-cols-8'
+    default:
+      return 'grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7'
+  }
+})
+
+function isSelected(bookId: string): boolean {
+  return props.selectedIds.has(bookId)
+}
 
 function coverUrl(book: BookSummaryDto): string | null {
   return book.has_cover ? api.coverUrl(book.id, book.updated_at) : null
@@ -64,6 +97,43 @@ function primaryRoute(book: BookSummaryDto) {
     return playRoute({ scope: 'local', domain: 'book', id: book.id })
   }
   return itemRoute({ scope: 'local', domain: 'book', id: book.id })
+}
+
+function handleItemClick(event: MouseEvent, book: BookSummaryDto): void {
+  if (!props.selectionMode) return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('toggle-select', book.id)
+}
+
+async function handleToggleFavorite(book: BookSummaryDto): Promise<void> {
+  const nextFav = !book.is_favorite
+  try {
+    await api.setFavorite(book.id, nextFav)
+    snackbarStore.show(
+      nextFav ? t('catalog.favoriteAddedToast') : t('catalog.favoriteRemovedToast'),
+    )
+    emit('mutated')
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
+}
+
+async function handleRemoveFromActiveShelf(book: BookSummaryDto): Promise<void> {
+  if (!props.activeShelfId) return
+  try {
+    await api.removeBookFromShelf(props.activeShelfId, book.id)
+    snackbarStore.show(t('catalog.removedFromShelfToast'))
+    emit('mutated')
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  }
 }
 
 async function handleDeleteBookFromCard(book: BookSummaryDto): Promise<void> {
@@ -116,12 +186,32 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
     <div
       v-for="book in books"
       :key="book.id"
-      class="group relative flex items-center gap-3 px-2.5 py-2 transition-colors hover:bg-muted/60 sm:px-3.5 sm:py-2.5"
+      class="group relative flex items-center gap-3 px-2.5 py-2 transition-colors sm:px-3.5 sm:py-2.5"
+      :class="[
+        selectionMode ? 'cursor-pointer select-none' : '',
+        selectionMode && isSelected(book.id) ? 'bg-primary/8' : 'hover:bg-muted/60',
+      ]"
+      @click="handleItemClick($event, book)"
     >
+      <!-- Batch Selection Checkbox -->
+      <span
+        v-if="selectionMode"
+        class="flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors"
+        :class="
+          isSelected(book.id)
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-muted-foreground/45 bg-background'
+        "
+        aria-hidden="true"
+      >
+        <LuCheck v-if="isSelected(book.id)" class="size-3.5 stroke-[2.5]" />
+      </span>
+
       <!-- Compact 44x60 Hardcover Thumbnail -->
       <RouterLink
         :to="primaryRoute(book)"
         class="relative h-[60px] w-11 shrink-0 overflow-hidden rounded-md bg-muted shadow-xs ring-1 ring-black/10"
+        @click="handleItemClick($event, book)"
       >
         <MediaCoverImage
           :src="coverUrl(book)"
@@ -141,6 +231,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
       <RouterLink
         :to="primaryRoute(book)"
         class="flex min-w-0 flex-1 flex-col gap-0.5 outline-none"
+        @click="handleItemClick($event, book)"
       >
         <div class="flex items-center gap-1.5">
           <h3
@@ -201,8 +292,8 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
         </div>
       </RouterLink>
 
-      <!-- Compact Overflow Menu -->
-      <div class="shrink-0" @click.stop>
+      <!-- Compact Overflow Menu (hidden in selection mode) -->
+      <div v-if="!selectionMode" class="shrink-0" @click.stop>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button variant="ghost" size="icon-sm" class="size-7 text-muted-foreground">
@@ -223,6 +314,29 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
               <LuBookOpen class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span class="flex-1 truncate">{{ t('catalog.openDetail') }}</span>
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem @select="handleToggleFavorite(book)">
+              <LuHeart
+                class="size-4 shrink-0"
+                :class="book.is_favorite ? 'fill-current text-rose-500' : 'text-muted-foreground'"
+                aria-hidden="true"
+              />
+              <span class="flex-1 truncate">
+                {{ book.is_favorite ? t('catalog.removeFavorite') : t('catalog.addToFavorite') }}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem @select="emit('assign-shelf', book)">
+              <LuFolderPlus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="flex-1 truncate">{{ t('catalog.assignToGroup') }}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="activeShelfId"
+              @select="handleRemoveFromActiveShelf(book)"
+            >
+              <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="flex-1 truncate">{{ t('catalog.removeFromGroup') }}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" @select="handleUnbindBookFromCard(book)">
               <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span>
@@ -241,20 +355,28 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
     </div>
   </div>
 
-  <!-- Legado-MD3 High-Density Compact Cover Grid (3–7 cols) -->
-  <div
-    v-else
-    class="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
-  >
+  <!-- Legado-MD3 High-Density Compact Cover Grid (Configurable Columns) -->
+  <div v-else :class="gridContainerClass">
     <article
       v-for="book in books"
       :key="book.id"
       class="group relative flex flex-col gap-1"
+      :class="selectionMode ? 'cursor-pointer select-none' : ''"
+      @click="handleItemClick($event, book)"
     >
       <div
-        class="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted shadow-xs ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-md"
+        class="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted shadow-xs transition-all duration-200 group-hover:shadow-md"
+        :class="
+          selectionMode && isSelected(book.id)
+            ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
+            : 'ring-1 ring-black/10'
+        "
       >
-        <RouterLink :to="itemRoute({ scope: 'local', domain: 'book', id: book.id })" class="block h-full w-full">
+        <RouterLink
+          :to="itemRoute({ scope: 'local', domain: 'book', id: book.id })"
+          class="block h-full w-full"
+          @click="handleItemClick($event, book)"
+        >
           <MediaCoverImage
             :src="coverUrl(book)"
             :alt="book.metadata.title"
@@ -268,6 +390,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
               class="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/20 to-transparent"
             />
             <span
+              v-if="!selectionMode"
               class="pointer-events-none absolute top-1 left-1 rounded bg-black/60 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase leading-none text-white backdrop-blur-xs"
             >
               {{ book.format }}
@@ -295,8 +418,22 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
           </MediaCoverImage>
         </RouterLink>
 
+        <!-- Batch Selection Checkmark Overlay -->
+        <span
+          v-if="selectionMode"
+          class="pointer-events-none absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border shadow-sm transition-colors"
+          :class="
+            isSelected(book.id)
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-white/85 bg-black/45 text-transparent backdrop-blur-xs'
+          "
+        >
+          <LuCheck class="size-3.5 stroke-[2.5]" />
+        </span>
+
         <!-- Compact Corner Overflow Menu -->
         <div
+          v-if="!selectionMode"
           class="absolute right-1 bottom-1.5 opacity-90 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100"
           @click.stop
         >
@@ -323,6 +460,29 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
                 <LuBookOpen class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span class="flex-1 truncate">{{ t('catalog.openDetail') }}</span>
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @select="handleToggleFavorite(book)">
+                <LuHeart
+                  class="size-4 shrink-0"
+                  :class="book.is_favorite ? 'fill-current text-rose-500' : 'text-muted-foreground'"
+                  aria-hidden="true"
+                />
+                <span class="flex-1 truncate">
+                  {{ book.is_favorite ? t('catalog.removeFavorite') : t('catalog.addToFavorite') }}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem @select="emit('assign-shelf', book)">
+                <LuFolderPlus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="flex-1 truncate">{{ t('catalog.assignToGroup') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                v-if="activeShelfId"
+                @select="handleRemoveFromActiveShelf(book)"
+              >
+                <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="flex-1 truncate">{{ t('catalog.removeFromGroup') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" @select="handleUnbindBookFromCard(book)">
                 <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span>
@@ -343,6 +503,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
       <RouterLink
         :to="itemRoute({ scope: 'local', domain: 'book', id: book.id })"
         class="min-w-0 px-0.5 outline-none"
+        @click="handleItemClick($event, book)"
       >
         <p class="line-clamp-2 text-[12px] font-medium leading-tight text-foreground group-hover:text-primary sm:text-[12.5px]">
           {{ book.metadata.title }}
