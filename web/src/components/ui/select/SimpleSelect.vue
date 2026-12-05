@@ -24,6 +24,7 @@ const props = withDefaults(
     searchPlaceholder?: string
     customOptionLabel?: (query: string) => string | null
     normalizeCustomValue?: (query: string) => string
+    portalTo?: string | HTMLElement
     class?: HTMLAttributes['class']
   }>(),
   {
@@ -174,7 +175,7 @@ function pickSearchable(val: string): void {
     <SelectTrigger :size="size" :aria-label="ariaLabel" :class="props.class">
       <SelectValue :placeholder="placeholder" />
     </SelectTrigger>
-    <SelectContent>
+    <SelectContent :to="portalTo">
       <SelectItem
         v-for="opt in options"
         :key="opt.value === '' ? EMPTY_SENTINEL : opt.value"

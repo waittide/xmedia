@@ -7,6 +7,7 @@ const props = withDefaults(
   defineProps<{
     position?: 'item-aligned' | 'popper'
     sideOffset?: number
+    to?: string | HTMLElement
     class?: HTMLAttributes['class']
   }>(),
   { position: 'popper', sideOffset: 4 },
@@ -14,7 +15,7 @@ const props = withDefaults(
 </script>
 
 <template>
-  <SelectPortal>
+  <SelectPortal :to="to">
     <SelectContent
       data-slot="select-content"
       :position="position"

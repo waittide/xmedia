@@ -220,14 +220,15 @@ const activeSubtitleTrack = computed<VideoSubtitleTrackSpec | null>(() => {
       label: sub.label || 'Subtitles',
     }
   }
+  const matchedSub = detail.value.subtitles.find((s) => s.id === selectedSubtitleId.value)
   return {
     src: buildSubtitleVttUrl(
       detail.value.video.id,
       selectedSubtitleId.value,
       isTranscodedStream.value ? streamOffsetSecs.value : 0,
     ),
-    srclang: 'und',
-    label: 'Subtitles',
+    srclang: matchedSub?.language || 'und',
+    label: matchedSub?.label || 'Subtitles',
   }
 })
 
@@ -380,10 +381,18 @@ const subtitleOptions = computed<SelectOption[]>(() => {
   }
   return [
     { value: 'off', label: t('player.subtitleOff') },
-    ...(detail.value?.subtitles ?? []).map((sub) => ({
-      value: sub.id,
-      label: sub.label,
-    })),
+    ...(detail.value?.subtitles ?? []).map((sub) => {
+      const baseLabel =
+        sub.source_kind === 'external' && sub.label.toLowerCase() === 'external'
+          ? t('player.subtitleExternal')
+          : sub.label
+      const fmt = sub.codec_or_format ? sub.codec_or_format.toUpperCase() : ''
+      const label = fmt && !baseLabel.toUpperCase().includes(fmt) ? `${baseLabel} · ${fmt}` : baseLabel
+      return {
+        value: sub.id,
+        label,
+      }
+    }),
   ]
 })
 

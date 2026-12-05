@@ -74,7 +74,7 @@ const filteredEpisodes = computed(() => {
     <div v-if="episodeGroupOptions.length > 1" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.lineLabel') }}
-      </span><SimpleSelect size="sm" :model-value="episodeGroupValue" :options="episodeGroupOptions" @change="emit('update:line', $event)" />
+      </span><SimpleSelect size="sm" :portal-to="teleportTo ?? undefined" :model-value="episodeGroupValue" :options="episodeGroupOptions" @change="emit('update:line', $event)" />
     </div><FormField size="sm" v-if="episodes.length > 12" v-model="episodeFilter" type="search" clearable :placeholder="t('online.filterEpisodesPlaceholder')" /><div class="space-y-1.5">
       <button
         v-for="ep in filteredEpisodes"
@@ -102,19 +102,19 @@ const filteredEpisodes = computed(() => {
     </div><div v-if="qualityOptions.length > 0" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.quality') }}
-      </span><SimpleSelect size="sm" :model-value="qualityValue" :options="qualityOptions" @change="emit('update:quality', $event)" />
+      </span><SimpleSelect size="sm" :portal-to="teleportTo ?? undefined" :model-value="qualityValue" :options="qualityOptions" @change="emit('update:quality', $event)" />
     </div><div v-if="lineOptions.length > 1" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.lineLabel') }}
-      </span><SimpleSelect size="sm" :model-value="lineValue" :options="lineOptions" @change="emit('update:line', $event)" />
+      </span><SimpleSelect size="sm" :portal-to="teleportTo ?? undefined" :model-value="lineValue" :options="lineOptions" @change="emit('update:line', $event)" />
     </div><div v-if="audioOptions.length > 1" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.audioTrack') }}
-      </span><SimpleSelect size="sm" :model-value="audioValue" :options="audioOptions" @change="emit('update:audio', $event)" />
+      </span><SimpleSelect size="sm" :portal-to="teleportTo ?? undefined" :model-value="audioValue" :options="audioOptions" @change="emit('update:audio', $event)" />
     </div><div v-if="subtitleOptions.length > 1" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.subtitles') }}
-      </span><SimpleSelect size="sm" :model-value="subtitleValue" :options="subtitleOptions" @change="emit('update:subtitle', $event)" />
+      </span><SimpleSelect size="sm" :portal-to="teleportTo ?? undefined" :model-value="subtitleValue" :options="subtitleOptions" @change="emit('update:subtitle', $event)" />
     </div><div v-if="downloadUrl" class="pt-2">
       <Button variant="secondary" :href="downloadUrl" class="w-full"><component :is="LuDownload" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.downloadBtn') }}</Button>
     </div>

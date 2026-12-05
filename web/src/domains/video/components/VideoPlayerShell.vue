@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
   LuAlertTriangle,
@@ -22,6 +22,7 @@ import {
   LuSkipBack,
   LuSkipForward,
   LuSparkles,
+  LuSubtitles,
   LuVolume2,
   LuVolumeX,
 } from 'vue-icons-plus/lu'
@@ -188,6 +189,7 @@ const immersiveRef = ref<InstanceType<typeof ImmersiveMediaTemplate> | null>(nul
 const danmakuRef = ref<InstanceType<typeof DanmakuOverlay> | null>(null)
 const activeSheet = ref<'settings' | 'episodes' | 'comments' | 'danmaku-match' | null>(null)
 const qualityMenuOpen = ref(false)
+const subtitleMenuOpen = ref(false)
 const danmakuSettingsOpen = ref(false)
 const danmakuInputFocused = ref(false)
 const isFullscreen = ref(false)
@@ -210,6 +212,21 @@ const activeQualityLabel = computed(() => {
   return matched?.label ?? props.qualityOptions[0]?.label ?? t('player.quality')
 })
 
+const hasSubtitleTracks = computed(() => props.subtitleOptions.length > 1)
+
+const isSubtitleActive = computed(
+  () =>
+    hasSubtitleTracks.value &&
+    Boolean(props.subtitleValue) &&
+    props.subtitleValue !== 'off',
+)
+
+const activeSubtitleLabel = computed(() => {
+  if (!hasSubtitleTracks.value) return t('player.subtitles')
+  const matched = props.subtitleOptions.find((opt) => opt.value === props.subtitleValue)
+  return matched?.label ?? t('player.subtitles')
+})
+
 const hudLocked = computed(
   () =>
     !props.isPlaying ||
@@ -218,9 +235,42 @@ const hudLocked = computed(
     Boolean(props.error) ||
     activeSheet.value !== null ||
     qualityMenuOpen.value ||
+    subtitleMenuOpen.value ||
     danmakuSettingsOpen.value ||
     danmakuInputFocused.value,
 )
+
+function syncNativeTextTracks(): void {
+  const el = props.videoElement ?? internalVideoEl.value
+  if (!el || !el.textTracks) return
+  const activeSrc = props.subtitleTrack?.src ?? ''
+  const tracks = el.textTracks
+  for (let i = 0; i < tracks.length; i += 1) {
+    const tr = tracks[i]
+    if (!tr) continue
+    tr.mode = activeSrc && i === tracks.length - 1 ? 'showing' : 'disabled'
+  }
+}
+
+watch(
+  () => [props.subtitleTrack?.src, props.videoElement, internalVideoEl.value] as const,
+  async () => {
+    await nextTick()
+    syncNativeTextTracks()
+  },
+  { immediate: true },
+)
+
+function handleSelectSubtitle(val: string): void {
+  emit('update:subtitle', val)
+  const matched = props.subtitleOptions.find((opt) => opt.value === val)
+  if (matched) {
+    showOsd(
+      val === 'off' ? matched.label : `${t('player.subtitles')}: ${matched.label}`,
+      LuSubtitles,
+    )
+  }
+}
 
 const sheetTitle = computed(() => {
   if (activeSheet.value === 'episodes') return t('player.episodes')
@@ -495,6 +545,7 @@ defineExpose({
                 :srclang="subtitleTrack.srclang || 'und'"
                 :label="subtitleTrack.label || 'Subtitles'"
                 default
+                @load="syncNativeTextTracks"
               />
             </video>
           </slot><DanmakuOverlay
@@ -521,7 +572,7 @@ defineExpose({
         </div>
       </template><template #header-controls>
         <slot name="header-actions" /><div v-if="headerSelectOptions.length > 0" class="w-24 sm:w-40">
-          <SimpleSelect size="sm" :model-value="headerSelectValue" :options="headerSelectOptions" :aria-label="headerSelectAriaLabel" @change="emit('header-select-change', $event)" />
+          <SimpleSelect size="sm" :portal-to="shellRootRef ?? undefined" :model-value="headerSelectValue" :options="headerSelectOptions" :aria-label="headerSelectAriaLabel" @change="emit('header-select-change', $event)" />
         </div><Button variant="ghost" size="icon-sm" :title="t('player.settings')" :aria-label="t('player.settings')" @click="activeSheet = activeSheet === 'settings' ? null : 'settings'"><component :is="LuSettings" class="size-4" aria-hidden="true" /></Button>
       </template><template v-if="showFooter && !error" #footer>
         <div class="space-y-2">
@@ -606,6 +657,55 @@ defineExpose({
               >
                 <LuMessageSquare class="size-4" aria-hidden="true" />
               </Button>
+              <DropdownMenu v-if="subtitleOptions.length > 0" v-model:open="subtitleMenuOpen">
+                <DropdownMenuTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    :title="`${t('player.subtitles')}: ${activeSubtitleLabel}`"
+                    :aria-label="`${t('player.subtitles')}: ${activeSubtitleLabel}`"
+                    class="h-8 gap-1 rounded-md px-2 text-xs font-medium hover:bg-white/15"
+                    :class="isSubtitleActive ? 'text-primary' : 'text-foreground'"
+                  >
+                    <LuSubtitles class="size-4 shrink-0" aria-hidden="true" />
+                    <span class="hidden max-w-20 truncate sm:inline">
+                      {{ isSubtitleActive ? activeSubtitleLabel : t('player.subtitles') }}
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  side="top"
+                  :to="shellRootRef ?? undefined"
+                  class="min-w-[10.5rem]"
+                >
+                  <div class="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                    {{ t('player.subtitles') }}
+                  </div>
+                  <template v-if="hasSubtitleTracks">
+                    <DropdownMenuItem
+                      v-for="opt in subtitleOptions"
+                      :key="opt.value"
+                      :disabled="opt.disabled"
+                      :class="subtitleValue === opt.value ? 'bg-accent font-medium' : ''"
+                      @select="handleSelectSubtitle(opt.value)"
+                    >
+                      <span class="flex-1 truncate">{{ opt.label }}</span>
+                      <LuCheck
+                        v-if="subtitleValue === opt.value"
+                        class="ml-2 size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    </DropdownMenuItem>
+                  </template>
+                  <div
+                    v-else
+                    class="px-2.5 py-2 text-xs text-muted-foreground"
+                  >
+                    {{ t('player.subtitleNone') }}
+                  </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <DropdownMenu v-if="qualityOptions.length > 0" v-model:open="qualityMenuOpen">
                 <DropdownMenuTrigger as-child>
                   <Button

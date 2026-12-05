@@ -904,7 +904,7 @@ watch(
     :line-value="activeGroupName"
     :line-options="groupOptions"
     :subtitle-value="effectiveSubtitleValue"
-    :subtitle-options="subtitleOptions.length > 1 ? subtitleOptions : []"
+    :subtitle-options="subtitleOptions"
     :episodes="episodeDrawerItems"
     :episode-group-value="activeGroupName"
     :episode-group-options="groupOptions"
