@@ -351,6 +351,8 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navDomainHistory')
     case 'sources':
       return t('settings.navDomainPlugins')
+    case 'store':
+      return t('settings.navDomainStore')
     case 'remote':
       return t('settings.navDomainRemote')
     case 'protocols':

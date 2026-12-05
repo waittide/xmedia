@@ -242,7 +242,11 @@ async function handleUpdateAll(): Promise<void> {
 }
 
 function goManageRepos(): void {
-  void router.push(`/${props.adapter.domain}/settings/sources`)
+  if (props.showRepoEditor) {
+    showReposEditor.value = true
+    return
+  }
+  void router.push(`/${props.adapter.domain}/settings/store`)
 }
 
 function toggleDomainScope(all: boolean): void {

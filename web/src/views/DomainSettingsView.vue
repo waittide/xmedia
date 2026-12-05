@@ -12,11 +12,13 @@ import {
   LuLibrary,
   LuPalette,
   LuRadio,
+  LuStore,
 } from 'vue-icons-plus/lu'
 import DomainAppearancePanel from '@/components/settings/DomainAppearancePanel.vue'
 import SettingsDomainDataSourcesTab from '@/components/settings/SettingsDomainDataSourcesTab.vue'
+import SettingsDomainPluginsTab from '@/components/settings/SettingsDomainPluginsTab.vue'
 import SettingsDomainProtocolsTab from '@/components/settings/SettingsDomainProtocolsTab.vue'
-import SettingsPluginReposTab from '@/components/settings/SettingsPluginReposTab.vue'
+import SettingsDomainStoreTab from '@/components/settings/SettingsDomainStoreTab.vue'
 import SettingsLibrariesTab from '@/components/settings/SettingsLibrariesTab.vue'
 import { readSingleQuery } from '@/components/settings/sections'
 import BookCacheSettingsPanel from '@/domains/book/components/BookCacheSettingsPanel.vue'
@@ -35,6 +37,7 @@ export type DomainSettingsSection =
   | 'cache'
   | 'history'
   | 'sources'
+  | 'store'
   | 'remote'
   | 'protocols'
   | 'libraries'
@@ -51,6 +54,7 @@ const VALID_SECTIONS = new Set<DomainSettingsSection>([
   'cache',
   'history',
   'sources',
+  'store',
   'remote',
   'protocols',
   'libraries',
@@ -79,6 +83,14 @@ const hasRemoteProtocol = computed(
     appClientStore.isStandaloneApp &&
     Boolean(getDomainPlugin(domain.value).onlineSources.remoteProtocol),
 )
+
+const hasStoreSupport = computed(() => {
+  const adapter = getDomainPlugin(domain.value).onlineSources.getAdapter()
+  return (
+    typeof adapter.fetchRepoCatalog === 'function' &&
+    typeof adapter.installRepoPlugins === 'function'
+  )
+})
 
 const domainItems = computed<SettingsListItem[]>(() => {
   const items: SettingsListItem[] = [
@@ -114,6 +126,14 @@ const domainItems = computed<SettingsListItem[]>(() => {
       icon: LuGlobe,
     },
   )
+  if (hasStoreSupport.value) {
+    items.push({
+      id: 'store',
+      label: t('settings.navDomainStore'),
+      summary: t('settings.summaryPluginStore'),
+      icon: LuStore,
+    })
+  }
   if (hasRemoteProtocol.value) {
     items.push({
       id: 'remote',
@@ -151,6 +171,7 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
       return null
     }
     if (paramRaw === 'libraries' && !authStore.isAdmin) return null
+    if (paramRaw === 'store' && !hasStoreSupport.value) return 'sources'
     if (paramRaw === 'remote' && !hasRemoteProtocol.value) return 'sources'
     if (paramRaw === 'protocols' && appClientStore.isStandaloneApp) return null
     return paramRaw
@@ -171,6 +192,7 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   if ((rawTab === 'libraries' || rawTab === 'domain-libraries') && authStore.isAdmin) {
     return 'libraries'
   }
+  if (rawTab === 'store' && hasStoreSupport.value) return 'store'
   if (rawTab === 'sources') return 'sources'
   if (rawTab === 'history') return 'history'
   if (rawTab === 'protocols' && !appClientStore.isStandaloneApp) return 'protocols'
@@ -310,11 +332,17 @@ watch(
             embedded
           />
 
-          <!-- 2. Plugin Store Repositories Management -->
-          <SettingsPluginReposTab
+          <!-- 2. Installed Online Plugins Management -->
+          <SettingsDomainPluginsTab
             v-else-if="activeSection === 'sources'"
             :domain="domain"
             @error="errorMsg = $event"
+          />
+
+          <!-- 2b. Plugin Store & Store Repositories -->
+          <SettingsDomainStoreTab
+            v-else-if="activeSection === 'store' && hasStoreSupport"
+            :domain="domain"
           />
 
           <!-- 3. Remote Protocol Servers -->
