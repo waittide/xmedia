@@ -160,9 +160,9 @@ onBeforeUnmount(() => {
 })
 
 function cardWidthClass(aspect: ExploreShelfItem['aspect']): string {
-  if (aspect === 'video') return 'w-60 sm:w-72'
-  if (aspect === 'square') return 'w-36 sm:w-44'
-  return 'w-32 sm:w-40 lg:w-44'
+  if (aspect === 'video') return 'w-44 sm:w-52'
+  if (aspect === 'square') return 'w-28 sm:w-32 md:w-36'
+  return 'w-26 sm:w-30 md:w-34 lg:w-36'
 }
 
 function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
@@ -173,7 +173,7 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
 </script>
 
 <template>
-  <div class="space-y-8">
+  <div class="space-y-5 sm:space-y-6">
     <!-- 1. Top Minimalist Capsule Bar (Sources, Pools & Quick Links) -->
     <div
       class="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
@@ -251,12 +251,12 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
     </div>
 
     <!-- Loading Skeleton -->
-    <div v-if="loading && heroSlides.length === 0 && shelves.length === 0" class="space-y-8">
-      <Skeleton class="h-[280px] w-full rounded-2xl sm:h-[360px]" />
-      <div class="space-y-3">
-        <Skeleton class="h-6 w-36 rounded-md" />
-        <div class="flex gap-4 overflow-hidden">
-          <Skeleton v-for="i in 6" :key="`sk-card-${i}`" class="aspect-[2/3] w-36 shrink-0 rounded-xl sm:w-44" />
+    <div v-if="loading && heroSlides.length === 0 && shelves.length === 0" class="space-y-5">
+      <Skeleton class="h-[200px] w-full rounded-2xl sm:h-[240px]" />
+      <div class="space-y-2.5">
+        <Skeleton class="h-5 w-32 rounded-md" />
+        <div class="flex gap-3 overflow-hidden">
+          <Skeleton v-for="i in 7" :key="`sk-card-${i}`" class="aspect-[2/3] w-28 shrink-0 rounded-xl sm:w-34" />
         </div>
       </div>
     </div>
@@ -300,11 +300,11 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
           <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/25" />
         </div>
 
-        <!-- Hero Content Grid -->
+        <!-- Hero Content Grid (Compact Immersive Showcase) -->
         <div
-          class="relative z-10 flex min-h-[260px] flex-col justify-end gap-6 p-6 sm:min-h-[340px] sm:flex-row sm:items-end sm:justify-between sm:p-8 lg:min-h-[380px] lg:p-10"
+          class="relative z-10 flex min-h-[195px] flex-col justify-end gap-4 p-4 sm:min-h-[225px] sm:flex-row sm:items-end sm:justify-between sm:p-6 lg:min-h-[248px] lg:p-7"
         >
-          <div class="flex min-w-0 max-w-2xl flex-1 flex-col gap-3">
+          <div class="flex min-w-0 max-w-2xl flex-1 flex-col gap-2">
             <!-- Eyebrow Badge -->
             <div class="flex flex-wrap items-center gap-2">
               <span
@@ -315,7 +315,7 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
               </span>
               <span
                 v-if="currentSlide.rating != null"
-                class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-amber-300 backdrop-blur-md"
+                class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-300 backdrop-blur-md"
               >
                 <LuStar class="size-3 shrink-0 fill-current" aria-hidden="true" />
                 <span>{{ currentSlide.rating.toFixed(1) }}</span>
@@ -324,20 +324,20 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
 
             <!-- Display Title -->
             <h1
-              class="line-clamp-2 text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl"
+              class="line-clamp-2 text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-[28px] lg:leading-tight"
             >
               {{ currentSlide.title }}
             </h1>
 
             <!-- Metadata Line -->
-            <p v-if="currentSlide.meta" class="text-xs font-medium text-white/75 sm:text-sm">
+            <p v-if="currentSlide.meta" class="text-xs font-medium text-white/75">
               {{ currentSlide.meta }}
             </p>
 
             <!-- Synopsis -->
             <p
               v-if="currentSlide.description"
-              class="line-clamp-2 text-xs leading-relaxed text-white/78 sm:line-clamp-3 sm:text-sm"
+              class="line-clamp-2 text-xs leading-relaxed text-white/78 sm:text-[13px]"
             >
               {{ currentSlide.description }}
             </p>
@@ -345,7 +345,7 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
             <!-- Progress indicator for Continue Watching/Reading -->
             <div
               v-if="currentSlide.progressPercent != null && currentSlide.progressPercent > 0"
-              class="flex max-w-xs items-center gap-2.5 pt-0.5"
+              class="flex max-w-xs items-center gap-2"
             >
               <div class="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
                 <div
@@ -359,20 +359,20 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
             </div>
 
             <!-- Apple TV Pill CTAs -->
-            <div class="flex flex-wrap items-center gap-2.5 pt-1.5">
+            <div class="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-neutral-950 shadow-md transition-transform duration-150 hover:bg-white/90 active:scale-[0.98]"
+                class="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-xs font-semibold text-neutral-950 shadow-md transition-transform duration-150 hover:bg-white/90 active:scale-[0.98] sm:h-9 sm:px-5 sm:text-sm"
                 @click="handleHeroPrimary(currentSlide)"
               >
-                <LuPlay class="size-4 shrink-0 fill-current" aria-hidden="true" />
+                <LuPlay class="size-3.5 shrink-0 fill-current" aria-hidden="true" />
                 <span>{{ currentSlide.primaryLabel }}</span>
               </button>
 
               <RouterLink
                 v-if="currentSlide.detailTo && currentSlide.detailLabel"
                 :to="currentSlide.detailTo"
-                class="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-white/15 px-5 text-sm font-medium text-white backdrop-blur-md transition-colors hover:bg-white/25"
+                class="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-full bg-white/15 px-4 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-white/25 sm:h-9 sm:px-5 sm:text-sm"
               >
                 <span>{{ currentSlide.detailLabel }}</span>
               </RouterLink>
@@ -385,10 +385,10 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
             class="hidden shrink-0 sm:block"
             :class="
               currentSlide.coverAspect === 'video'
-                ? 'w-56 md:w-72'
+                ? 'w-44 md:w-52'
                 : currentSlide.coverAspect === 'square'
-                  ? 'w-44 md:w-52'
-                  : 'w-36 md:w-44 lg:w-48'
+                  ? 'w-30 md:w-36'
+                  : 'w-26 md:w-32 lg:w-36'
             "
           >
             <div
@@ -502,15 +502,15 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
         </div>
       </section>
 
-      <!-- 3. Minimalist Horizontal Content Shelves -->
+      <!-- 3. High-Density Horizontal Content Shelves -->
       <section
         v-for="shelf in shelves"
         :key="shelf.key"
-        class="space-y-3"
+        class="space-y-2.5"
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+            <h2 class="truncate text-base font-semibold tracking-tight text-foreground sm:text-lg">
               {{ shelf.title }}
             </h2>
             <RouterLink
@@ -527,35 +527,111 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
             <button
               type="button"
               :aria-label="t('domainUi.exploreScrollLeft')"
-              class="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               @click="scrollShelf(shelf.key, -1)"
             >
-              <LuChevronLeft class="size-4" aria-hidden="true" />
+              <LuChevronLeft class="size-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               :aria-label="t('domainUi.exploreScrollRight')"
-              class="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              class="inline-flex size-6.5 cursor-pointer items-center justify-center rounded-full bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               @click="scrollShelf(shelf.key, 1)"
             >
-              <LuChevronRight class="size-4" aria-hidden="true" />
+              <LuChevronRight class="size-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
+        <!-- Compact Horizontal Resume Strip (Continue Watching / Reading) -->
         <div
+          v-if="shelf.layout === 'compact-resume'"
           :ref="(el) => setShelfRef(shelf.key, el)"
-          class="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-4 sm:px-0 [&::-webkit-scrollbar]:hidden"
+          class="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3 sm:px-0 [&::-webkit-scrollbar]:hidden"
+        >
+          <RouterLink
+            v-for="item in shelf.items"
+            :key="item.key"
+            :to="item.to!"
+            class="group flex w-60 shrink-0 snap-start items-center gap-2.5 rounded-xl bg-card/90 p-2 ring-1 ring-border/50 transition-colors hover:bg-accent/60 sm:w-68"
+          >
+            <div
+              class="relative shrink-0 overflow-hidden rounded-lg bg-muted"
+              :class="item.aspect === 'video' ? 'w-26 aspect-video sm:w-28' : 'w-12 aspect-[2/3]'"
+            >
+              <MediaCoverImage
+                :src="item.coverUrl"
+                :alt="item.title"
+                :aspect-class="item.aspect === 'video' ? 'aspect-video' : 'aspect-[2/3]'"
+                rounded="rounded-lg"
+                cover-style="plain"
+                :fallback-icon="domainFallbackIcon"
+                class="transition-transform duration-300 group-hover:scale-[1.04]"
+              >
+                <span
+                  v-if="item.badgeTopLeft && item.aspect === 'video'"
+                  class="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[9px] font-medium leading-none text-white backdrop-blur-xs"
+                >
+                  {{ item.badgeTopLeft }}
+                </span>
+                <div
+                  class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100"
+                >
+                  <span class="flex size-7 items-center justify-center rounded-full bg-white/90 text-neutral-950 shadow">
+                    <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
+                  </span>
+                </div>
+              </MediaCoverImage>
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <p class="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary sm:text-[13px]">
+                {{ item.title }}
+              </p>
+              <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
+                {{ item.subtitle }}
+              </p>
+              <div
+                v-if="item.progressPercent != null && item.progressPercent > 0"
+                class="flex items-center gap-2 pt-0.5"
+              >
+                <div class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                  <div
+                    class="h-full rounded-full bg-primary"
+                    :style="{ width: `${item.progressPercent}%` }"
+                  />
+                </div>
+                <span
+                  v-if="item.meta"
+                  class="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground"
+                >
+                  {{ item.meta }}
+                </span>
+              </div>
+              <p
+                v-else-if="item.meta"
+                class="truncate text-[10px] tabular-nums text-muted-foreground"
+              >
+                {{ item.meta }}
+              </p>
+            </div>
+          </RouterLink>
+        </div>
+
+        <!-- Standard Compact Poster / Square Shelf -->
+        <div
+          v-else
+          :ref="(el) => setShelfRef(shelf.key, el)"
+          class="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1.5 scroll-smooth [scrollbar-width:none] sm:mx-0 sm:gap-3 sm:px-0 [&::-webkit-scrollbar]:hidden"
         >
           <template v-for="item in shelf.items" :key="item.key">
             <RouterLink
               v-if="item.to"
               :to="item.to"
-              class="group flex shrink-0 snap-start flex-col gap-2 outline-none"
+              class="group flex shrink-0 snap-start flex-col gap-1.5 outline-none"
               :class="cardWidthClass(item.aspect)"
             >
               <div
-                class="relative w-full overflow-hidden rounded-xl bg-muted shadow-sm ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
+                class="relative w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
                 :class="coverAspectClass(item.aspect)"
               >
                 <MediaCoverImage
@@ -569,19 +645,20 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
                 >
                   <span
                     v-if="item.badgeTopLeft"
-                    class="pointer-events-none absolute top-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-sm"
+                    class="pointer-events-none absolute top-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-white backdrop-blur-xs"
                   >
                     {{ item.badgeTopLeft }}
                   </span>
                   <span
                     v-if="item.badgeTopRight"
-                    class="pointer-events-none absolute top-2 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white backdrop-blur-sm"
+                    class="pointer-events-none absolute top-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums backdrop-blur-xs"
+                    :class="item.badgeTopRight.startsWith('★') ? 'text-amber-300' : 'text-white'"
                   >
                     {{ item.badgeTopRight }}
                   </span>
                   <div
                     v-if="item.progressPercent != null && item.progressPercent > 0"
-                    class="pointer-events-none absolute right-2 bottom-2 left-2 h-1 overflow-hidden rounded-full bg-black/50 backdrop-blur-sm"
+                    class="pointer-events-none absolute right-1.5 bottom-1.5 left-1.5 h-1 overflow-hidden rounded-full bg-black/50 backdrop-blur-xs"
                   >
                     <div
                       class="h-full rounded-full bg-white"
@@ -592,11 +669,11 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
               </div>
               <div class="min-w-0 space-y-0.5 px-0.5">
                 <p
-                  class="truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary"
+                  class="truncate text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
                 >
                   {{ item.title }}
                 </p>
-                <p v-if="item.subtitle" class="truncate text-xs text-muted-foreground">
+                <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
                   {{ item.subtitle }}
                 </p>
               </div>
@@ -605,12 +682,12 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
             <button
               v-else
               type="button"
-              class="group flex shrink-0 cursor-pointer snap-start flex-col gap-2 text-left outline-none"
+              class="group flex shrink-0 cursor-pointer snap-start flex-col gap-1.5 text-left outline-none"
               :class="cardWidthClass(item.aspect)"
               @click="handleShelfItemClick(item)"
             >
               <div
-                class="relative w-full overflow-hidden rounded-xl bg-muted shadow-sm ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
+                class="relative w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-border/40 transition-shadow duration-200 group-hover:shadow-md"
                 :class="coverAspectClass(item.aspect)"
               >
                 <MediaCoverImage
@@ -624,12 +701,12 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
                 >
                   <span
                     v-if="item.badgeTopRight"
-                    class="pointer-events-none absolute top-2 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white backdrop-blur-sm"
+                    class="pointer-events-none absolute top-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white backdrop-blur-xs"
                   >
                     {{ item.badgeTopRight }}
                   </span>
                   <div
-                    class="pointer-events-none absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-black/65 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100"
+                    class="pointer-events-none absolute right-1.5 bottom-1.5 flex size-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100"
                   >
                     <LuPlay class="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
                   </div>
@@ -637,11 +714,11 @@ function coverAspectClass(aspect: ExploreShelfItem['aspect']): string {
               </div>
               <div class="min-w-0 space-y-0.5 px-0.5">
                 <p
-                  class="truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary"
+                  class="truncate text-[13px] font-medium text-foreground transition-colors group-hover:text-primary"
                 >
                   {{ item.title }}
                 </p>
-                <p v-if="item.subtitle" class="truncate text-xs text-muted-foreground">
+                <p v-if="item.subtitle" class="truncate text-[11px] text-muted-foreground">
                   {{ item.subtitle }}
                 </p>
               </div>
