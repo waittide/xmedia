@@ -59,7 +59,7 @@ fn asset_response(path_hint: &str, body: impl Into<Body>, immutable: bool) -> Re
     let cache = if immutable {
         "public, max-age=31536000, immutable"
     } else {
-        "no-cache"
+        "no-cache, no-store, must-revalidate"
     };
     headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
