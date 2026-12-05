@@ -657,8 +657,18 @@ async fn readonly_mount_gracefully_degrades_to_db_only() {
         .unwrap()
         .to_string();
 
-    // Flip directory to read-only (0o555)
+    // Flip directory to read-only (0o555). Under root/CAP_DAC_OVERRIDE (e.g. Docker CI),
+    // chmod 0o555 still allows writes; fall back to placing a non-empty directory at the
+    // exact sidecar path so the write reliably fails with EISDIR/ENOTEMPTY even as root.
     std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let probe = ro_dir.join(".ro-probe");
+    if std::fs::File::create(&probe).is_ok() {
+        let _ = std::fs::remove_file(&probe);
+        let _ = std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o755));
+        let blocker_dir = ro_dir.join("Foundation.opf");
+        std::fs::create_dir_all(&blocker_dir).unwrap();
+        std::fs::write(blocker_dir.join(".keep"), b"ro").unwrap();
+    }
 
     let apply_body = json!({
         "entity_kind": "book",
