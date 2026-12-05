@@ -36,6 +36,7 @@ import {
 } from '@/components/ui'
 import { clearOnlineBrowseSnapshot } from '@/composables/useBrowseSessionCache'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
+import { getSwr, setSwr } from '@/composables/useSwrCache'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
 import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
@@ -257,9 +258,22 @@ function applyRouteQuery(): void {
   isDrilledIn.value = false
 }
 
+interface ExploreSourcesCache {
+  poolLibraries: CoreLibraryDto[]
+  onlineSources: OnlineSourceSummaryDto[]
+}
+
 async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
   const seq = ++metaSeq
-  sourcesLoading.value = true
+  const cacheKey = `explore:sources:${targetDomain}`
+  const cached = getSwr<ExploreSourcesCache>(cacheKey)
+  if (cached) {
+    poolLibraries.value = cached.poolLibraries
+    onlineSources.value = cached.onlineSources
+    sourcesLoading.value = false
+  } else {
+    sourcesLoading.value = true
+  }
   const plugin = getDomainPlugin(targetDomain)
 
   try {
@@ -269,18 +283,24 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
     ])
     if (seq !== metaSeq) return
 
-    if (libsRes.status === 'fulfilled') {
-      poolLibraries.value = libsRes.value.filter(
-        (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
-      )
-    } else {
-      poolLibraries.value = []
-    }
+    const nextPools =
+      libsRes.status === 'fulfilled'
+        ? libsRes.value.filter(
+            (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
+          )
+        : cached?.poolLibraries ?? []
+    const nextOnline =
+      onlineRes.status === 'fulfilled'
+        ? onlineRes.value
+        : cached?.onlineSources ?? []
 
-    if (onlineRes.status === 'fulfilled') {
-      onlineSources.value = onlineRes.value
-    } else {
-      onlineSources.value = []
+    poolLibraries.value = nextPools
+    onlineSources.value = nextOnline
+    if (libsRes.status === 'fulfilled' || onlineRes.status === 'fulfilled') {
+      setSwr<ExploreSourcesCache>(cacheKey, {
+        poolLibraries: nextPools,
+        onlineSources: nextOnline,
+      })
     }
 
     if (appClientStore.isStandaloneApp && appClientStore.remoteSources.length === 0) {
@@ -478,8 +498,14 @@ watch(
   (nextDomain) => {
     exploreHubRef.value?.resetReorderState()
     hubReordering.value = false
-    poolLibraries.value = []
-    onlineSources.value = []
+    const cached = getSwr<ExploreSourcesCache>(`explore:sources:${nextDomain}`)
+    if (cached) {
+      poolLibraries.value = cached.poolLibraries
+      onlineSources.value = cached.onlineSources
+    } else {
+      poolLibraries.value = []
+      onlineSources.value = []
+    }
     selectedOnlineSourceId.value = null
     selectedRemoteSourceId.value = null
     selectedPoolLibraryId.value = null

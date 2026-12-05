@@ -44,7 +44,7 @@ watch(
 
 const trimmedQuery = computed(() => query.value.trim())
 
-const allDomains: MediaKind[] = ['book', 'comic', 'music', 'video']
+const allDomains: MediaKind[] = ['book', 'comic', 'video', 'music']
 
 const availableDomains = computed<MediaKind[]>(() =>
   allDomains.filter((d) => authStore.hasModule(d)),

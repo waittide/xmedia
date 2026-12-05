@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { getSwr, setSwr } from '@/composables/useSwrCache'
 import { api } from './api'
 import { useAuthStore } from '@/stores/auth'
 import { useDomainStore } from '@/stores/domain'
@@ -81,20 +82,46 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
 
   async function fetchBooks(): Promise<void> {
     const seq = ++fetchSeq
-    loading.value = true
-    try {
-      const hasSecondaryFilters =
-        filterFormats.value.length > 0 ||
-        filterAuthors.value.length > 0 ||
-        filterTags.value.length > 0 ||
-        filterLibraryIds.value.length > 0 ||
-        includeMissing.value
+    const hasSecondaryFilters =
+      filterFormats.value.length > 0 ||
+      filterAuthors.value.length > 0 ||
+      filterTags.value.length > 0 ||
+      filterLibraryIds.value.length > 0 ||
+      includeMissing.value
 
+    const cacheKey = `book:list:${JSON.stringify({
+      s: activeSection.value,
+      lib: activeLibraryId.value,
+      sh: activeShelfId.value,
+      kw: keyword.value.trim(),
+      fmt: filterFormats.value,
+      au: filterAuthors.value,
+      tg: filterTags.value,
+      tm: filterTagMode.value,
+      libs: filterLibraryIds.value,
+      miss: includeMissing.value,
+      sb: sortBy.value,
+      so: sortOrder.value,
+      p: page.value,
+      ps: pageSize.value,
+    })}`
+
+    const cached = getSwr<{ items: BookSummaryDto[]; total: number }>(cacheKey)
+    if (cached) {
+      books.value = cached.items
+      total.value = cached.total
+      loading.value = false
+    } else {
+      loading.value = true
+    }
+
+    try {
       if (activeSection.value === 'recent' && !keyword.value.trim() && !hasSecondaryFilters) {
         const recent = await api.listRecent(48)
         if (seq !== fetchSeq) return
         books.value = recent
         total.value = recent.length
+        setSwr(cacheKey, { items: recent, total: recent.length })
         return
       }
 
@@ -126,6 +153,7 @@ export const useCatalogStore = defineStore('bookCatalog', () => {
       if (seq !== fetchSeq) return
       books.value = res.items
       total.value = res.total
+      setSwr(cacheKey, { items: res.items, total: res.total })
     } finally {
       if (seq === fetchSeq) {
         loading.value = false

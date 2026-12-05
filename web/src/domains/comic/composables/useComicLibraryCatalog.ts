@@ -1,6 +1,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { getSwr, setSwr } from '@/composables/useSwrCache'
 import { api } from '@/domains/comic/api'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import { useSidebarStore } from '@/domains/comic/store'
@@ -82,6 +83,8 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
   const searchInput = ref(queryFromRoute.value)
 
   const libraryId = computed(() => readQueryStr('library'))
+  const shelfId = computed(() => readQueryStr('shelf'))
+  const favoritesOnly = computed(() => readQueryStr('favorites') === '1')
   const writerFilter = computed(() => readQueryStr('writer'))
   const pencillerFilter = computed(() => readQueryStr('penciller'))
   const genreFilter = computed(() => readQueryStr('genre'))
@@ -325,6 +328,8 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
     updateQuery({
       view: null,
       library: null,
+      shelf: null,
+      favorites: null,
       writer: null,
       penciller: null,
       genre: null,
@@ -343,12 +348,34 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
       return
     }
     const seq = ++fetchSeq
-    localLoading.value = true
+    const cacheKey = `comic:list:${JSON.stringify({
+      q: queryFromRoute.value,
+      lib: libraryId.value,
+      sh: shelfId.value,
+      fav: favoritesOnly.value,
+      st: statusFilter.value,
+      rs: readStatusFilter.value,
+      wr: writerFilter.value,
+      pn: pencillerFilter.value,
+      tg: tagFilter.value,
+      gn: genreFilter.value,
+      sb: sortBy.value,
+      sd: sortOrder.value,
+    })}`
+    const cached = getSwr<SeriesSummaryDto[]>(cacheKey)
+    if (cached) {
+      seriesList.value = cached
+      localLoading.value = false
+    } else {
+      localLoading.value = true
+    }
     localError.value = null
     try {
       const list = await api.listSeries({
         search: queryFromRoute.value || undefined,
         library_id: libraryId.value || undefined,
+        shelf_id: shelfId.value || undefined,
+        favorites_only: favoritesOnly.value || undefined,
         status: statusFilter.value || undefined,
         read_status: readStatusFilter.value || undefined,
         writer: writerFilter.value || undefined,
@@ -360,6 +387,7 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
       })
       if (seq !== fetchSeq) return
       seriesList.value = list
+      setSwr(cacheKey, list)
     } catch (err) {
       if (seq !== fetchSeq) return
       localError.value = err instanceof Error ? err.message : String(err)
@@ -431,6 +459,8 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
       isLocalItemsView,
       queryFromRoute,
       libraryId,
+      shelfId,
+      favoritesOnly,
       statusFilter,
       readStatusFilter,
       writerFilter,
@@ -446,14 +476,12 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
         void fetchLocalSeries()
       }
     },
+    { immediate: true },
   )
 
-  onMounted(async () => {
-    if (sidebarStore.libraries.length === 0) {
-      await sidebarStore.refresh().catch(() => {})
-    }
-    if (isLocalItemsView.value) {
-      await fetchLocalSeries()
+  onMounted(() => {
+    if (sidebarStore.libraries.length === 0 || sidebarStore.shelves.length === 0) {
+      void sidebarStore.refresh().catch(() => {})
     }
   })
 
@@ -465,6 +493,8 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
     queryFromRoute,
     searchInput,
     libraryId,
+    shelfId,
+    favoritesOnly,
     statusFilter,
     readStatusFilter,
     sortBy,

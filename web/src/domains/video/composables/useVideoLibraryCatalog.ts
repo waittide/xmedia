@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { getSwr, setSwr } from '@/composables/useSwrCache'
 import type { SelectOption } from '@/components/ui'
 import { api } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
@@ -425,7 +426,25 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     }
 
     const seq = ++fetchSeq
-    localLoading.value = true
+    const cacheKey = `video:catalog:${JSON.stringify({
+      v: activeView.value,
+      lib: selectedLibrary.value,
+      gn: selectedGenre.value,
+      tg: selectedTag.value,
+      k: kindFilter.value,
+      sb: sortBy.value,
+      so: sortOrder.value,
+      q: routeQueryQ.value,
+    })}`
+
+    const cached = getSwr<{ shows?: ShowSummaryDto[]; videos?: VideoSummaryDto[] }>(cacheKey)
+    if (cached) {
+      if (cached.shows) shows.value = cached.shows
+      if (cached.videos) videos.value = cached.videos
+      localLoading.value = false
+    } else {
+      localLoading.value = true
+    }
     localError.value = null
 
     try {
@@ -455,6 +474,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
         if (seq !== fetchSeq) return
         shows.value = showList
         videos.value = standaloneMovies
+        setSwr(cacheKey, { shows: showList, videos: standaloneMovies })
         return
       }
 
@@ -467,6 +487,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
         })
         if (seq !== fetchSeq) return
         shows.value = list
+        setSwr(cacheKey, { shows: list })
         return
       }
 
@@ -481,6 +502,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
       })
       if (seq !== fetchSeq) return
       videos.value = list
+      setSwr(cacheKey, { videos: list })
     } catch (err) {
       if (seq !== fetchSeq) return
       localError.value = err instanceof Error ? err.message : String(err)
@@ -526,6 +548,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     () => {
       void fetchActiveData()
     },
+    { immediate: true },
   )
 
   watch(
@@ -539,7 +562,6 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
 
   onMounted(() => {
     void videoStore.refreshSidebar(false)
-    void fetchActiveData()
   })
 
   onBeforeUnmount(() => {

@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { getSwr, setSwr } from '@/composables/useSwrCache'
 import {
   LuDisc3,
   LuListMusic,
@@ -337,7 +338,42 @@ export function useMusicLibraryCatalog() {
     }
 
     const seq = ++fetchSeq
-    loading.value = true
+    const cacheKey = `music:catalog:${JSON.stringify({
+      v: activeView.value,
+      lib: selectedLibrary.value,
+      gn: selectedGenre.value,
+      tg: selectedTag.value,
+      q: committedQuery.value,
+      ts: tracksSortKey.value,
+      at: albumListType.value,
+      ar: artistRoleFilter.value,
+      p: currentPage.value,
+    })}`
+    const cached = getSwr<{
+      tracks?: TrackDto[]
+      tracksTotal?: number
+      albums?: AlbumDto[]
+      albumsTotal?: number
+      artists?: ArtistDto[]
+      artistsTotal?: number
+    }>(cacheKey)
+    if (cached) {
+      if (cached.tracks) {
+        tracks.value = cached.tracks
+        tracksTotal.value = cached.tracksTotal ?? cached.tracks.length
+      }
+      if (cached.albums) {
+        albums.value = cached.albums
+        albumsTotal.value = cached.albumsTotal ?? cached.albums.length
+      }
+      if (cached.artists) {
+        artists.value = cached.artists
+        artistsTotal.value = cached.artistsTotal ?? cached.artists.length
+      }
+      loading.value = false
+    } else {
+      loading.value = true
+    }
     fetchError.value = null
     try {
       if (activeView.value === 'tracks') {
@@ -355,6 +391,7 @@ export function useMusicLibraryCatalog() {
         if (seq !== fetchSeq) return
         tracks.value = res.items
         tracksTotal.value = res.total
+        setSwr(cacheKey, { tracks: res.items, tracksTotal: res.total })
       } else if (activeView.value === 'items') {
         const res = await api.listAlbums({
           type: albumListType.value,
@@ -367,6 +404,7 @@ export function useMusicLibraryCatalog() {
         if (seq !== fetchSeq) return
         albums.value = res.items
         albumsTotal.value = res.total
+        setSwr(cacheKey, { albums: res.items, albumsTotal: res.total })
       } else if (activeView.value === 'artists') {
         const res = await api.listArtists({
           search: committedQuery.value || undefined,
@@ -377,6 +415,7 @@ export function useMusicLibraryCatalog() {
         if (seq !== fetchSeq) return
         artists.value = res.items
         artistsTotal.value = res.total
+        setSwr(cacheKey, { artists: res.items, artistsTotal: res.total })
       }
     } catch (err) {
       if (seq !== fetchSeq) return

@@ -148,7 +148,7 @@ export interface DomainPlugin {
   getBackgroundTasks?: () => DomainBackgroundTasksProvider
 }
 
-export const ALL_DOMAIN_KINDS: readonly MediaKind[] = ['book', 'comic', 'music', 'video']
+export const ALL_DOMAIN_KINDS: readonly MediaKind[] = ['book', 'comic', 'video', 'music']
 
 const registry = new Map<MediaKind, DomainPlugin>()
 

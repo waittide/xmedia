@@ -51,6 +51,7 @@ import PlayerBar from '@/domains/music/components/PlayerBar.vue'
 import QueueDrawer from '@/domains/music/components/QueueDrawer.vue'
 import { usePlayerStore } from '@/domains/music/player'
 import { ensureDomainLocale } from '@/router'
+import { clearAllSwr } from '@/composables/useSwrCache'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useBackgroundDownloadTasks } from '@/stores/backgroundTasks'
@@ -292,8 +293,8 @@ const domainTabs = computed<DomainNavTab[]>(() => {
   const all: DomainNavTab[] = [
     { kind: 'book', label: t('app.domains.book') },
     { kind: 'comic', label: t('app.domains.comic') },
-    { kind: 'music', label: t('app.domains.music') },
     { kind: 'video', label: t('app.domains.video') },
+    { kind: 'music', label: t('app.domains.music') },
   ]
   return all.filter((item) => authStore.hasModule(item.kind))
 })
@@ -528,6 +529,7 @@ const accountButtonLabel = computed(
 async function handleSignOut(): Promise<void> {
   tasksDrawerOpen.value = false
   clearAllBrowseSessions()
+  clearAllSwr()
   mediaFocus.pauseAll()
   playerStore.pause()
   eventsStore.disconnect()
