@@ -27,13 +27,19 @@ import { useSortableList } from '@/composables/useSortableList'
 import { useAppClientStore } from '@/stores/appServers'
 import type { CoreLibraryDto } from '@/types/api'
 
-const props = defineProps<{
-  remoteSources: readonly RemoteSourceSummaryDto[]
-  poolLibraries: readonly CoreLibraryDto[]
-  remoteProtocol?: 'opds' | 'subsonic' | 'jellyfin' | null
-  isStandaloneApp: boolean
-  reorderMode: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    remoteSources: readonly RemoteSourceSummaryDto[]
+    poolLibraries: readonly CoreLibraryDto[]
+    remoteProtocol?: 'opds' | 'subsonic' | 'jellyfin' | null
+    isStandaloneApp: boolean
+    reorderMode: boolean
+    exploreOnly?: boolean
+  }>(),
+  {
+    exploreOnly: false,
+  },
+)
 
 const emit = defineEmits<{
   'update:reorderMode': [value: boolean]
@@ -71,7 +77,7 @@ const longPress = useLongPress<RemoteSourceSummaryDto>(
     actionSheetSource.value = srv
   },
   {
-    disabled: () => props.reorderMode,
+    disabled: () => props.reorderMode || (props.exploreOnly && props.remoteSources.length <= 1),
   },
 )
 
@@ -165,13 +171,15 @@ const actionSheetItems = computed<ActionSheetItem[]>(() => {
       })
     }
   }
-  items.push({
-    id: 'remote-manage',
-    label: t('common.manage'),
-    icon: LuSlidersHorizontal,
-    dividerBefore: items.length > 0,
-    onSelect: () => emit('manage-remote'),
-  })
+  if (!props.exploreOnly) {
+    items.push({
+      id: 'remote-manage',
+      label: t('common.manage'),
+      icon: LuSlidersHorizontal,
+      dividerBefore: items.length > 0,
+      onSelect: () => emit('manage-remote'),
+    })
+  }
   return items
 })
 
@@ -214,7 +222,7 @@ defineExpose({
             <span>{{ t('domainUi.exploreReorderBtn') }}</span>
           </Button>
           <Button
-            v-if="isStandaloneApp && remoteProtocol"
+            v-if="!exploreOnly && isStandaloneApp && remoteProtocol"
             variant="ghost"
             size="sm"
             @click="emit('manage-remote')"
@@ -344,6 +352,11 @@ defineExpose({
           </div>
 
           <!-- Normal Mode Trailing Actions -->
+          <LuChevronRight
+            v-else-if="exploreOnly"
+            class="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
           <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
             <Button
               size="icon-sm"

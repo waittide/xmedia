@@ -364,7 +364,7 @@ defineExpose({
               <LuMoreVertical v-if="!refreshing" class="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" class="w-48">
+          <DropdownMenuContent align="end" class="w-auto min-w-36">
             <slot name="actions-menu-extra" />
             <DropdownMenuSeparator v-if="hasActionsMenuExtra && (hasFilterSheet || showRefresh || showLocalUploadBtn)" />
             <DropdownMenuItem
@@ -462,7 +462,7 @@ defineExpose({
                 <LuMoreVertical v-if="!refreshing" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-48">
+            <DropdownMenuContent align="end" class="w-auto min-w-36">
               <slot name="actions-menu-extra" />
               <DropdownMenuSeparator v-if="hasActionsMenuExtra && (hasFilterSheet || showRefresh || showLocalUploadBtn)" />
               <DropdownMenuItem

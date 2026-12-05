@@ -141,7 +141,7 @@ function seriesPlayTo(s: SeriesSummaryDto) {
 </script>
 
 <template>
-  <div class="px-4 pt-1 pb-5 sm:px-6 sm:pt-2.5 sm:pb-6 lg:px-8">
+  <div class="px-4 pt-3 pb-5 sm:px-6 sm:pt-3.5 sm:pb-6 lg:px-8">
     <DomainLibraryTemplate
       domain="comic"
       :title="headerTitle"
@@ -215,7 +215,7 @@ function seriesPlayTo(s: SeriesSummaryDto) {
       <!-- Aidoku Single-Row Quick Filter Strip -->
       <template v-if="isLocalItemsView" #subheader>
         <div
-          class="no-scrollbar -mx-4 mb-2.5 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
         >
           <button
             v-for="pill in quickFilterPills"

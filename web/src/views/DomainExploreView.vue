@@ -23,11 +23,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
-import ExploreAppleTvHome from '@/components/explore/ExploreAppleTvHome.vue'
-import ExploreBookHome from '@/components/explore/ExploreBookHome.vue'
-import ExploreComicHome from '@/components/explore/ExploreComicHome.vue'
 import ExplorePluginsAndRemoteHub from '@/components/explore/ExplorePluginsAndRemoteHub.vue'
-import { useExploreHomeData } from '@/components/explore/useExploreHomeData'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
 import {
   hasSourceAuthOrSettings,
@@ -123,7 +119,8 @@ const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
 
 const hubRootRef = ref<HTMLElement | null>(null)
-const musicHubRef = ref<InstanceType<typeof ExplorePluginsAndRemoteHub> | null>(null)
+const exploreHubRef = ref<InstanceType<typeof ExplorePluginsAndRemoteHub> | null>(null)
+const hubReordering = ref(false)
 const poolRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineBookRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineComicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
@@ -132,8 +129,6 @@ const onlineVideoRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteOpdsRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteSubsonicRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const remoteJellyfinRef = ref<{ refresh?: () => Promise<void> } | null>(null)
-
-const homeData = useExploreHomeData(domain)
 
 let metaSeq = 0
 let syncingRoute = false
@@ -278,13 +273,8 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
       poolLibraries.value = libsRes.value.filter(
         (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
       )
-      void homeData.loadPoolCovers(
-        targetDomain,
-        poolLibraries.value.map((l) => l.id),
-      )
     } else {
       poolLibraries.value = []
-      void homeData.loadPoolCovers(targetDomain, [])
     }
 
     if (onlineRes.status === 'fulfilled') {
@@ -345,40 +335,6 @@ function enterPoolLibrary(libraryId: string | null): void {
   pushExploreQuery(query, false)
 }
 
-function handleQuickSearch(keyword: string): void {
-  const trimmed = keyword.trim()
-  if (!trimmed) return
-  searchInput.value = trimmed
-  committedQuery.value = trimmed
-  searchOpen.value = false
-  isDrilledIn.value = true
-
-  if (enabledOnlineSources.value.length > 0) {
-    activeScope.value = 'online'
-    selectedOnlineSourceId.value = null
-    pushExploreQuery({ scope: 'online', all: '1', q: trimmed }, false)
-    return
-  }
-  if (poolLibraries.value.length > 0) {
-    activeScope.value = 'pool'
-    selectedPoolLibraryId.value = null
-    pushExploreQuery({ scope: 'pool', q: trimmed }, false)
-    return
-  }
-  if (remoteProtocolSources.value.length > 0) {
-    activeScope.value = 'remote'
-    selectedRemoteSourceId.value = remoteProtocolSources.value[0]?.id ?? null
-    const query: LocationQueryRaw = selectedRemoteSourceId.value
-      ? { scope: 'remote', source: selectedRemoteSourceId.value, q: trimmed }
-      : { scope: 'remote', all: '1', q: trimmed }
-    pushExploreQuery(query, false)
-    return
-  }
-  activeScope.value = 'online'
-  selectedOnlineSourceId.value = null
-  pushExploreQuery({ scope: 'online', all: '1', q: trimmed }, false)
-}
-
 function backToHub(): void {
   isDrilledIn.value = false
   searchInput.value = ''
@@ -389,6 +345,14 @@ function backToHub(): void {
 
 function goManageRemote(): void {
   void router.push(`/${domain.value}/settings/remote`)
+}
+
+function goDomainStore(): void {
+  void router.push(`/${domain.value}/settings/store`)
+}
+
+function goDomainPluginSettings(): void {
+  void router.push(`/${domain.value}/settings/sources`)
 }
 
 function openPluginQuickSettings(src: OnlineSourceSummaryDto): void {
@@ -481,16 +445,7 @@ async function handleRefresh(): Promise<void> {
   manualRefreshing.value = true
   try {
     if (!isDrilledIn.value) {
-      if (domain.value === 'music' && musicHubRef.value) {
-        await musicHubRef.value.refresh()
-      } else if (domain.value === 'video') {
-        await Promise.allSettled([
-          homeData.load(domain.value),
-          loadSourcesForDomain(domain.value),
-        ])
-      } else {
-        await loadSourcesForDomain(domain.value)
-      }
+      await loadSourcesForDomain(domain.value)
     } else if (activeScope.value === 'pool') {
       await poolRef.value?.refresh?.()
     } else if (activeScope.value === 'remote') {
@@ -513,7 +468,7 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
-const hubPtrEnabled = computed(() => !isDrilledIn.value)
+const hubPtrEnabled = computed(() => !isDrilledIn.value && !hubReordering.value)
 const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
   enabled: hubPtrEnabled,
 })
@@ -521,6 +476,8 @@ const hubPtr = usePullToRefresh(hubRootRef, manualRefreshing, handleRefresh, {
 watch(
   domain,
   (nextDomain) => {
+    exploreHubRef.value?.resetReorderState()
+    hubReordering.value = false
     poolLibraries.value = []
     onlineSources.value = []
     selectedOnlineSourceId.value = null
@@ -528,9 +485,6 @@ watch(
     selectedPoolLibraryId.value = null
     searchOpen.value = false
     applyRouteQuery()
-    if (nextDomain === 'video') {
-      void homeData.load(nextDomain)
-    }
     void loadSourcesForDomain(nextDomain)
   },
   { immediate: true },
@@ -552,7 +506,7 @@ onMounted(() => {
 <template>
   <div
     ref="hubRootRef"
-    class="px-4 pt-1 pb-8 sm:px-6 sm:pt-3 sm:pb-10 lg:px-8"
+    class="px-4 pt-3 pb-8 sm:px-6 sm:pt-4 sm:pb-10 lg:px-8"
     @touchstart.passive="hubPtr.onTouchStart"
     @touchmove="hubPtr.onTouchMove"
     @touchend="hubPtr.onTouchEnd"
@@ -593,42 +547,11 @@ onMounted(() => {
       </Teleport>
 
       <!-- =============================================================== -->
-      <!-- MODE A: DOMAIN-TAILORED EXPLORE HOME                            -->
+      <!-- MODE A: UNIFIED ENABLED-SOURCES EXPLORE HUB (ALL 4 DOMAINS)     -->
       <!-- =============================================================== -->
       <template v-if="!isDrilledIn">
-        <ExploreBookHome
-          v-if="domain === 'book'"
-          :loading="sourcesLoading"
-          :error="null"
-          :pool-covers="homeData.poolCovers.value"
-          :online-sources="onlineSources"
-          :remote-sources="remoteProtocolSources"
-          :pool-libraries="poolLibraries"
-          :has-store-support="hasStoreSupport"
-          @retry="loadSourcesForDomain('book')"
-          @quick-search="handleQuickSearch"
-          @enter-plugin="enterOnlinePlugin"
-          @enter-remote="enterRemoteSource"
-          @enter-pool="enterPoolLibrary"
-        />
-        <ExploreComicHome
-          v-else-if="domain === 'comic'"
-          :loading="sourcesLoading"
-          :error="null"
-          :pool-covers="homeData.poolCovers.value"
-          :online-sources="onlineSources"
-          :remote-sources="remoteProtocolSources"
-          :pool-libraries="poolLibraries"
-          :has-store-support="hasStoreSupport"
-          @retry="loadSourcesForDomain('comic')"
-          @quick-search="handleQuickSearch"
-          @enter-plugin="enterOnlinePlugin"
-          @enter-remote="enterRemoteSource"
-          @enter-pool="enterPoolLibrary"
-        />
         <ExplorePluginsAndRemoteHub
-          v-else-if="domain === 'music'"
-          ref="musicHubRef"
+          ref="exploreHubRef"
           :domain-label="domainLabel"
           :adapter="activeOnlineAdapter"
           :online-sources="onlineSources"
@@ -638,31 +561,13 @@ onMounted(() => {
           :has-store-support="hasStoreSupport"
           :loading="sourcesLoading"
           @update:online-sources="onlineSources = $event"
-          @reload-sources="loadSourcesForDomain('music')"
+          @update:reordering="hubReordering = $event"
+          @reload-sources="loadSourcesForDomain(domain)"
           @enter-plugin="enterOnlinePlugin"
           @enter-remote="enterRemoteSource"
           @enter-pool="enterPoolLibrary"
-          @manage-remote="goManageRemote"
-          @open-quick-settings="openPluginQuickSettings"
-        />
-        <ExploreAppleTvHome
-          v-else
-          :domain="domain"
-          :loading="homeData.loading.value"
-          :error="homeData.error.value"
-          :shelves="homeData.shelves.value"
-          :pool-covers="homeData.poolCovers.value"
-          :pool-preview="homeData.poolPreview.value"
-          :binding-ids="homeData.bindingPoolIds.value"
-          :online-sources="onlineSources"
-          :remote-sources="remoteProtocolSources"
-          :pool-libraries="poolLibraries"
-          :has-store-support="hasStoreSupport"
-          @retry="homeData.load(domain)"
-          @enter-plugin="enterOnlinePlugin"
-          @enter-remote="enterRemoteSource"
-          @enter-pool="enterPoolLibrary"
-          @bind-pool-item="homeData.bindPoolPreviewItem(domain, $event)"
+          @open-store="goDomainStore"
+          @open-settings="goDomainPluginSettings"
         />
       </template>
 

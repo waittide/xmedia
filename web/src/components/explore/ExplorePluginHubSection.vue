@@ -42,13 +42,20 @@ import { useSnackbarStore } from '@/stores/snackbar'
 
 const MAX_SCRIPT_BYTES = 2 * 1024 * 1024
 
-const props = defineProps<{
-  sources: readonly OnlineSourceSummaryDto[]
-  adapter: OnlineSourceManagerAdapter
-  busySourceId: string | null
-  hasStoreSupport: boolean
-  reorderMode: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    sources: readonly OnlineSourceSummaryDto[]
+    adapter: OnlineSourceManagerAdapter
+    busySourceId: string | null
+    hasStoreSupport: boolean
+    reorderMode: boolean
+    /** Explore mode: only show enabled sources for reordering & entering; plugin management lives in domain settings. */
+    exploreOnly?: boolean
+  }>(),
+  {
+    exploreOnly: false,
+  },
+)
 
 const emit = defineEmits<{
   'update:reorderMode': [value: boolean]
@@ -58,6 +65,7 @@ const emit = defineEmits<{
   'open-quick-settings': [src: OnlineSourceSummaryDto]
   'open-more': [src: OnlineSourceSummaryDto]
   'open-store': []
+  'open-settings': []
 }>()
 
 const { t } = useI18n()
@@ -73,10 +81,12 @@ const importing = ref(false)
 const importError = ref('')
 let reorderSeq = 0
 
-const orderedSources = computed(() => props.sources)
 const enabledSources = computed(() => props.sources.filter((s) => s.enabled))
+const orderedSources = computed(() =>
+  props.exploreOnly ? enabledSources.value : props.sources,
+)
 const canDragReorder = computed(
-  () => props.reorderMode && props.sources.length > 1 && props.busySourceId === null,
+  () => props.reorderMode && orderedSources.value.length > 1 && props.busySourceId === null,
 )
 
 const longPress = useLongPress<OnlineSourceSummaryDto>(
@@ -84,9 +94,18 @@ const longPress = useLongPress<OnlineSourceSummaryDto>(
     emit('open-more', src)
   },
   {
-    disabled: () => props.busySourceId !== null || props.reorderMode,
+    disabled: () =>
+      props.busySourceId !== null ||
+      props.reorderMode ||
+      (props.exploreOnly && orderedSources.value.length <= 1),
   },
 )
+
+function buildFullOrderedSources(nextVisible: OnlineSourceSummaryDto[]): OnlineSourceSummaryDto[] {
+  if (!props.exploreOnly) return nextVisible
+  const disabled = props.sources.filter((s) => !s.enabled)
+  return [...nextVisible, ...disabled]
+}
 
 async function persistPluginOrder(
   nextList: OnlineSourceSummaryDto[],
@@ -99,22 +118,24 @@ async function persistPluginOrder(
   ) {
     return
   }
+  const fullNext = buildFullOrderedSources(nextList)
+  const fullPrev = buildFullOrderedSources(prevList)
   const seq = ++reorderSeq
   if (animate) {
     await sortable.animateMutation(() => {
-      emit('update:sources', nextList)
+      emit('update:sources', fullNext)
     })
   } else {
-    emit('update:sources', nextList)
+    emit('update:sources', fullNext)
   }
   try {
-    const saved = await props.adapter.reorderSources(nextList.map((s) => s.id))
+    const saved = await props.adapter.reorderSources(fullNext.map((s) => s.id))
     if (seq === reorderSeq && Array.isArray(saved) && saved.length > 0) {
       emit('update:sources', saved)
     }
   } catch (err) {
     if (seq === reorderSeq) {
-      emit('update:sources', prevList)
+      emit('update:sources', fullPrev)
     }
     snackbar.show({ message: extractApiError(err), tone: 'error' })
   }
@@ -142,7 +163,7 @@ async function moveSource(
   src: OnlineSourceSummaryDto,
   delta: -1 | 1,
 ): Promise<void> {
-  const prev = [...props.sources]
+  const prev = [...orderedSources.value]
   const idx = prev.findIndex((s) => s.id === src.id)
   const targetIdx = idx + delta
   if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return
@@ -157,7 +178,7 @@ async function pinSource(
   src: OnlineSourceSummaryDto,
   position: 'top' | 'bottom',
 ): Promise<void> {
-  const prev = [...props.sources]
+  const prev = [...orderedSources.value]
   const rest = prev.filter((s) => s.id !== src.id)
   const next = position === 'top' ? [src, ...rest] : [...rest, src]
   await persistPluginOrder(next, prev, true)
@@ -317,8 +338,8 @@ defineExpose({
       <div class="flex min-w-0 items-baseline gap-2">
         <h2 class="text-xs font-medium shrink-0 text-primary">
           {{ t('domainUi.explorePluginsSectionTitle') }}
-          <span v-if="sources.length > 0" class="tabular-nums opacity-75">
-            ({{ enabledSources.length }}/{{ sources.length }})
+          <span v-if="exploreOnly ? orderedSources.length > 0 : sources.length > 0" class="tabular-nums opacity-75">
+            ({{ exploreOnly ? orderedSources.length : `${enabledSources.length}/${sources.length}` }})
           </span>
         </h2>
         <span
@@ -340,6 +361,7 @@ defineExpose({
           </span></Button>
 
           <input
+            v-if="!exploreOnly"
             ref="fileInputRef"
             type="file"
             multiple
@@ -347,7 +369,7 @@ defineExpose({
             class="hidden"
             @change="handleImportFileChange"
           />
-          <DropdownMenu v-if="!showImportBox">
+          <DropdownMenu v-if="!exploreOnly && !showImportBox">
             <DropdownMenuTrigger as-child>
               <Button variant="secondary" size="sm">
                 <LuPlus class="size-3.5" />
@@ -556,7 +578,12 @@ defineExpose({
             ><LuArrowDown class="size-3.5" /></Button>
           </div>
 
-          <!-- Normal Mode Trailing Settings & More Actions -->
+          <!-- Normal Mode Trailing Controls -->
+          <LuChevronRight
+            v-else-if="exploreOnly"
+            class="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
           <div v-else data-longpress-ignore class="flex shrink-0 items-center gap-0.5">
             <Button variant="ghost" size="icon-xs"
               :aria-label="t('onlineSources.menu.login')"
@@ -598,6 +625,15 @@ defineExpose({
             <span>{{ t('domainUi.exploreGoStoreBtn') }}</span>
           </Button>
           <Button
+            v-if="exploreOnly"
+            variant="secondary"
+            @click="emit('open-settings')"
+          >
+            <LuSlidersHorizontal class="size-4" aria-hidden="true" />
+            <span>{{ t('settings.navDomainPlugins') }}</span>
+          </Button>
+          <Button
+            v-else
             variant="secondary"
             @click="openImportBox('paste')"
           >

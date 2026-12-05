@@ -331,7 +331,7 @@ watch(activeView, (next) => {
 
 <template>
   <div
-    class="px-4 pt-1 sm:px-6 sm:pt-2.5 lg:px-8"
+    class="px-4 pt-3 sm:px-6 sm:pt-3.5 lg:px-8"
     :class="selectionMode ? 'pb-28 sm:pb-24' : 'pb-5 sm:pb-6'"
   >
     <DomainLibraryTemplate
@@ -488,7 +488,7 @@ watch(activeView, (next) => {
       <template v-if="isShowingBooksGrid" #subheader>
         <!-- Legado-MD3 Single-Row Bookshelf Group Tab Strip + Group Management Shortcut -->
         <div
-          class="no-scrollbar -mx-4 mb-2.5 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
         >
           <button
             v-for="tab in shelfGroupTabs"
