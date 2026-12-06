@@ -12,6 +12,7 @@ export default {
     delete: 'Delete',
     deleted: 'Deleted',
     error: 'Error',
+    retry: 'Retry',
     loading: 'Loading…',
     refresh: 'Refresh',
     refreshing: 'Refreshing…',

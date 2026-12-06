@@ -12,6 +12,7 @@ export default {
     delete: '删除',
     deleted: '已删除',
     error: '加载失败',
+    retry: '重试',
     loading: '加载中…',
     refresh: '刷新',
     refreshing: '刷新中…',

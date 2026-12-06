@@ -565,13 +565,13 @@ async function handleBindPoolItem(item: UnifiedCardItem): Promise<void> {
   bindingPoolIds.value = next
   try {
     const plugin = getDomainPlugin(domain.value)
-    await plugin.pool.bindItems({ item_ids: [id] })
+    const res = await plugin.pool.bindItems({ item_ids: [id] })
     poolItems.value = poolItems.value.map((p) =>
       p.poolItemId === id ? { ...p, bound: true } : p,
     )
     invalidateSwr(`${domain.value}:`)
     invalidateSwr(`unified-search:${domain.value}:`)
-    snackbar.show(t('pool.boundToast'))
+    snackbar.show(t('pool.boundToast', { count: res.bound_count || 1 }))
   } catch (err) {
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),

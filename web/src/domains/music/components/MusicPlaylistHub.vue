@@ -104,7 +104,7 @@ const heroQuickTracks = computed(() => {
 // Subtle mood preview lines inside the "我喜欢的音乐" card (YesPlayMusic signature)
 const heroPreviewLines = computed(() =>
   likedTracks.value
-    .slice(0, 3)
+    .slice(0, 2)
     .map((tr) => `${tr.title} — ${tr.artist_name}`),
 )
 
@@ -281,8 +281,8 @@ defineExpose({
     <!-- Loading Skeleton (Cold Start Only) -->
     <div v-if="loading" class="space-y-6">
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Skeleton class="h-48 w-full rounded-2xl lg:col-span-5" />
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-7">
+        <Skeleton class="h-28 w-full rounded-2xl sm:h-32 lg:col-span-4" />
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-8">
           <Skeleton v-for="i in 6" :key="`sk-t-${i}`" class="h-14 w-full rounded-xl" />
         </div>
       </div>
@@ -331,7 +331,7 @@ defineExpose({
       <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <!-- Left: YesPlayMusic Tinted "我喜欢的音乐" Hero Card -->
         <div
-          class="group relative flex min-h-[176px] flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-primary/16 via-primary/8 to-card p-5 ring-1 ring-primary/20 transition-all hover:ring-primary/40 sm:min-h-[208px] lg:col-span-5"
+          class="group relative flex min-h-[96px] flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-primary/16 via-primary/8 to-card p-3.5 ring-1 ring-primary/20 transition-all hover:ring-primary/40 sm:min-h-[112px] sm:p-4 lg:col-span-4 lg:min-h-[128px] lg:self-start"
         >
           <RouterLink
             to="/music/playlist/liked"
@@ -340,43 +340,43 @@ defineExpose({
           />
 
           <!-- Soft Lyric / Track Preview Mood Lines -->
-          <div class="pointer-events-none relative z-10 space-y-1">
+          <div class="pointer-events-none relative z-10 space-y-0.5">
             <template v-if="heroPreviewLines.length > 0">
               <p
                 v-for="(line, idx) in heroPreviewLines"
                 :key="`mood-${idx}`"
-                class="truncate text-xs leading-relaxed text-foreground/65"
+                class="truncate text-[11.5px] leading-snug text-foreground/65"
               >
                 {{ line }}
               </p>
             </template>
-            <p v-else class="text-xs leading-relaxed text-foreground/60">
+            <p v-else class="text-[11.5px] leading-snug text-foreground/60">
               {{ t('playlist.likedEmptyHint') }}
             </p>
           </div>
 
           <!-- Bottom Title + Iconic Circular Play FAB -->
-          <div class="relative z-10 mt-6 flex items-end justify-between gap-3">
+          <div class="relative z-10 mt-3 flex items-center justify-between gap-2.5">
             <RouterLink to="/music/playlist/liked" class="min-w-0 flex-1 outline-none">
               <div class="flex items-center gap-1.5">
-                <LuHeart class="size-4 shrink-0 fill-current text-rose-500" aria-hidden="true" />
-                <h2 class="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
+                <LuHeart class="size-3.5 shrink-0 fill-current text-rose-500" aria-hidden="true" />
+                <h2 class="truncate text-[15px] font-bold tracking-tight text-foreground sm:text-base">
                   {{ t('playlist.likedTitle') }}
                 </h2>
               </div>
-              <p class="mt-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-                {{ t('common.songsCount', { count: likedTracks.length }) }}
+              <p class="mt-0.5 text-[11.5px] font-medium text-muted-foreground tabular-nums">
+                {{ t('common.tracksCount', { count: likedTracks.length }) }}
               </p>
             </RouterLink>
 
             <button
               type="button"
-              class="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform hover:scale-105 active:scale-95"
+              class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform hover:scale-105 active:scale-95 sm:size-10"
               :title="t('common.playAllBtn')"
               :aria-label="t('common.playAllBtn')"
               @click.stop="playLikedAll"
             >
-              <LuPlay class="ml-0.5 size-5 fill-current" aria-hidden="true" />
+              <LuPlay class="ml-0.5 size-4 fill-current" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -384,7 +384,7 @@ defineExpose({
         <!-- Right: YesPlayMusic 2-Column Compact Track Grid -->
         <div
           v-if="heroQuickTracks.length > 0"
-          class="grid grid-cols-1 content-start gap-1.5 sm:grid-cols-2 lg:col-span-7"
+          class="grid grid-cols-1 content-start gap-1.5 sm:grid-cols-2 lg:col-span-8"
         >
           <div
             v-for="(tr, idx) in heroQuickTracks"
@@ -526,7 +526,7 @@ defineExpose({
                 {{ pl.name }}
               </p>
               <p class="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
-                {{ t('common.songsCount', { count: pl.track_count }) }}
+                {{ t('common.tracksCount', { count: pl.track_count }) }}
               </p>
             </RouterLink>
           </article>
@@ -555,7 +555,7 @@ defineExpose({
             class="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             @click="emit('open-tracks')"
           >
-            <span>{{ t('common.songsCount', { count: latestTotal }) }}</span>
+            <span>{{ t('common.tracksCount', { count: latestTotal }) }}</span>
             <LuChevronRight class="size-3.5" aria-hidden="true" />
           </button>
         </div>

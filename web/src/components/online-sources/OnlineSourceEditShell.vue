@@ -146,7 +146,7 @@ function handleSave(openDebugAfter: boolean): void {
                 v-else
                 class="text-[11px] font-medium inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2.5 py-0.5 text-destructive"
               >
-                <LuXCircle class="h-3.5 w-3.5" aria-hidden="true" /><span>Invalid</span>
+                <LuXCircle class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('onlineSources.edit.jsonInvalid') }}</span>
               </span>
             </div><div class="flex items-center gap-2">
               <Button variant="outline" @click="emit('copy-code')"><component :is="LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.edit.copyJsonBtn') }}</Button>
