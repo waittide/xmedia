@@ -12,6 +12,33 @@ use crate::app_icon::AppIconVariant;
 
 const MAX_SYSTEM_FONT_BYTES: u64 = 48 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenOrientationMode {
+    #[default]
+    Auto,
+    Landscape,
+    Portrait,
+}
+
+impl ScreenOrientationMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Landscape => "landscape",
+            Self::Portrait => "portrait",
+        }
+    }
+
+    pub fn parse_or_default(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some("landscape") => Self::Landscape,
+            Some("portrait") => Self::Portrait,
+            _ => Self::Auto,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct SafeAreaInsetsDto {
     pub top: f32,
@@ -212,7 +239,9 @@ pub fn build_host_safe_area_js(insets: SafeAreaInsetsDto) -> String {
 
 #[cfg(target_os = "android")]
 type AndroidSyncFn = Arc<
-    dyn Fn(Option<bool>, oneshot::Sender<(SafeAreaInsetsDto, Vec<SystemFontEntry>)>) + Send + Sync,
+    dyn Fn(Option<bool>, bool, oneshot::Sender<(SafeAreaInsetsDto, Vec<SystemFontEntry>)>)
+        + Send
+        + Sync,
 >;
 
 #[cfg(target_os = "android")]
@@ -221,6 +250,10 @@ type AndroidIconFn = Arc<dyn Fn(AppIconVariant) + Send + Sync>;
 #[cfg(target_os = "android")]
 type AndroidMediaFn = Arc<dyn Fn(MediaPlaybackStateDto) + Send + Sync>;
 
+#[cfg(target_os = "android")]
+type AndroidFullscreenFn =
+    Arc<dyn Fn(bool, ScreenOrientationMode, oneshot::Sender<SafeAreaInsetsDto>) + Send + Sync>;
+
 #[derive(Default)]
 struct MobileUiBridgeInner {
     cached_insets: RwLock<Option<SafeAreaInsetsDto>>,
@@ -228,12 +261,16 @@ struct MobileUiBridgeInner {
     last_dark: RwLock<Option<bool>>,
     desired_icon: RwLock<Option<AppIconVariant>>,
     media_playback: RwLock<MediaPlaybackStateDto>,
+    fullscreen_active: RwLock<bool>,
+    orientation_mode: RwLock<ScreenOrientationMode>,
     #[cfg(target_os = "android")]
     android_sync: RwLock<Option<AndroidSyncFn>>,
     #[cfg(target_os = "android")]
     android_icon_sync: RwLock<Option<AndroidIconFn>>,
     #[cfg(target_os = "android")]
     android_media_sync: RwLock<Option<AndroidMediaFn>>,
+    #[cfg(target_os = "android")]
+    android_fullscreen_sync: RwLock<Option<AndroidFullscreenFn>>,
 }
 
 #[derive(Clone, Default)]
@@ -302,6 +339,60 @@ impl MobileUiBridge {
         }
     }
 
+    pub fn is_fullscreen(&self) -> bool {
+        self.inner
+            .fullscreen_active
+            .read()
+            .map(|g| *g)
+            .unwrap_or(false)
+    }
+
+    pub fn orientation_mode(&self) -> ScreenOrientationMode {
+        self.inner
+            .orientation_mode
+            .read()
+            .map(|g| *g)
+            .unwrap_or_default()
+    }
+
+    pub async fn set_fullscreen(
+        &self,
+        fullscreen: bool,
+        orientation: ScreenOrientationMode,
+    ) -> Option<SafeAreaInsetsDto> {
+        let effective_orientation = if fullscreen {
+            orientation
+        } else {
+            ScreenOrientationMode::Auto
+        };
+        if let Ok(mut guard) = self.inner.fullscreen_active.write() {
+            *guard = fullscreen;
+        }
+        if let Ok(mut guard) = self.inner.orientation_mode.write() {
+            *guard = effective_orientation;
+        }
+        #[cfg(target_os = "android")]
+        {
+            let fs_fn = self
+                .inner
+                .android_fullscreen_sync
+                .read()
+                .ok()
+                .and_then(|g| g.clone());
+            if let Some(fs_fn) = fs_fn {
+                let (tx, rx) = oneshot::channel();
+                fs_fn(fullscreen, effective_orientation, tx);
+                if let Ok(Ok(insets)) = tokio::time::timeout(Duration::from_millis(600), rx).await {
+                    if let Ok(mut guard) = self.inner.cached_insets.write() {
+                        *guard = Some(insets);
+                    }
+                    return Some(insets);
+                }
+            }
+        }
+        self.cached_safe_area()
+    }
+
     pub async fn query_safe_area(&self) -> Option<SafeAreaInsetsDto> {
         let dark = self.inner.last_dark.read().ok().and_then(|g| *g);
         self.dispatch_sync(dark).await
@@ -321,8 +412,9 @@ impl MobileUiBridge {
             return self.cached_safe_area();
         };
 
+        let is_fullscreen = self.is_fullscreen();
         let (tx, rx) = oneshot::channel();
-        sync_fn(dark, tx);
+        sync_fn(dark, is_fullscreen, tx);
         match tokio::time::timeout(Duration::from_millis(600), rx).await {
             Ok(Ok((insets, fonts))) => {
                 if let Ok(mut guard) = self.inner.cached_insets.write() {
@@ -351,8 +443,10 @@ impl MobileUiBridge {
             let jni_handle = wv.jni_handle();
             let icon_jni_handle = wv.jni_handle();
             let media_jni_handle = wv.jni_handle();
+            let fullscreen_jni_handle = wv.jni_handle();
             let initial_dark = inner.last_dark.read().ok().and_then(|g| *g);
             let initial_icon = inner.desired_icon.read().ok().and_then(|g| *g);
+            let initial_fullscreen = inner.fullscreen_active.read().map(|g| *g).unwrap_or(false);
             let initial_media = inner
                 .media_playback
                 .read()
@@ -361,8 +455,14 @@ impl MobileUiBridge {
                 .unwrap_or_default();
             let init_inner = Arc::clone(&inner);
             jni_handle.exec(move |env, activity, webview| {
-                let (insets, fonts) =
-                    sync_android_system_bars_and_insets(env, activity, webview, initial_dark, true);
+                let (insets, fonts) = sync_android_system_bars_and_insets(
+                    env,
+                    activity,
+                    webview,
+                    initial_dark,
+                    true,
+                    initial_fullscreen,
+                );
                 if let Ok(mut guard) = init_inner.cached_insets.write() {
                     *guard = Some(insets);
                 }
@@ -380,7 +480,7 @@ impl MobileUiBridge {
             });
 
             let sync_inner = Arc::clone(&inner);
-            let sync_fn: AndroidSyncFn = Arc::new(move |dark, reply_tx| {
+            let sync_fn: AndroidSyncFn = Arc::new(move |dark, is_fullscreen, reply_tx| {
                 let need_fonts = sync_inner
                     .system_fonts
                     .read()
@@ -388,7 +488,12 @@ impl MobileUiBridge {
                     .unwrap_or(true);
                 jni_handle.exec(move |env, activity, webview| {
                     let res = sync_android_system_bars_and_insets(
-                        env, activity, webview, dark, need_fonts,
+                        env,
+                        activity,
+                        webview,
+                        dark,
+                        need_fonts,
+                        is_fullscreen,
                     );
                     let _ = reply_tx.send(res);
                 });
@@ -413,6 +518,21 @@ impl MobileUiBridge {
             });
             if let Ok(mut guard) = inner.android_media_sync.write() {
                 *guard = Some(media_fn);
+            }
+
+            let fs_inner = Arc::clone(&inner);
+            let fs_fn: AndroidFullscreenFn = Arc::new(move |fullscreen, orientation, reply_tx| {
+                let dark = fs_inner.last_dark.read().ok().and_then(|g| *g);
+                fullscreen_jni_handle.exec(move |env, activity, webview| {
+                    sync_android_video_fullscreen(env, activity, fullscreen, orientation);
+                    let (insets, _) = sync_android_system_bars_and_insets(
+                        env, activity, webview, dark, false, fullscreen,
+                    );
+                    let _ = reply_tx.send(insets);
+                });
+            });
+            if let Ok(mut guard) = inner.android_fullscreen_sync.write() {
+                *guard = Some(fs_fn);
             }
         });
     }
@@ -509,14 +629,55 @@ fn sync_android_media_playback(
 }
 
 #[cfg(target_os = "android")]
+fn sync_android_video_fullscreen(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    fullscreen: bool,
+    orientation: ScreenOrientationMode,
+) {
+    if activity.is_null() {
+        return;
+    }
+    match env.new_string(orientation.as_str()) {
+        Ok(jorient) => {
+            if let Err(err) = env.call_method(
+                activity,
+                "setVideoFullscreen",
+                "(ZLjava/lang/String;)V",
+                &[fullscreen.into(), (&jorient).into()],
+            ) {
+                tracing::warn!(
+                    fullscreen,
+                    orientation = orientation.as_str(),
+                    error = %err,
+                    "failed to invoke MainActivity.setVideoFullscreen via JNI"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to allocate JNI string for fullscreen orientation");
+        }
+    }
+    clear_jni_exception(env);
+}
+
+#[cfg(target_os = "android")]
 fn sync_android_system_bars_and_insets(
     env: &mut jni::JNIEnv<'_>,
     activity: &jni::objects::JObject<'_>,
     webview: &jni::objects::JObject<'_>,
     dark: Option<bool>,
     probe_fonts: bool,
+    is_fullscreen: bool,
 ) -> (SafeAreaInsetsDto, Vec<SystemFontEntry>) {
-    match try_sync_android_system_bars_and_insets(env, activity, webview, dark, probe_fonts) {
+    match try_sync_android_system_bars_and_insets(
+        env,
+        activity,
+        webview,
+        dark,
+        probe_fonts,
+        is_fullscreen,
+    ) {
         Ok(res) => {
             clear_jni_exception(env);
             res
@@ -804,6 +965,7 @@ fn try_sync_android_system_bars_and_insets(
     webview: &jni::objects::JObject<'_>,
     dark: Option<bool>,
     probe_fonts: bool,
+    is_fullscreen: bool,
 ) -> jni::errors::Result<(SafeAreaInsetsDto, Vec<SystemFontEntry>)> {
     use jni::objects::{JObject, JValue};
 
@@ -967,7 +1129,7 @@ fn try_sync_android_system_bars_and_insets(
         }
     }
 
-    if top_px <= 0 && !resources.is_null() {
+    if !is_fullscreen && top_px <= 0 && !resources.is_null() {
         let res_name = env.new_string("status_bar_height")?;
         let res_type = env.new_string("dimen")?;
         let res_pkg = env.new_string("android")?;
@@ -1084,5 +1246,36 @@ mod tests {
 
         bridge.apply_app_icon(AppIconVariant::Monolith);
         assert_eq!(bridge.cached_desired_icon(), Some(AppIconVariant::Monolith));
+    }
+
+    #[tokio::test]
+    async fn tracks_fullscreen_and_screen_orientation_state() {
+        let bridge = MobileUiBridge::new();
+        assert!(!bridge.is_fullscreen());
+        assert_eq!(bridge.orientation_mode(), ScreenOrientationMode::Auto);
+
+        let _ = bridge
+            .set_fullscreen(true, ScreenOrientationMode::Landscape)
+            .await;
+        assert!(bridge.is_fullscreen());
+        assert_eq!(bridge.orientation_mode(), ScreenOrientationMode::Landscape);
+
+        let _ = bridge
+            .set_fullscreen(false, ScreenOrientationMode::Landscape)
+            .await;
+        assert!(!bridge.is_fullscreen());
+        assert_eq!(bridge.orientation_mode(), ScreenOrientationMode::Auto);
+        assert_eq!(
+            ScreenOrientationMode::parse_or_default(Some("LANDSCAPE")),
+            ScreenOrientationMode::Landscape
+        );
+        assert_eq!(
+            ScreenOrientationMode::parse_or_default(Some("portrait")),
+            ScreenOrientationMode::Portrait
+        );
+        assert_eq!(
+            ScreenOrientationMode::parse_or_default(Some("unknown")),
+            ScreenOrientationMode::Auto
+        );
     }
 }

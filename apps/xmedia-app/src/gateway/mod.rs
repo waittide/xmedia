@@ -225,6 +225,10 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
             put(handlers_sources::set_app_appearance),
         )
         .route(
+            "/_app/fullscreen",
+            put(handlers_sources::set_app_fullscreen),
+        )
+        .route(
             "/_app/media-session",
             put(handlers_sources::set_app_media_session),
         )

@@ -27,6 +27,12 @@ export interface StandaloneAppearanceResponse {
   system_fonts?: HostSystemFontFaceDto[]
 }
 
+export interface StandaloneFullscreenResponse {
+  fullscreen: boolean
+  orientation: 'landscape' | 'portrait' | 'auto'
+  safe_area?: SafeAreaInsetsDto | null
+}
+
 const HOST_SAFE_AREA_STORAGE_KEY = 'xmedia.host_safe_area'
 
 function sanitizeInsetPx(value: unknown): number {
@@ -719,6 +725,24 @@ export const appHostApi = {
       setHostSystemFonts(res.system_fonts)
     }
     return res
+  },
+
+  setFullscreen: async (
+    fullscreen: boolean,
+    orientation: 'landscape' | 'portrait' | 'auto' = fullscreen ? 'landscape' : 'auto',
+  ): Promise<StandaloneFullscreenResponse | null> => {
+    try {
+      const res = await requestAppJson<StandaloneFullscreenResponse>('/fullscreen', {
+        method: 'PUT',
+        body: JSON.stringify({ fullscreen, orientation }),
+      })
+      if (res?.safe_area) {
+        applyHostSafeAreaInsets(res.safe_area)
+      }
+      return res
+    } catch {
+      return null
+    }
   },
 
   syncMediaSession: async (payload: {

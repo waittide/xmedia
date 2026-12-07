@@ -299,6 +299,26 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     label_attr = main_activity.attrib.get(attr_key("label"), "@string/app_name")
     main_activity.set(attr_key("exported"), "true")
 
+    required_config_changes = [
+        "orientation",
+        "keyboardHidden",
+        "keyboard",
+        "screenSize",
+        "locale",
+        "smallestScreenSize",
+        "screenLayout",
+        "uiMode",
+    ]
+    existing_cfg = [
+        part.strip()
+        for part in main_activity.attrib.get(attr_key("configChanges"), "").split("|")
+        if part.strip()
+    ]
+    for flag in required_config_changes:
+        if flag not in existing_cfg:
+            existing_cfg.append(flag)
+    main_activity.set(attr_key("configChanges"), "|".join(existing_cfg))
+
     for child in list(main_activity):
         if is_launcher_intent_filter(child):
             main_activity.remove(child)
@@ -951,15 +971,20 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.WebView{edge_import}
 import java.lang.ref.WeakReference
@@ -969,7 +994,18 @@ class MainActivity : TauriActivity() {{
   @Volatile private var mediaPlaybackActive: Boolean = false
   @Volatile private var mediaSessionAlive: Boolean = false
   @Volatile private var notificationPermissionRequested: Boolean = false
+  @Volatile private var videoFullscreenActive: Boolean = false
   private var mpvSurfaceView: SurfaceView? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val unlockOrientationRunnable = Runnable {{
+    if (!videoFullscreenActive && !isFinishing && !isDestroyed) {{
+      try {{
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      }} catch (_: Throwable) {{
+        // Ignore orientation unlock errors.
+      }}
+    }}
+  }}
 
   private external fun nativeOnMpvSurfaceCreated(surface: Surface)
   private external fun nativeOnMpvSurfaceChanged(width: Int, height: Int)
@@ -1046,7 +1082,61 @@ class MainActivity : TauriActivity() {{
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       }} else {{
         surfaceView?.visibility = View.GONE
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!videoFullscreenActive) {{
+          window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }}
+      }}
+    }}
+  }}
+
+  fun setVideoFullscreen(fullscreen: Boolean, orientation: String) {{
+    val mode = orientation.trim().lowercase()
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      mainHandler.removeCallbacks(unlockOrientationRunnable)
+      videoFullscreenActive = fullscreen
+      try {{
+        if (fullscreen) {{
+          requestedOrientation = when (mode) {{
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+          }}
+          window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {{
+            window.insetsController?.let {{ ctrl ->
+              ctrl.systemBarsBehavior =
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+              ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            }}
+          }} else {{
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+              )
+          }}
+        }} else {{
+          if (mpvSurfaceView?.visibility != View.VISIBLE) {{
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          }}
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {{
+            window.insetsController?.show(
+              WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+            )
+          }} else {{
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+          }}
+          requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+          mainHandler.postDelayed(unlockOrientationRunnable, 900L)
+        }}
+      }} catch (_: Throwable) {{
+        // Ignore OEM orientation/fullscreen restrictions.
       }}
     }}
   }}
@@ -1142,6 +1232,7 @@ class MainActivity : TauriActivity() {{
   }}
 
   override fun onDestroy() {{
+    mainHandler.removeCallbacks(unlockOrientationRunnable)
     try {{
       nativeOnMpvSurfaceDestroyed()
     }} catch (_: Throwable) {{
@@ -1340,6 +1431,7 @@ def write_proguard_rules(main_dir: pathlib.Path, pkg_name: str) -> None:
 -keep class {pkg_name}.MainActivity {{
     public void setLauncherIconVariant(java.lang.String);
     public void setMediaPlaybackState(boolean, boolean, java.lang.String, java.lang.String, java.lang.String, long, long, float, java.lang.String, java.lang.String);
+    public void setVideoFullscreen(boolean, java.lang.String);
     public void ensureMpvVideoSurface();
     public void setMpvVideoSurfaceVisible(boolean);
     private native void nativeOnMpvSurfaceCreated(android.view.Surface);

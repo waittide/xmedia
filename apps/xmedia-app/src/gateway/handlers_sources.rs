@@ -9,14 +9,15 @@ use axum::response::{IntoResponse, Response};
 use url::Url;
 
 use super::dto::{
-    AppAppearanceResponse, AppHealthResponse, AppIconResponse, AppMediaSessionResponse,
-    MutatedRemoteSourceResponse, RemoteSourcesListResponse, SetAppAppearanceRequest,
-    SetAppIconRequest, SetAppMediaSessionRequest, TestRemoteSourceRequest,
-    TestRemoteSourceResponse, app_error, mark_source_ok, store_error_response, with_app_headers,
+    AppAppearanceResponse, AppFullscreenResponse, AppHealthResponse, AppIconResponse,
+    AppMediaSessionResponse, MutatedRemoteSourceResponse, RemoteSourcesListResponse,
+    SetAppAppearanceRequest, SetAppFullscreenRequest, SetAppIconRequest, SetAppMediaSessionRequest,
+    TestRemoteSourceRequest, TestRemoteSourceResponse, app_error, mark_source_ok,
+    store_error_response, with_app_headers,
 };
 use super::{APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, StandaloneGatewayState};
 use crate::app_icon::AppIconVariant;
-use crate::mobile_ui::{MediaPlaybackStateDto, SystemFontSource};
+use crate::mobile_ui::{MediaPlaybackStateDto, ScreenOrientationMode, SystemFontSource};
 use crate::remote_sources::{
     CreateRemoteSourceInput, PendingSourceMutation, RemoteProtocol, RemoteSourceStore,
     RemoteSourceSummaryDto, SourceStoreError, UpdateRemoteSourceInput, is_same_origin,
@@ -97,6 +98,34 @@ pub(super) async fn set_app_appearance(
             dark: input.dark,
             safe_area,
             system_fonts,
+        })
+        .into_response(),
+    )
+}
+
+pub(super) async fn set_app_fullscreen(
+    State(state): State<StandaloneGatewayState>,
+    headers: HeaderMap,
+    Json(input): Json<SetAppFullscreenRequest>,
+) -> Response {
+    if !has_valid_standalone_header(&headers) {
+        return app_error(
+            StatusCode::FORBIDDEN,
+            "missing_app_header",
+            "Fullscreen orientation sync requires the X-XMedia-App: standalone header",
+        );
+    }
+    let mode = if input.fullscreen {
+        ScreenOrientationMode::parse_or_default(input.orientation.as_deref())
+    } else {
+        ScreenOrientationMode::Auto
+    };
+    let safe_area = state.mobile_ui.set_fullscreen(input.fullscreen, mode).await;
+    with_app_headers(
+        Json(AppFullscreenResponse {
+            fullscreen: input.fullscreen,
+            orientation: mode.as_str().to_string(),
+            safe_area,
         })
         .into_response(),
     )

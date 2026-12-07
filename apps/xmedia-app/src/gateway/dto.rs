@@ -51,6 +51,21 @@ pub struct SetAppAppearanceRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct SetAppFullscreenRequest {
+    pub fullscreen: bool,
+    #[serde(default)]
+    pub orientation: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AppFullscreenResponse {
+    pub fullscreen: bool,
+    pub orientation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safe_area: Option<SafeAreaInsetsDto>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SetAppMediaSessionRequest {
     #[serde(default)]
     pub active: Option<bool>,
