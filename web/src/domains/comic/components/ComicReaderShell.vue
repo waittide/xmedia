@@ -695,7 +695,7 @@ defineExpose({
       /><div
         v-if="hasContent && !loading && !loadError && !hudVisible && showPageBadge"
         aria-hidden="true"
-        class="pointer-events-none fixed right-3 bottom-3 z-10 rounded-full bg-black/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
+        class="pointer-events-none fixed right-[calc(var(--safe-area-right)+0.75rem)] bottom-[calc(var(--safe-area-bottom)+0.75rem)] z-10 rounded-full bg-black/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white/85 backdrop-blur-xs"
       >
         {{ pageCounterText }}
       </div>

@@ -33,14 +33,14 @@ useEscapeStack().register(isOpen, () => emit('close'))
         role="dialog"
         aria-modal="true"
         :aria-label="alt || t('common.close')"
-        class="fixed inset-0 z-[var(--z-modal)] flex cursor-zoom-out items-center justify-center bg-black/88 p-4 backdrop-blur-xs"
+        class="fixed inset-0 z-[var(--z-modal)] flex cursor-zoom-out items-center justify-center bg-black/88 pt-[calc(var(--safe-area-top)+1rem)] pr-[calc(var(--safe-area-right)+1rem)] pb-[calc(var(--safe-area-bottom)+1rem)] pl-[calc(var(--safe-area-left)+1rem)] backdrop-blur-xs"
         @click="emit('close')"
       >
         <Button
           variant="secondary"
           size="icon"
           :aria-label="t('common.close')"
-          class="fixed top-[calc(var(--safe-area-top)+1rem)] right-4 rounded-full shadow-md"
+          class="fixed top-[calc(var(--safe-area-top)+1rem)] right-[calc(var(--safe-area-right)+1rem)] rounded-full shadow-md"
           @click.stop="emit('close')"
         >
           <LuX class="size-4" aria-hidden="true" />

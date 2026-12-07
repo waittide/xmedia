@@ -401,13 +401,6 @@ function navigateAndClose(path: string): void {
           :style="backdropStyle"
         /><div
           class="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/70 via-background/85 to-background/96"
-        /><DanmakuOverlay
-          v-if="danmakuSettings.enabled"
-          ref="danmakuRef"
-          :items="mergedMusicDanmaku"
-          :current-time-secs="playerStore.currentTimeSecs"
-          :is-playing="playerStore.isPlaying"
-          :settings="danmakuSettings"
         /><header
           class="relative z-10 flex shrink-0 items-center justify-between gap-3 pt-[calc(var(--safe-area-top)+0.75rem)] pb-3 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)] sm:pt-[calc(var(--safe-area-top)+1rem)] sm:pb-4 sm:pl-[calc(var(--safe-area-left)+2rem)] sm:pr-[calc(var(--safe-area-right)+2rem)]"
         >
@@ -474,9 +467,17 @@ function navigateAndClose(path: string): void {
           </div>
         </div><div class="relative z-10 px-4 md:hidden">
           <TabBar v-model="mobileTab" :tabs="mobileStageTabs" :aria-label="t('player.lyricsTitle')" />
-        </div><div
-          class="relative z-10 mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 gap-6 overflow-hidden pb-[calc(var(--safe-area-bottom)+1.5rem)] pl-[calc(var(--safe-area-left)+1.5rem)] pr-[calc(var(--safe-area-right)+1.5rem)] sm:pl-[calc(var(--safe-area-left)+2.5rem)] sm:pr-[calc(var(--safe-area-right)+2.5rem)] md:grid-cols-12 md:gap-10 md:pb-[calc(var(--safe-area-bottom)+2rem)]"
-        >
+        </div><div class="relative min-h-0 flex-1 overflow-hidden">
+          <DanmakuOverlay
+            v-if="danmakuSettings.enabled && !showCommentsPanel && !showQueuePanel"
+            ref="danmakuRef"
+            :items="mergedMusicDanmaku"
+            :current-time-secs="playerStore.currentTimeSecs"
+            :is-playing="playerStore.isPlaying"
+            :settings="danmakuSettings"
+          /><div
+            class="relative z-10 mx-auto grid h-full min-h-0 w-full max-w-6xl grid-cols-1 gap-6 overflow-hidden pb-[calc(var(--safe-area-bottom)+1.5rem)] pl-[calc(var(--safe-area-left)+1.5rem)] pr-[calc(var(--safe-area-right)+1.5rem)] sm:pl-[calc(var(--safe-area-left)+2.5rem)] sm:pr-[calc(var(--safe-area-right)+2.5rem)] md:grid-cols-12 md:gap-10 md:pb-[calc(var(--safe-area-bottom)+2rem)]"
+          >
           <div
             class="min-h-0 flex-col items-center justify-center overflow-y-auto py-4 md:col-span-5 md:flex"
             :class="mobileTab === 'cover' ? 'flex' : 'hidden'"
@@ -652,6 +653,7 @@ function navigateAndClose(path: string): void {
                 <Button variant="ghost" size="icon-sm" :aria-label="t('player.prev')" @click="playerStore.playPrev()"><LuSkipBack class="h-4 w-4 fill-current text-foreground" /></Button><Button variant="default" size="icon" :loading="playerStore.onlineResolving" :disabled="!playerStore.currentTrack || playerStore.onlineResolving" :aria-label="playerStore.isPlaying ? t('player.pause') : t('player.play')" @click="playerStore.togglePlay()"><LuPause v-if="playerStore.isPlaying" class="h-4 w-4 fill-current" /><LuPlay v-else class="ml-0.5 h-4 w-4 fill-current" /></Button><Button variant="ghost" size="icon-sm" :aria-label="t('player.next')" @click="playerStore.playNext()"><LuSkipForward class="h-4 w-4 fill-current text-foreground" /></Button>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </div>

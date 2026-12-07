@@ -233,6 +233,37 @@
   main {
     scrollbar-gutter: stable;
   }
+
+  video::cue {
+    font-family: var(--font-sans);
+    font-size: clamp(0.8125rem, 2.6vmin, 1.35rem);
+    line-height: 1.4;
+    color: #ffffff;
+    background-color: rgb(0 0 0 / 0.62);
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+  }
+}
+
+@utility safe-pt {
+  padding-top: var(--safe-area-top);
+}
+
+@utility safe-pb {
+  padding-bottom: var(--safe-area-bottom);
+}
+
+@utility safe-pl {
+  padding-left: var(--safe-area-left);
+}
+
+@utility safe-px {
+  padding-left: var(--safe-area-left);
+  padding-right: var(--safe-area-right);
+}
+
+@utility safe-py {
+  padding-top: var(--safe-area-top);
+  padding-bottom: var(--safe-area-bottom);
 }
 
 @layer components {
@@ -250,12 +281,6 @@
       transform: translate(-50%, -50%);
     }
   }
-
-  .safe-pt { padding-top: var(--safe-area-top); }
-  .safe-pb { padding-bottom: var(--safe-area-bottom); }
-  .safe-pl { padding-left: var(--safe-area-left); }
-  .safe-px { padding-left: var(--safe-area-left); padding-right: var(--safe-area-right); }
-  .safe-py { padding-top: var(--safe-area-top); padding-bottom: var(--safe-area-bottom); }
 
   .album-shadow,
   .book-shadow {

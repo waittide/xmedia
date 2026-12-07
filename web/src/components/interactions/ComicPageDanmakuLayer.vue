@@ -65,7 +65,7 @@ function pinnedStyle(bullet: ComicPageDanmakuBullet) {
   <div
     v-if="settings.enabled && items.length > 0"
     :key="pageKey"
-    class="pointer-events-none absolute inset-0 z-10 overflow-hidden select-none"
+    class="pointer-events-none absolute top-[var(--safe-area-top)] right-[var(--safe-area-right)] bottom-[var(--safe-area-bottom)] left-[var(--safe-area-left)] z-10 overflow-hidden select-none"
     aria-hidden="true"
   >
     <!-- Top Pinned Page Notes -->

@@ -313,7 +313,8 @@ function handleRetryPrimary(): void {
         />
       </div><div
         v-if="tts.isActive.value"
-        class="pointer-events-none px-3 pb-2"
+        class="pointer-events-none pl-[calc(var(--safe-area-left)+0.75rem)] pr-[calc(var(--safe-area-right)+0.75rem)]"
+        :class="readerAppearance.hasBottomToolbar.value ? 'pb-2' : 'pb-[calc(var(--safe-area-bottom)+0.5rem)]'"
       >
         <BookTtsBar
           :snapshot="tts.snapshot.value"

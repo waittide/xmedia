@@ -923,7 +923,7 @@ watch(activeView, (next) => {
     >
       <div
         v-if="selectionMode && isLocalItemsView"
-        class="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-2xl rounded-2xl border border-border/70 bg-card/95 px-3 py-2.5 shadow-xl backdrop-blur-md md:bottom-5"
+        class="fixed inset-x-3 bottom-[calc(var(--md-snackbar-bottom,4.75rem)+var(--safe-area-bottom))] z-40 mx-auto max-w-2xl rounded-2xl border border-border/70 bg-card/95 px-3 py-2.5 shadow-xl backdrop-blur-md"
       >
         <div class="flex items-center justify-between gap-2 pb-2">
           <span class="text-xs font-semibold tabular-nums text-foreground">
