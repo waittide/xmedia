@@ -1112,6 +1112,25 @@ fn try_sync_android_system_bars_and_insets(
                     bottom_px = env.get_field(&insets_obj, "bottom", "I")?.i()?;
                     left_px = env.get_field(&insets_obj, "left", "I")?.i()?;
                 }
+                if let Ok(ime_type) = env
+                    .call_static_method("android/view/WindowInsets$Type", "ime", "()I", &[])
+                    .and_then(|v| v.i())
+                    && let Ok(ime_obj) = env
+                        .call_method(
+                            &root_insets,
+                            "getInsets",
+                            "(I)Landroid/graphics/Insets;",
+                            &[JValue::Int(ime_type)],
+                        )
+                        .and_then(|v| v.l())
+                    && !ime_obj.is_null()
+                    && let Ok(ime_bottom) =
+                        env.get_field(&ime_obj, "bottom", "I").and_then(|v| v.i())
+                    && ime_bottom > 0
+                {
+                    bottom_px = 0;
+                }
+                clear_jni_exception(env);
             } else if sdk_int >= 23 {
                 top_px = env
                     .call_method(&root_insets, "getSystemWindowInsetTop", "()I", &[])?

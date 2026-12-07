@@ -318,6 +318,7 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
         if flag not in existing_cfg:
             existing_cfg.append(flag)
     main_activity.set(attr_key("configChanges"), "|".join(existing_cfg))
+    main_activity.set(attr_key("windowSoftInputMode"), "adjustResize")
 
     for child in list(main_activity):
         if is_launcher_intent_filter(child):
@@ -987,7 +988,10 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.WebView{edge_import}
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.lang.ref.WeakReference
+import java.util.Locale
 
 class MainActivity : TauriActivity() {{
   @Volatile private var pendingIconVariant: String? = null
@@ -1014,11 +1018,75 @@ class MainActivity : TauriActivity() {{
   override fun onCreate(savedInstanceState: Bundle?) {{{edge_call}
     super.onCreate(savedInstanceState)
     activeRef = WeakReference(this)
+    installWindowInsetsBridge()
+  }}
+
+  override fun onWebViewCreate(webView: WebView) {{
+    super.onWebViewCreate(webView)
+    findViewById<View>(android.R.id.content)?.let {{ ViewCompat.requestApplyInsets(it) }}
   }}
 
   override fun onResume() {{
     super.onResume()
     activeRef = WeakReference(this)
+  }}
+
+  private fun statusBarFallbackPx(): Int {{
+    val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (resId > 0) resources.getDimensionPixelSize(resId).coerceAtLeast(0) else 0
+  }}
+
+  private fun installWindowInsetsBridge() {{
+    val contentView = findViewById<View>(android.R.id.content) ?: return
+    ViewCompat.setOnApplyWindowInsetsListener(contentView) {{ view, insets ->
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+      val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0
+      val bottomPad = if (imeVisible) ime.bottom else 0
+      if (view.paddingBottom != bottomPad) {{
+        view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottomPad)
+      }}
+
+      val sysBars = insets.getInsets(
+        WindowInsetsCompat.Type.statusBars()
+          or WindowInsetsCompat.Type.displayCutout()
+          or WindowInsetsCompat.Type.navigationBars()
+      )
+      val topPx = if (!videoFullscreenActive && sysBars.top <= 0) {{
+        statusBarFallbackPx()
+      }} else {{
+        sysBars.top
+      }}
+      val bottomSafePx = if (imeVisible) 0 else sysBars.bottom
+      applyHostSafeAreaInsets(topPx, sysBars.right, bottomSafePx, sysBars.left)
+      insets
+    }}
+    ViewCompat.requestApplyInsets(contentView)
+  }}
+
+  private fun applyHostSafeAreaInsets(topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) {{
+    val wv = findWebView(window.decorView) ?: return
+    val density = resources.displayMetrics.density.takeIf {{ it.isFinite() && it > 0f }} ?: 1f
+    val topCss = topPx.coerceAtLeast(0).toFloat() / density
+    val rightCss = rightPx.coerceAtLeast(0).toFloat() / density
+    val bottomCss = bottomPx.coerceAtLeast(0).toFloat() / density
+    val leftCss = leftPx.coerceAtLeast(0).toFloat() / density
+    val js = String.format(
+      Locale.US,
+      "(function(){{var d=document.documentElement;if(!d||!d.style)return;" +
+        "d.style.setProperty('--host-safe-area-top','%.2fpx');" +
+        "d.style.setProperty('--host-safe-area-right','%.2fpx');" +
+        "d.style.setProperty('--host-safe-area-bottom','%.2fpx');" +
+        "d.style.setProperty('--host-safe-area-left','%.2fpx');}})();",
+      topCss,
+      rightCss,
+      bottomCss,
+      leftCss,
+    )
+    try {{
+      wv.evaluateJavascript(js, null)
+    }} catch (_: Throwable) {{
+      // Ignore WebView JS injection errors during teardown.
+    }}
   }}
 
   fun ensureMpvVideoSurface() {{
@@ -1135,6 +1203,7 @@ class MainActivity : TauriActivity() {{
           requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
           mainHandler.postDelayed(unlockOrientationRunnable, 900L)
         }}
+        findViewById<View>(android.R.id.content)?.let {{ ViewCompat.requestApplyInsets(it) }}
       }} catch (_: Throwable) {{
         // Ignore OEM orientation/fullscreen restrictions.
       }}
