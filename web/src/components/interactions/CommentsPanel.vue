@@ -70,6 +70,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'plugin-comments-loaded': [items: PluginCommentItemDto[]]
   'local-count-change': [count: number]
+  'total-count-change': [count: number]
 }>()
 
 const { t } = useI18n()
@@ -381,6 +382,14 @@ watch(
     } else if (isActive && !loadedSignature) {
       reload()
     }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => (pluginTotal.value ?? 0) + localTotal.value,
+  (total) => {
+    emit('total-count-change', total)
   },
   { immediate: true },
 )

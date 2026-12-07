@@ -85,31 +85,68 @@ export class DanmakuEngine {
     this.settings = { ...initialSettings }
   }
 
+  private effectiveFontSize(): number {
+    const base = Math.max(12, Math.round(this.settings.fontSize))
+    if (this.heightCss > 0 && this.heightCss < 360) {
+      const scaled = Math.round(base * Math.max(0.62, this.heightCss / 360))
+      return Math.max(12, Math.min(base, scaled))
+    }
+    return base
+  }
+
+  private topInsetPx(): number {
+    if (this.heightCss > 0 && this.heightCss < 320) {
+      return Math.max(6, Math.min(10, Math.round(this.heightCss * 0.03)))
+    }
+    return 12
+  }
+
+  private bottomInsetPx(): number {
+    if (this.heightCss > 0 && this.heightCss < 320) {
+      return Math.max(8, Math.min(12, Math.round(this.heightCss * 0.04)))
+    }
+    return 16
+  }
+
   public resize(widthCss: number, heightCss: number): void {
     const nextW = Math.max(1, Math.floor(widthCss))
     const nextH = Math.max(1, Math.floor(heightCss))
     const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
     if (nextW === this.widthCss && nextH === this.heightCss && nextDpr === this.dpr) return
 
-    if (nextDpr !== this.dpr) {
-      this.spriteCache.clear()
-    }
+    const prevFontSize = this.effectiveFontSize()
     this.widthCss = nextW
     this.heightCss = nextH
+    const nextFontSize = this.effectiveFontSize()
+    if (nextDpr !== this.dpr || nextFontSize !== prevFontSize) {
+      this.spriteCache.clear()
+    }
     this.dpr = nextDpr
     this.canvas.width = Math.floor(nextW * nextDpr)
     this.canvas.height = Math.floor(nextH * nextDpr)
 
-    // Re-center static top/bottom bullets and clamp bottom Y after resize/fullscreen transition.
-    const fontSize = Math.round(this.settings.fontSize)
+    // Re-layout active bullets and regenerate sprites if effective font size changed (e.g. portrait <-> fullscreen).
+    const fontSize = nextFontSize
     const lineHeight = Math.round(fontSize * 1.38)
+    const topPad = this.topInsetPx()
+    const bottomPad = this.bottomInsetPx()
+    const usableHeight = Math.max(lineHeight, this.heightCss * this.settings.areaRatio - topPad)
+    const maxLanes = Math.max(1, Math.floor(usableHeight / lineHeight))
     for (const b of this.activeBullets) {
-      if (b.mode !== 'scroll') {
+      if (nextFontSize !== prevFontSize) {
+        const sprite = this.getOrCreateSprite(b.text, b.color, b.isSelf)
+        b.sprite = sprite
+        b.width = sprite.cssW
+      }
+      b.lane = Math.min(b.lane, maxLanes - 1)
+      if (b.mode === 'scroll') {
+        b.y = topPad + b.lane * lineHeight
+      } else {
         b.x = Math.max(8, Math.round((this.widthCss - b.width) / 2))
         b.y =
           b.mode === 'top'
-            ? 12 + b.lane * lineHeight
-            : Math.max(12, this.heightCss - 16 - (b.lane + 1) * lineHeight)
+            ? topPad + b.lane * lineHeight
+            : Math.max(topPad, this.heightCss - bottomPad - (b.lane + 1) * lineHeight)
       }
     }
     this.dirty = true
@@ -243,7 +280,7 @@ export class DanmakuEngine {
   }
 
   private getOrCreateSprite(text: string, color: string, isSelf: boolean): SpriteBitmap {
-    const fontSize = Math.round(this.settings.fontSize)
+    const fontSize = this.effectiveFontSize()
     const key = `${this.dpr}|${fontSize}|${color}|${isSelf ? 1 : 0}|${text}`
     const existing = this.spriteCache.get(key)
     if (existing) {
@@ -337,9 +374,11 @@ export class DanmakuEngine {
     }
     if (this.widthCss <= 1 || this.heightCss <= 1) return
 
-    const fontSize = Math.round(s.fontSize)
+    const fontSize = this.effectiveFontSize()
     const lineHeight = Math.round(fontSize * 1.38)
-    const usableHeight = Math.max(lineHeight, Math.floor(this.heightCss * s.areaRatio))
+    const topPad = this.topInsetPx()
+    const bottomPad = this.bottomInsetPx()
+    const usableHeight = Math.max(lineHeight, Math.floor(this.heightCss * s.areaRatio) - topPad)
     const laneCount = Math.max(1, Math.floor(usableHeight / lineHeight))
     const color = item.color || '#FFFFFF'
     const sprite = this.getOrCreateSprite(item.text, color, isSelf)
@@ -360,7 +399,7 @@ export class DanmakuEngine {
         mode: 'scroll',
         lane,
         x: this.widthCss + 6,
-        y: 12 + lane * lineHeight,
+        y: topPad + lane * lineHeight,
         width: textWidth,
         baseSpeedPxPerSec,
         remainingSec: 20,
@@ -377,8 +416,8 @@ export class DanmakuEngine {
       }
       const y =
         item.mode === 'top'
-          ? 12 + lane * lineHeight
-          : Math.max(12, this.heightCss - 16 - (lane + 1) * lineHeight)
+          ? topPad + lane * lineHeight
+          : Math.max(topPad, this.heightCss - bottomPad - (lane + 1) * lineHeight)
       this.activeBullets.push({
         id: item.id,
         text: item.text,

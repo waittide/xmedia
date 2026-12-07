@@ -247,6 +247,10 @@ export default {
     seekForward: '+{secs}s',
     seekBackward: '-{secs}s',
     debugDefaultKeyword: 'movie',
+    tabIntro: 'Overview',
+    tabComments: 'Comments',
+    sendDanmaku: 'Danmaku',
+    danmakuShort: 'Dan',
   },
   admin: {
     managedBadge: 'Managed',

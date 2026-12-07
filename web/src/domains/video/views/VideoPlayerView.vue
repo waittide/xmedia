@@ -61,6 +61,7 @@ const quality = ref<VideoQualityProfile>(preferencesStore.video.default_quality 
 const selectedAudioStream = ref<number | null>(null)
 const selectedSubtitleId = ref<string>('off')
 const loadingVideo = ref(true)
+const commentsCount = ref<number | null>(null)
 
 let activeAbort: AbortController | null = null
 let progressSaveTimer: ReturnType<typeof setInterval> | null = null
@@ -920,6 +921,7 @@ watch(
     ref="shellRef"
     :title="headerTitle"
     :subtitle="headerSubtitle"
+    :description="detail?.video.summary ?? ''"
     :back-label="t('player.back')"
     :loading="loadingVideo"
     :loading-text="t('player.loading')"
@@ -955,6 +957,7 @@ watch(
     :danmaku-items="interactions.mergedDanmaku.value"
     :danmaku-settings="interactions.danmakuSettings.value"
     :danmaku-sending="interactions.sendingDanmaku.value"
+    :comments-count="commentsCount"
     @update:danmaku-settings="interactions.danmakuSettings.value = $event"
     @send-danmaku="handleSendDanmaku"
     @back="goBack"
@@ -982,6 +985,7 @@ watch(
         :sub-key="interactionSubKey"
         :plugin-loader="interactions.pluginCommentsLoader.value"
         compact
+        @total-count-change="commentsCount = $event"
       />
     </template>
     <template #danmaku-match-sheet>

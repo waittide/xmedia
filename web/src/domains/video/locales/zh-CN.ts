@@ -247,6 +247,10 @@ export default {
     seekForward: '快进 {secs} 秒',
     seekBackward: '快退 {secs} 秒',
     debugDefaultKeyword: '电影',
+    tabIntro: '简介',
+    tabComments: '评论',
+    sendDanmaku: '发弹幕',
+    danmakuShort: '弹',
   },
   admin: {
     managedBadge: '托管上传',

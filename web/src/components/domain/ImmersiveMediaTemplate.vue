@@ -29,6 +29,8 @@ const props = withDefaults(
     subtitle?: string
     /** Apply `.md-scheme-dark` to stage & HUD (e.g. cinema video player). */
     darkScheme?: boolean
+    /** Render inside a parent container (e.g. portrait 16:9 video box) instead of fixed full-viewport. */
+    contained?: boolean
     stageBgClass?: string
     /** Controlled HUD visibility. Omit for internal auto-hide management. */
     hudVisible?: boolean
@@ -59,6 +61,7 @@ const props = withDefaults(
     title: '',
     subtitle: '',
     darkScheme: false,
+    contained: false,
     stageBgClass: '',
     hudVisible: undefined,
     autoHide: true,
@@ -360,16 +363,17 @@ defineExpose({
   <div
     ref="stageRef"
     tabindex="-1"
-    class="relative flex h-dvh w-screen flex-col overflow-hidden outline-none select-none"
+    class="relative flex flex-col overflow-hidden outline-none select-none"
     :class="[
-      darkScheme ? 'md-scheme-dark' : '',
+      contained ? 'h-full w-full' : 'h-dvh w-screen',
+      darkScheme ? 'dark md-scheme-dark' : '',
       resolvedStageBgClass,
       cursorHidden ? 'cursor-none' : '',
     ]"
     @pointermove="handleStagePointerMove"
     @click="handleStageClick"
   >
-    <!-- 100vw x 100vh Content Stage -->
+    <!-- Content Stage -->
     <div class="relative h-full w-full flex-1 overflow-hidden">
       <slot :hud-visible="isHudVisible" :toggle-hud="toggleHud" :show-hud="showHud" />
     </div>
@@ -379,9 +383,11 @@ defineExpose({
       ref="headerRef"
       :aria-hidden="!isHudVisible"
       :inert="!isHudVisible"
-      class="safe-pt safe-px fixed top-0 right-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
+      class="right-0 left-0 top-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
       :class="[
-        hudBarClass,
+        contained
+          ? 'absolute bg-gradient-to-b from-black/80 via-black/40 to-transparent text-white'
+          : ['safe-pt safe-px fixed', hudBarClass],
         isHudVisible
           ? 'translate-y-0 opacity-100'
           : 'pointer-events-none -translate-y-2 opacity-0',
@@ -390,7 +396,10 @@ defineExpose({
       @pointerleave="handleHudPointerLeave"
       @click.stop
     >
-      <div class="flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
+      <div
+        class="flex items-center justify-between"
+        :class="contained ? 'h-11 gap-2 px-2' : 'h-14 gap-3 px-3 sm:px-4'"
+      >
         <div class="flex min-w-0 items-center gap-2">
           <Button
             v-if="showBack"
@@ -411,7 +420,7 @@ defineExpose({
               </span>
               <slot name="header-meta" />
             </div>
-            <p v-if="subtitle" class="text-xs truncate text-muted-foreground">
+            <p v-if="subtitle && !contained" class="text-xs truncate text-muted-foreground">
               {{ subtitle }}
             </p>
           </div>
@@ -433,9 +442,11 @@ defineExpose({
       ref="footerRef"
       :aria-hidden="!isHudVisible"
       :inert="!isHudVisible"
-      class="safe-pb safe-px fixed right-0 bottom-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
+      class="right-0 bottom-0 left-0 z-[var(--z-base-overlay)] transition-[opacity,transform] duration-200"
       :class="[
-        hudBarClass,
+        contained
+          ? 'absolute bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white'
+          : ['safe-pb safe-px fixed', hudBarClass],
         isHudVisible
           ? 'translate-y-0 opacity-100'
           : 'pointer-events-none translate-y-2 opacity-0',
@@ -444,7 +455,7 @@ defineExpose({
       @pointerleave="handleHudPointerLeave"
       @click.stop
     >
-      <div class="px-3 py-2.5 sm:px-4">
+      <div :class="contained ? 'px-2.5 pb-1.5 pt-2' : 'px-3 py-2.5 sm:px-4'">
         <slot name="footer" :hide-hud="hideHud" :reset-timer="resetHudTimer" />
       </div>
     </footer>
@@ -455,7 +466,8 @@ defineExpose({
         v-if="activeOsdText"
         role="status"
         aria-live="polite"
-        class="pointer-events-none fixed top-1/2 left-1/2 z-[var(--z-base-overlay)] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-popover/95 border border-border px-4 py-2 text-popover-foreground shadow-md"
+        class="pointer-events-none top-1/2 left-1/2 z-[var(--z-base-overlay)] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-popover/95 border border-border px-4 py-2 text-popover-foreground shadow-md"
+        :class="contained ? 'absolute' : 'fixed'"
       >
         <component :is="activeOsdIcon" v-if="activeOsdIcon" class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span class="text-xs font-medium whitespace-nowrap tabular-nums">{{ activeOsdText }}</span>
@@ -469,6 +481,7 @@ defineExpose({
     <Sheet v-if="$slots.sheet" :open="isSheetOpen" @update:open="(v) => { if (!v) closeSheet() }">
       <SheetContent
         side="responsive"
+        :to="sheetTeleportTo ?? undefined"
         class="p-0"
         :class="[
           darkScheme ? 'dark md-scheme-dark' : '',

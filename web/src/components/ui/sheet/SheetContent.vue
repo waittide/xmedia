@@ -14,9 +14,10 @@ const props = withDefaults(
     showCloseButton?: boolean
     disableClose?: boolean
     zClass?: string
+    to?: string | HTMLElement | null
     class?: HTMLAttributes['class']
   }>(),
-  { side: 'right', showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]' },
+  { side: 'right', showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]', to: undefined },
 )
 const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
@@ -65,7 +66,7 @@ const closeButtonTopClass = computed(() => {
 </script>
 
 <template>
-  <DialogPortal>
+  <DialogPortal :to="to ?? undefined">
     <DialogOverlay
       data-slot="sheet-overlay"
       :class="

@@ -82,6 +82,7 @@ const activeStreamType = ref<'hls' | 'mp4'>('mp4')
 const selectedOnlineQuality = ref<string>('')
 const selectedSubtitleIdx = ref<string>('off')
 const loadingStream = ref(true)
+const commentsCount = ref<number | null>(null)
 
 let playSeq = 0
 let detailSeq = 0
@@ -916,6 +917,7 @@ watch(
     :danmaku-items="interactions.mergedDanmaku.value"
     :danmaku-settings="interactions.danmakuSettings.value"
     :danmaku-sending="interactions.sendingDanmaku.value"
+    :comments-count="commentsCount"
     @update:danmaku-settings="interactions.danmakuSettings.value = $event"
     @send-danmaku="handleSendDanmaku"
     @back="goBack"
@@ -949,6 +951,7 @@ watch(
         :plugin-loader="interactions.pluginCommentsLoader.value"
         :plugin-source-name="sourceName"
         compact
+        @total-count-change="commentsCount = $event"
       />
     </template>
     <template #danmaku-match-sheet>

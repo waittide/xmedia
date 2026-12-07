@@ -14,8 +14,9 @@ const props = withDefaults(
     showCloseButton?: boolean
     disableClose?: boolean
     zClass?: string
+    to?: string | HTMLElement | null
   }>(),
-  { showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-modal)]' },
+  { showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-modal)]', to: undefined },
 )
 const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
@@ -27,7 +28,7 @@ const forwardedAttrs = computed(() => {
 </script>
 
 <template>
-  <DialogPortal>
+  <DialogPortal :to="to ?? undefined">
     <DialogOverlay
       data-slot="dialog-overlay"
       :class="
