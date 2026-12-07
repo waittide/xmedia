@@ -11,7 +11,7 @@ const snackbar = useSnackbarStore()
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed inset-x-0 bottom-[calc(var(--md-snackbar-bottom,5.75rem)+var(--safe-area-bottom))] z-[var(--z-snackbar)] flex justify-center px-4 sm:justify-end sm:pr-6"
+      class="pointer-events-none fixed inset-x-0 bottom-[max(calc(var(--md-snackbar-bottom,5.75rem)+var(--safe-area-bottom)),calc(var(--keyboard-inset,0px)+0.75rem))] z-[var(--z-snackbar)] flex justify-center px-4 sm:justify-end sm:pr-6"
     >
       <Transition name="md-snackbar" mode="out-in">
         <div

@@ -33,11 +33,11 @@ const sideClasses: Record<string, string> = {
   left:
     'inset-y-0 left-0 h-full w-3/4 max-w-xs border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
   bottom:
-    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+    'inset-x-0 bottom-[var(--keyboard-inset,0px)] max-h-[min(88dvh,calc(100dvh-var(--keyboard-inset,0px)-var(--safe-area-top)-0.75rem))] border-t rounded-t-xl data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
   top:
     'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
   responsive:
-    'inset-x-0 bottom-0 max-h-[88dvh] border-t rounded-t-xl sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-full sm:max-h-none sm:w-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l',
+    'inset-x-0 bottom-[var(--keyboard-inset,0px)] max-h-[min(88dvh,calc(100dvh-var(--keyboard-inset,0px)-var(--safe-area-top)-0.75rem))] border-t rounded-t-xl sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:bottom-0 sm:h-full sm:max-h-none sm:w-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l',
 }
 
 // Applied AFTER props.class so caller utility overrides like `p-0` never wipe out
@@ -49,6 +49,12 @@ const safeAreaClasses: Record<string, string> = {
   top: 'pt-[var(--safe-area-top)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]',
   responsive:
     'pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] sm:pt-[var(--safe-area-top)] sm:pl-0',
+}
+
+function handleOpenAutoFocus(ev: Event): void {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+    ev.preventDefault()
+  }
 }
 
 const closeButtonTopClass = computed(() => {
@@ -90,6 +96,7 @@ const closeButtonTopClass = computed(() => {
           safeAreaClasses[side],
         )
       "
+      @open-auto-focus="handleOpenAutoFocus"
       @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
       @interact-outside="(e) => { if (disableClose) e.preventDefault() }"
       @escape-key-down="(e) => { if (disableClose) e.preventDefault() }"

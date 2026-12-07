@@ -206,10 +206,33 @@ const isFullscreen = computed(() => browserFullscreen.value || hostFullscreen.va
 const lastPointerType = ref<string>('mouse')
 const scrubbingTime = ref<number | null>(null)
 
+function detectPortraitOrientation(): boolean {
+  if (typeof window === 'undefined') return false
+  const isTouchDevice = Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+  if (isTouchDevice) {
+    const orientType = window.screen?.orientation?.type
+    if (typeof orientType === 'string') {
+      if (orientType.startsWith('portrait')) return true
+      if (orientType.startsWith('landscape')) return false
+    }
+    if (
+      typeof window.screen?.width === 'number' &&
+      typeof window.screen?.height === 'number' &&
+      window.screen.width > 0 &&
+      window.screen.height > 0 &&
+      window.screen.width !== window.screen.height
+    ) {
+      return window.screen.height >= window.screen.width
+    }
+  }
+  return window.innerHeight >= window.innerWidth
+}
+
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
 const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 720)
+const isPortraitOrientation = ref(detectPortraitOrientation())
 const isCompactPortraitViewport = computed(
-  () => viewportWidth.value < 600 && viewportHeight.value >= viewportWidth.value,
+  () => viewportWidth.value < 600 && isPortraitOrientation.value,
 )
 const isPortraitSplit = computed(
   () => isCompactPortraitViewport.value && !isFullscreen.value && !props.nativeMpvActive,
@@ -244,6 +267,7 @@ function syncViewportSize(): void {
   if (typeof window === 'undefined') return
   viewportWidth.value = window.innerWidth
   viewportHeight.value = window.innerHeight
+  isPortraitOrientation.value = detectPortraitOrientation()
   updateVideoContentRect()
 }
 
@@ -1262,7 +1286,7 @@ defineExpose({
         />
       </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-3.5 pt-3 pb-[calc(0.75rem+var(--safe-area-bottom))]">
+      <div class="min-h-0 flex-1 overflow-y-auto px-3.5 pt-3 pb-[calc(0.75rem+max(var(--safe-area-bottom),var(--keyboard-inset,0px)))]">
         <div v-if="portraitTab === 'comments' && enableInteractions">
           <slot name="comments-sheet" />
         </div>

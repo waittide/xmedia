@@ -3,6 +3,7 @@ import './sources/registerBuiltinDomains'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
+import { installKeyboardInsetTracker } from './composables/useKeyboardInset'
 import { probeMpvCapabilities } from './lib/mpvBridge'
 import { router } from './router'
 import { i18n } from './i18n'
@@ -29,5 +30,6 @@ registerThemeCloudSync({
 
 app.use(i18n)
 app.use(router)
+installKeyboardInsetTracker()
 void probeMpvCapabilities()
 app.mount('#app')

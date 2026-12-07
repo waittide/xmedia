@@ -114,6 +114,7 @@
   --safe-area-right: max(env(safe-area-inset-right, 0px), var(--host-safe-area-right, 0px));
   --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--host-safe-area-bottom, 0px));
   --safe-area-left: max(env(safe-area-inset-left, 0px), var(--host-safe-area-left, 0px));
+  --keyboard-inset: 0px;
 
   /* Global PlayerBar & Toast Clearance */
   --player-bar-h: 3.625rem;
@@ -121,6 +122,10 @@
   --reader-inline-margin-scale: 1;
   --scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 28%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 48%, transparent);
+}
+
+:root[data-keyboard-open="1"] {
+  --safe-area-bottom: 0px;
 }
 
 .dark,

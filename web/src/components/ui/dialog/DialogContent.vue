@@ -25,6 +25,12 @@ const forwardedAttrs = computed(() => {
   const { class: _cls, ...rest } = attrs
   return rest
 })
+
+function handleOpenAutoFocus(ev: Event): void {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+    ev.preventDefault()
+  }
+}
 </script>
 
 <template>
@@ -45,11 +51,12 @@ const forwardedAttrs = computed(() => {
       :aria-describedby="undefined"
       :class="
         cn(
-          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border p-6 shadow-lg duration-150 max-h-[90dvh] overflow-y-auto',
+          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[calc((100dvh-var(--keyboard-inset,0px))/2)] left-[50%] grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border p-6 shadow-lg duration-150 max-h-[min(90dvh,calc(100dvh-var(--keyboard-inset,0px)-var(--safe-area-top)-1.5rem))] overflow-y-auto',
           zClass,
           props.class,
         )
       "
+      @open-auto-focus="handleOpenAutoFocus"
       @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
       @interact-outside="(e) => { if (disableClose) e.preventDefault() }"
       @escape-key-down="(e) => { if (disableClose) e.preventDefault() }"
