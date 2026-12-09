@@ -53,6 +53,90 @@ impl SafeAreaInsetsDto {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsStatusDto {
+    pub platform: String,
+    pub sdk_int: u32,
+    pub storage_granted: bool,
+    pub storage_manage_all: bool,
+    pub notifications_granted: bool,
+    pub notifications_required: bool,
+    pub default_storage_dir: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectoryPickerResultDto {
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncomingFileDto {
+    pub id: String,
+    pub filename: String,
+    pub temp_path: String,
+    #[serde(default)]
+    pub mime_type: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub action: String,
+}
+
+pub fn current_platform() -> &'static str {
+    #[cfg(target_os = "android")]
+    {
+        "android"
+    }
+    #[cfg(target_os = "ios")]
+    {
+        "ios"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "linux"
+    }
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "linux"
+    )))]
+    {
+        "unknown"
+    }
+}
+
+pub fn default_visible_storage_dir(fallback_data_dir: &Path) -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let _ = fallback_data_dir;
+        PathBuf::from("/storage/emulated/0/XMedia")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(home) = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .filter(|v| !v.is_empty())
+        {
+            return PathBuf::from(home).join("XMedia");
+        }
+        fallback_data_dir.join("media")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaPlaybackStateDto {
     #[serde(default)]
@@ -254,6 +338,21 @@ type AndroidMediaFn = Arc<dyn Fn(MediaPlaybackStateDto) + Send + Sync>;
 type AndroidFullscreenFn =
     Arc<dyn Fn(bool, ScreenOrientationMode, oneshot::Sender<SafeAreaInsetsDto>) + Send + Sync>;
 
+#[cfg(target_os = "android")]
+enum AndroidHostOp {
+    GetPermissionsStatus(oneshot::Sender<Option<PermissionsStatusDto>>),
+    RequestStoragePermission,
+    RequestNotificationPermission,
+    LaunchDirectoryPicker,
+    PollDirectoryPickerResult(oneshot::Sender<Option<DirectoryPickerResultDto>>),
+    GetPendingIncomingFiles(oneshot::Sender<Vec<IncomingFileDto>>),
+    RemovePendingIncomingFile(String),
+    ScanMediaFile(String),
+}
+
+#[cfg(target_os = "android")]
+type AndroidHostOpFn = Arc<dyn Fn(AndroidHostOp) + Send + Sync>;
+
 #[derive(Default)]
 struct MobileUiBridgeInner {
     cached_insets: RwLock<Option<SafeAreaInsetsDto>>,
@@ -263,6 +362,7 @@ struct MobileUiBridgeInner {
     media_playback: RwLock<MediaPlaybackStateDto>,
     fullscreen_active: RwLock<bool>,
     orientation_mode: RwLock<ScreenOrientationMode>,
+    queued_incoming_files: RwLock<Vec<IncomingFileDto>>,
     #[cfg(target_os = "android")]
     android_sync: RwLock<Option<AndroidSyncFn>>,
     #[cfg(target_os = "android")]
@@ -271,8 +371,9 @@ struct MobileUiBridgeInner {
     android_media_sync: RwLock<Option<AndroidMediaFn>>,
     #[cfg(target_os = "android")]
     android_fullscreen_sync: RwLock<Option<AndroidFullscreenFn>>,
+    #[cfg(target_os = "android")]
+    android_host_op: RwLock<Option<AndroidHostOpFn>>,
 }
-
 #[derive(Clone, Default)]
 pub struct MobileUiBridge {
     inner: Arc<MobileUiBridgeInner>,
@@ -405,6 +506,239 @@ impl MobileUiBridge {
         self.dispatch_sync(Some(dark)).await
     }
 
+    pub async fn permissions_status(&self, fallback_data_dir: &Path) -> PermissionsStatusDto {
+        #[cfg(target_os = "android")]
+        {
+            let host_op = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone());
+            if let Some(host_op) = host_op {
+                let (tx, rx) = oneshot::channel();
+                host_op(AndroidHostOp::GetPermissionsStatus(tx));
+                if let Ok(Ok(Some(status))) =
+                    tokio::time::timeout(Duration::from_millis(800), rx).await
+                {
+                    return status;
+                }
+            }
+            PermissionsStatusDto {
+                platform: "android".to_string(),
+                sdk_int: 0,
+                storage_granted: false,
+                storage_manage_all: false,
+                notifications_granted: false,
+                notifications_required: true,
+                default_storage_dir: default_visible_storage_dir(fallback_data_dir)
+                    .to_string_lossy()
+                    .into_owned(),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            PermissionsStatusDto {
+                platform: current_platform().to_string(),
+                sdk_int: 0,
+                storage_granted: true,
+                storage_manage_all: true,
+                notifications_granted: true,
+                notifications_required: false,
+                default_storage_dir: default_visible_storage_dir(fallback_data_dir)
+                    .to_string_lossy()
+                    .into_owned(),
+            }
+        }
+    }
+
+    pub fn request_storage_permission(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(host_op) = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+            {
+                host_op(AndroidHostOp::RequestStoragePermission);
+                return true;
+            }
+            false
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            false
+        }
+    }
+
+    pub fn request_notification_permission(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(host_op) = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+            {
+                host_op(AndroidHostOp::RequestNotificationPermission);
+                return true;
+            }
+            false
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            false
+        }
+    }
+
+    pub fn launch_directory_picker(&self) -> DirectoryPickerResultDto {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(host_op) = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+            {
+                host_op(AndroidHostOp::LaunchDirectoryPicker);
+                return DirectoryPickerResultDto {
+                    status: "pending".to_string(),
+                    path: None,
+                    error: None,
+                };
+            }
+            DirectoryPickerResultDto {
+                status: "error".to_string(),
+                path: None,
+                error: Some("Android activity bridge is not ready yet".to_string()),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            DirectoryPickerResultDto {
+                status: "unsupported".to_string(),
+                path: None,
+                error: None,
+            }
+        }
+    }
+
+    pub async fn poll_directory_picker_result(&self) -> DirectoryPickerResultDto {
+        #[cfg(target_os = "android")]
+        {
+            let host_op = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone());
+            if let Some(host_op) = host_op {
+                let (tx, rx) = oneshot::channel();
+                host_op(AndroidHostOp::PollDirectoryPickerResult(tx));
+                if let Ok(Ok(Some(res))) =
+                    tokio::time::timeout(Duration::from_millis(800), rx).await
+                {
+                    return res;
+                }
+            }
+            DirectoryPickerResultDto {
+                status: "idle".to_string(),
+                path: None,
+                error: None,
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            DirectoryPickerResultDto {
+                status: "unsupported".to_string(),
+                path: None,
+                error: None,
+            }
+        }
+    }
+
+    pub fn push_incoming_file(&self, file: IncomingFileDto) {
+        if let Ok(mut guard) = self.inner.queued_incoming_files.write() {
+            guard.push(file);
+        }
+    }
+
+    pub async fn list_incoming_files(&self) -> Vec<IncomingFileDto> {
+        #[allow(unused_mut)]
+        let mut items = self
+            .inner
+            .queued_incoming_files
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        #[cfg(target_os = "android")]
+        {
+            let host_op = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone());
+            if let Some(host_op) = host_op {
+                let (tx, rx) = oneshot::channel();
+                host_op(AndroidHostOp::GetPendingIncomingFiles(tx));
+                if let Ok(Ok(android_items)) =
+                    tokio::time::timeout(Duration::from_millis(800), rx).await
+                {
+                    for entry in android_items {
+                        if !items.iter().any(|existing| existing.id == entry.id) {
+                            items.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+        items
+    }
+
+    pub fn remove_incoming_file(&self, id: &str) {
+        if let Ok(mut guard) = self.inner.queued_incoming_files.write() {
+            guard.retain(|item| item.id != id);
+        }
+        #[cfg(target_os = "android")]
+        if let Some(host_op) = self
+            .inner
+            .android_host_op
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+        {
+            host_op(AndroidHostOp::RemovePendingIncomingFile(id.to_string()));
+        }
+    }
+
+    pub fn scan_media_file(&self, path: &Path) {
+        #[cfg(target_os = "android")]
+        {
+            let path_str = path.to_string_lossy().into_owned();
+            if path_str.is_empty() {
+                return;
+            }
+            if let Some(host_op) = self
+                .inner
+                .android_host_op
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+            {
+                host_op(AndroidHostOp::ScanMediaFile(path_str));
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = path;
+        }
+    }
+
     #[cfg(target_os = "android")]
     async fn dispatch_sync(&self, dark: Option<bool>) -> Option<SafeAreaInsetsDto> {
         let sync_fn = self.inner.android_sync.read().ok().and_then(|g| g.clone());
@@ -444,6 +778,7 @@ impl MobileUiBridge {
             let icon_jni_handle = wv.jni_handle();
             let media_jni_handle = wv.jni_handle();
             let fullscreen_jni_handle = wv.jni_handle();
+            let host_jni_handle = wv.jni_handle();
             let initial_dark = inner.last_dark.read().ok().and_then(|g| *g);
             let initial_icon = inner.desired_icon.read().ok().and_then(|g| *g);
             let initial_fullscreen = inner.fullscreen_active.read().map(|g| *g).unwrap_or(false);
@@ -533,6 +868,15 @@ impl MobileUiBridge {
             });
             if let Ok(mut guard) = inner.android_fullscreen_sync.write() {
                 *guard = Some(fs_fn);
+            }
+
+            let host_op_fn: AndroidHostOpFn = Arc::new(move |op| {
+                host_jni_handle.exec(move |env, activity, _webview| {
+                    handle_android_host_op(env, activity, op);
+                });
+            });
+            if let Ok(mut guard) = inner.android_host_op.write() {
+                *guard = Some(host_op_fn);
             }
         });
     }
@@ -659,6 +1003,135 @@ fn sync_android_video_fullscreen(
         }
     }
     clear_jni_exception(env);
+}
+
+#[cfg(target_os = "android")]
+fn call_android_void_method(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    method: &str,
+) {
+    if activity.is_null() {
+        return;
+    }
+    if let Err(err) = env.call_method(activity, method, "()V", &[]) {
+        tracing::warn!(
+            method,
+            error = %err,
+            "failed to invoke MainActivity void method via JNI"
+        );
+    }
+    clear_jni_exception(env);
+}
+
+#[cfg(target_os = "android")]
+fn call_android_string_arg_void_method(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    method: &str,
+    arg: &str,
+) {
+    if activity.is_null() {
+        return;
+    }
+    match env.new_string(arg) {
+        Ok(jarg) => {
+            if let Err(err) =
+                env.call_method(activity, method, "(Ljava/lang/String;)V", &[(&jarg).into()])
+            {
+                tracing::warn!(
+                    method,
+                    error = %err,
+                    "failed to invoke MainActivity(String) method via JNI"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(method, error = %err, "failed to allocate JNI string argument");
+        }
+    }
+    clear_jni_exception(env);
+}
+
+#[cfg(target_os = "android")]
+fn call_android_string_method(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    method: &str,
+) -> Option<String> {
+    if activity.is_null() {
+        return None;
+    }
+    let obj = match env.call_method(activity, method, "()Ljava/lang/String;", &[]) {
+        Ok(val) => match val.l() {
+            Ok(obj) => obj,
+            Err(_) => {
+                clear_jni_exception(env);
+                return None;
+            }
+        },
+        Err(err) => {
+            tracing::warn!(
+                method,
+                error = %err,
+                "failed to invoke MainActivity String method via JNI"
+            );
+            clear_jni_exception(env);
+            return None;
+        }
+    };
+    if obj.is_null() {
+        return None;
+    }
+    let jstr = jni::objects::JString::from(obj);
+    let out = env
+        .get_string(&jstr)
+        .ok()
+        .map(|s| s.to_string_lossy().into_owned());
+    clear_jni_exception(env);
+    out
+}
+
+#[cfg(target_os = "android")]
+fn handle_android_host_op(
+    env: &mut jni::JNIEnv<'_>,
+    activity: &jni::objects::JObject<'_>,
+    op: AndroidHostOp,
+) {
+    match op {
+        AndroidHostOp::GetPermissionsStatus(reply_tx) => {
+            let parsed = call_android_string_method(env, activity, "getPermissionsStatusJson")
+                .and_then(|raw| serde_json::from_str::<PermissionsStatusDto>(&raw).ok());
+            let _ = reply_tx.send(parsed);
+        }
+        AndroidHostOp::RequestStoragePermission => {
+            call_android_void_method(env, activity, "requestStoragePermission");
+        }
+        AndroidHostOp::RequestNotificationPermission => {
+            call_android_void_method(env, activity, "requestNotificationPermission");
+        }
+        AndroidHostOp::LaunchDirectoryPicker => {
+            call_android_void_method(env, activity, "launchDirectoryPicker");
+        }
+        AndroidHostOp::PollDirectoryPickerResult(reply_tx) => {
+            let parsed = call_android_string_method(env, activity, "pollDirectoryPickerResultJson")
+                .filter(|raw| !raw.trim().is_empty())
+                .and_then(|raw| serde_json::from_str::<DirectoryPickerResultDto>(&raw).ok());
+            let _ = reply_tx.send(parsed);
+        }
+        AndroidHostOp::GetPendingIncomingFiles(reply_tx) => {
+            let items = call_android_string_method(env, activity, "getPendingIncomingFilesJson")
+                .and_then(|raw| serde_json::from_str::<Vec<IncomingFileDto>>(&raw).ok())
+                .unwrap_or_default();
+            let _ = reply_tx.send(items);
+        }
+        AndroidHostOp::RemovePendingIncomingFile(id) => {
+            call_android_string_arg_void_method(env, activity, "removePendingIncomingFile", &id);
+        }
+        AndroidHostOp::ScanMediaFile(path) => {
+            call_android_string_arg_void_method(env, activity, "scanMediaFile", &path);
+        }
+    }
 }
 
 #[cfg(target_os = "android")]

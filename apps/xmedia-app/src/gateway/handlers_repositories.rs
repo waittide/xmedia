@@ -10,18 +10,21 @@ use url::Url;
 
 use super::dto::{
     AppAppearanceResponse, AppFullscreenResponse, AppHealthResponse, AppIconResponse,
-    AppMediaSessionResponse, MutatedRemoteSourceResponse, RemoteSourcesListResponse,
+    AppMediaSessionResponse, MutatedRepositoryResponse, RepositoriesListResponse,
     SetAppAppearanceRequest, SetAppFullscreenRequest, SetAppIconRequest, SetAppMediaSessionRequest,
-    TestRemoteSourceRequest, TestRemoteSourceResponse, app_error, mark_source_ok,
+    TestRepositoryRequest, TestRepositoryResponse, app_error, mark_repository_ok,
     store_error_response, with_app_headers,
 };
 use super::{APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, StandaloneGatewayState};
 use crate::app_icon::AppIconVariant;
-use crate::mobile_ui::{MediaPlaybackStateDto, ScreenOrientationMode, SystemFontSource};
-use crate::remote_sources::{
-    CreateRemoteSourceInput, PendingSourceMutation, RemoteProtocol, RemoteSourceStore,
-    RemoteSourceSummaryDto, SourceStoreError, UpdateRemoteSourceInput, is_same_origin,
-    normalize_remote_url,
+use crate::mobile_ui::{
+    MediaPlaybackStateDto, ScreenOrientationMode, SystemFontSource, current_platform,
+    default_visible_storage_dir,
+};
+use crate::repositories::{
+    CreateRepositoryInput, PendingRepositoryMutation, RepositoryProtocol, RepositoryStore,
+    RepositoryStoreError, RepositorySummaryDto, UpdateRepositoryInput, is_same_origin,
+    normalize_repository_url,
 };
 
 fn has_valid_standalone_header(headers: &HeaderMap) -> bool {
@@ -46,13 +49,13 @@ fn has_valid_launch_token(state: &StandaloneGatewayState, headers: &HeaderMap) -
 }
 
 pub(super) async fn app_health(State(state): State<StandaloneGatewayState>) -> Response {
-    let remote_source_count = match state.sources.read() {
+    let repository_count = match state.repositories.read() {
         Ok(guard) => guard.count(),
         Err(_) => {
             return app_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "store_poisoned",
-                "Remote source store lock poisoned",
+                "Repository store lock poisoned",
             );
         }
     };
@@ -62,11 +65,19 @@ pub(super) async fn app_health(State(state): State<StandaloneGatewayState>) -> R
         .await
         .filter(|insets| insets.is_non_zero());
     let system_fonts = state.mobile_ui.system_font_dtos();
+    let app_cfg = state.app_config.snapshot();
+    let default_storage_dir = default_visible_storage_dir(&state.local_engine.data_dir)
+        .to_string_lossy()
+        .into_owned();
     with_app_headers(
         Json(AppHealthResponse {
             mode: "standalone".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
-            remote_source_count,
+            platform: current_platform().to_string(),
+            onboarding_completed: app_cfg.onboarding_completed,
+            storage_dir: app_cfg.storage_dir,
+            default_storage_dir,
+            repository_count,
             enabled_modules: state.local_engine.enabled_modules.clone(),
             safe_area,
             system_fonts,
@@ -341,36 +352,36 @@ pub(super) async fn app_auto_session(
     }
 }
 
-pub(super) async fn list_remote_sources(State(state): State<StandaloneGatewayState>) -> Response {
-    let sources = match state.sources.read() {
+pub(super) async fn list_repositories(State(state): State<StandaloneGatewayState>) -> Response {
+    let repositories = match state.repositories.read() {
         Ok(guard) => guard.list_summaries(),
         Err(_) => {
             return app_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "store_poisoned",
-                "Remote source store lock poisoned",
+                "Repository store lock poisoned",
             );
         }
     };
-    with_app_headers(Json(RemoteSourcesListResponse { sources }).into_response())
+    with_app_headers(Json(RepositoriesListResponse { repositories }).into_response())
 }
 
-async fn execute_source_mutation<F>(
+async fn execute_repository_mutation<F>(
     state: &StandaloneGatewayState,
     op_label: &'static str,
     prepare: F,
-) -> Result<(Option<RemoteSourceSummaryDto>, Vec<RemoteSourceSummaryDto>), Box<Response>>
+) -> Result<(Option<RepositorySummaryDto>, Vec<RepositorySummaryDto>), Box<Response>>
 where
-    F: FnOnce(&RemoteSourceStore) -> Result<PendingSourceMutation, SourceStoreError>,
+    F: FnOnce(&RepositoryStore) -> Result<PendingRepositoryMutation, RepositoryStoreError>,
 {
-    let _write_guard = state.sources_write_lock.lock().await;
-    let pending = match state.sources.read() {
+    let _write_guard = state.repositories_write_lock.lock().await;
+    let pending = match state.repositories.read() {
         Ok(guard) => prepare(&guard).map_err(|err| Box::new(store_error_response(err)))?,
         Err(_) => {
             return Err(Box::new(app_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "store_poisoned",
-                "Remote source store lock poisoned",
+                "Repository store lock poisoned",
             )));
         }
     };
@@ -378,99 +389,111 @@ where
         Ok(Ok(p)) => p,
         Ok(Err(err)) => return Err(Box::new(store_error_response(err))),
         Err(err) => {
-            tracing::error!(op = op_label, error = %err, "remote source persist task failed");
+            tracing::error!(op = op_label, error = %err, "repository persist task failed");
             return Err(Box::new(app_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "storage_error",
-                "Failed to persist remote sources",
+                "Failed to persist repositories",
             )));
         }
     };
-    match state.sources.write() {
+    match state.repositories.write() {
         Ok(mut guard) => Ok(guard.commit_mutation(persisted)),
         Err(_) => Err(Box::new(app_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "store_poisoned",
-            "Remote source store lock poisoned",
+            "Repository store lock poisoned",
         ))),
     }
 }
 
-pub(super) async fn create_remote_source(
+pub(super) async fn create_repository(
     State(state): State<StandaloneGatewayState>,
-    Json(input): Json<CreateRemoteSourceInput>,
+    Json(input): Json<CreateRepositoryInput>,
 ) -> Response {
-    let (source, sources) = match execute_source_mutation(&state, "create", |store| {
-        store.prepare_create(input)
+    let (repository, repositories) =
+        match execute_repository_mutation(&state, "create", |store| store.prepare_create(input))
+            .await
+        {
+            Ok(res) => res,
+            Err(err_res) => return *err_res,
+        };
+    let Some(repository) = repository else {
+        return app_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "storage_error",
+            "Failed to persist repositories",
+        );
+    };
+    with_app_headers(
+        (
+            StatusCode::CREATED,
+            Json(MutatedRepositoryResponse {
+                repository,
+                repositories,
+            }),
+        )
+            .into_response(),
+    )
+}
+
+pub(super) async fn update_repository(
+    State(state): State<StandaloneGatewayState>,
+    AxumPath(id): AxumPath<String>,
+    Json(input): Json<UpdateRepositoryInput>,
+) -> Response {
+    let (repository, repositories) = match execute_repository_mutation(&state, "update", |store| {
+        store.prepare_update(&id, input)
     })
     .await
     {
         Ok(res) => res,
         Err(err_res) => return *err_res,
     };
-    let Some(source) = source else {
+    let Some(repository) = repository else {
         return app_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "storage_error",
-            "Failed to persist remote sources",
+            "Failed to persist repositories",
         );
     };
     with_app_headers(
-        (
-            StatusCode::CREATED,
-            Json(MutatedRemoteSourceResponse { source, sources }),
-        )
-            .into_response(),
+        Json(MutatedRepositoryResponse {
+            repository,
+            repositories,
+        })
+        .into_response(),
     )
 }
 
-pub(super) async fn update_remote_source(
+pub(super) async fn delete_repository(
     State(state): State<StandaloneGatewayState>,
     AxumPath(id): AxumPath<String>,
-    Json(input): Json<UpdateRemoteSourceInput>,
 ) -> Response {
-    let (source, sources) =
-        match execute_source_mutation(&state, "update", |store| store.prepare_update(&id, input))
-            .await
-        {
-            Ok(res) => res,
-            Err(err_res) => return *err_res,
-        };
-    let Some(source) = source else {
-        return app_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "storage_error",
-            "Failed to persist remote sources",
-        );
+    let (_, repositories) = match execute_repository_mutation(&state, "delete", |store| {
+        store.prepare_delete(&id)
+    })
+    .await
+    {
+        Ok(res) => res,
+        Err(err_res) => return *err_res,
     };
-    with_app_headers(Json(MutatedRemoteSourceResponse { source, sources }).into_response())
+    with_app_headers(Json(RepositoriesListResponse { repositories }).into_response())
 }
 
-pub(super) async fn delete_remote_source(
+pub(super) async fn test_repository(
     State(state): State<StandaloneGatewayState>,
-    AxumPath(id): AxumPath<String>,
-) -> Response {
-    let (_, sources) =
-        match execute_source_mutation(&state, "delete", |store| store.prepare_delete(&id)).await {
-            Ok(res) => res,
-            Err(err_res) => return *err_res,
-        };
-    with_app_headers(Json(RemoteSourcesListResponse { sources }).into_response())
-}
-
-pub(super) async fn test_remote_source(
-    State(state): State<StandaloneGatewayState>,
-    Json(input): Json<TestRemoteSourceRequest>,
+    Json(input): Json<TestRepositoryRequest>,
 ) -> Response {
     let username = input.username.unwrap_or_default();
     let mut password = input.password.unwrap_or_default();
     if password.is_empty()
-        && let Some(ref source_id) = input.source_id
-        && let Ok(guard) = state.sources.read()
-        && let Some(existing) = guard.get(source_id)
+        && let Some(repository_id) = &input.repository_id
+        && let Ok(guard) = state.repositories.read()
+        && let Some(existing) = guard.get(repository_id)
         && !existing.password.is_empty()
     {
-        let input_norm = match normalize_remote_url(&input.url) {
+        let input_norm = match normalize_repository_url(&input.url) {
             Ok(u) => u,
             Err(err) => return store_error_response(err),
         };
@@ -480,7 +503,7 @@ pub(super) async fn test_remote_source(
             return app_error(
                 StatusCode::BAD_REQUEST,
                 "invalid_url",
-                "Invalid remote source URL",
+                "Invalid repository URL",
             );
         };
         if !is_same_origin(&input_parsed, &existing_parsed) {
@@ -494,7 +517,7 @@ pub(super) async fn test_remote_source(
     }
 
     let response = match input.protocol {
-        RemoteProtocol::Opds => {
+        RepositoryProtocol::Opds => {
             let res = state
                 .opds
                 .test_opds(&input.url, &username, &password, input.allow_insecure_tls)
@@ -507,15 +530,15 @@ pub(super) async fn test_remote_source(
             } else {
                 None
             };
-            TestRemoteSourceResponse {
+            TestRepositoryResponse {
                 ok: res.ok,
                 latency_ms: res.latency_ms,
-                protocol: RemoteProtocol::Opds,
+                protocol: RepositoryProtocol::Opds,
                 detail,
                 error: res.error,
             }
         }
-        RemoteProtocol::Subsonic => {
+        RepositoryProtocol::Subsonic => {
             let res = state
                 .subsonic
                 .test_subsonic(&input.url, &username, &password, input.allow_insecure_tls)
@@ -533,15 +556,15 @@ pub(super) async fn test_remote_source(
             } else {
                 None
             };
-            TestRemoteSourceResponse {
+            TestRepositoryResponse {
                 ok: res.ok,
                 latency_ms: res.latency_ms,
-                protocol: RemoteProtocol::Subsonic,
+                protocol: RepositoryProtocol::Subsonic,
                 detail,
                 error: res.error,
             }
         }
-        RemoteProtocol::Jellyfin => {
+        RepositoryProtocol::Jellyfin => {
             let res = state
                 .jellyfin
                 .test_jellyfin(&input.url, &username, &password, input.allow_insecure_tls)
@@ -556,10 +579,10 @@ pub(super) async fn test_remote_source(
             } else {
                 None
             };
-            TestRemoteSourceResponse {
+            TestRepositoryResponse {
                 ok: res.ok,
                 latency_ms: res.latency_ms,
-                protocol: RemoteProtocol::Jellyfin,
+                protocol: RepositoryProtocol::Jellyfin,
                 detail,
                 error: res.error,
             }
@@ -567,9 +590,9 @@ pub(super) async fn test_remote_source(
     };
 
     if response.ok
-        && let Some(ref source_id) = input.source_id
+        && let Some(repository_id) = &input.repository_id
     {
-        mark_source_ok(&state, source_id);
+        mark_repository_ok(&state, repository_id);
     }
 
     with_app_headers(Json(response).into_response())

@@ -8,16 +8,17 @@ use super::StandaloneGatewayState;
 use super::dto::{
     JellyfinItemsQuery, OpdsBrowseQuery, OpdsImportRequest, OpdsProxyImageQuery,
     SubsonicAlbumsQuery, SubsonicAlbumsResponse, SubsonicImportRequest, SubsonicSearchQuery,
-    app_error, load_source_with_protocol, mark_source_ok, remote_error_response, with_app_headers,
+    app_error, load_repository_with_protocol, mark_repository_ok, remote_error_response,
+    with_app_headers,
 };
-use crate::remote_sources::RemoteProtocol;
+use crate::repositories::RepositoryProtocol;
 
 pub(super) async fn opds_browse(
     State(state): State<StandaloneGatewayState>,
     AxumPath(id): AxumPath<String>,
     Query(query): Query<OpdsBrowseQuery>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Opds) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Opds) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -28,7 +29,7 @@ pub(super) async fn opds_browse(
         .await
     {
         Ok(feed) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(feed).into_response())
         }
         Err(err) => remote_error_response("OPDS", err),
@@ -40,7 +41,7 @@ pub(super) async fn opds_proxy_image(
     AxumPath(id): AxumPath<String>,
     Query(query): Query<OpdsProxyImageQuery>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Opds) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Opds) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -58,7 +59,7 @@ pub(super) async fn opds_import(
     AxumPath(id): AxumPath<String>,
     Json(input): Json<OpdsImportRequest>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Opds) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Opds) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -83,7 +84,7 @@ pub(super) async fn subsonic_list_albums(
     AxumPath(id): AxumPath<String>,
     Query(query): Query<SubsonicAlbumsQuery>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -98,7 +99,7 @@ pub(super) async fn subsonic_list_albums(
         .await
     {
         Ok(albums) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(SubsonicAlbumsResponse { albums }).into_response())
         }
         Err(err) => remote_error_response("Subsonic", err),
@@ -109,14 +110,14 @@ pub(super) async fn subsonic_get_album(
     State(state): State<StandaloneGatewayState>,
     AxumPath((id, album_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
 
     match state.subsonic.get_album(&source, &album_id).await {
         Ok(detail) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(detail).into_response())
         }
         Err(err) => remote_error_response("Subsonic", err),
@@ -128,7 +129,7 @@ pub(super) async fn subsonic_search(
     AxumPath(id): AxumPath<String>,
     Query(query): Query<SubsonicSearchQuery>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -139,7 +140,7 @@ pub(super) async fn subsonic_search(
         .await
     {
         Ok(res) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(res).into_response())
         }
         Err(err) => remote_error_response("Subsonic", err),
@@ -150,7 +151,7 @@ pub(super) async fn subsonic_proxy_cover(
     State(state): State<StandaloneGatewayState>,
     AxumPath((id, cover_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -167,7 +168,7 @@ pub(super) async fn subsonic_proxy_stream(
     method: axum::http::Method,
     headers: HeaderMap,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -192,7 +193,7 @@ pub(super) async fn subsonic_import_song(
     AxumPath((id, song_id)): AxumPath<(String, String)>,
     body: Bytes,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Subsonic) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Subsonic) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -232,7 +233,7 @@ pub(super) async fn jellyfin_list_items(
     AxumPath(id): AxumPath<String>,
     Query(query): Query<JellyfinItemsQuery>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Jellyfin) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -251,7 +252,7 @@ pub(super) async fn jellyfin_list_items(
         .await
     {
         Ok(res) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(res).into_response())
         }
         Err(err) => remote_error_response("Jellyfin", err),
@@ -262,14 +263,14 @@ pub(super) async fn jellyfin_get_show(
     State(state): State<StandaloneGatewayState>,
     AxumPath((id, show_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Jellyfin) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
 
     match state.jellyfin.get_show(&source, &show_id).await {
         Ok(detail) => {
-            mark_source_ok(&state, &id);
+            mark_repository_ok(&state, &id);
             with_app_headers(Json(detail).into_response())
         }
         Err(err) => remote_error_response("Jellyfin", err),
@@ -280,7 +281,7 @@ pub(super) async fn jellyfin_proxy_image(
     State(state): State<StandaloneGatewayState>,
     AxumPath((id, item_id)): AxumPath<(String, String)>,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Jellyfin) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
@@ -297,7 +298,7 @@ pub(super) async fn jellyfin_proxy_stream(
     method: axum::http::Method,
     headers: HeaderMap,
 ) -> Response {
-    let source = match load_source_with_protocol(&state, &id, RemoteProtocol::Jellyfin) {
+    let source = match load_repository_with_protocol(&state, &id, RepositoryProtocol::Jellyfin) {
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };

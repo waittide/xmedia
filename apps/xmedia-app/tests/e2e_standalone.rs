@@ -24,13 +24,16 @@ use zip::write::SimpleFileOptions;
 
 use xmedia_app_lib::gateway::{
     APP_HEADER_NAME, APP_HEADER_VALUE, APP_LAUNCH_TOKEN_HEADER, AppHealthResponse,
-    MutatedRemoteSourceResponse, RemoteSourcesListResponse, SubsonicAlbumsResponse,
-    TestRemoteSourceResponse, start_gateway, start_gateway_with_options,
+    AppOnboardingResponse, AppStorageConfigResponse, ImportIncomingFileResponse,
+    IncomingFilesListResponse, MutatedRepositoryResponse, RepositoriesListResponse,
+    SubsonicAlbumsResponse, TestRepositoryResponse, start_gateway, start_gateway_with_options,
 };
 use xmedia_app_lib::jellyfin_client::{JellyfinItemsResponseDto, JellyfinShowDetailDto};
+use xmedia_app_lib::mobile_ui::IncomingFileDto;
 use xmedia_app_lib::opds_client::{OpdsFeedDto, RemoteImportResultDto};
-use xmedia_app_lib::remote_sources::RemoteProtocol;
+use xmedia_app_lib::repositories::RepositoryProtocol;
 use xmedia_app_lib::subsonic_client::{SubsonicAlbumDetailDto, SubsonicSearchResultDto};
+use xmedia_app_lib::sync_client::{PushMediaItemOutcome, PushMediaResultDto, SyncStatusDto};
 
 struct RemoteXMediaServer {
     url: String,
@@ -257,7 +260,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     );
     let health: AppHealthResponse = health_resp.json().await.unwrap();
     assert_eq!(health.mode, "standalone");
-    assert_eq!(health.remote_source_count, 0);
+    assert_eq!(health.repository_count, 0);
     assert_eq!(health.enabled_modules.len(), 4);
 
     // Appearance endpoint requires X-XMedia-App header and returns synced dark state
@@ -295,9 +298,9 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .unwrap();
     assert_eq!(get_rejected.status(), StatusCode::METHOD_NOT_ALLOWED);
 
-    // Unauthenticated /_app/remote-sources* must be rejected with 401 before session cookie is issued
+    // Unauthenticated /_app/repositories* must be rejected with 401 before session cookie is issued
     let unauthed_sources = client
-        .get(format!("{}/_app/remote-sources", gateway.url))
+        .get(format!("{}/_app/repositories", gateway.url))
         .send()
         .await
         .unwrap();
@@ -377,8 +380,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
 
     // 3. Test & add remote OPDS 1.2 source, browse catalog, search via OpenSearch, and import EPUB to local library
     let opds12_url = format!("{}/opds/book/v1.2", remote.url);
-    let opds12_probe: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let opds12_probe: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "opds",
             "url": opds12_url,
@@ -393,7 +396,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .await
         .unwrap();
     assert!(opds12_probe.ok, "OPDS 1.2 probe failed: {:?}", opds12_probe);
-    assert_eq!(opds12_probe.protocol, RemoteProtocol::Opds);
+    assert_eq!(opds12_probe.protocol, RepositoryProtocol::Opds);
     assert!(
         opds12_probe
             .detail
@@ -404,9 +407,13 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     );
 
     let created_opds12_resp = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Remote OPDS 1.2",
+            "localized_names": {
+                "zh-CN": "远程 OPDS 1.2",
+                "en-US": "Remote OPDS 1.2"
+            },
             "protocol": "opds",
             "url": opds12_url,
             "username": remote_user,
@@ -422,25 +429,33 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         !created_opds12_raw.contains(remote_pass),
         "remote source API must never leak plaintext password"
     );
-    let created_opds12: MutatedRemoteSourceResponse =
+    let created_opds12: MutatedRepositoryResponse =
         serde_json::from_str(&created_opds12_raw).unwrap();
-    assert!(created_opds12.source.has_password);
-    let opds12_id = created_opds12.source.id.clone();
+    assert!(created_opds12.repository.has_password);
+    assert_eq!(
+        created_opds12
+            .repository
+            .localized_names
+            .get("zh-CN")
+            .map(String::as_str),
+        Some("远程 OPDS 1.2")
+    );
+    let opds12_id = created_opds12.repository.id.clone();
 
     let persisted_sources_disk =
-        std::fs::read_to_string(local_tmp.path().join("remote_sources.json")).unwrap();
+        std::fs::read_to_string(local_tmp.path().join("repositories.json")).unwrap();
     assert!(
         !persisted_sources_disk.contains(remote_pass),
-        "remote_sources.json on disk must never contain plaintext passwords"
+        "repositories.json on disk must never contain plaintext passwords"
     );
     assert!(
         persisted_sources_disk.contains("enc:v1:"),
-        "remote_sources.json on disk must store AES-GCM encrypted password"
+        "repositories.json on disk must store AES-GCM encrypted password"
     );
 
     // Update name with empty password -> existing password must be retained
-    let updated_opds12: MutatedRemoteSourceResponse = client
-        .put(format!("{}/_app/remote-sources/{opds12_id}", gateway.url))
+    let updated_opds12: MutatedRepositoryResponse = client
+        .put(format!("{}/_app/repositories/{opds12_id}", gateway.url))
         .json(&json!({
             "name": "Home OPDS 1.2",
             "password": ""
@@ -451,9 +466,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    assert_eq!(updated_opds12.source.name, "Home OPDS 1.2");
-    assert!(updated_opds12.source.has_password);
-
+    assert_eq!(updated_opds12.repository.name, "Home OPDS 1.2");
+    assert!(updated_opds12.repository.has_password);
     // Browse OPDS 1.2 root navigation feed
     let root_feed: OpdsFeedDto = client
         .get(format!("{}/_app/opds/{opds12_id}/browse", gateway.url))
@@ -502,8 +516,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
 
     // Also verify OPDS 2.0 probe + browse + search
     let opds2_url = format!("{}/opds/book/v2", remote.url);
-    let opds2_probe: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let opds2_probe: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "opds",
             "url": opds2_url,
@@ -527,8 +541,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         opds2_probe.detail
     );
 
-    let created_opds2: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let created_opds2: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Remote OPDS 2.0",
             "protocol": "opds",
@@ -543,7 +557,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    let opds2_id = created_opds2.source.id.clone();
+    let opds2_id = created_opds2.repository.id.clone();
 
     let opds2_search: OpdsFeedDto = client
         .get(format!("{}/_app/opds/{opds2_id}/browse", gateway.url))
@@ -592,8 +606,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     );
 
     // 4. Remote OpenSubsonic source: ping test, list albums, album detail, search, Range stream, and import track
-    let sub_probe: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let sub_probe: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "subsonic",
             "url": remote.url,
@@ -608,7 +622,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .await
         .unwrap();
     assert!(sub_probe.ok, "Subsonic probe failed: {:?}", sub_probe);
-    assert_eq!(sub_probe.protocol, RemoteProtocol::Subsonic);
+    assert_eq!(sub_probe.protocol, RepositoryProtocol::Subsonic);
     assert!(
         sub_probe
             .detail
@@ -618,8 +632,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         sub_probe.detail
     );
 
-    let created_sub: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let created_sub: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Remote Music",
             "protocol": "subsonic",
@@ -634,7 +648,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    let sub_id = created_sub.source.id.clone();
+    let sub_id = created_sub.repository.id.clone();
 
     let albums_resp: SubsonicAlbumsResponse = client
         .get(format!(
@@ -732,25 +746,25 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     assert_eq!(local_tracks["total"], json!(1));
 
     // 5. List, delete remote sources, and verify unknown /_app route returns 404
-    let listed: RemoteSourcesListResponse = client
-        .get(format!("{}/_app/remote-sources", gateway.url))
+    let listed: RepositoriesListResponse = client
+        .get(format!("{}/_app/repositories", gateway.url))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(listed.sources.len(), 3);
+    assert_eq!(listed.repositories.len(), 3);
 
-    let after_delete: RemoteSourcesListResponse = client
-        .delete(format!("{}/_app/remote-sources/{opds2_id}", gateway.url))
+    let after_delete: RepositoriesListResponse = client
+        .delete(format!("{}/_app/repositories/{opds2_id}", gateway.url))
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert_eq!(after_delete.sources.len(), 2);
+    assert_eq!(after_delete.repositories.len(), 2);
 
     let not_found = client
         .get(format!("{}/_app/does-not-exist", gateway.url))
@@ -777,8 +791,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     assert_eq!(mismatch.status(), StatusCode::BAD_REQUEST);
 
     // clear_password removes stored password
-    let cleared: MutatedRemoteSourceResponse = client
-        .put(format!("{}/_app/remote-sources/{opds12_id}", gateway.url))
+    let cleared: MutatedRepositoryResponse = client
+        .put(format!("{}/_app/repositories/{opds12_id}", gateway.url))
         .json(&json!({ "clear_password": true }))
         .send()
         .await
@@ -786,7 +800,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    assert!(!cleared.source.has_password);
+    assert!(!cleared.repository.has_password);
 
     // 6. Standalone gateway must NOT expose open-protocol server endpoints locally,
     //    while connecting cleanly as a Jellyfin client to remote servers.
@@ -808,8 +822,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
     }
 
     let jf_url = format!("{}/jellyfin", remote.url);
-    let jf_bad_auth: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let jf_bad_auth: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "jellyfin",
             "url": jf_url,
@@ -825,8 +839,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .unwrap();
     assert!(!jf_bad_auth.ok);
 
-    let jf_probe: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let jf_probe: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "jellyfin",
             "url": jf_url,
@@ -841,7 +855,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .await
         .unwrap();
     assert!(jf_probe.ok, "Jellyfin probe failed: {:?}", jf_probe);
-    assert_eq!(jf_probe.protocol, RemoteProtocol::Jellyfin);
+    assert_eq!(jf_probe.protocol, RepositoryProtocol::Jellyfin);
     assert!(
         jf_probe
             .detail
@@ -850,8 +864,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
             .contains("Jellyfin")
     );
 
-    let created_jf: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let created_jf: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Home Jellyfin",
             "protocol": "jellyfin",
@@ -866,7 +880,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    let jf_id = created_jf.source.id.clone();
+    let jf_id = created_jf.repository.id.clone();
 
     let jf_items: JellyfinItemsResponseDto = client
         .get(format!("{}/_app/jellyfin/{jf_id}/items", gateway.url))
@@ -1016,8 +1030,8 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
             .await;
     });
 
-    let mock_jf_created: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let mock_jf_created: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "MockCinema",
             "protocol": "jellyfin",
@@ -1032,7 +1046,7 @@ async fn e2e_standalone_local_engine_opds_and_subsonic_roundtrip() {
         .json()
         .await
         .unwrap();
-    let mock_jf_id = mock_jf_created.source.id;
+    let mock_jf_id = mock_jf_created.repository.id;
 
     let mock_catalog: JellyfinItemsResponseDto = client
         .get(format!("{}/_app/jellyfin/{mock_jf_id}/items", gateway.url))
@@ -1446,9 +1460,9 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
 
     // 2b. Mutating & proxy /_app/* routes require a valid local session cookie (401 without cookie)
     for unauthed_req in [
-        client.get(format!("{}/_app/remote-sources", gateway.url)),
+        client.get(format!("{}/_app/repositories", gateway.url)),
         client
-            .post(format!("{}/_app/remote-sources", gateway.url))
+            .post(format!("{}/_app/repositories", gateway.url))
             .json(&json!({})),
         client
             .put(format!("{}/_app/icon", gateway.url))
@@ -1500,8 +1514,8 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
     );
 
     // 3. Register OPDS & Subsonic mock sources with secrets
-    let opds_created: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let opds_created: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Mock OPDS",
             "protocol": "opds",
@@ -1516,10 +1530,10 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
         .json()
         .await
         .unwrap();
-    let opds_id = opds_created.source.id;
+    let opds_id = opds_created.repository.id;
 
-    let sub_created: MutatedRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources", gateway.url))
+    let sub_created: MutatedRepositoryResponse = client
+        .post(format!("{}/_app/repositories", gateway.url))
         .json(&json!({
             "name": "Mock Subsonic",
             "protocol": "subsonic",
@@ -1534,18 +1548,18 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
         .json()
         .await
         .unwrap();
-    let sub_id = sub_created.source.id;
+    let sub_id = sub_created.repository.id;
 
-    // 4. P0 #1: test_remote_source rejects cross-origin password reuse via source_id with 400
+    // 4. P0 #1: test_repository rejects cross-origin password reuse via repository_id with 400
     let steal_attempt = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "opds",
             "url": format!("{attacker_url}/steal"),
             "username": "alice",
             "password": "",
             "allow_insecure_tls": false,
-            "source_id": opds_id
+            "repository_id": opds_id
         }))
         .send()
         .await
@@ -1557,16 +1571,16 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
         "attacker must never receive stored credentials"
     );
 
-    // Same-origin test_remote_source with source_id succeeds
-    let same_origin_test: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    // Same-origin test_repository with repository_id succeeds
+    let same_origin_test: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "opds",
             "url": format!("{upstream_url}/opds"),
             "username": "alice",
             "password": "",
             "allow_insecure_tls": false,
-            "source_id": opds_id
+            "repository_id": opds_id
         }))
         .send()
         .await
@@ -1752,8 +1766,8 @@ async fn e2e_security_guards_ssrf_proxy_xss_redirect_and_error_redaction() {
     let dead_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let dead_port = dead_listener.local_addr().unwrap().port();
     drop(dead_listener);
-    let redacted_probe: TestRemoteSourceResponse = client
-        .post(format!("{}/_app/remote-sources/test", gateway.url))
+    let redacted_probe: TestRepositoryResponse = client
+        .post(format!("{}/_app/repositories/test", gateway.url))
         .json(&json!({
             "protocol": "subsonic",
             "url": format!("http://127.0.0.1:{dead_port}"),
@@ -1908,6 +1922,524 @@ async fn e2e_standalone_launch_token_blocks_unauthorized_local_auto_session() {
         .await
         .unwrap();
     assert_eq!(good_tok.status(), StatusCode::OK);
+
+    gateway.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_onboarding_custom_storage_dir_and_incoming_open_with_import() {
+    let local_tmp = TempDir::new().unwrap();
+    let custom_storage = TempDir::new().unwrap();
+    let custom_storage_str = custom_storage.path().to_string_lossy().into_owned();
+
+    let gateway = start_gateway(
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        local_tmp.path().to_path_buf(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    let raw_client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+
+    // 1. Fresh install reports onboarding_completed = false and no custom storage_dir
+    let health: AppHealthResponse = raw_client
+        .get(format!("{}/_app/health", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!health.onboarding_completed);
+    assert_eq!(health.storage_dir, None);
+    assert!(!health.platform.is_empty());
+    assert!(!health.default_storage_dir.is_empty());
+
+    // Bootstrap standalone session
+    let sess = raw_client
+        .post(format!("{}/_app/auto-session", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sess.status(), StatusCode::OK);
+    let cookie_pair = sess
+        .headers()
+        .get(reqwest::header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .expect("auto-session Set-Cookie")
+        .to_string();
+    let mut cookie_headers = reqwest::header::HeaderMap::new();
+    cookie_headers.insert(reqwest::header::COOKIE, cookie_pair.parse().unwrap());
+    let client = reqwest::Client::builder()
+        .default_headers(cookie_headers)
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+
+    // 2. Reject relative storage path with 400 storage_not_writable
+    let bad_dir = client
+        .put(format!("{}/_app/storage", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .json(&json!({ "storage_dir": "relative/not-allowed" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_dir.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Complete onboarding with custom user-visible storage directory
+    let completed: AppOnboardingResponse = client
+        .post(format!("{}/_app/onboarding/complete", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .json(&json!({ "storage_dir": custom_storage_str }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(completed.onboarding_completed);
+    assert_eq!(
+        completed.storage_dir.as_deref(),
+        Some(custom_storage_str.as_str())
+    );
+    assert_eq!(completed.active_storage_dir, custom_storage_str);
+
+    let storage_cfg: AppStorageConfigResponse = client
+        .get(format!("{}/_app/storage", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        storage_cfg.subfolders.book,
+        custom_storage.path().join("Books").to_string_lossy()
+    );
+    assert_eq!(
+        storage_cfg.subfolders.music,
+        custom_storage.path().join("Music").to_string_lossy()
+    );
+
+    // 4. Queue two incoming files (simulating Android Open-With / Share intents)
+    let staged_epub = local_tmp.path().join("staged_foundation.epub");
+    std::fs::write(&staged_epub, sample_epub_bytes()).unwrap();
+    let staged_junk = local_tmp.path().join("staged_unknown.bin");
+    std::fs::write(&staged_junk, b"opaque").unwrap();
+
+    gateway.mobile_ui().push_incoming_file(IncomingFileDto {
+        id: "incoming-epub-1".into(),
+        filename: "Foundation.epub".into(),
+        temp_path: staged_epub.to_string_lossy().into_owned(),
+        mime_type: "application/octet-stream".into(),
+        size_bytes: std::fs::metadata(&staged_epub).unwrap().len(),
+        action: "view".into(),
+    });
+    gateway.mobile_ui().push_incoming_file(IncomingFileDto {
+        id: "incoming-junk-2".into(),
+        filename: "unknown.bin".into(),
+        temp_path: staged_junk.to_string_lossy().into_owned(),
+        mime_type: "application/octet-stream".into(),
+        size_bytes: 6,
+        action: "send".into(),
+    });
+
+    let pending: IncomingFilesListResponse = client
+        .get(format!("{}/_app/incoming-files", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(pending.files.len(), 2);
+    assert_eq!(
+        pending.files[0].detected_kind,
+        Some(xmedia_core::domain::library::MediaKind::Book)
+    );
+    assert_eq!(pending.files[1].detected_kind, None);
+
+    // 5. Import incoming EPUB -> writes directly into <custom_storage>/Books/ and cleans staged temp file
+    let import_resp = client
+        .post(format!("{}/_app/incoming-files/import", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .json(&json!({ "id": "incoming-epub-1" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(import_resp.status(), StatusCode::CREATED);
+    let imported: ImportIncomingFileResponse = import_resp.json().await.unwrap();
+    assert_eq!(imported.kind, xmedia_core::domain::library::MediaKind::Book);
+    assert_eq!(imported.title, "Foundation");
+    assert!(
+        !staged_epub.exists(),
+        "staged incoming EPUB temp file should be cleaned up after import"
+    );
+
+    // Verify the imported book landed in user-visible <custom_storage>/Books/
+    let books_dir = custom_storage.path().join("Books");
+    let book_files: Vec<_> = std::fs::read_dir(&books_dir)
+        .expect("custom Books directory should exist after import")
+        .filter_map(|e| e.ok())
+        .collect();
+    assert_eq!(book_files.len(), 1);
+
+    // 6. Dismiss unrecognized incoming file -> removes from queue and deletes staged temp file
+    let dismiss_resp = client
+        .delete(format!(
+            "{}/_app/incoming-files/incoming-junk-2",
+            gateway.url
+        ))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dismiss_resp.status(), StatusCode::OK);
+    assert!(!staged_junk.exists());
+
+    let remaining: IncomingFilesListResponse = client
+        .get(format!("{}/_app/incoming-files", gateway.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(remaining.files.is_empty());
+
+    // 7. Restart gateway and verify onboarding_completed + storage_dir persisted
+    gateway.shutdown().await;
+    let restarted = start_gateway(
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        local_tmp.path().to_path_buf(),
+        None,
+    )
+    .await
+    .unwrap();
+    let health_after: AppHealthResponse = client
+        .get(format!("{}/_app/health", restarted.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(health_after.onboarding_completed);
+    assert_eq!(
+        health_after.storage_dir.as_deref(),
+        Some(custom_storage_str.as_str())
+    );
+    restarted.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_push_local_media_to_sync_server_dedup_progress_replay_and_admin_only() {
+    // 1. Start a real remote XMedia server with both an admin (alice) and a non-admin member (bob).
+    let srv_tmp = TempDir::new().unwrap();
+    let srv_app = XMediaApp::init(XMediaConfig {
+        data_dir: srv_tmp.path().to_path_buf(),
+        database_url: format!("sqlite:{}", srv_tmp.path().join("server.db").display()),
+        secret: "e2e-push-remote-server-secret-1234567890".to_string(),
+        jwt_ttl_secs: 3600,
+        ffmpeg_bin: "ffmpeg-nonexistent".to_string(),
+        external_web_dir: None,
+    })
+    .await
+    .unwrap();
+    let admin_session = srv_app
+        .auth
+        .setup_initial_admin(SetupAdminInput {
+            username: "alice".to_string(),
+            display_name: Some("Alice".to_string()),
+            password: "admin-password-123".to_string(),
+        })
+        .await
+        .unwrap();
+    let (_srv_arc, srv_router, _) = srv_app.into_embedded_host();
+    let srv_listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+        .await
+        .unwrap();
+    let srv_addr = srv_listener.local_addr().unwrap();
+    let srv_url = format!("http://{srv_addr}");
+    let (srv_shutdown_tx, srv_shutdown_rx) = oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let _ = axum::serve(srv_listener, srv_router)
+            .with_graceful_shutdown(async move {
+                let _ = srv_shutdown_rx.await;
+            })
+            .await;
+    });
+    let _remote_guard = RemoteXMediaServer {
+        url: srv_url.clone(),
+        _tmp: srv_tmp,
+        shutdown_tx: Some(srv_shutdown_tx),
+    };
+
+    let http = reqwest::Client::builder().build().unwrap();
+
+    // Create regular member `bob` on the remote server
+    let create_bob_resp = http
+        .post(format!("{srv_url}/api/v1/users"))
+        .header("x-api-key", &admin_session.user.api_key)
+        .json(&json!({
+            "username": "bob",
+            "display_name": "Bob",
+            "password": "member-password-123",
+            "role": "member"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(create_bob_resp.status(), StatusCode::CREATED);
+
+    // 2. Start standalone gateway and sign in via /_app/auto-session
+    let local_tmp = TempDir::new().unwrap();
+    let gateway = start_gateway(
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        local_tmp.path().to_path_buf(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    let auto_resp = http
+        .post(format!("{}/_app/auto-session", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(auto_resp.status(), StatusCode::OK);
+    let auto_json: Value = auto_resp.json().await.unwrap();
+    let local_bearer = format!("Bearer {}", auto_json["token"].as_str().unwrap());
+
+    // 3. Import a local EPUB book, CBZ comic, and WAV audio track into standalone local library
+    let epub_path = local_tmp.path().join("Foundation.epub");
+    std::fs::write(&epub_path, sample_epub_bytes()).unwrap();
+    let imported_book = gateway
+        .local_engine
+        .import_media_from_path(
+            xmedia_core::domain::library::MediaKind::Book,
+            "Foundation.epub".to_string(),
+            &epub_path,
+        )
+        .await
+        .unwrap();
+
+    let cbz_path = local_tmp.path().join("SpaceComic_Vol1.cbz");
+    std::fs::write(&cbz_path, sample_cbz_bytes()).unwrap();
+    let imported_comic = gateway
+        .local_engine
+        .import_media_from_path(
+            xmedia_core::domain::library::MediaKind::Comic,
+            "SpaceComic_Vol1.cbz".to_string(),
+            &cbz_path,
+        )
+        .await
+        .unwrap();
+
+    let wav_path = local_tmp.path().join("Signal.wav");
+    std::fs::write(&wav_path, sample_wav_bytes(8000)).unwrap();
+    let imported_music = gateway
+        .local_engine
+        .import_media_from_path(
+            xmedia_core::domain::library::MediaKind::Music,
+            "Signal.wav".to_string(),
+            &wav_path,
+        )
+        .await
+        .unwrap();
+
+    // Save local reading progress on the EPUB before pushing to remote server
+    let save_prog = http
+        .put(format!(
+            "{}/api/v1/book/books/{}/progress",
+            gateway.url, imported_book.id
+        ))
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "locator": "epubcfi(/6/2!/4/2)",
+            "progress_percent": 42.0,
+            "chapter_index": 0
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(save_prog.status(), StatusCode::OK);
+
+    // 4. Case A: Bind standalone sync to non-admin `bob` -> push-media MUST be rejected (403)
+    let bind_bob_resp = http
+        .put(format!("{}/_app/sync/config", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "server_url": srv_url,
+            "username": "bob",
+            "password": "member-password-123",
+            "enabled": false
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bind_bob_resp.status(), StatusCode::OK);
+    let bob_status: SyncStatusDto = bind_bob_resp.json().await.unwrap();
+    assert!(bob_status.configured);
+    assert!(!bob_status.can_upload_media);
+
+    let forbidden_push = http
+        .post(format!("{}/_app/sync/push-media", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "targets": [{ "kind": "book", "id": imported_book.id }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden_push.status(), StatusCode::FORBIDDEN);
+    let forbidden_body: Value = forbidden_push.json().await.unwrap();
+    assert_eq!(forbidden_body["error"]["code"], "sync_upload_forbidden");
+
+    // 5. Case B: Bind standalone sync to admin `alice`, sync once so progress becomes deferred on server
+    let bind_alice_resp = http
+        .put(format!("{}/_app/sync/config", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "server_url": srv_url,
+            "username": "alice",
+            "password": "admin-password-123",
+            "enabled": false
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bind_alice_resp.status(), StatusCode::OK);
+    let alice_status: SyncStatusDto = bind_alice_resp.json().await.unwrap();
+    assert!(alice_status.configured);
+    assert!(alice_status.can_upload_media);
+
+    let pre_sync = http
+        .post(format!("{}/_app/sync/now", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pre_sync.status(), StatusCode::OK);
+
+    // Push book + comic series + music track in one batch
+    let push_resp = http
+        .post(format!("{}/_app/sync/push-media", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "targets": [
+                { "kind": "book", "id": imported_book.id },
+                { "kind": "comic_series", "id": imported_comic.id },
+                { "kind": "music_track", "id": imported_music.id }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(push_resp.status(), StatusCode::OK);
+    let push_result: PushMediaResultDto = push_resp.json().await.unwrap();
+    assert!(push_result.ok, "unexpected push result: {push_result:?}");
+    assert_eq!(push_result.uploaded, 3);
+    assert_eq!(push_result.already_exists, 0);
+    assert_eq!(push_result.skipped, 0);
+    assert_eq!(push_result.failed, 0);
+    assert!(push_result.bytes_uploaded > 0);
+    assert!(push_result.synced_after_push);
+
+    // Verify remote server now contains the pushed book AND automatically reapplied deferred progress!
+    let remote_books: Value = http
+        .get(format!("{srv_url}/api/v1/book/books"))
+        .header("x-api-key", &admin_session.user.api_key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let remote_book_items = remote_books["items"].as_array().unwrap();
+    assert_eq!(remote_book_items.len(), 1);
+    assert_eq!(remote_book_items[0]["metadata"]["title"], "Foundation");
+    let remote_progress = &remote_book_items[0]["progress"];
+    assert_eq!(remote_progress["locator"], "epubcfi(/6/2!/4/2)");
+    assert!(
+        (remote_progress["progress_percent"].as_f64().unwrap() - 42.0).abs() < 0.01,
+        "deferred reading progress should be reapplied on remote server after push: {remote_progress}"
+    );
+
+    // Verify remote server contains the pushed comic series and music track
+    let remote_comics: Value = http
+        .get(format!("{srv_url}/api/v1/comic/series"))
+        .header("x-api-key", &admin_session.user.api_key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(remote_comics.as_array().unwrap().len(), 1);
+
+    let remote_tracks: Value = http
+        .get(format!("{srv_url}/api/v1/music/tracks"))
+        .header("x-api-key", &admin_session.user.api_key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(remote_tracks["items"].as_array().unwrap().len(), 1);
+
+    // 6. Case C: Re-pushing the exact same items MUST deduplicate via file_hash with ZERO bytes uploaded!
+    let repush_resp = http
+        .post(format!("{}/_app/sync/push-media", gateway.url))
+        .header(APP_HEADER_NAME, APP_HEADER_VALUE)
+        .header("authorization", &local_bearer)
+        .json(&json!({
+            "targets": [
+                { "kind": "book", "id": imported_book.id },
+                { "kind": "comic_series", "id": imported_comic.id },
+                { "kind": "music_track", "id": imported_music.id }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(repush_resp.status(), StatusCode::OK);
+    let repush_result: PushMediaResultDto = repush_resp.json().await.unwrap();
+    assert!(repush_result.ok);
+    assert_eq!(repush_result.uploaded, 0);
+    assert_eq!(repush_result.already_exists, 3);
+    assert_eq!(repush_result.bytes_uploaded, 0);
+    assert!(
+        repush_result
+            .items
+            .iter()
+            .all(|i| i.outcome == PushMediaItemOutcome::AlreadyExists)
+    );
+
+    // Confirm no duplicates were created on remote server
+    let remote_books_after: Value = http
+        .get(format!("{srv_url}/api/v1/book/books"))
+        .header("x-api-key", &admin_session.user.api_key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(remote_books_after["items"].as_array().unwrap().len(), 1);
 
     gateway.shutdown().await;
 }

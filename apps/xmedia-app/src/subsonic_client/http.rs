@@ -26,7 +26,7 @@ use crate::opds_client::{
     is_disallowed_non_raster_header, is_safe_raster_image_content_type, read_response_text_limited,
 };
 use crate::remote_common::{read_temp_file_bytes, stream_response_to_temp_file};
-use crate::remote_sources::{RemoteSource, normalize_remote_url};
+use crate::repositories::{Repository, normalize_repository_url};
 
 impl SubsonicClient {
     pub async fn test_subsonic(
@@ -36,7 +36,7 @@ impl SubsonicClient {
         password: &str,
         allow_insecure_tls: bool,
     ) -> SubsonicTestResult {
-        let normalized_url = match normalize_remote_url(raw_url) {
+        let normalized_url = match normalize_repository_url(raw_url) {
             Ok(u) => u,
             Err(err) => {
                 return SubsonicTestResult {
@@ -162,7 +162,7 @@ impl SubsonicClient {
 
     async fn call_json(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         endpoint: &str,
         extra_params: &[(&str, String)],
     ) -> Result<Value, SubsonicError> {
@@ -207,7 +207,7 @@ impl SubsonicClient {
 
     pub async fn list_albums(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         list_type: &str,
         size: u32,
         offset: u32,
@@ -246,7 +246,7 @@ impl SubsonicClient {
 
     pub async fn get_album(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         album_id: &str,
     ) -> Result<SubsonicAlbumDetailDto, SubsonicError> {
         let inner = self
@@ -273,7 +273,7 @@ impl SubsonicClient {
 
     pub async fn search(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         query: &str,
     ) -> Result<SubsonicSearchResultDto, SubsonicError> {
         let inner = self
@@ -314,7 +314,7 @@ impl SubsonicClient {
 
     pub async fn proxy_cover(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         cover_id: &str,
     ) -> Result<Response, SubsonicError> {
         let url = build_subsonic_url(
@@ -380,7 +380,7 @@ impl SubsonicClient {
 
     pub async fn proxy_stream(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         song_id: &str,
         req_headers: &HeaderMap,
         is_head: bool,
@@ -492,7 +492,7 @@ impl SubsonicClient {
 
     pub async fn import_song_to_local(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         song_id: &str,
         filename_hint: Option<&str>,
         importer: &dyn LocalMediaImporter,
@@ -614,7 +614,7 @@ impl SubsonicClient {
 
     async fn fetch_song_binary(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         endpoint: &str,
         song_id: &str,
     ) -> Result<reqwest::Response, SubsonicError> {

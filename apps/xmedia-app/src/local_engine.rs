@@ -20,6 +20,7 @@ use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::user::User;
 use xmedia_core::http::{AUTH_COOKIE_NAME, configure_temp_dir};
 use xmedia_core::infra::events::BroadcastEventHub;
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 
 use crate::remote_common::RemoteClientError;
 
@@ -103,6 +104,7 @@ pub struct LocalEngine {
     auth: Arc<AuthService>,
     pub libraries: Arc<LibraryService>,
     pub events: Arc<BroadcastEventHub>,
+    pub media_root: ManagedMediaRoot,
     pub enabled_modules: Vec<MediaKind>,
     pub data_dir: PathBuf,
     pub temp_dir: PathBuf,
@@ -114,6 +116,15 @@ impl LocalEngine {
     pub async fn start(
         data_dir: PathBuf,
         external_web_dir: Option<PathBuf>,
+    ) -> anyhow::Result<(Self, Router)> {
+        let media_root = ManagedMediaRoot::new(&data_dir);
+        Self::start_with_media_root(data_dir, external_web_dir, media_root).await
+    }
+
+    pub async fn start_with_media_root(
+        data_dir: PathBuf,
+        external_web_dir: Option<PathBuf>,
+        media_root: ManagedMediaRoot,
     ) -> anyhow::Result<(Self, Router)> {
         fs::create_dir_all(&data_dir).with_context(|| {
             format!(
@@ -161,6 +172,7 @@ impl LocalEngine {
             },
             XMediaInitOptions {
                 disable_open_protocols: true,
+                media_root: Some(media_root.clone()),
                 ..Default::default()
             },
         )
@@ -194,11 +206,13 @@ impl LocalEngine {
         let auth = app.auth.clone();
         let libraries = app.libraries.clone();
         let events = app.events.clone();
+        let media_root = app.media_root.clone();
         let (app, router, enabled_modules) = app.into_embedded_host();
         let engine = Self {
             auth,
             libraries,
             events,
+            media_root,
             enabled_modules,
             data_dir,
             temp_dir,
@@ -231,6 +245,16 @@ impl LocalEngine {
         self.app.sync.clone()
     }
 
+    pub async fn resolve_local_media_files(
+        &self,
+        targets: &[xmedia::local_media_export::LocalMediaTarget],
+    ) -> Result<xmedia::local_media_export::LocalMediaResolutionReport, String> {
+        self.app
+            .resolve_local_media_files(targets)
+            .await
+            .map_err(|e| format!("Failed to resolve local media files: {e}"))
+    }
+
     pub async fn local_user_id(&self) -> anyhow::Result<xmedia_core::domain::user::UserId> {
         let actor = self
             .resolve_local_actor()
@@ -246,6 +270,27 @@ impl LocalEngine {
                 .await,
             Ok(user) if user.is_active && user.role.is_admin()
         )
+    }
+
+    pub async fn import_media_from_path(
+        &self,
+        kind: MediaKind,
+        filename: String,
+        src_path: &Path,
+    ) -> Result<LocalImportedMedia, RemoteClientError> {
+        let actor = self.resolve_local_actor().await?;
+        let (id, title) = self
+            .app
+            .import_local_media_from_path(&actor, kind, filename, src_path)
+            .await
+            .map_err(|err| map_import_error(kind.as_str(), err))?;
+        if let Err(err) = self.app.sync.reapply_deferred(actor.id).await {
+            tracing::warn!(
+                error = %err,
+                "failed to reapply deferred sync records after path-based local import"
+            );
+        }
+        Ok(LocalImportedMedia { id, title })
     }
 
     async fn resolve_local_actor(&self) -> Result<User, RemoteClientError> {

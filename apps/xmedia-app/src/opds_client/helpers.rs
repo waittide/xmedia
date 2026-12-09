@@ -1,7 +1,7 @@
 use url::Url;
 
 use super::{MAX_SANITIZED_FILENAME_CHARS, OpdsError};
-use crate::remote_sources::is_same_origin;
+use crate::repositories::is_same_origin;
 
 pub(super) fn resolve_target_url(
     source_base: &str,

@@ -6,22 +6,22 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::SourceStoreError;
+use super::RepositoryStoreError;
 
 const ENCRYPTED_SECRET_PREFIX: &str = "enc:v1:";
 
 #[derive(Clone)]
-pub struct SourceSecretCipher {
+pub struct RepositorySecretCipher {
     key: [u8; 32],
 }
 
-impl fmt::Debug for SourceSecretCipher {
+impl fmt::Debug for RepositorySecretCipher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SourceSecretCipher([REDACTED])")
+        f.write_str("RepositorySecretCipher([REDACTED])")
     }
 }
 
-impl Drop for SourceSecretCipher {
+impl Drop for RepositorySecretCipher {
     fn drop(&mut self) {
         for b in &mut self.key {
             // SAFETY: `b` is a valid, aligned mutable byte owned by `self`.
@@ -40,13 +40,15 @@ pub(super) enum DecryptedSecret {
     Undecryptable,
 }
 
-impl SourceSecretCipher {
+impl RepositorySecretCipher {
     pub fn new(key: [u8; 32]) -> Self {
         Self { key }
     }
 
-    fn aad_for(source_id: &str) -> String {
-        format!("xmedia-remote-source:{source_id}")
+    fn aad_for(repository_id: &str) -> String {
+        // Keep the existing AAD prefix so migrated `remote_sources.json` and `sync_config.json`
+        // ciphertexts decrypt cleanly across upgrades.
+        format!("xmedia-remote-source:{repository_id}")
     }
 
     fn generate_nonce() -> [u8; 12] {
@@ -59,15 +61,19 @@ impl SourceSecretCipher {
         nonce
     }
 
-    pub fn encrypt(&self, source_id: &str, plain: &str) -> Result<String, SourceStoreError> {
+    pub fn encrypt(
+        &self,
+        repository_id: &str,
+        plain: &str,
+    ) -> Result<String, RepositoryStoreError> {
         if plain.is_empty() {
             return Ok(String::new());
         }
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|e| SourceStoreError::Io(format!("Cipher initialization failed: {e}")))?;
+            .map_err(|e| RepositoryStoreError::Io(format!("Cipher initialization failed: {e}")))?;
         let nonce_bytes = Self::generate_nonce();
         let nonce = nonce_bytes.into();
-        let aad = Self::aad_for(source_id);
+        let aad = Self::aad_for(repository_id);
         let ciphertext = cipher
             .encrypt(
                 &nonce,
@@ -76,7 +82,7 @@ impl SourceSecretCipher {
                     aad: aad.as_bytes(),
                 },
             )
-            .map_err(|e| SourceStoreError::Io(format!("Secret encryption failed: {e}")))?;
+            .map_err(|e| RepositoryStoreError::Io(format!("Secret encryption failed: {e}")))?;
         Ok(format!(
             "{ENCRYPTED_SECRET_PREFIX}{}:{}",
             hex::encode(nonce_bytes),
@@ -84,15 +90,15 @@ impl SourceSecretCipher {
         ))
     }
 
-    pub fn decrypt(&self, source_id: &str, raw: &str) -> Option<String> {
-        match self.decrypt_or_migrate(source_id, raw) {
+    pub fn decrypt(&self, repository_id: &str, raw: &str) -> Option<String> {
+        match self.decrypt_or_migrate(repository_id, raw) {
             DecryptedSecret::Empty => Some(String::new()),
             DecryptedSecret::Decrypted(v) | DecryptedSecret::MigratedPlaintext(v) => Some(v),
             DecryptedSecret::Undecryptable => None,
         }
     }
 
-    pub(super) fn decrypt_or_migrate(&self, source_id: &str, raw: &str) -> DecryptedSecret {
+    pub(super) fn decrypt_or_migrate(&self, repository_id: &str, raw: &str) -> DecryptedSecret {
         if raw.is_empty() {
             return DecryptedSecret::Empty;
         }
@@ -115,7 +121,7 @@ impl SourceSecretCipher {
             return DecryptedSecret::Undecryptable;
         };
         let nonce = nonce_arr.into();
-        let aad = Self::aad_for(source_id);
+        let aad = Self::aad_for(repository_id);
         match cipher.decrypt(
             &nonce,
             Payload {

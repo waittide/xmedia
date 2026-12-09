@@ -2,7 +2,7 @@ mod crypto;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crypto::DecryptedSecret;
-pub use crypto::SourceSecretCipher;
+pub use crypto::RepositorySecretCipher;
 
 use crate::local_engine::LocalIdentity;
 
@@ -24,13 +24,13 @@ const MARK_OK_THROTTLE_SECS: u64 = 60;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum RemoteProtocol {
+pub enum RepositoryProtocol {
     Opds,
     Subsonic,
     Jellyfin,
 }
 
-impl RemoteProtocol {
+impl RepositoryProtocol {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Opds => "opds",
@@ -41,10 +41,12 @@ impl RemoteProtocol {
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RemoteSource {
+pub struct Repository {
     pub id: String,
     pub name: String,
-    pub protocol: RemoteProtocol,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized_names: BTreeMap<String, String>,
+    pub protocol: RepositoryProtocol,
     pub url: String,
     #[serde(default)]
     pub username: String,
@@ -56,16 +58,17 @@ pub struct RemoteSource {
     pub last_ok_at: Option<u64>,
 }
 
-impl fmt::Debug for RemoteSource {
+impl fmt::Debug for Repository {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let redacted_password = if self.password.is_empty() {
             ""
         } else {
             "[REDACTED]"
         };
-        f.debug_struct("RemoteSource")
+        f.debug_struct("Repository")
             .field("id", &self.id)
             .field("name", &self.name)
+            .field("localized_names", &self.localized_names)
             .field("protocol", &self.protocol)
             .field("url", &self.url)
             .field("username", &self.username)
@@ -77,10 +80,12 @@ impl fmt::Debug for RemoteSource {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RemoteSourceSummaryDto {
+pub struct RepositorySummaryDto {
     pub id: String,
     pub name: String,
-    pub protocol: RemoteProtocol,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized_names: BTreeMap<String, String>,
+    pub protocol: RepositoryProtocol,
     pub url: String,
     pub username: String,
     pub has_password: bool,
@@ -88,32 +93,35 @@ pub struct RemoteSourceSummaryDto {
     pub last_ok_at: Option<u64>,
 }
 
-impl From<&RemoteSource> for RemoteSourceSummaryDto {
-    fn from(src: &RemoteSource) -> Self {
+impl From<&Repository> for RepositorySummaryDto {
+    fn from(repo: &Repository) -> Self {
         Self {
-            id: src.id.clone(),
-            name: src.name.clone(),
-            protocol: src.protocol,
-            url: src.url.clone(),
-            username: src.username.clone(),
-            has_password: !src.password.is_empty(),
-            allow_insecure_tls: src.allow_insecure_tls,
-            last_ok_at: src.last_ok_at,
+            id: repo.id.clone(),
+            name: repo.name.clone(),
+            localized_names: repo.localized_names.clone(),
+            protocol: repo.protocol,
+            url: repo.url.clone(),
+            username: repo.username.clone(),
+            has_password: !repo.password.is_empty(),
+            allow_insecure_tls: repo.allow_insecure_tls,
+            last_ok_at: repo.last_ok_at,
         }
     }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PersistedRemoteSources {
-    #[serde(default)]
-    pub sources: Vec<RemoteSource>,
+pub struct PersistedRepositories {
+    #[serde(default, alias = "sources")]
+    pub repositories: Vec<Repository>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct CreateRemoteSourceInput {
+pub struct CreateRepositoryInput {
     #[serde(default)]
     pub name: String,
-    pub protocol: RemoteProtocol,
+    #[serde(default)]
+    pub localized_names: BTreeMap<String, String>,
+    pub protocol: RepositoryProtocol,
     pub url: String,
     #[serde(default)]
     pub username: Option<String>,
@@ -124,11 +132,13 @@ pub struct CreateRemoteSourceInput {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct UpdateRemoteSourceInput {
+pub struct UpdateRepositoryInput {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub protocol: Option<RemoteProtocol>,
+    pub localized_names: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub protocol: Option<RepositoryProtocol>,
     #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
@@ -142,35 +152,39 @@ pub struct UpdateRemoteSourceInput {
 }
 
 #[derive(Debug, Clone)]
-pub enum SourceStoreError {
+pub enum RepositoryStoreError {
     InvalidUrl(String),
+    InvalidInput(String),
     NotFound(String),
     Io(String),
 }
 
-impl fmt::Display for SourceStoreError {
+impl fmt::Display for RepositoryStoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidUrl(msg) | Self::NotFound(msg) | Self::Io(msg) => write!(f, "{msg}"),
+            Self::InvalidUrl(msg)
+            | Self::InvalidInput(msg)
+            | Self::NotFound(msg)
+            | Self::Io(msg) => write!(f, "{msg}"),
         }
     }
 }
 
-impl std::error::Error for SourceStoreError {}
+impl std::error::Error for RepositoryStoreError {}
 
-pub type SharedRemoteSourceStore = Arc<RwLock<RemoteSourceStore>>;
+pub type SharedRepositoryStore = Arc<RwLock<RepositoryStore>>;
 
-pub struct PendingSourcePersist {
+pub struct PendingRepositoryPersist {
     storage_path: PathBuf,
-    snapshot: PersistedRemoteSources,
-    cipher: SourceSecretCipher,
+    snapshot: PersistedRepositories,
+    cipher: RepositorySecretCipher,
     revision: u64,
     persist_lock: Arc<Mutex<()>>,
     persisted_revision: Arc<AtomicU64>,
 }
 
-impl PendingSourcePersist {
-    pub fn persist(self) -> Result<(), SourceStoreError> {
+impl PendingRepositoryPersist {
+    pub fn persist(self) -> Result<(), RepositoryStoreError> {
         let _guard = self
             .persist_lock
             .lock()
@@ -185,19 +199,19 @@ impl PendingSourcePersist {
     }
 }
 
-pub struct PendingSourceMutation {
+pub struct PendingRepositoryMutation {
     storage_path: PathBuf,
-    next: PersistedRemoteSources,
-    cipher: SourceSecretCipher,
-    summary: Option<RemoteSourceSummaryDto>,
+    next: PersistedRepositories,
+    cipher: RepositorySecretCipher,
+    summary: Option<RepositorySummaryDto>,
     removed_id: Option<String>,
     revision: u64,
     persist_lock: Arc<Mutex<()>>,
     persisted_revision: Arc<AtomicU64>,
 }
 
-impl PendingSourceMutation {
-    pub fn persist(self) -> Result<PersistedSourceMutation, SourceStoreError> {
+impl PendingRepositoryMutation {
+    pub fn persist(self) -> Result<PersistedRepositoryMutation, RepositoryStoreError> {
         let _guard = self
             .persist_lock
             .lock()
@@ -205,7 +219,7 @@ impl PendingSourceMutation {
         persist_atomic(&self.storage_path, &self.next, &self.cipher)?;
         self.persisted_revision
             .fetch_max(self.revision, Ordering::AcqRel);
-        Ok(PersistedSourceMutation {
+        Ok(PersistedRepositoryMutation {
             next: self.next,
             summary: self.summary,
             removed_id: self.removed_id,
@@ -214,25 +228,25 @@ impl PendingSourceMutation {
     }
 }
 
-pub struct PersistedSourceMutation {
-    next: PersistedRemoteSources,
-    summary: Option<RemoteSourceSummaryDto>,
+pub struct PersistedRepositoryMutation {
+    next: PersistedRepositories,
+    summary: Option<RepositorySummaryDto>,
     removed_id: Option<String>,
     revision: u64,
 }
 
 #[derive(Debug)]
-pub struct RemoteSourceStore {
+pub struct RepositoryStore {
     storage_path: PathBuf,
-    data: PersistedRemoteSources,
-    cipher: SourceSecretCipher,
+    data: PersistedRepositories,
+    cipher: RepositorySecretCipher,
     last_ok_persisted: HashMap<String, u64>,
     revision: u64,
     persist_lock: Arc<Mutex<()>>,
     persisted_revision: Arc<AtomicU64>,
 }
 
-impl RemoteSourceStore {
+impl RepositoryStore {
     pub fn load(storage_path: PathBuf) -> anyhow::Result<Self> {
         let identity_dir = storage_path
             .parent()
@@ -243,64 +257,88 @@ impl RemoteSourceStore {
     }
 
     pub fn load_with_key(storage_path: PathBuf, key: [u8; 32]) -> anyhow::Result<Self> {
-        let cipher = SourceSecretCipher::new(key);
-        let mut data = match fs::read(&storage_path) {
-            Ok(raw) if raw.iter().all(|b| b.is_ascii_whitespace()) => {
-                PersistedRemoteSources::default()
+        let cipher = RepositorySecretCipher::new(key);
+        let mut migrated_from_legacy_path: Option<PathBuf> = None;
+
+        let read_path = if storage_path.exists() {
+            storage_path.clone()
+        } else {
+            let legacy_path = storage_path
+                .parent()
+                .map(|dir| dir.join("remote_sources.json"));
+            if let Some(legacy) = legacy_path
+                && legacy != storage_path
+                && legacy.exists()
+            {
+                migrated_from_legacy_path = Some(legacy.clone());
+                legacy
+            } else {
+                storage_path.clone()
             }
-            Ok(raw) => match serde_json::from_slice::<PersistedRemoteSources>(&raw) {
+        };
+
+        let mut data = match fs::read(&read_path) {
+            Ok(raw) if raw.iter().all(|b| b.is_ascii_whitespace()) => {
+                PersistedRepositories::default()
+            }
+            Ok(raw) => match serde_json::from_slice::<PersistedRepositories>(&raw) {
                 Ok(parsed) => parsed,
                 Err(err) => {
-                    discard_corrupt_sources_file(&storage_path, &err.to_string());
-                    PersistedRemoteSources::default()
+                    discard_corrupt_repositories_file(&read_path, &err.to_string());
+                    migrated_from_legacy_path = None;
+                    PersistedRepositories::default()
                 }
             },
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                PersistedRemoteSources::default()
+                PersistedRepositories::default()
             }
             Err(err) => {
                 return Err(err).with_context(|| {
-                    format!(
-                        "failed to read remote sources file {}",
-                        storage_path.display()
-                    )
+                    format!("failed to read repositories file {}", read_path.display())
                 });
             }
         };
 
         let mut last_ok_persisted = HashMap::new();
-        let mut needs_migration_persist = false;
-        for src in &mut data.sources {
-            if let Ok(normalized) = normalize_remote_url(&src.url) {
-                src.url = normalized;
+        let mut needs_migration_persist = migrated_from_legacy_path.is_some();
+        for repo in &mut data.repositories {
+            if let Ok(normalized) = normalize_repository_url(&repo.url) {
+                repo.url = normalized;
             }
-            match cipher.decrypt_or_migrate(&src.id, &src.password) {
+            if let Ok(normalized_names) =
+                normalize_localized_names(std::mem::take(&mut repo.localized_names))
+            {
+                repo.localized_names = normalized_names;
+            }
+            match cipher.decrypt_or_migrate(&repo.id, &repo.password) {
                 DecryptedSecret::Empty => {}
                 DecryptedSecret::Decrypted(plain) => {
-                    src.password = plain;
+                    repo.password = plain;
                 }
                 DecryptedSecret::MigratedPlaintext(plain) => {
-                    src.password = plain;
+                    repo.password = plain;
                     needs_migration_persist = true;
                 }
                 DecryptedSecret::Undecryptable => {
                     tracing::warn!(
-                        source_id = %src.id,
-                        "remote source password could not be decrypted with current local identity; clearing stale secret"
+                        repository_id = %repo.id,
+                        "repository password could not be decrypted with current local identity; clearing stale secret"
                     );
-                    src.password.clear();
+                    repo.password.clear();
                     needs_migration_persist = true;
                 }
             }
-            if let Some(ts) = src.last_ok_at {
-                last_ok_persisted.insert(src.id.clone(), ts);
+            if let Some(ts) = repo.last_ok_at {
+                last_ok_persisted.insert(repo.id.clone(), ts);
             }
         }
 
         if needs_migration_persist {
-            persist_atomic(&storage_path, &data, &cipher).map_err(|e| {
-                anyhow::anyhow!("failed migrating remote_sources.json secrets: {e}")
-            })?;
+            persist_atomic(&storage_path, &data, &cipher)
+                .map_err(|e| anyhow::anyhow!("failed migrating repositories.json secrets: {e}"))?;
+            if let Some(legacy) = migrated_from_legacy_path {
+                let _ = fs::remove_file(legacy);
+            }
         }
 
         Ok(Self {
@@ -314,14 +352,14 @@ impl RemoteSourceStore {
         })
     }
 
-    pub fn open_shared(storage_path: PathBuf) -> anyhow::Result<SharedRemoteSourceStore> {
+    pub fn open_shared(storage_path: PathBuf) -> anyhow::Result<SharedRepositoryStore> {
         Ok(Arc::new(RwLock::new(Self::load(storage_path)?)))
     }
 
     pub fn open_shared_with_key(
         storage_path: PathBuf,
         key: [u8; 32],
-    ) -> anyhow::Result<SharedRemoteSourceStore> {
+    ) -> anyhow::Result<SharedRepositoryStore> {
         Ok(Arc::new(RwLock::new(Self::load_with_key(
             storage_path,
             key,
@@ -333,28 +371,28 @@ impl RemoteSourceStore {
     }
 
     pub fn count(&self) -> usize {
-        self.data.sources.len()
+        self.data.repositories.len()
     }
 
-    pub fn list_summaries(&self) -> Vec<RemoteSourceSummaryDto> {
+    pub fn list_summaries(&self) -> Vec<RepositorySummaryDto> {
         self.data
-            .sources
+            .repositories
             .iter()
-            .map(RemoteSourceSummaryDto::from)
+            .map(RepositorySummaryDto::from)
             .collect()
     }
 
-    pub fn get(&self, id: &str) -> Option<RemoteSource> {
-        self.data.sources.iter().find(|s| s.id == id).cloned()
+    pub fn get(&self, id: &str) -> Option<Repository> {
+        self.data.repositories.iter().find(|r| r.id == id).cloned()
     }
 
     fn make_pending_mutation(
         &self,
-        next: PersistedRemoteSources,
-        summary: Option<RemoteSourceSummaryDto>,
+        next: PersistedRepositories,
+        summary: Option<RepositorySummaryDto>,
         removed_id: Option<String>,
-    ) -> PendingSourceMutation {
-        PendingSourceMutation {
+    ) -> PendingRepositoryMutation {
+        PendingRepositoryMutation {
             storage_path: self.storage_path.clone(),
             next,
             cipher: self.cipher.clone(),
@@ -368,21 +406,25 @@ impl RemoteSourceStore {
 
     pub fn prepare_create(
         &self,
-        input: CreateRemoteSourceInput,
-    ) -> Result<PendingSourceMutation, SourceStoreError> {
-        let normalized_url = normalize_remote_url(&input.url)?;
+        input: CreateRepositoryInput,
+    ) -> Result<PendingRepositoryMutation, RepositoryStoreError> {
+        let normalized_url = normalize_repository_url(&input.url)?;
+        let localized_names = normalize_localized_names(input.localized_names)?;
         let name = {
             let trimmed = input.name.trim();
-            if trimmed.is_empty() {
-                default_source_name(input.protocol, &normalized_url)
-            } else {
+            if !trimmed.is_empty() {
                 trimmed.to_string()
+            } else if let Some(first_localized) = localized_names.values().next() {
+                first_localized.clone()
+            } else {
+                default_repository_name(input.protocol, &normalized_url)
             }
         };
 
-        let source = RemoteSource {
+        let repository = Repository {
             id: Uuid::new_v4().to_string(),
             name,
+            localized_names,
             protocol: input.protocol,
             url: normalized_url,
             username: input.username.unwrap_or_default().trim().to_string(),
@@ -391,21 +433,21 @@ impl RemoteSourceStore {
             last_ok_at: None,
         };
 
-        let summary = RemoteSourceSummaryDto::from(&source);
+        let summary = RepositorySummaryDto::from(&repository);
         let mut next = self.data.clone();
-        next.sources.push(source);
+        next.repositories.push(repository);
         Ok(self.make_pending_mutation(next, Some(summary), None))
     }
 
     pub fn prepare_update(
         &self,
         id: &str,
-        input: UpdateRemoteSourceInput,
-    ) -> Result<PendingSourceMutation, SourceStoreError> {
+        input: UpdateRepositoryInput,
+    ) -> Result<PendingRepositoryMutation, RepositoryStoreError> {
         let mut next = self.data.clone();
-        let Some(existing) = next.sources.iter_mut().find(|s| s.id == id) else {
-            return Err(SourceStoreError::NotFound(format!(
-                "Remote source '{id}' not found"
+        let Some(existing) = next.repositories.iter_mut().find(|r| r.id == id) else {
+            return Err(RepositoryStoreError::NotFound(format!(
+                "Repository '{id}' not found"
             )));
         };
 
@@ -413,14 +455,19 @@ impl RemoteSourceStore {
             existing.protocol = protocol;
         }
         if let Some(raw_url) = input.url {
-            existing.url = normalize_remote_url(&raw_url)?;
+            existing.url = normalize_repository_url(&raw_url)?;
+        }
+        if let Some(raw_localized_names) = input.localized_names {
+            existing.localized_names = normalize_localized_names(raw_localized_names)?;
         }
         if let Some(raw_name) = input.name {
             let trimmed = raw_name.trim();
-            existing.name = if trimmed.is_empty() {
-                default_source_name(existing.protocol, &existing.url)
-            } else {
+            existing.name = if !trimmed.is_empty() {
                 trimmed.to_string()
+            } else if let Some(first_localized) = existing.localized_names.values().next() {
+                first_localized.clone()
+            } else {
+                default_repository_name(existing.protocol, &existing.url)
             };
         }
         if let Some(username) = input.username {
@@ -438,17 +485,20 @@ impl RemoteSourceStore {
             existing.allow_insecure_tls = allow_insecure_tls;
         }
 
-        let summary = RemoteSourceSummaryDto::from(&*existing);
+        let summary = RepositorySummaryDto::from(&*existing);
         Ok(self.make_pending_mutation(next, Some(summary), None))
     }
 
-    pub fn prepare_delete(&self, id: &str) -> Result<PendingSourceMutation, SourceStoreError> {
+    pub fn prepare_delete(
+        &self,
+        id: &str,
+    ) -> Result<PendingRepositoryMutation, RepositoryStoreError> {
         let mut next = self.data.clone();
-        let before = next.sources.len();
-        next.sources.retain(|s| s.id != id);
-        if next.sources.len() == before {
-            return Err(SourceStoreError::NotFound(format!(
-                "Remote source '{id}' not found"
+        let before = next.repositories.len();
+        next.repositories.retain(|r| r.id != id);
+        if next.repositories.len() == before {
+            return Err(RepositoryStoreError::NotFound(format!(
+                "Repository '{id}' not found"
             )));
         }
         Ok(self.make_pending_mutation(next, None, Some(id.to_string())))
@@ -456,27 +506,27 @@ impl RemoteSourceStore {
 
     pub fn commit_mutation(
         &mut self,
-        mut persisted: PersistedSourceMutation,
-    ) -> (Option<RemoteSourceSummaryDto>, Vec<RemoteSourceSummaryDto>) {
+        mut persisted: PersistedRepositoryMutation,
+    ) -> (Option<RepositorySummaryDto>, Vec<RepositorySummaryDto>) {
         // Preserve any concurrent in-memory `last_ok_at` updates that arrived while persisting.
         let latest_ok: HashMap<&str, u64> = self
             .data
-            .sources
+            .repositories
             .iter()
-            .filter_map(|s| s.last_ok_at.map(|ts| (s.id.as_str(), ts)))
+            .filter_map(|r| r.last_ok_at.map(|ts| (r.id.as_str(), ts)))
             .collect();
-        for src in &mut persisted.next.sources {
-            if let Some(&ts) = latest_ok.get(src.id.as_str()) {
-                src.last_ok_at = Some(src.last_ok_at.map_or(ts, |prev| prev.max(ts)));
+        for repo in &mut persisted.next.repositories {
+            if let Some(&ts) = latest_ok.get(repo.id.as_str()) {
+                repo.last_ok_at = Some(repo.last_ok_at.map_or(ts, |prev| prev.max(ts)));
             }
         }
         let mut summary = persisted.summary;
-        if let Some(ref mut sum) = summary
-            && let Some(updated) = persisted.next.sources.iter().find(|s| s.id == sum.id)
+        if let Some(sum) = &mut summary
+            && let Some(updated) = persisted.next.repositories.iter().find(|r| r.id == sum.id)
         {
             sum.last_ok_at = updated.last_ok_at;
         }
-        if let Some(ref removed_id) = persisted.removed_id {
+        if let Some(removed_id) = &persisted.removed_id {
             self.last_ok_persisted.remove(removed_id);
         }
         self.data = persisted.next;
@@ -486,8 +536,8 @@ impl RemoteSourceStore {
 
     pub fn create(
         &mut self,
-        input: CreateRemoteSourceInput,
-    ) -> Result<(RemoteSourceSummaryDto, Vec<RemoteSourceSummaryDto>), SourceStoreError> {
+        input: CreateRepositoryInput,
+    ) -> Result<(RepositorySummaryDto, Vec<RepositorySummaryDto>), RepositoryStoreError> {
         let persisted = self.prepare_create(input)?.persist()?;
         let (summary, list) = self.commit_mutation(persisted);
         Ok((
@@ -499,8 +549,8 @@ impl RemoteSourceStore {
     pub fn update(
         &mut self,
         id: &str,
-        input: UpdateRemoteSourceInput,
-    ) -> Result<(RemoteSourceSummaryDto, Vec<RemoteSourceSummaryDto>), SourceStoreError> {
+        input: UpdateRepositoryInput,
+    ) -> Result<(RepositorySummaryDto, Vec<RepositorySummaryDto>), RepositoryStoreError> {
         let persisted = self.prepare_update(id, input)?.persist()?;
         let (summary, list) = self.commit_mutation(persisted);
         Ok((
@@ -509,17 +559,15 @@ impl RemoteSourceStore {
         ))
     }
 
-    pub fn delete(&mut self, id: &str) -> Result<Vec<RemoteSourceSummaryDto>, SourceStoreError> {
+    pub fn delete(&mut self, id: &str) -> Result<Vec<RepositorySummaryDto>, RepositoryStoreError> {
         let persisted = self.prepare_delete(id)?.persist()?;
         let (_, list) = self.commit_mutation(persisted);
         Ok(list)
     }
 
-    /// Updates `last_ok_at` in memory and returns an optional throttled persistence task
-    /// to execute off the Tokio async runtime via `spawn_blocking`.
-    pub fn mark_ok_throttled(&mut self, id: &str) -> Option<PendingSourcePersist> {
+    pub fn mark_ok_throttled(&mut self, id: &str) -> Option<PendingRepositoryPersist> {
         let now = unix_timestamp_secs();
-        let entry = self.data.sources.iter_mut().find(|s| s.id == id)?;
+        let entry = self.data.repositories.iter_mut().find(|r| r.id == id)?;
         entry.last_ok_at = Some(now);
 
         let should_persist = self
@@ -532,7 +580,7 @@ impl RemoteSourceStore {
 
         self.last_ok_persisted.insert(id.to_string(), now);
         self.revision = self.revision.saturating_add(1);
-        Some(PendingSourcePersist {
+        Some(PendingRepositoryPersist {
             storage_path: self.storage_path.clone(),
             snapshot: self.data.clone(),
             cipher: self.cipher.clone(),
@@ -543,6 +591,40 @@ impl RemoteSourceStore {
     }
 }
 
+pub fn normalize_localized_names(
+    raw: BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, RepositoryStoreError> {
+    let mut normalized = BTreeMap::new();
+    for (raw_locale, raw_value) in raw {
+        let locale = raw_locale.trim();
+        let value = raw_value.trim();
+        if locale.is_empty() || value.is_empty() {
+            continue;
+        }
+        if locale.len() > 32
+            || !locale
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return Err(RepositoryStoreError::InvalidInput(format!(
+                "Invalid locale code '{locale}' for localized repository name"
+            )));
+        }
+        if value.chars().count() > 128 {
+            return Err(RepositoryStoreError::InvalidInput(
+                "Localized repository name must be at most 128 characters".to_string(),
+            ));
+        }
+        normalized.insert(locale.to_string(), value.to_string());
+    }
+    if normalized.len() > 32 {
+        return Err(RepositoryStoreError::InvalidInput(
+            "At most 32 localized repository names are supported".to_string(),
+        ));
+    }
+    Ok(normalized)
+}
+
 pub fn is_same_origin(a: &Url, b: &Url) -> bool {
     matches!(a.scheme(), "http" | "https")
         && matches!(b.scheme(), "http" | "https")
@@ -550,41 +632,41 @@ pub fn is_same_origin(a: &Url, b: &Url) -> bool {
         && a.origin() == b.origin()
 }
 
-pub fn normalize_remote_url(raw: &str) -> Result<String, SourceStoreError> {
+pub fn normalize_repository_url(raw: &str) -> Result<String, RepositoryStoreError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(SourceStoreError::InvalidUrl(
-            "Remote source URL must not be empty".to_string(),
+        return Err(RepositoryStoreError::InvalidUrl(
+            "Repository URL must not be empty".to_string(),
         ));
     }
 
     let parsed = Url::parse(trimmed)
-        .map_err(|e| SourceStoreError::InvalidUrl(format!("Invalid remote source URL: {e}")))?;
+        .map_err(|e| RepositoryStoreError::InvalidUrl(format!("Invalid repository URL: {e}")))?;
 
     match parsed.scheme() {
         "http" | "https" => {}
         scheme => {
-            return Err(SourceStoreError::InvalidUrl(format!(
+            return Err(RepositoryStoreError::InvalidUrl(format!(
                 "Unsupported URL scheme '{scheme}': only http and https are allowed"
             )));
         }
     }
 
     if parsed.host_str().is_none_or(|h| h.is_empty()) {
-        return Err(SourceStoreError::InvalidUrl(
-            "Remote source URL must include a valid host".to_string(),
+        return Err(RepositoryStoreError::InvalidUrl(
+            "Repository URL must include a valid host".to_string(),
         ));
     }
 
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(SourceStoreError::InvalidUrl(
-            "Remote source URL must not contain embedded credentials".to_string(),
+        return Err(RepositoryStoreError::InvalidUrl(
+            "Repository URL must not contain embedded credentials".to_string(),
         ));
     }
 
     if parsed.fragment().is_some() {
-        return Err(SourceStoreError::InvalidUrl(
-            "Remote source URL must not contain a URL fragment".to_string(),
+        return Err(RepositoryStoreError::InvalidUrl(
+            "Repository URL must not contain a URL fragment".to_string(),
         ));
     }
 
@@ -596,11 +678,11 @@ pub fn normalize_remote_url(raw: &str) -> Result<String, SourceStoreError> {
     Ok(serialized)
 }
 
-pub fn default_source_name(protocol: RemoteProtocol, normalized_url: &str) -> String {
+pub fn default_repository_name(protocol: RepositoryProtocol, normalized_url: &str) -> String {
     let label = match protocol {
-        RemoteProtocol::Opds => "OPDS",
-        RemoteProtocol::Subsonic => "Subsonic",
-        RemoteProtocol::Jellyfin => "Jellyfin",
+        RepositoryProtocol::Opds => "OPDS",
+        RepositoryProtocol::Subsonic => "Subsonic",
+        RepositoryProtocol::Jellyfin => "Jellyfin",
     };
     if let Ok(parsed) = Url::parse(normalized_url)
         && let Some(host) = parsed.host_str()
@@ -620,34 +702,34 @@ fn unix_timestamp_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn discard_corrupt_sources_file(path: &Path, reason: &str) {
-    // Never rename or copy raw `remote_sources.json` into `.corrupt.*.bak`, since a manually edited
+fn discard_corrupt_repositories_file(path: &Path, reason: &str) {
+    // Never rename or copy raw `repositories.json` into `.corrupt.*.bak`, since a manually edited
     // or legacy file could contain plaintext secrets.
     let _ = fs::remove_file(path);
     tracing::warn!(
         path = %path.display(),
         error = %reason,
-        "remote sources file was corrupt; removed without writing plaintext backup and fell back to empty list"
+        "repositories file was corrupt; removed without writing plaintext backup and fell back to empty list"
     );
 }
 
 fn persist_atomic(
     path: &Path,
-    data: &PersistedRemoteSources,
-    cipher: &SourceSecretCipher,
-) -> Result<(), SourceStoreError> {
+    data: &PersistedRepositories,
+    cipher: &RepositorySecretCipher,
+) -> Result<(), RepositoryStoreError> {
     let mut on_disk = data.clone();
-    for src in &mut on_disk.sources {
-        if !src.password.is_empty() {
-            src.password = cipher.encrypt(&src.id, &src.password)?;
+    for repo in &mut on_disk.repositories {
+        if !repo.password.is_empty() {
+            repo.password = cipher.encrypt(&repo.id, &repo.password)?;
         }
     }
 
     let payload = serde_json::to_vec_pretty(&on_disk)
-        .map_err(|e| SourceStoreError::Io(format!("Failed to serialize remote sources: {e}")))?;
+        .map_err(|e| RepositoryStoreError::Io(format!("Failed to serialize repositories: {e}")))?;
 
     crate::atomic_fs::write_private_file_atomic(path, &payload).map_err(|e| {
-        SourceStoreError::Io(format!(
+        RepositoryStoreError::Io(format!(
             "Failed to atomically persist {}: {e}",
             path.display()
         ))

@@ -1,3 +1,4 @@
+pub mod app_config;
 pub mod app_icon;
 pub(crate) mod atomic_fs;
 pub mod gateway;
@@ -7,7 +8,7 @@ pub mod mobile_ui;
 pub mod mpv;
 pub mod opds_client;
 pub mod remote_common;
-pub mod remote_sources;
+pub mod repositories;
 pub mod subsonic_client;
 pub mod sync_client;
 

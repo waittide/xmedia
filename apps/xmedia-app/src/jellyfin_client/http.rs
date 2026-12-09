@@ -20,7 +20,7 @@ use crate::opds_client::{
     apply_proxy_security_headers, build_sniffed_raster_image_response,
     is_disallowed_non_raster_header, is_safe_raster_image_content_type, read_response_text_limited,
 };
-use crate::remote_sources::{RemoteSource, normalize_remote_url};
+use crate::repositories::{Repository, normalize_repository_url};
 
 const TICKS_PER_SECOND: u64 = 10_000_000;
 
@@ -40,7 +40,7 @@ fn validate_jellyfin_id<'a>(raw: &'a str, label: &'static str) -> Result<&'a str
 }
 
 fn clean_jellyfin_base_url(raw_url: &str) -> Result<Url, JellyfinError> {
-    let normalized = normalize_remote_url(raw_url)
+    let normalized = normalize_repository_url(raw_url)
         .map_err(|e| JellyfinError::BadRequest(format!("Invalid Jellyfin server URL: {e}")))?;
     let mut parsed = Url::parse(&normalized)
         .map_err(|e| JellyfinError::BadRequest(format!("Invalid Jellyfin server URL: {e}")))?;
@@ -328,7 +328,7 @@ impl JellyfinClient {
 
     async fn resolve_session(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         force_refresh: bool,
     ) -> Result<CachedJellyfinSession, JellyfinError> {
         let fp = compute_source_fingerprint(&source.url, &source.username, &source.password);
@@ -363,7 +363,7 @@ impl JellyfinClient {
 
     async fn get_authenticated_json(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         build_path: impl Fn(Option<&str>) -> String,
         query_pairs: &[(&str, String)],
         context: &str,
@@ -570,7 +570,7 @@ impl JellyfinClient {
 
     pub async fn list_items(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         kind_filter: Option<&str>,
         search: Option<&str>,
         limit: u32,
@@ -632,7 +632,7 @@ impl JellyfinClient {
 
     pub async fn get_show(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         raw_show_id: &str,
     ) -> Result<JellyfinShowDetailDto, JellyfinError> {
         let show_id = validate_jellyfin_id(raw_show_id, "show")?;
@@ -683,7 +683,7 @@ impl JellyfinClient {
 
     pub async fn proxy_image(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         raw_item_id: &str,
     ) -> Result<Response, JellyfinError> {
         let item_id = validate_jellyfin_id(raw_item_id, "item")?;
@@ -762,7 +762,7 @@ impl JellyfinClient {
 
     pub async fn proxy_stream(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         raw_item_id: &str,
         req_headers: &HeaderMap,
         is_head: bool,

@@ -33,9 +33,31 @@ def patch_info_plist(plist_path: pathlib.Path) -> None:
         bg_modes.append("audio")
     data["UIBackgroundModes"] = bg_modes
 
+    # Expose XMedia's Documents folder in iOS Files app and register "Open In" document types.
+    data["UIFileSharingEnabled"] = True
+    data["LSSupportsOpeningDocumentsInPlace"] = True
+    doc_types = data.get("CFBundleDocumentTypes")
+    if not isinstance(doc_types, list):
+        doc_types = []
+    if not any(isinstance(d, dict) and d.get("CFBundleTypeName") == "XMedia Media Files" for d in doc_types):
+        doc_types.append(
+            {
+                "CFBundleTypeName": "XMedia Media Files",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": [
+                    "org.idpf.epub-container",
+                    "com.adobe.pdf",
+                    "public.plain-text",
+                    "public.zip-archive",
+                    "public.audio",
+                    "public.movie",
+                ],
+            }
+        )
+    data["CFBundleDocumentTypes"] = doc_types
+
     with plist_path.open("wb") as f:
         plistlib.dump(data, f)
-
 
 def collect_xcframeworks(src_dir: pathlib.Path) -> list[pathlib.Path]:
     if not src_dir.exists():

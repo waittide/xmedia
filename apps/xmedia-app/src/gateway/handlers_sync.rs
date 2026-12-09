@@ -6,7 +6,9 @@ use axum::response::{IntoResponse, Response};
 
 use super::StandaloneGatewayState;
 use super::dto::app_error;
-use crate::sync_client::{TestSyncConfigRequest, UpdateSyncConfigRequest};
+use crate::sync_client::{
+    PushMediaError, PushMediaRequest, TestSyncConfigRequest, UpdateSyncConfigRequest,
+};
 
 pub(super) async fn get_sync_status(State(state): State<StandaloneGatewayState>) -> Response {
     Json(state.sync_client.status()).into_response()
@@ -41,6 +43,27 @@ pub(super) async fn trigger_sync_now(State(state): State<StandaloneGatewayState>
     match state.sync_client.sync_now().await {
         Ok(result) => Json(result).into_response(),
         Err(msg) => app_error(StatusCode::BAD_GATEWAY, "sync_failed", msg),
+    }
+}
+
+pub(super) async fn push_media_to_sync_server(
+    State(state): State<StandaloneGatewayState>,
+    Json(input): Json<PushMediaRequest>,
+) -> Response {
+    match state.sync_client.push_media(input).await {
+        Ok(result) => Json(result).into_response(),
+        Err(PushMediaError::BadRequest(msg)) => {
+            app_error(StatusCode::BAD_REQUEST, "sync_push_invalid", msg)
+        }
+        Err(PushMediaError::NotConfigured(msg)) => {
+            app_error(StatusCode::BAD_REQUEST, "sync_not_configured", msg)
+        }
+        Err(PushMediaError::Forbidden(msg)) => {
+            app_error(StatusCode::FORBIDDEN, "sync_upload_forbidden", msg)
+        }
+        Err(PushMediaError::Remote(msg)) => {
+            app_error(StatusCode::BAD_GATEWAY, "sync_push_failed", msg)
+        }
     }
 }
 

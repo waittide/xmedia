@@ -1,22 +1,30 @@
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
+use bytes::Bytes;
+use futures_util::stream;
 use reqwest::Client;
+use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncReadExt;
 use tokio::sync::{Mutex, Notify, watch};
 use url::Url;
 use uuid::Uuid;
+use xmedia::local_media_export::{LocalMediaTarget, ResolvedLocalMediaFile};
+use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::sync::{
-    SYNC_PROTOCOL_VERSION, SyncExchangeRequest, SyncExchangeResponse, SyncInfoDto,
+    MAX_SYNC_MEDIA_CHECK_BATCH, SYNC_PROTOCOL_VERSION, SyncExchangeRequest, SyncExchangeResponse,
+    SyncInfoDto, SyncMediaCheckItem, SyncMediaCheckRequest, SyncMediaCheckResponse,
 };
 
 use crate::atomic_fs::write_private_file_atomic;
 use crate::local_engine::LocalEngine;
-use crate::remote_sources::SourceSecretCipher;
+use crate::repositories::RepositorySecretCipher;
 
 const SYNC_CIPHER_AAD: &str = "xmedia-sync-api-key";
 const DEFAULT_SYNC_INTERVAL_SECS: u64 = 300;
@@ -25,7 +33,9 @@ const MAX_SYNC_INTERVAL_SECS: u64 = 86_400;
 const DEBOUNCE_WINDOW: Duration = Duration::from_secs(15);
 const STARTUP_DELAY: Duration = Duration::from_secs(3);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
-
+const MEDIA_UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
+const MAX_PUSH_TARGETS_PER_REQUEST: usize = 200;
+const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 fn unix_now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -76,6 +86,8 @@ struct PersistedSyncConfig {
     #[serde(default)]
     remote_host_id: Option<String>,
     #[serde(default)]
+    can_upload_media: bool,
+    #[serde(default)]
     local_cursor: i64,
     #[serde(default)]
     remote_cursor: i64,
@@ -110,6 +122,7 @@ impl Default for PersistedSyncConfig {
             interval_secs: DEFAULT_SYNC_INTERVAL_SECS,
             device_id: generate_device_id(),
             remote_host_id: None,
+            can_upload_media: false,
             local_cursor: 0,
             remote_cursor: 0,
             last_sync_at: None,
@@ -137,6 +150,7 @@ pub struct SyncStatusDto {
     pub interval_secs: u64,
     pub device_id: String,
     pub remote_host_id: Option<String>,
+    pub can_upload_media: bool,
     pub syncing: bool,
     pub last_sync_at: Option<u64>,
     pub last_pushed: usize,
@@ -171,9 +185,89 @@ pub struct TestSyncResultDto {
     pub host_id: Option<String>,
     pub username: Option<String>,
     pub protocol_version: Option<u32>,
+    pub can_upload_media: Option<bool>,
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PushMediaTargetInput {
+    Book { id: Uuid },
+    ComicSeries { id: Uuid },
+    ComicChapter { id: Uuid },
+    MusicTrack { id: Uuid },
+    MusicAlbum { id: Uuid },
+    Video { id: Uuid },
+    VideoShow { id: Uuid },
+}
+
+impl From<&PushMediaTargetInput> for LocalMediaTarget {
+    fn from(value: &PushMediaTargetInput) -> Self {
+        match *value {
+            PushMediaTargetInput::Book { id } => Self::Book { book_id: id },
+            PushMediaTargetInput::ComicSeries { id } => Self::ComicSeries { series_id: id },
+            PushMediaTargetInput::ComicChapter { id } => Self::ComicChapter { chapter_id: id },
+            PushMediaTargetInput::MusicTrack { id } => Self::MusicTrack { track_id: id },
+            PushMediaTargetInput::MusicAlbum { id } => Self::MusicAlbum { album_id: id },
+            PushMediaTargetInput::Video { id } => Self::Video { video_id: id },
+            PushMediaTargetInput::VideoShow { id } => Self::VideoShow { show_id: id },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PushMediaRequest {
+    pub targets: Vec<PushMediaTargetInput>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PushMediaItemOutcome {
+    Uploaded,
+    AlreadyExists,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushMediaItemResultDto {
+    pub item_id: Uuid,
+    pub title: String,
+    pub outcome: PushMediaItemOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushMediaResultDto {
+    pub ok: bool,
+    pub uploaded: usize,
+    pub already_exists: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub bytes_uploaded: u64,
+    pub synced_after_push: bool,
+    pub items: Vec<PushMediaItemResultDto>,
+}
+
+#[derive(Debug, Clone)]
+pub enum PushMediaError {
+    BadRequest(String),
+    NotConfigured(String),
+    Forbidden(String),
+    Remote(String),
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteComicUploadResponse {
+    #[serde(default)]
+    uploaded: Vec<RemoteComicUploadItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteComicUploadItem {
+    series_id: Uuid,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncRunResultDto {
     pub ok: bool,
@@ -197,7 +291,7 @@ struct RemoteLoginUser {
 
 pub struct SyncClientManager {
     config_path: PathBuf,
-    cipher: SourceSecretCipher,
+    cipher: RepositorySecretCipher,
     local_engine: LocalEngine,
     secure_http: Client,
     insecure_http: Client,
@@ -216,7 +310,7 @@ impl SyncClientManager {
         secure_http: Client,
         insecure_http: Client,
     ) -> anyhow::Result<Arc<Self>> {
-        let cipher = SourceSecretCipher::new(encryption_key);
+        let cipher = RepositorySecretCipher::new(encryption_key);
         let cfg = load_or_default(&config_path)?;
         Ok(Arc::new(Self {
             config_path,
@@ -259,15 +353,17 @@ impl SyncClientManager {
 
     pub fn status(&self) -> SyncStatusDto {
         let cfg = self.read_cfg();
+        let configured = cfg.is_configured();
         SyncStatusDto {
-            configured: cfg.is_configured(),
-            enabled: cfg.enabled && cfg.is_configured(),
+            configured,
+            enabled: cfg.enabled && configured,
             server_url: cfg.server_url,
             username: cfg.username,
             allow_insecure_tls: cfg.allow_insecure_tls,
             interval_secs: cfg.interval_secs,
             device_id: cfg.device_id,
             remote_host_id: cfg.remote_host_id,
+            can_upload_media: configured && cfg.can_upload_media,
             syncing: self.syncing.load(Ordering::Relaxed),
             last_sync_at: cfg.last_sync_at,
             last_pushed: cfg.last_pushed,
@@ -374,6 +470,7 @@ impl SyncClientManager {
                     host_id: None,
                     username: None,
                     protocol_version: None,
+                    can_upload_media: None,
                     error: Some(err),
                 };
             }
@@ -408,6 +505,7 @@ impl SyncClientManager {
                 host_id: Some(info.host_id),
                 username: Some(info.username),
                 protocol_version: Some(info.protocol_version),
+                can_upload_media: Some(info.can_upload_media),
                 error: None,
             },
             Err(err) => TestSyncResultDto {
@@ -415,11 +513,11 @@ impl SyncClientManager {
                 host_id: None,
                 username: None,
                 protocol_version: None,
+                can_upload_media: None,
                 error: Some(err),
             },
         }
     }
-
     pub async fn update_config(
         &self,
         req: UpdateSyncConfigRequest,
@@ -478,6 +576,7 @@ impl SyncClientManager {
                 .encrypt(SYNC_CIPHER_AAD, &api_key)
                 .map_err(|e| format!("Failed to encrypt sync API key: {e}"))?;
             next.remote_host_id = Some(info.host_id);
+            next.can_upload_media = info.can_upload_media;
             next.enabled = req.enabled.unwrap_or(true);
             next.last_error = None;
             if target_changed {
@@ -534,11 +633,15 @@ impl SyncClientManager {
                 next_local_cursor,
                 next_remote_cursor,
                 host_id,
+                remote_can_upload_media,
             )) => {
                 let mut updated = self.read_cfg();
                 updated.local_cursor = next_local_cursor;
                 updated.remote_cursor = next_remote_cursor;
                 updated.remote_host_id = Some(host_id);
+                if let Some(can_upload) = remote_can_upload_media {
+                    updated.can_upload_media = can_upload;
+                }
                 updated.last_sync_at = Some(unix_now_secs());
                 updated.last_pushed = pushed;
                 updated.last_pulled = pulled;
@@ -567,7 +670,7 @@ impl SyncClientManager {
         &self,
         cfg: &PersistedSyncConfig,
         api_key: &str,
-    ) -> Result<(usize, usize, usize, usize, i64, i64, String), String> {
+    ) -> Result<(usize, usize, usize, usize, i64, i64, String, Option<bool>), String> {
         let local_user_id = self
             .local_engine
             .local_user_id()
@@ -626,7 +729,389 @@ impl SyncClientManager {
             next_local_cursor,
             ex.next_seq,
             ex.host_id,
+            ex.can_upload_media,
         ))
+    }
+
+    fn update_can_upload_media(&self, can_upload: bool) {
+        let mut cfg = self.read_cfg();
+        if cfg.can_upload_media != can_upload {
+            cfg.can_upload_media = can_upload;
+            let _ = self.write_cfg(cfg);
+        }
+    }
+
+    async fn fetch_remote_sync_info(
+        &self,
+        cfg: &PersistedSyncConfig,
+        api_key: &str,
+    ) -> Result<SyncInfoDto, PushMediaError> {
+        let info_url = format!("{}/api/v1/sync/info", cfg.server_url);
+        let resp = self
+            .http_for(cfg.allow_insecure_tls)
+            .get(&info_url)
+            .timeout(HTTP_TIMEOUT)
+            .header("x-api-key", api_key)
+            .send()
+            .await
+            .map_err(|e| PushMediaError::Remote(format!("Failed to reach sync server: {e}")))?;
+        if resp.status() == reqwest::StatusCode::FORBIDDEN
+            || resp.status() == reqwest::StatusCode::UNAUTHORIZED
+        {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(PushMediaError::Forbidden(format!(
+                "Remote sync authentication rejected (HTTP {status}): {body}"
+            )));
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(PushMediaError::Remote(format!(
+                "Remote sync info failed (HTTP {status}): {body}"
+            )));
+        }
+        resp.json::<SyncInfoDto>()
+            .await
+            .map_err(|e| PushMediaError::Remote(format!("Invalid remote sync info payload: {e}")))
+    }
+
+    /// Explicitly pushes selected local media files to the configured remote XMedia sync server.
+    ///
+    /// Flow:
+    /// 1. Enforces remote admin capability (`can_upload_media`).
+    /// 2. Resolves local files on disk + computes candidate content hashes.
+    /// 3. Runs preflight hash deduplication (`POST /api/v1/sync/media/check`) so existing files
+    ///    on the remote server are bound immediately with zero file transfer (preventing loopbacks).
+    /// 4. Streams remaining files (plus sidecars) to the domain upload endpoint without holding
+    ///    `sync_mutex` or enforcing the 30s state-sync timeout.
+    /// 5. Triggers a follow-up `sync_now()` so deferred reading/watch progress is reapplied immediately.
+    pub async fn push_media(
+        &self,
+        req: PushMediaRequest,
+    ) -> Result<PushMediaResultDto, PushMediaError> {
+        if req.targets.is_empty() {
+            return Err(PushMediaError::BadRequest(
+                "At least one media target is required".into(),
+            ));
+        }
+        if req.targets.len() > MAX_PUSH_TARGETS_PER_REQUEST {
+            return Err(PushMediaError::BadRequest(format!(
+                "Cannot push more than {MAX_PUSH_TARGETS_PER_REQUEST} targets in one request"
+            )));
+        }
+
+        let cfg = self.read_cfg();
+        if !cfg.is_configured() {
+            return Err(PushMediaError::NotConfigured(
+                "Sync target server is not configured".into(),
+            ));
+        }
+        let api_key = self
+            .cipher
+            .decrypt(SYNC_CIPHER_AAD, &cfg.api_key_enc)
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| {
+                PushMediaError::NotConfigured(
+                    "Stored sync credentials cannot be decrypted; please re-bind".into(),
+                )
+            })?;
+
+        if !cfg.can_upload_media {
+            let info = self.fetch_remote_sync_info(&cfg, &api_key).await?;
+            self.update_can_upload_media(info.can_upload_media);
+            if !info.can_upload_media {
+                return Err(PushMediaError::Forbidden(
+                    "Only administrator accounts on the remote sync server can push media files"
+                        .into(),
+                ));
+            }
+        }
+
+        let local_targets: Vec<LocalMediaTarget> =
+            req.targets.iter().map(LocalMediaTarget::from).collect();
+        let report = self
+            .local_engine
+            .resolve_local_media_files(&local_targets)
+            .await
+            .map_err(PushMediaError::Remote)?;
+
+        let mut items: Vec<PushMediaItemResultDto> = report
+            .skipped
+            .into_iter()
+            .map(|s| PushMediaItemResultDto {
+                item_id: s.item_id,
+                title: s.title,
+                outcome: PushMediaItemOutcome::Skipped,
+                message: Some(s.reason),
+            })
+            .collect();
+        let skipped = items.len();
+
+        if report.files.is_empty() {
+            return Ok(PushMediaResultDto {
+                ok: true,
+                uploaded: 0,
+                already_exists: 0,
+                skipped,
+                failed: 0,
+                bytes_uploaded: 0,
+                synced_after_push: false,
+                items,
+            });
+        }
+
+        let client = self.http_for(cfg.allow_insecure_tls);
+        let mut matched_indices: Vec<bool> = vec![false; report.files.len()];
+        let mut remote_comic_series_by_group: HashMap<String, Uuid> = HashMap::new();
+
+        // Group resolved files by MediaKind for batched preflight hash deduplication.
+        for kind in [
+            MediaKind::Book,
+            MediaKind::Comic,
+            MediaKind::Music,
+            MediaKind::Video,
+        ] {
+            let kind_indices: Vec<usize> = report
+                .files
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, f)| (f.media_kind == kind).then_some(idx))
+                .collect();
+            if kind_indices.is_empty() {
+                continue;
+            }
+            for chunk in kind_indices.chunks(MAX_SYNC_MEDIA_CHECK_BATCH) {
+                let check_req = SyncMediaCheckRequest {
+                    media_kind: kind,
+                    items: chunk
+                        .iter()
+                        .map(|&idx| SyncMediaCheckItem {
+                            hashes: report.files[idx].candidate_hashes.clone(),
+                        })
+                        .collect(),
+                    bind_existing: true,
+                };
+                let check_url = format!("{}/api/v1/sync/media/check", cfg.server_url);
+                let resp = client
+                    .post(&check_url)
+                    .timeout(HTTP_TIMEOUT)
+                    .header("x-api-key", &api_key)
+                    .json(&check_req)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        PushMediaError::Remote(format!("Preflight media hash check failed: {e}"))
+                    })?;
+                if resp.status() == reqwest::StatusCode::FORBIDDEN {
+                    self.update_can_upload_media(false);
+                    return Err(PushMediaError::Forbidden(
+                        "Remote sync server rejected media push: administrator permission required"
+                            .into(),
+                    ));
+                }
+                if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                    return Err(PushMediaError::Remote(
+                        "Remote sync server does not support media push preflight (/api/v1/sync/media/check); please update the server"
+                            .into(),
+                    ));
+                }
+                if !resp.status().is_success() {
+                    let status = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    return Err(PushMediaError::Remote(format!(
+                        "Preflight media hash check failed (HTTP {status}): {body}"
+                    )));
+                }
+                let check_res: SyncMediaCheckResponse = resp.json().await.map_err(|e| {
+                    PushMediaError::Remote(format!("Invalid preflight media check response: {e}"))
+                })?;
+                for m in check_res.matches {
+                    if let Some(&global_idx) = chunk.get(m.index) {
+                        matched_indices[global_idx] = true;
+                        if kind == MediaKind::Comic
+                            && let Some(ref gk) = report.files[global_idx].group_key
+                        {
+                            remote_comic_series_by_group
+                                .entry(gk.clone())
+                                .or_insert(m.binding_id);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut uploaded = 0usize;
+        let mut already_exists = 0usize;
+        let mut failed = 0usize;
+        let mut bytes_uploaded = 0u64;
+
+        for (idx, file) in report.files.into_iter().enumerate() {
+            if matched_indices[idx] {
+                already_exists += 1;
+                items.push(PushMediaItemResultDto {
+                    item_id: file.item_id,
+                    title: file.title,
+                    outcome: PushMediaItemOutcome::AlreadyExists,
+                    message: None,
+                });
+                continue;
+            }
+
+            let existing_remote_series = if file.media_kind == MediaKind::Comic {
+                file.group_key
+                    .as_deref()
+                    .and_then(|gk| remote_comic_series_by_group.get(gk).copied())
+            } else {
+                None
+            };
+
+            match self
+                .upload_single_media_file(
+                    client,
+                    &cfg.server_url,
+                    &api_key,
+                    &file,
+                    existing_remote_series,
+                )
+                .await
+            {
+                Ok((sent_bytes, created_comic_series_id)) => {
+                    uploaded += 1;
+                    bytes_uploaded = bytes_uploaded.saturating_add(sent_bytes);
+                    if file.media_kind == MediaKind::Comic
+                        && let (Some(gk), Some(remote_sid)) =
+                            (file.group_key.as_ref(), created_comic_series_id)
+                    {
+                        remote_comic_series_by_group
+                            .entry(gk.clone())
+                            .or_insert(remote_sid);
+                    }
+                    items.push(PushMediaItemResultDto {
+                        item_id: file.item_id,
+                        title: file.title,
+                        outcome: PushMediaItemOutcome::Uploaded,
+                        message: None,
+                    });
+                }
+                Err(PushMediaError::Forbidden(msg)) => {
+                    self.update_can_upload_media(false);
+                    return Err(PushMediaError::Forbidden(msg));
+                }
+                Err(err) => {
+                    failed += 1;
+                    let msg = match err {
+                        PushMediaError::BadRequest(m)
+                        | PushMediaError::NotConfigured(m)
+                        | PushMediaError::Forbidden(m)
+                        | PushMediaError::Remote(m) => m,
+                    };
+                    items.push(PushMediaItemResultDto {
+                        item_id: file.item_id,
+                        title: file.title,
+                        outcome: PushMediaItemOutcome::Failed,
+                        message: Some(msg),
+                    });
+                }
+            }
+        }
+
+        let mut synced_after_push = false;
+        if uploaded > 0 || already_exists > 0 {
+            match self.sync_now().await {
+                Ok(_) => synced_after_push = true,
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "post-push sync_now failed after media push"
+                    );
+                }
+            }
+        }
+
+        Ok(PushMediaResultDto {
+            ok: failed == 0,
+            uploaded,
+            already_exists,
+            skipped,
+            failed,
+            bytes_uploaded,
+            synced_after_push,
+            items,
+        })
+    }
+
+    async fn upload_single_media_file(
+        &self,
+        client: &Client,
+        server_url: &str,
+        api_key: &str,
+        file: &ResolvedLocalMediaFile,
+        comic_target_series_id: Option<Uuid>,
+    ) -> Result<(u64, Option<Uuid>), PushMediaError> {
+        let upload_url = match file.media_kind {
+            MediaKind::Book => format!("{server_url}/api/v1/book/books/upload"),
+            MediaKind::Comic => format!("{server_url}/api/v1/comic/upload"),
+            MediaKind::Music => format!("{server_url}/api/v1/music/upload"),
+            MediaKind::Video => format!("{server_url}/api/v1/video/upload"),
+        };
+
+        let mut form = Form::new();
+        if file.media_kind == MediaKind::Comic {
+            if let Some(series_id) = comic_target_series_id {
+                form = form.text("target_series_id", series_id.to_string());
+            } else if let Some(ref series_title) = file.series_title {
+                form = form.text("series_title", series_title.clone());
+            }
+        }
+
+        let (primary_part, primary_len) =
+            build_streaming_file_part(&file.path, &file.upload_filename).await?;
+        let mut total_sent = primary_len;
+        form = form.part("file", primary_part);
+
+        for sidecar in &file.sidecars {
+            if let Ok((sidecar_part, sidecar_len)) =
+                build_streaming_file_part(&sidecar.path, &sidecar.upload_filename).await
+            {
+                total_sent = total_sent.saturating_add(sidecar_len);
+                form = form.part("file", sidecar_part);
+            }
+        }
+
+        let resp = client
+            .post(&upload_url)
+            .timeout(MEDIA_UPLOAD_TIMEOUT)
+            .header("x-api-key", api_key)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| PushMediaError::Remote(format!("Upload request failed: {e}")))?;
+
+        if resp.status() == reqwest::StatusCode::FORBIDDEN {
+            return Err(PushMediaError::Forbidden(
+                "Remote sync server rejected media upload: administrator permission required"
+                    .into(),
+            ));
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(PushMediaError::Remote(format!(
+                "Remote upload failed (HTTP {status}): {body}"
+            )));
+        }
+
+        let created_comic_series = if file.media_kind == MediaKind::Comic {
+            resp.json::<RemoteComicUploadResponse>()
+                .await
+                .ok()
+                .and_then(|r| r.uploaded.into_iter().next().map(|item| item.series_id))
+        } else {
+            None
+        };
+
+        Ok((total_sent, created_comic_series))
     }
 
     /// Spawns the background automatic sync loop (startup sync + debounced change sync + periodic poll).
@@ -689,6 +1174,45 @@ impl SyncClientManager {
             }
         })
     }
+}
+
+async fn build_streaming_file_part(
+    path: &Path,
+    upload_filename: &str,
+) -> Result<(Part, u64), PushMediaError> {
+    let file = tokio::fs::File::open(path).await.map_err(|e| {
+        PushMediaError::Remote(format!(
+            "Failed to open local file '{}' for upload: {e}",
+            path.display()
+        ))
+    })?;
+    let file_len = file
+        .metadata()
+        .await
+        .map_err(|e| {
+            PushMediaError::Remote(format!(
+                "Failed to inspect local file '{}': {e}",
+                path.display()
+            ))
+        })?
+        .len();
+
+    let byte_stream = stream::try_unfold(
+        (file, vec![0_u8; STREAM_CHUNK_BYTES]),
+        |(mut f, mut buf)| async move {
+            match f.read(&mut buf).await {
+                Ok(0) => Ok(None),
+                Ok(n) => {
+                    let chunk = Bytes::copy_from_slice(&buf[..n]);
+                    Ok(Some((chunk, (f, buf))))
+                }
+                Err(err) => Err(err),
+            }
+        },
+    );
+    let body = reqwest::Body::wrap_stream(byte_stream);
+    let part = Part::stream_with_length(body, file_len).file_name(upload_filename.to_string());
+    Ok((part, file_len))
 }
 
 fn load_or_default(path: &PathBuf) -> anyhow::Result<PersistedSyncConfig> {

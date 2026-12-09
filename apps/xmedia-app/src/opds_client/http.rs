@@ -23,7 +23,7 @@ use super::{
 };
 use crate::local_engine::LocalMediaImporter;
 use crate::remote_common::{read_temp_file_bytes, stream_response_to_temp_file};
-use crate::remote_sources::{RemoteSource, is_same_origin, normalize_remote_url};
+use crate::repositories::{Repository, is_same_origin, normalize_repository_url};
 
 pub(crate) fn same_origin_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
@@ -192,7 +192,7 @@ impl OpdsClient {
         password: &str,
         allow_insecure_tls: bool,
     ) -> OpdsTestResult {
-        let normalized_url = match normalize_remote_url(raw_url) {
+        let normalized_url = match normalize_repository_url(raw_url) {
             Ok(u) => u,
             Err(err) => {
                 return OpdsTestResult {
@@ -301,7 +301,7 @@ impl OpdsClient {
 
     pub async fn browse_opds(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         target_url_opt: Option<&str>,
         query_opt: Option<&str>,
     ) -> Result<OpdsFeedDto, OpdsError> {
@@ -350,7 +350,7 @@ impl OpdsClient {
 
     async fn fetch_and_parse(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         url: &str,
     ) -> Result<(OpdsFeedDto, bool), OpdsError> {
         let safe_url = resolve_target_url(&source.url, Some(url))?;
@@ -398,7 +398,7 @@ impl OpdsClient {
 
     async fn fetch_opensearch_template(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         descriptor_url: &str,
     ) -> Result<String, OpdsError> {
         let safe_descriptor = resolve_target_url(&source.url, Some(descriptor_url))?;
@@ -440,7 +440,7 @@ impl OpdsClient {
 
     pub async fn proxy_image(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         raw_url: &str,
     ) -> Result<Response, OpdsError> {
         let target_url = resolve_target_url(&source.url, Some(raw_url))?;
@@ -493,7 +493,7 @@ impl OpdsClient {
 
     pub async fn import_to_local(
         &self,
-        source: &RemoteSource,
+        source: &Repository,
         download_url: &str,
         filename_hint: Option<&str>,
         importer: &dyn LocalMediaImporter,

@@ -1,5 +1,5 @@
 use super::format_gateway_url;
-use super::handlers_sources::normalize_media_artwork_url;
+use super::handlers_repositories::normalize_media_artwork_url;
 use super::security::{is_allowed_same_origin_header, parse_loopback_host_header};
 
 #[test]

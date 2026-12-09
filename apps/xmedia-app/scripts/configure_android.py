@@ -236,6 +236,80 @@ def is_launcher_intent_filter(elem: ET.Element) -> bool:
         or "android.intent.category.LEANBACK_LAUNCHER" in categories
     )
 
+def is_xmedia_open_with_filter(elem: ET.Element) -> bool:
+    if elem.tag != "intent-filter":
+        return False
+    actions = {
+        a.attrib.get(attr_key("name"), "")
+        for a in elem.findall("action")
+    }
+    return bool(
+        actions
+        & {
+            "android.intent.action.VIEW",
+            "android.intent.action.SEND",
+            "android.intent.action.SEND_MULTIPLE",
+        }
+    )
+
+
+def build_open_with_intent_filters() -> list[ET.Element]:
+    filters: list[ET.Element] = []
+
+    # 1. Explicit media MIME types for ACTION_VIEW (books, comics, audio, video, archives).
+    explicit_mimes = [
+        "application/epub+zip",
+        "application/pdf",
+        "text/plain",
+        "application/x-mobipocket-ebook",
+        "application/vnd.amazon.ebook",
+        "application/x-fictionbook+xml",
+        "application/fb2+xml",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/vnd.comicbook-rar",
+        "application/x-cbr",
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-rar-compressed",
+        "application/vnd.rar",
+        "application/x-7z-compressed",
+        "audio/*",
+        "application/ogg",
+        "video/*",
+        "application/octet-stream",
+    ]
+    view_mime_filter = ET.Element("intent-filter")
+    ET.SubElement(view_mime_filter, "action", {attr_key("name"): "android.intent.action.VIEW"})
+    ET.SubElement(view_mime_filter, "category", {attr_key("name"): "android.intent.category.DEFAULT"})
+    ET.SubElement(view_mime_filter, "category", {attr_key("name"): "android.intent.category.BROWSABLE"})
+    ET.SubElement(view_mime_filter, "data", {attr_key("scheme"): "content"})
+    ET.SubElement(view_mime_filter, "data", {attr_key("scheme"): "file"})
+    for mime in explicit_mimes:
+        ET.SubElement(view_mime_filter, "data", {attr_key("mimeType"): mime})
+    filters.append(view_mime_filter)
+
+    # 2. Catch-all "*/*" for Android "Open with -> More apps" (更多方式打开) and OEM file managers
+    # that pass opaque content:// URIs or generic MIME types for .epub/.cbz/.azw3/.flac/.mkv files.
+    view_any_filter = ET.Element("intent-filter")
+    ET.SubElement(view_any_filter, "action", {attr_key("name"): "android.intent.action.VIEW"})
+    ET.SubElement(view_any_filter, "category", {attr_key("name"): "android.intent.category.DEFAULT"})
+    ET.SubElement(view_any_filter, "category", {attr_key("name"): "android.intent.category.BROWSABLE"})
+    ET.SubElement(view_any_filter, "data", {attr_key("scheme"): "content"})
+    ET.SubElement(view_any_filter, "data", {attr_key("scheme"): "file"})
+    ET.SubElement(view_any_filter, "data", {attr_key("mimeType"): "*/*"})
+    filters.append(view_any_filter)
+
+    # 3. ACTION_SEND & ACTION_SEND_MULTIPLE so XMedia also appears in Android Share / 发送 sheets.
+    for send_action in ("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"):
+        send_filter = ET.Element("intent-filter")
+        ET.SubElement(send_filter, "action", {attr_key("name"): send_action})
+        ET.SubElement(send_filter, "category", {attr_key("name"): "android.intent.category.DEFAULT"})
+        ET.SubElement(send_filter, "data", {attr_key("mimeType"): "*/*"})
+        filters.append(send_filter)
+
+    return filters
+
 
 def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     tree = ET.parse(manifest_path)
@@ -245,25 +319,40 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
         raise RuntimeError(f"Missing <application> element in {manifest_path}")
 
     app.set(attr_key("usesCleartextTraffic"), "true")
+    app.set(attr_key("requestLegacyExternalStorage"), "true")
     app.set(attr_key("icon"), "@mipmap/ic_launcher_cobalt")
     app.set(attr_key("roundIcon"), "@mipmap/ic_launcher_cobalt_round")
 
-    required_permissions = [
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "android.permission.WAKE_LOCK",
-        "android.permission.POST_NOTIFICATIONS",
+    required_permissions: list[tuple[str, dict[str, str]]] = [
+        ("android.permission.FOREGROUND_SERVICE", {}),
+        ("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", {}),
+        ("android.permission.WAKE_LOCK", {}),
+        ("android.permission.POST_NOTIFICATIONS", {}),
+        (
+            "android.permission.MANAGE_EXTERNAL_STORAGE",
+            {f"{{{TOOLS_NS}}}ignore": "ScopedStorage"},
+        ),
+        ("android.permission.READ_EXTERNAL_STORAGE", {attr_key("maxSdkVersion"): "32"}),
+        ("android.permission.WRITE_EXTERNAL_STORAGE", {attr_key("maxSdkVersion"): "29"}),
+        ("android.permission.READ_MEDIA_AUDIO", {}),
+        ("android.permission.READ_MEDIA_VIDEO", {}),
+        ("android.permission.READ_MEDIA_IMAGES", {}),
     ]
     existing_permissions = {
-        child.attrib.get(attr_key("name"))
+        child.attrib.get(attr_key("name")): child
         for child in root.findall("uses-permission")
     }
     app_idx = list(root).index(app)
-    for perm in required_permissions:
-        if perm not in existing_permissions:
-            perm_el = ET.Element("uses-permission", {attr_key("name"): perm})
+    for perm, extra_attrs in required_permissions:
+        existing_el = existing_permissions.get(perm)
+        if existing_el is None:
+            attrs = {attr_key("name"): perm, **extra_attrs}
+            perm_el = ET.Element("uses-permission", attrs)
             root.insert(app_idx, perm_el)
             app_idx += 1
+        else:
+            for k, v in extra_attrs.items():
+                existing_el.set(k, v)
 
     has_media_service = any(
         child.tag == "service"
@@ -298,6 +387,7 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     main_target_name = main_activity.attrib[attr_key("name")]
     label_attr = main_activity.attrib.get(attr_key("label"), "@string/app_name")
     main_activity.set(attr_key("exported"), "true")
+    main_activity.set(attr_key("launchMode"), "singleTask")
 
     required_config_changes = [
         "orientation",
@@ -321,8 +411,11 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     main_activity.set(attr_key("windowSoftInputMode"), "adjustResize")
 
     for child in list(main_activity):
-        if is_launcher_intent_filter(child):
+        if is_launcher_intent_filter(child) or is_xmedia_open_with_filter(child):
             main_activity.remove(child)
+
+    for open_filter in build_open_with_intent_filters():
+        main_activity.append(open_filter)
 
     alias_names = {suffix for _, suffix, _ in VARIANTS}
     for existing in list(app):
@@ -367,7 +460,6 @@ def patch_android_manifest(manifest_path: pathlib.Path) -> None:
     ET.indent(tree, space="    ")
     xml_out = ET.tostring(root, encoding="unicode")
     manifest_path.write_text(f'<?xml version="1.0" encoding="utf-8"?>\n{xml_out}\n', encoding="utf-8")
-
 
 def build_media_playback_service_kotlin(pkg_name: str) -> str:
     return f"""package {pkg_name}
@@ -969,16 +1061,23 @@ def build_main_activity_kotlin(pkg_name: str, has_edge_to_edge: bool) -> str:
     return f"""package {pkg_name}
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -987,11 +1086,18 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import android.webkit.WebView{edge_import}
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : TauriActivity() {{
   @Volatile private var pendingIconVariant: String? = null
@@ -999,8 +1105,13 @@ class MainActivity : TauriActivity() {{
   @Volatile private var mediaSessionAlive: Boolean = false
   @Volatile private var notificationPermissionRequested: Boolean = false
   @Volatile private var videoFullscreenActive: Boolean = false
+  @Volatile private var directoryPickPending: Boolean = false
+  @Volatile private var lastDirectoryPickResultJson: String? = null
   private var mpvSurfaceView: SurfaceView? = null
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val ioExecutor = Executors.newSingleThreadExecutor()
+  private val incomingFilesLock = Any()
+  private val pendingIncomingFiles = mutableListOf<IncomingFileRecord>()
   private val unlockOrientationRunnable = Runnable {{
     if (!videoFullscreenActive && !isFinishing && !isDestroyed) {{
       try {{
@@ -1019,6 +1130,13 @@ class MainActivity : TauriActivity() {{
     super.onCreate(savedInstanceState)
     activeRef = WeakReference(this)
     installWindowInsetsBridge()
+    handleIncomingIntent(intent)
+  }}
+
+  override fun onNewIntent(intent: Intent) {{
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleIncomingIntent(intent)
   }}
 
   override fun onWebViewCreate(webView: WebView) {{
@@ -1029,6 +1147,395 @@ class MainActivity : TauriActivity() {{
   override fun onResume() {{
     super.onResume()
     activeRef = WeakReference(this)
+    notifyWebViewEvent("__xmediaPermissionsChanged")
+  }}
+
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray,
+  ) {{
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == REQ_POST_NOTIFICATIONS || requestCode == REQ_STORAGE_PERMISSION) {{
+      notifyWebViewEvent("__xmediaPermissionsChanged")
+    }}
+  }}
+
+  @Suppress("DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {{
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == REQ_PICK_STORAGE_DIR) {{
+      val result = JSONObject()
+      if (resultCode != Activity.RESULT_OK || data?.data == null) {{
+        result.put("status", "cancelled")
+      }} else {{
+        val treeUri = data.data!!
+        try {{
+          val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+          if (flags != 0) {{
+            contentResolver.takePersistableUriPermission(treeUri, flags)
+          }}
+        }} catch (_: Throwable) {{
+          // Persistable permission is best-effort when using direct filesystem paths.
+        }}
+        val resolvedPath = resolveTreeUriToFilesystemPath(treeUri)
+        if (resolvedPath != null) {{
+          result.put("status", "selected")
+          result.put("path", resolvedPath)
+        }} else {{
+          result.put("status", "error")
+          result.put("error", "Selected folder is not on local storage; please pick a folder in internal storage or SD card")
+        }}
+      }}
+      lastDirectoryPickResultJson = result.toString()
+      directoryPickPending = false
+      notifyWebViewEvent("__xmediaDirectoryPicked")
+    }}
+  }}
+
+  private fun defaultVisibleStorageDir(): String {{
+    return try {{
+      val extRoot = Environment.getExternalStorageDirectory()
+      File(extRoot, "XMedia").absolutePath
+    }} catch (_: Throwable) {{
+      "/storage/emulated/0/XMedia"
+    }}
+  }}
+
+  private fun isStoragePermissionGranted(): Pair<Boolean, Boolean> {{
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {{
+      val manageAll = Environment.isExternalStorageManager()
+      Pair(manageAll, manageAll)
+    }} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+      val readOk = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+      val writeOk = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+      Pair(readOk && writeOk, readOk && writeOk)
+    }} else {{
+      Pair(true, true)
+    }}
+  }}
+
+  private fun isNotificationPermissionGranted(): Boolean {{
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }} else {{
+      true
+    }}
+  }}
+
+  fun getPermissionsStatusJson(): String {{
+    val (storageGranted, manageAll) = isStoragePermissionGranted()
+    val notifGranted = isNotificationPermissionGranted()
+    val obj = JSONObject()
+    obj.put("platform", "android")
+    obj.put("sdk_int", Build.VERSION.SDK_INT)
+    obj.put("storage_granted", storageGranted)
+    obj.put("storage_manage_all", manageAll)
+    obj.put("notifications_granted", notifGranted)
+    obj.put("notifications_required", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+    obj.put("default_storage_dir", defaultVisibleStorageDir())
+    return obj.toString()
+  }}
+
+  fun requestStoragePermission() {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      try {{
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {{
+          val perAppIntent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {{
+            data = Uri.parse("package:$packageName")
+          }}
+          try {{
+            startActivity(perAppIntent)
+          }} catch (_: Throwable) {{
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+          }}
+        }} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+          requestPermissions(
+            arrayOf(
+              Manifest.permission.READ_EXTERNAL_STORAGE,
+              Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ),
+            REQ_STORAGE_PERMISSION,
+          )
+        }}
+      }} catch (_: Throwable) {{
+        // Ignore OEM settings launch restrictions.
+      }}
+    }}
+  }}
+
+  fun requestNotificationPermission() {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {{
+        notifyWebViewEvent("__xmediaPermissionsChanged")
+        return@runOnUiThread
+      }}
+      try {{
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {{
+          notifyWebViewEvent("__xmediaPermissionsChanged")
+          return@runOnUiThread
+        }}
+        if (notificationPermissionRequested && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {{
+          val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {{
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+          }}
+          startActivity(intent)
+        }} else {{
+          notificationPermissionRequested = true
+          requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+        }}
+      }} catch (_: Throwable) {{
+        // Ignore permission request errors.
+      }}
+    }}
+  }}
+
+  @Suppress("DEPRECATION")
+  fun launchDirectoryPicker() {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      lastDirectoryPickResultJson = null
+      directoryPickPending = true
+      try {{
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {{
+          addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+              or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+              or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+              or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+          )
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+            val initialUri = DocumentsContract.buildDocumentUri(
+              "com.android.externalstorage.documents",
+              "primary:",
+            )
+            putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
+          }}
+        }}
+        startActivityForResult(intent, REQ_PICK_STORAGE_DIR)
+      }} catch (err: Throwable) {{
+        val obj = JSONObject()
+        obj.put("status", "error")
+        obj.put("error", err.message ?: "Failed to open system folder picker")
+        lastDirectoryPickResultJson = obj.toString()
+        directoryPickPending = false
+        notifyWebViewEvent("__xmediaDirectoryPicked")
+      }}
+    }}
+  }}
+
+  fun pollDirectoryPickerResultJson(): String {{
+    if (directoryPickPending) return JSONObject().put("status", "pending").toString()
+    val res = lastDirectoryPickResultJson ?: return JSONObject().put("status", "idle").toString()
+    lastDirectoryPickResultJson = null
+    return res
+  }}
+
+  fun getPendingIncomingFilesJson(): String {{
+    val arr = JSONArray()
+    synchronized(incomingFilesLock) {{
+      for (item in pendingIncomingFiles) {{
+        val obj = JSONObject()
+        obj.put("id", item.id)
+        obj.put("filename", item.filename)
+        obj.put("temp_path", item.tempPath)
+        obj.put("mime_type", item.mimeType)
+        obj.put("size_bytes", item.sizeBytes)
+        obj.put("action", item.action)
+        arr.put(obj)
+      }}
+    }}
+    return arr.toString()
+  }}
+
+  fun removePendingIncomingFile(id: String) {{
+    synchronized(incomingFilesLock) {{
+      pendingIncomingFiles.removeAll {{ it.id == id }}
+    }}
+  }}
+
+  fun scanMediaFile(path: String) {{
+    val clean = path.trim()
+    if (clean.isEmpty()) return
+    try {{
+      MediaScannerConnection.scanFile(applicationContext, arrayOf(clean), null, null)
+    }} catch (_: Throwable) {{
+      // Best-effort MediaStore refresh.
+    }}
+  }}
+
+  private fun resolveTreeUriToFilesystemPath(treeUri: Uri): String? {{
+    return try {{
+      if (treeUri.authority != "com.android.externalstorage.documents") {{
+        return null
+      }}
+      val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+      val parts = docId.split(":", limit = 2)
+      val volume = parts.getOrNull(0)?.trim().orEmpty()
+      val rel = parts.getOrNull(1)?.trim('/')?.trim().orEmpty()
+      val basePath = if (volume.equals("primary", ignoreCase = true) || volume.isEmpty()) {{
+        Environment.getExternalStorageDirectory().absolutePath
+      }} else {{
+        "/storage/$volume"
+      }}
+      if (rel.isEmpty()) basePath else "$basePath/$rel"
+    }} catch (_: Throwable) {{
+      null
+    }}
+  }}
+
+  private fun handleIncomingIntent(incoming: Intent?) {{
+    if (incoming == null) return
+    val action = incoming.action ?: return
+    val kind: String
+    val uris = LinkedHashSet<Uri>()
+    when (action) {{
+      Intent.ACTION_VIEW -> {{
+        kind = "view"
+        incoming.data?.let {{ uris.add(it) }}
+        incoming.clipData?.let {{ clip ->
+          for (i in 0 until clip.itemCount) {{
+            clip.getItemAt(i)?.uri?.let {{ uris.add(it) }}
+          }}
+        }}
+      }}
+      Intent.ACTION_SEND -> {{
+        kind = "send"
+        val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+          incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        }} else {{
+          @Suppress("DEPRECATION")
+          incoming.getParcelableExtra(Intent.EXTRA_STREAM)
+        }}
+        streamUri?.let {{ uris.add(it) }}
+        incoming.clipData?.let {{ clip ->
+          for (i in 0 until clip.itemCount) {{
+            clip.getItemAt(i)?.uri?.let {{ uris.add(it) }}
+          }}
+        }}
+      }}
+      Intent.ACTION_SEND_MULTIPLE -> {{
+        kind = "send"
+        val streamList: List<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+          incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        }} else {{
+          @Suppress("DEPRECATION")
+          incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+        }}
+        streamList?.forEach {{ uris.add(it) }}
+        incoming.clipData?.let {{ clip ->
+          for (i in 0 until clip.itemCount) {{
+            clip.getItemAt(i)?.uri?.let {{ uris.add(it) }}
+          }}
+        }}
+      }}
+      else -> return
+    }}
+
+    if (uris.isEmpty()) return
+    val intentMime = incoming.type?.trim().orEmpty()
+    val uriSnapshot = uris.toList()
+    ioExecutor.execute {{
+      val stageDir = File(cacheDir, "incoming_intents")
+      stageDir.mkdirs()
+      var addedAny = false
+      for (uri in uriSnapshot) {{
+        try {{
+          val mime = contentResolver.getType(uri)?.trim()?.takeIf {{ it.isNotEmpty() }} ?: intentMime
+          val displayName = resolveDisplayNameForUri(uri, mime)
+          val id = UUID.randomUUID().toString()
+          val safeName = displayName.replace(Regex("[/\\\\:*?\"<>|\\p{{Cntrl}}]"), "_").ifBlank {{ "file" }}
+          val destFile = File(stageDir, "${{id}}_${{safeName}}")
+          var totalBytes = 0L
+          val inputStream = try {{
+            contentResolver.openInputStream(uri)
+          }} catch (_: Throwable) {{
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {{
+              File(uri.path!!).takeIf {{ it.isFile && it.canRead() }}?.inputStream()
+            }} else {{
+              null
+            }}
+          }}
+          inputStream?.use {{ input ->
+            FileOutputStream(destFile).use {{ output ->
+              val buf = ByteArray(64 * 1024)
+              while (true) {{
+                val read = input.read(buf)
+                if (read <= 0) break
+                output.write(buf, 0, read)
+                totalBytes += read
+              }}
+              output.flush()
+            }}
+          }} ?: continue
+          if (totalBytes <= 0L) {{
+            destFile.delete()
+            continue
+          }}
+          synchronized(incomingFilesLock) {{
+            pendingIncomingFiles.add(
+              IncomingFileRecord(
+                id = id,
+                filename = displayName,
+                tempPath = destFile.absolutePath,
+                mimeType = mime,
+                sizeBytes = totalBytes,
+                action = kind,
+              )
+            )
+          }}
+          addedAny = true
+        }} catch (_: Throwable) {{
+          // Skip unreadable URIs without crashing the activity.
+        }}
+      }}
+      if (addedAny) {{
+        notifyWebViewEvent("__xmediaIncomingFiles")
+      }}
+    }}
+  }}
+
+  private fun resolveDisplayNameForUri(uri: Uri, mimeType: String): String {{
+    var name: String? = null
+    if (uri.scheme == "content") {{
+      try {{
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {{ cursor ->
+          if (cursor.moveToFirst()) {{
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) {{
+              name = cursor.getString(idx)?.trim()
+            }}
+          }}
+        }}
+      }} catch (_: Throwable) {{
+        // Fallback to path segment below.
+      }}
+    }}
+    if (name.isNullOrBlank()) {{
+      name = uri.lastPathSegment?.substringAfterLast('/')?.trim()
+    }}
+    var resolved = name?.takeIf {{ it.isNotBlank() }} ?: "imported_file"
+    if (!resolved.contains('.') && mimeType.isNotBlank() && mimeType != "*/*" && mimeType != "application/octet-stream") {{
+      val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+      if (!ext.isNullOrBlank()) {{
+        resolved = "$resolved.$ext"
+      }}
+    }}
+    return resolved
+  }}
+
+  private fun notifyWebViewEvent(fnName: String) {{
+    runOnUiThread {{
+      if (isDestroyed || isFinishing) return@runOnUiThread
+      val wv = findWebView(window.decorView) ?: return@runOnUiThread
+      try {{
+        wv.evaluateJavascript("window.$fnName && window.$fnName();", null)
+      }} catch (_: Throwable) {{
+        // Ignore JS dispatch errors before WebView page finishes booting.
+      }}
+    }}
   }}
 
   private fun statusBarFallbackPx(): Int {{
@@ -1302,6 +1809,7 @@ class MainActivity : TauriActivity() {{
 
   override fun onDestroy() {{
     mainHandler.removeCallbacks(unlockOrientationRunnable)
+    ioExecutor.shutdownNow()
     try {{
       nativeOnMpvSurfaceDestroyed()
     }} catch (_: Throwable) {{
@@ -1449,6 +1957,15 @@ class MainActivity : TauriActivity() {{
     }}
   }}
 
+  private data class IncomingFileRecord(
+    val id: String,
+    val filename: String,
+    val tempPath: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val action: String,
+  )
+
   private data class AliasSpec(
     val id: String,
     val aliasSuffix: String,
@@ -1458,11 +1975,12 @@ class MainActivity : TauriActivity() {{
   companion object {{
     @Volatile private var activeRef: WeakReference<MainActivity>? = null
     private const val REQ_POST_NOTIFICATIONS = 0x584D10
+    private const val REQ_STORAGE_PERMISSION = 0x584D11
+    private const val REQ_PICK_STORAGE_DIR = 0x584D12
 
     fun dispatchMediaControl(action: String, positionMs: Long) {{
       activeRef?.get()?.dispatchMediaControlToWebView(action, positionMs)
     }}
-
     private val ALIAS_SPECS = listOf(
       AliasSpec("cobalt", ".LauncherCobalt", true),
       AliasSpec("porcelain", ".LauncherPorcelain", false),
@@ -1503,6 +2021,14 @@ def write_proguard_rules(main_dir: pathlib.Path, pkg_name: str) -> None:
     public void setVideoFullscreen(boolean, java.lang.String);
     public void ensureMpvVideoSurface();
     public void setMpvVideoSurfaceVisible(boolean);
+    public java.lang.String getPermissionsStatusJson();
+    public void requestStoragePermission();
+    public void requestNotificationPermission();
+    public void launchDirectoryPicker();
+    public java.lang.String pollDirectoryPickerResultJson();
+    public java.lang.String getPendingIncomingFilesJson();
+    public void removePendingIncomingFile(java.lang.String);
+    public void scanMediaFile(java.lang.String);
     private native void nativeOnMpvSurfaceCreated(android.view.Surface);
     private native void nativeOnMpvSurfaceChanged(int, int);
     private native void nativeOnMpvSurfaceDestroyed();

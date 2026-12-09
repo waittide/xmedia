@@ -1,6 +1,7 @@
 mod dto;
 mod handlers_media;
-mod handlers_sources;
+mod handlers_onboarding;
+mod handlers_repositories;
 mod handlers_sync;
 mod security;
 
@@ -14,24 +15,31 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
-use axum::routing::{any, get, post, put};
+use axum::routing::{any, delete, get, post, put};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, Semaphore, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use xmedia_core::infra::media_root::ManagedMediaRoot;
+
+use crate::app_config::AppConfigStore;
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
 use crate::jellyfin_client::JellyfinClient;
 use crate::local_engine::LocalEngine;
 use crate::mobile_ui::MobileUiBridge;
 use crate::opds_client::OpdsClient;
-use crate::remote_sources::{RemoteSourceStore, SharedRemoteSourceStore};
+use crate::repositories::{RepositoryStore, SharedRepositoryStore};
 use crate::subsonic_client::SubsonicClient;
 use crate::sync_client::SyncClientManager;
 
 pub use dto::{
-    AppAppearanceResponse, AppHealthResponse, AppIconResponse, MutatedRemoteSourceResponse,
-    RemoteSourcesListResponse, SubsonicAlbumsResponse, TestRemoteSourceRequest,
-    TestRemoteSourceResponse,
+    AppAppearanceResponse, AppHealthResponse, AppIconResponse, MutatedRepositoryResponse,
+    RepositoriesListResponse, SubsonicAlbumsResponse, TestRepositoryRequest,
+    TestRepositoryResponse,
+};
+pub use handlers_onboarding::{
+    AppOnboardingResponse, AppStorageConfigResponse, ImportIncomingFileResponse,
+    IncomingFilesListResponse, PublicIncomingFileDto, RequestPermissionResponse, detect_media_kind,
 };
 
 pub const APP_HEADER_NAME: &str = "x-xmedia-app";
@@ -43,9 +51,10 @@ const MAX_CONCURRENT_IMPORTS: usize = 4;
 #[derive(Clone)]
 pub struct StandaloneGatewayState {
     pub local_engine: LocalEngine,
-    pub sources: SharedRemoteSourceStore,
-    pub sources_write_lock: Arc<Mutex<()>>,
+    pub repositories: SharedRepositoryStore,
+    pub repositories_write_lock: Arc<Mutex<()>>,
     pub app_icon: AppIconStore,
+    pub app_config: AppConfigStore,
     pub mobile_ui: MobileUiBridge,
     pub opds: OpdsClient,
     pub subsonic: SubsonicClient,
@@ -58,13 +67,13 @@ pub struct StandaloneGatewayState {
 impl StandaloneGatewayState {
     pub fn new(
         local_engine: LocalEngine,
-        sources: SharedRemoteSourceStore,
+        repositories: SharedRepositoryStore,
         app_icon: AppIconStore,
         expected_port: u16,
     ) -> anyhow::Result<Self> {
         Self::new_with_mobile_ui(
             local_engine,
-            sources,
+            repositories,
             app_icon,
             MobileUiBridge::new(),
             expected_port,
@@ -73,14 +82,14 @@ impl StandaloneGatewayState {
 
     pub fn new_with_mobile_ui(
         local_engine: LocalEngine,
-        sources: SharedRemoteSourceStore,
+        repositories: SharedRepositoryStore,
         app_icon: AppIconStore,
         mobile_ui: MobileUiBridge,
         expected_port: u16,
     ) -> anyhow::Result<Self> {
         Self::new_with_options(
             local_engine,
-            sources,
+            repositories,
             app_icon,
             mobile_ui,
             expected_port,
@@ -90,8 +99,29 @@ impl StandaloneGatewayState {
 
     pub fn new_with_options(
         local_engine: LocalEngine,
-        sources: SharedRemoteSourceStore,
+        repositories: SharedRepositoryStore,
         app_icon: AppIconStore,
+        mobile_ui: MobileUiBridge,
+        expected_port: u16,
+        launch_token: Option<String>,
+    ) -> anyhow::Result<Self> {
+        let app_config = AppConfigStore::open(local_engine.data_dir.join("app_config.json"));
+        Self::new_with_app_config(
+            local_engine,
+            repositories,
+            app_icon,
+            app_config,
+            mobile_ui,
+            expected_port,
+            launch_token,
+        )
+    }
+
+    pub fn new_with_app_config(
+        local_engine: LocalEngine,
+        repositories: SharedRepositoryStore,
+        app_icon: AppIconStore,
+        app_config: AppConfigStore,
         mobile_ui: MobileUiBridge,
         expected_port: u16,
         launch_token: Option<String>,
@@ -122,9 +152,10 @@ impl StandaloneGatewayState {
         )?;
         Ok(Self {
             local_engine,
-            sources,
-            sources_write_lock: Arc::new(Mutex::new(())),
+            repositories,
+            repositories_write_lock: Arc::new(Mutex::new(())),
             app_icon,
+            app_config,
             mobile_ui,
             opds,
             subsonic,
@@ -219,47 +250,89 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
     let public_app_router = Router::new()
         .route("/_app", any(dto::app_not_found))
         .route("/_app/", any(dto::app_not_found))
-        .route("/_app/health", get(handlers_sources::app_health))
+        .route("/_app/health", get(handlers_repositories::app_health))
         .route(
             "/_app/appearance",
-            put(handlers_sources::set_app_appearance),
+            put(handlers_repositories::set_app_appearance),
         )
         .route(
             "/_app/fullscreen",
-            put(handlers_sources::set_app_fullscreen),
+            put(handlers_repositories::set_app_fullscreen),
         )
         .route(
             "/_app/media-session",
-            put(handlers_sources::set_app_media_session),
+            put(handlers_repositories::set_app_media_session),
         )
         .route(
             "/_app/system-font/{slot}",
-            get(handlers_sources::get_app_system_font),
+            get(handlers_repositories::get_app_system_font),
         )
         .route(
             "/_app/icon",
-            get(handlers_sources::get_app_icon).put(handlers_sources::set_app_icon),
+            get(handlers_repositories::get_app_icon).put(handlers_repositories::set_app_icon),
         )
         .route(
             "/_app/auto-session",
-            post(handlers_sources::app_auto_session),
+            post(handlers_repositories::app_auto_session),
         )
         .route("/_app/{*path}", any(dto::app_not_found))
         .with_state(state.clone());
 
     let protected_app_router = Router::new()
         .route(
-            "/_app/remote-sources",
-            get(handlers_sources::list_remote_sources).post(handlers_sources::create_remote_source),
+            "/_app/onboarding",
+            get(handlers_onboarding::get_onboarding_status),
         )
         .route(
-            "/_app/remote-sources/test",
-            post(handlers_sources::test_remote_source),
+            "/_app/onboarding/complete",
+            post(handlers_onboarding::complete_onboarding),
         )
         .route(
-            "/_app/remote-sources/{id}",
-            put(handlers_sources::update_remote_source)
-                .delete(handlers_sources::delete_remote_source),
+            "/_app/permissions",
+            get(handlers_onboarding::get_permissions),
+        )
+        .route(
+            "/_app/permissions/request",
+            post(handlers_onboarding::request_permission),
+        )
+        .route(
+            "/_app/storage",
+            get(handlers_onboarding::get_storage_config)
+                .put(handlers_onboarding::update_storage_config),
+        )
+        .route(
+            "/_app/storage/pick",
+            post(handlers_onboarding::pick_storage_directory),
+        )
+        .route(
+            "/_app/storage/pick/result",
+            get(handlers_onboarding::poll_storage_directory_pick),
+        )
+        .route(
+            "/_app/incoming-files",
+            get(handlers_onboarding::list_incoming_files),
+        )
+        .route(
+            "/_app/incoming-files/import",
+            post(handlers_onboarding::import_incoming_file),
+        )
+        .route(
+            "/_app/incoming-files/{id}",
+            delete(handlers_onboarding::dismiss_incoming_file),
+        )
+        .route(
+            "/_app/repositories",
+            get(handlers_repositories::list_repositories)
+                .post(handlers_repositories::create_repository),
+        )
+        .route(
+            "/_app/repositories/test",
+            post(handlers_repositories::test_repository),
+        )
+        .route(
+            "/_app/repositories/{id}",
+            put(handlers_repositories::update_repository)
+                .delete(handlers_repositories::delete_repository),
         )
         .route("/_app/sync/status", get(handlers_sync::get_sync_status))
         .route(
@@ -268,6 +341,10 @@ pub fn build_gateway_router(state: StandaloneGatewayState, xmedia_router: Router
         )
         .route("/_app/sync/test", post(handlers_sync::test_sync_config))
         .route("/_app/sync/now", post(handlers_sync::trigger_sync_now))
+        .route(
+            "/_app/sync/push-media",
+            post(handlers_sync::push_media_to_sync_server),
+        )
         .route("/_app/opds/{id}/browse", get(handlers_media::opds_browse))
         .route(
             "/_app/opds/{id}/proxy-image",
@@ -357,13 +434,26 @@ pub async fn start_gateway_with_options(
     launch_token: Option<String>,
 ) -> anyhow::Result<RunningGateway> {
     let app_icon_path = data_dir.join("app_icon.txt");
-    let sources_path = data_dir.join("remote_sources.json");
-    let (local_engine, xmedia_router) = LocalEngine::start(data_dir, external_web_dir).await?;
-    let sources = RemoteSourceStore::open_shared_with_key(
-        sources_path,
+    let app_config_path = data_dir.join("app_config.json");
+    let repositories_path = data_dir.join("repositories.json");
+    let app_config = AppConfigStore::open(app_config_path);
+    let mobile_ui = MobileUiBridge::new();
+
+    let media_root = ManagedMediaRoot::with_custom_root(
+        &data_dir,
+        app_config.snapshot().normalized_storage_dir(),
+    );
+    let scan_bridge = mobile_ui.clone();
+    media_root.set_file_notifier(Some(Arc::new(move |path| {
+        scan_bridge.scan_media_file(path);
+    })));
+
+    let (local_engine, xmedia_router) =
+        LocalEngine::start_with_media_root(data_dir, external_web_dir, media_root).await?;
+    let repositories = RepositoryStore::open_shared_with_key(
+        repositories_path,
         local_engine.secret_encryption_key(),
     )?;
-    let mobile_ui = MobileUiBridge::new();
     let effective_applier: Option<IconApplier> = icon_applier.or_else(|| {
         let bridge = mobile_ui.clone();
         Some(Arc::new(move |variant| {
@@ -377,17 +467,17 @@ pub async fn start_gateway_with_options(
     let addr = listener.local_addr()?;
     let url = format_gateway_url(addr);
 
-    let state = StandaloneGatewayState::new_with_options(
+    let state = StandaloneGatewayState::new_with_app_config(
         local_engine.clone(),
-        sources,
+        repositories,
         app_icon.clone(),
+        app_config,
         mobile_ui.clone(),
         addr.port(),
         launch_token,
     )?;
     let sync_client = state.sync_client.clone();
     let router = build_gateway_router(state, xmedia_router);
-
     let (sync_shutdown_tx, sync_shutdown_rx) = watch::channel(false);
     let sync_handle = sync_client.spawn_background_loop(sync_shutdown_rx);
 
@@ -443,10 +533,10 @@ pub async fn run_gateway_forever(
     external_web_dir: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let app_icon_path = data_dir.join("app_icon.txt");
-    let sources_path = data_dir.join("remote_sources.json");
+    let repositories_path = data_dir.join("repositories.json");
     let (local_engine, xmedia_router) = LocalEngine::start(data_dir, external_web_dir).await?;
-    let sources = RemoteSourceStore::open_shared_with_key(
-        sources_path,
+    let repositories = RepositoryStore::open_shared_with_key(
+        repositories_path,
         local_engine.secret_encryption_key(),
     )?;
     let app_icon = AppIconStore::open(app_icon_path, None);
@@ -455,7 +545,7 @@ pub async fn run_gateway_forever(
     let addr = listener.local_addr()?;
     let url = format_gateway_url(addr);
 
-    let state = StandaloneGatewayState::new(local_engine, sources, app_icon, addr.port())?;
+    let state = StandaloneGatewayState::new(local_engine, repositories, app_icon, addr.port())?;
     let sync_client = state.sync_client.clone();
     let router = build_gateway_router(state, xmedia_router);
 

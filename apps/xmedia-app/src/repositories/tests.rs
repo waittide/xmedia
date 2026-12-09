@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 
 use tempfile::TempDir;
@@ -6,15 +7,20 @@ use url::Url;
 use super::*;
 
 #[test]
-fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
+fn repository_store_redacts_password_preserves_on_empty_update_and_handles_localized_names() {
     let tmp = TempDir::new().unwrap();
-    let file = tmp.path().join("remote_sources.json");
-    let mut store = RemoteSourceStore::load(file.clone()).unwrap();
+    let file = tmp.path().join("repositories.json");
+    let mut store = RepositoryStore::load(file.clone()).unwrap();
 
     let (created, list) = store
-        .create(CreateRemoteSourceInput {
+        .create(CreateRepositoryInput {
             name: "Home OPDS".into(),
-            protocol: RemoteProtocol::Opds,
+            localized_names: BTreeMap::from([
+                ("zh-CN".into(), "家庭书库".into()),
+                ("en-US".into(), "Home OPDS Library".into()),
+                ("ja-JP".into(), "   ".into()),
+            ]),
+            protocol: RepositoryProtocol::Opds,
             url: "http://127.0.0.1:8080/opds/book/v1.2/".into(),
             username: Some("alice".into()),
             password: Some("super-secret".into()),
@@ -25,6 +31,15 @@ fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
     assert_eq!(list.len(), 1);
     assert!(created.has_password);
     assert_eq!(created.url, "http://127.0.0.1:8080/opds/book/v1.2");
+    assert_eq!(created.localized_names.len(), 2);
+    assert_eq!(
+        created.localized_names.get("zh-CN").map(String::as_str),
+        Some("家庭书库")
+    );
+    assert_eq!(
+        created.localized_names.get("en-US").map(String::as_str),
+        Some("Home OPDS Library")
+    );
 
     // Serialized summary must never contain the raw password.
     let summary_json = serde_json::to_string(&created).unwrap();
@@ -35,8 +50,9 @@ fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
     let (updated, _) = store
         .update(
             &created.id,
-            UpdateRemoteSourceInput {
+            UpdateRepositoryInput {
                 name: Some("Renamed OPDS".into()),
+                localized_names: Some(BTreeMap::from([("zh-CN".into(), "重命名书库".into())])),
                 protocol: None,
                 url: None,
                 username: None,
@@ -47,6 +63,11 @@ fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
         )
         .unwrap();
     assert_eq!(updated.name, "Renamed OPDS");
+    assert_eq!(updated.localized_names.len(), 1);
+    assert_eq!(
+        updated.localized_names.get("zh-CN").map(String::as_str),
+        Some("重命名书库")
+    );
     assert!(updated.has_password);
     assert!(updated.allow_insecure_tls);
     assert_eq!(store.get(&created.id).unwrap().password, "super-secret");
@@ -62,23 +83,32 @@ fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
     let disk_json = fs::read_to_string(&file).unwrap();
     assert!(
         !disk_json.contains("super-secret"),
-        "persisted remote_sources.json must never store plaintext password"
+        "persisted repositories.json must never store plaintext password"
     );
     assert!(
         disk_json.contains("enc:v1:"),
-        "persisted remote_sources.json must store AES-GCM encrypted password"
+        "persisted repositories.json must store AES-GCM encrypted password"
     );
 
-    let reloaded = RemoteSourceStore::load(file.clone()).unwrap();
+    let reloaded = RepositoryStore::load(file.clone()).unwrap();
     assert_eq!(reloaded.count(), 1);
-    assert_eq!(reloaded.get(&created.id).unwrap().password, "super-secret");
+    let reloaded_repo = reloaded.get(&created.id).unwrap();
+    assert_eq!(reloaded_repo.password, "super-secret");
+    assert_eq!(
+        reloaded_repo
+            .localized_names
+            .get("zh-CN")
+            .map(String::as_str),
+        Some("重命名书库")
+    );
 
     // Explicit clear_password removes the saved secret.
     let (cleared, _) = store
         .update(
             &created.id,
-            UpdateRemoteSourceInput {
+            UpdateRepositoryInput {
                 name: None,
+                localized_names: None,
                 protocol: None,
                 url: None,
                 username: None,
@@ -103,9 +133,10 @@ fn remote_source_store_redacts_password_and_preserves_on_empty_update() {
 }
 
 #[test]
-fn legacy_plaintext_remote_sources_are_migrated_to_aes_gcm_on_load() {
+fn legacy_plaintext_remote_sources_are_migrated_to_repositories_json_on_load() {
     let tmp = TempDir::new().unwrap();
-    let file = tmp.path().join("remote_sources.json");
+    let legacy_file = tmp.path().join("remote_sources.json");
+    let new_file = tmp.path().join("repositories.json");
     let legacy_json = r#"{
   "sources": [
     {
@@ -119,34 +150,39 @@ fn legacy_plaintext_remote_sources_are_migrated_to_aes_gcm_on_load() {
     }
   ]
 }"#;
-    fs::write(&file, legacy_json).unwrap();
+    fs::write(&legacy_file, legacy_json).unwrap();
 
-    let store = RemoteSourceStore::load(file.clone()).unwrap();
+    let store = RepositoryStore::load(new_file.clone()).unwrap();
     assert_eq!(store.count(), 1);
     assert_eq!(
         store.get("src-legacy-1").unwrap().password,
         "legacy-plaintext-password"
     );
+    assert!(
+        !legacy_file.exists(),
+        "legacy remote_sources.json should be removed after migration"
+    );
 
-    let migrated_disk = fs::read_to_string(&file).unwrap();
+    let migrated_disk = fs::read_to_string(&new_file).unwrap();
     assert!(
         !migrated_disk.contains("legacy-plaintext-password"),
-        "plaintext secret must be migrated out of remote_sources.json on load"
+        "plaintext secret must be migrated out of repositories.json on load"
     );
     assert!(migrated_disk.contains("enc:v1:"));
+    assert!(migrated_disk.contains("\"repositories\""));
 }
 
 #[test]
-fn corrupt_remote_sources_json_never_writes_plaintext_secrets_to_backup() {
+fn corrupt_repositories_json_never_writes_plaintext_secrets_to_backup() {
     let tmp = TempDir::new().unwrap();
-    let file = tmp.path().join("remote_sources.json");
+    let file = tmp.path().join("repositories.json");
     fs::write(
         &file,
-        b"{\"sources\":[{\"password\":\"LEAKED_PLAIN_SECRET\" broken json",
+        b"{\"repositories\":[{\"password\":\"LEAKED_PLAIN_SECRET\" broken json",
     )
     .unwrap();
 
-    let store = RemoteSourceStore::load(file.clone()).unwrap();
+    let store = RepositoryStore::load(file.clone()).unwrap();
     assert_eq!(store.count(), 0);
     assert!(!file.exists(), "corrupt file should be removed");
 
@@ -162,14 +198,14 @@ fn corrupt_remote_sources_json_never_writes_plaintext_secrets_to_backup() {
 }
 
 #[test]
-fn normalize_remote_url_and_same_origin_checks() {
-    assert!(normalize_remote_url("").is_err());
-    assert!(normalize_remote_url("file:///etc/passwd").is_err());
-    assert!(normalize_remote_url("ftp://example.com/opds").is_err());
-    assert!(normalize_remote_url("http://user:pass@example.com/opds").is_err());
-    assert!(normalize_remote_url("https://example.com/opds#frag").is_err());
+fn normalize_repository_url_and_same_origin_checks() {
+    assert!(normalize_repository_url("").is_err());
+    assert!(normalize_repository_url("file:///etc/passwd").is_err());
+    assert!(normalize_repository_url("ftp://example.com/opds").is_err());
+    assert!(normalize_repository_url("http://user:pass@example.com/opds").is_err());
+    assert!(normalize_repository_url("https://example.com/opds#frag").is_err());
     assert_eq!(
-        normalize_remote_url("https://example.com/opds/").unwrap(),
+        normalize_repository_url("https://example.com/opds/").unwrap(),
         "https://example.com/opds"
     );
 
