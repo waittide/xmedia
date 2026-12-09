@@ -55,6 +55,7 @@ import { useAppClientStore } from '@/stores/appServers'
 import { useDomainStore } from '@/stores/domain'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
 defineOptions({ name: 'DomainSearchView' })
 
@@ -130,7 +131,7 @@ function savePrefs(d: MediaKind, prefs: SearchFilterPrefs): void {
   }
 }
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const domainStore = useDomainStore()
@@ -144,13 +145,15 @@ const domain = computed<MediaKind>(() => {
   return domainStore.activeDomain
 })
 
-const remoteProtocol = computed(() => getDomainPlugin(domain.value).onlineSources.remoteProtocol)
+const repositoryProtocol = computed(
+  () => getDomainPlugin(domain.value).onlineSources.repositoryProtocol,
+)
 
-const remoteProtocolSources = computed(() => {
+const remoteRepositories = computed(() => {
   if (!appClientStore.isStandaloneApp) return []
-  if (remoteProtocol.value === 'opds') return appClientStore.opdsSources
-  if (remoteProtocol.value === 'subsonic') return appClientStore.subsonicSources
-  if (remoteProtocol.value === 'jellyfin') return appClientStore.jellyfinSources
+  if (repositoryProtocol.value === 'opds') return appClientStore.opdsRepositories
+  if (repositoryProtocol.value === 'subsonic') return appClientStore.subsonicRepositories
+  if (repositoryProtocol.value === 'jellyfin') return appClientStore.jellyfinRepositories
   return []
 })
 
@@ -158,10 +161,9 @@ const searchInput = ref('')
 const committedQuery = ref('')
 const searchInputRef = ref<InstanceType<typeof Input> | null>(null)
 
-const poolLibraries = ref<CoreLibraryDto[]>([])
+const localRepositories = ref<CoreLibraryDto[]>([])
 const onlineSources = ref<OnlineSourceSummaryDto[]>([])
 const enabledOnlineSources = computed(() => onlineSources.value.filter((s) => s.enabled))
-
 const prefs = ref<SearchFilterPrefs>(loadPrefs(domain.value))
 const showLibraryPicker = ref(false)
 const showPluginPicker = ref(false)
@@ -185,15 +187,15 @@ let activeAbort: AbortController | null = null
 let searchSeq = 0
 let sourcesSeq = 0
 
-const hasPoolSources = computed(() => poolLibraries.value.length > 0)
-const hasRemoteSources = computed(() => remoteProtocolSources.value.length > 0)
+const hasPoolSources = computed(() => localRepositories.value.length > 0)
+const hasRemoteRepositories = computed(() => remoteRepositories.value.length > 0)
 const hasOnlineSources = computed(() => enabledOnlineSources.value.length > 0)
 
 const activeScopeCount = computed(() => {
   let n = 0
   if (prefs.value.local) n += 1
   if (prefs.value.pool && hasPoolSources.value) n += 1
-  if (prefs.value.remote && hasRemoteSources.value) n += 1
+  if (prefs.value.remote && hasRemoteRepositories.value) n += 1
   if (prefs.value.online && hasOnlineSources.value) n += 1
   return n
 })
@@ -204,7 +206,7 @@ const totalResultCount = computed(
   () =>
     (prefs.value.local ? localItems.value.length : 0) +
     (prefs.value.pool && hasPoolSources.value ? poolItems.value.length : 0) +
-    (prefs.value.remote && hasRemoteSources.value ? remoteProtocolSources.value.length : 0) +
+    (prefs.value.remote && hasRemoteRepositories.value ? remoteRepositories.value.length : 0) +
     (prefs.value.online && hasOnlineSources.value ? onlineItems.value.length : 0),
 )
 
@@ -252,7 +254,7 @@ function isPoolLibrarySelected(id: string): boolean {
 }
 
 function togglePoolLibrary(id: string): void {
-  const allIds = poolLibraries.value.map((l) => l.id)
+  const allIds = localRepositories.value.map((l) => l.id)
   if (prefs.value.poolLibraryIds.length === 0) {
     // Narrow to single library
     updatePrefs({ pool: true, poolLibraryIds: [id] })
@@ -285,11 +287,12 @@ function toggleOnlinePlugin(id: string): void {
 async function loadDomainSources(targetDomain: MediaKind): Promise<void> {
   const seq = ++sourcesSeq
   const cacheKey = `explore:sources:${targetDomain}`
-  const cached = getSwr<{ poolLibraries: CoreLibraryDto[]; onlineSources: OnlineSourceSummaryDto[] }>(
-    cacheKey,
-  )
+  const cached = getSwr<{
+    localRepositories: CoreLibraryDto[]
+    onlineSources: OnlineSourceSummaryDto[]
+  }>(cacheKey)
   if (cached) {
-    poolLibraries.value = cached.poolLibraries
+    localRepositories.value = cached.localRepositories ?? []
     onlineSources.value = cached.onlineSources
   }
   const plugin = getDomainPlugin(targetDomain)
@@ -299,7 +302,7 @@ async function loadDomainSources(targetDomain: MediaKind): Promise<void> {
   ])
   if (seq !== sourcesSeq) return
   if (libsRes.status === 'fulfilled') {
-    poolLibraries.value = libsRes.value.filter(
+    localRepositories.value = libsRes.value.filter(
       (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
     )
   }
@@ -307,11 +310,11 @@ async function loadDomainSources(targetDomain: MediaKind): Promise<void> {
     onlineSources.value = onlineRes.value
   }
   setSwr(cacheKey, {
-    poolLibraries: poolLibraries.value,
+    localRepositories: localRepositories.value,
     onlineSources: onlineSources.value,
   })
-  if (appClientStore.isStandaloneApp && appClientStore.remoteSources.length === 0) {
-    await appClientStore.refreshSources().catch(() => {})
+  if (appClientStore.isStandaloneApp && appClientStore.repositories.length === 0) {
+    await appClientStore.refreshRepositories().catch(() => {})
   }
 }
 
@@ -869,7 +872,7 @@ onBeforeUnmount(() => {
 
           <!-- Remote Protocol Sources (Standalone App) -->
           <button
-            v-if="hasRemoteSources"
+            v-if="hasRemoteRepositories"
             type="button"
             class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
@@ -906,7 +909,7 @@ onBeforeUnmount(() => {
 
           <!-- Granular Picker Toggles -->
           <button
-            v-if="poolLibraries.length > 1"
+            v-if="localRepositories.length > 1"
             type="button"
             class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:text-foreground"
             @click="showLibraryPicker = !showLibraryPicker"
@@ -936,7 +939,7 @@ onBeforeUnmount(() => {
 
         <!-- Expandable Per-Library Filter Pills -->
         <div
-          v-if="showLibraryPicker && poolLibraries.length > 1"
+          v-if="showLibraryPicker && localRepositories.length > 1"
           class="flex flex-wrap items-center gap-1.5 rounded-xl bg-muted/40 p-2.5"
         >
           <button
@@ -952,7 +955,7 @@ onBeforeUnmount(() => {
             {{ t('unifiedSearch.allLibraries') }}
           </button>
           <button
-            v-for="lib in poolLibraries"
+            v-for="lib in localRepositories"
             :key="lib.id"
             type="button"
             class="h-7 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-colors"
@@ -963,7 +966,7 @@ onBeforeUnmount(() => {
             "
             @click="togglePoolLibrary(lib.id)"
           >
-            {{ lib.name }}
+            {{ resolveLocalizedName(lib.name, lib.localized_names, String(locale)) }}
           </button>
         </div>
 
@@ -1258,7 +1261,7 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- SECTION C: Remote Protocol Sources (Standalone App) -->
-        <section v-if="prefs.remote && hasRemoteSources" class="space-y-2.5">
+        <section v-if="prefs.remote && hasRemoteRepositories" class="space-y-2.5">
           <div class="flex items-center gap-2 px-0.5">
             <LuCloud class="size-4 text-primary" aria-hidden="true" />
             <h2 class="text-sm font-semibold text-foreground">
@@ -1267,14 +1270,14 @@ onBeforeUnmount(() => {
           </div>
           <div class="divide-y divide-border/35 overflow-hidden rounded-xl bg-card ring-1 ring-border/45">
             <button
-              v-for="srv in remoteProtocolSources"
-              :key="srv.id"
+              v-for="repo in remoteRepositories"
+              :key="repo.id"
               type="button"
               class="group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60"
               @click="
                 router.push({
                   path: `/${domain}/explore`,
-                  query: { scope: 'remote', source: srv.id, q: committedQuery },
+                  query: { scope: 'remote', source: repo.id, q: committedQuery },
                 })
               "
             >
@@ -1283,10 +1286,16 @@ onBeforeUnmount(() => {
               </span>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-foreground group-hover:text-primary">
-                  {{ t('unifiedSearch.openRemoteSearch', { name: srv.name }) }}
+                  {{
+                    t('unifiedSearch.openRemoteSearch', {
+                      name:
+                        resolveLocalizedName(repo.name, repo.localized_names, String(locale)) ||
+                        repo.url,
+                    })
+                  }}
                 </p>
                 <p class="font-mono text-[10.5px] uppercase text-muted-foreground">
-                  {{ srv.protocol }}
+                  {{ repo.protocol }}
                 </p>
               </div>
               <LuChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

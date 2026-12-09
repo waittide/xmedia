@@ -53,10 +53,10 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   const selectedRemoteSourceId = computed(() => {
     const fromQuery =
       activeScope.value === 'remote' ? sourceFilter.filter.value.sourceId : null
-    if (fromQuery && appClientStore.opdsSources.some((s) => s.id === fromQuery)) {
+    if (fromQuery && appClientStore.opdsRepositories.some((s) => s.id === fromQuery)) {
       return fromQuery
     }
-    return appClientStore.opdsSources[0]?.id ?? ''
+    return appClientStore.opdsRepositories[0]?.id ?? ''
   })
 
   async function loadActiveLocalData(): Promise<void> {
@@ -240,7 +240,7 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
   }
 
   function goRemoteSettings(): void {
-    void router.push('/book/settings/remote')
+    void router.push('/book/settings/repositories')
   }
 
   function triggerRefetch(): void {

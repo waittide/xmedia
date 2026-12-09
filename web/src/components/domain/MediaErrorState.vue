@@ -30,7 +30,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const resolvedTitle = computed(() => props.title || t('common.error'))
-const resolvedRetryLabel = computed(() => props.retryLabel || t('remote.retryBtn'))
+const resolvedRetryLabel = computed(() => props.retryLabel || t('repository.retryBtn'))
 </script>
 
 <template>

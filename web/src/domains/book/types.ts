@@ -28,6 +28,7 @@ export type ScanStatus =
 export interface LibraryDto {
   id: string
   name: string
+  localized_names?: Record<string, string>
   kind: LibraryKind
   scan_status: ScanStatus
   last_scanned_at: string | null

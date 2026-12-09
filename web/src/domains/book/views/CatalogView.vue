@@ -12,6 +12,7 @@ import {
   LuListChecks,
   LuPlus,
   LuTag,
+  LuUploadCloud,
   LuUser,
   LuX,
 } from 'vue-icons-plus/lu'
@@ -31,6 +32,7 @@ import { useBookLibraryCatalog } from '@/domains/book/composables/useBookLibrary
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import { useCatalogStore } from '@/domains/book/store'
 import type { BookSummaryDto } from '@/domains/book/types'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
 
@@ -54,6 +56,12 @@ const catalogStore = useCatalogStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
 const viewMode = useLibraryViewMode('book')
+const {
+  showPushAction,
+  canPushMedia,
+  pushing: pushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const {
   activeView,
@@ -320,6 +328,15 @@ async function handleBatchUnbind(): Promise<void> {
   } finally {
     batchBusy.value = false
   }
+}
+
+async function handleBatchPushToSync(): Promise<void> {
+  const ids = Array.from(selectedIds.value)
+  if (ids.length === 0 || batchBusy.value || pushingSync.value) return
+  await pushMediaToSync(
+    ids.map((id) => ({ kind: 'book' as const, id })),
+    'book:batch',
+  )
 }
 
 watch(activeView, (next) => {
@@ -651,6 +668,18 @@ watch(activeView, (next) => {
           >
             <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ t('catalog.removeFromGroup') }}</span>
+          </Button>
+          <Button
+            v-if="showPushAction"
+            size="xs"
+            variant="secondary"
+            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
+            :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
+            :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+            @click="handleBatchPushToSync"
+          >
+            <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
           </Button>
           <Button
             size="xs"

@@ -756,7 +756,7 @@ function handleKeywordClear(): void {
             {{ formatSourceSearchError(err) }}
           </span>
         </div><div class="flex shrink-0 items-center gap-1.5">
-          <Button variant="secondary" size="sm" v-if="findSourceById(err.source_id)" @click="openSourceLogin(findSourceById(err.source_id))"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.loginSourceBtn') }}</Button><Button variant="secondary" v-if="hasFatalSearchError" @click="emit('retry-search')"><component :is="LuRefreshCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('remote.retryBtn') }}</Button>
+          <Button variant="secondary" size="sm" v-if="findSourceById(err.source_id)" @click="openSourceLogin(findSourceById(err.source_id))"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.loginSourceBtn') }}</Button><Button variant="secondary" v-if="hasFatalSearchError" @click="emit('retry-search')"><component :is="LuRefreshCw" class="size-4 shrink-0" aria-hidden="true" />{{ t('repository.retryBtn') }}</Button>
         </div>
       </div>
     </div><!-- Browse Error Banner (hides empty state) --><div v-if="showBrowseView && browseError" class="space-y-2">

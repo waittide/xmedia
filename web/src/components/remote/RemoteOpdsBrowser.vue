@@ -47,6 +47,7 @@ import { useAppClientStore } from '@/stores/appServers'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useUploadStore } from '@/stores/uploads'
 import type { MediaKind } from '@/types/api'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
 const props = withDefaults(
   defineProps<{
@@ -92,11 +93,11 @@ const effectiveBrowseSourceId = computed<string>(() => {
   if (props.selectedSourceId) return props.selectedSourceId
   if (
     internalBrowseSourceId.value &&
-    appClientStore.opdsSources.some((s) => s.id === internalBrowseSourceId.value)
+    appClientStore.opdsRepositories.some((s) => s.id === internalBrowseSourceId.value)
   ) {
     return internalBrowseSourceId.value
   }
-  return appClientStore.opdsSources[0]?.id ?? ''
+  return appClientStore.opdsRepositories[0]?.id ?? ''
 })
 
 const rootFeed = ref<OpdsFeedDto | null>(null)
@@ -127,7 +128,7 @@ const activeKeyword = computed(() => props.keyword.trim())
 const showSourceChips = computed(
   () =>
     !props.hideSourceSelector &&
-    appClientStore.opdsSources.length > 1 &&
+    appClientStore.opdsRepositories.length > 1 &&
     !(isAggregateMode.value && activeKeyword.value.length > 0),
 )
 
@@ -142,8 +143,9 @@ const currentSubNavLinks = computed<OpdsNavLinkDto[]>(() => {
 })
 
 function sourceNameFor(sourceId: string): string {
-  const src = appClientStore.opdsSources.find((s) => s.id === sourceId)
-  return src?.name || t('remote.unnamed')
+  const src = appClientStore.opdsRepositories.find((s) => s.id === sourceId)
+  if (!src) return t('repository.unnamed')
+  return resolveLocalizedName(src.name, src.localized_names, String(locale.value)) || src.url || t('repository.unnamed')
 }
 
 function getPrimaryDownload(entry: OpdsEntryDto): OpdsDownloadLinkDto | null {
@@ -178,9 +180,9 @@ const cardItems = computed<OpdsCardItem[]>(() =>
         ? sourceName
         : formatBadge
     const statusText = importing
-      ? t('remote.importingBtn')
+      ? t('repository.importingBtn')
       : imported
-        ? t('remote.importedBtn')
+        ? t('repository.importedBtn')
         : isAggregateMode.value && activeKeyword.value
           ? formatBadge
           : undefined
@@ -192,7 +194,7 @@ const cardItems = computed<OpdsCardItem[]>(() =>
         ref: entry.id,
       },
       title: entry.title,
-      subtitle: entry.authors.join(', ') || t('remote.opdsUnknownAuthor'),
+      subtitle: entry.authors.join(', ') || t('repository.opdsUnknownAuthor'),
       cover:
         entry.cover_url && !opdsCoverFailed.value[`${sourceId}:${entry.id}`]
           ? entry.cover_url
@@ -227,7 +229,7 @@ function applyFeedResult(sourceId: string, feed: OpdsFeedDto, resolvedUrl?: stri
 }
 
 async function runAggregateSearch(query: string): Promise<void> {
-  const sources = appClientStore.opdsSources
+  const sources = appClientStore.opdsRepositories
   if (sources.length === 0) {
     taggedEntries.value = []
     nextUrl.value = null
@@ -256,7 +258,14 @@ async function runAggregateSearch(query: string): Promise<void> {
     for (const item of settled) {
       if (item.status === 'fulfilled') {
         if (!firstFeed) firstFeed = item.value.feed
-        const sName = item.value.src.name || t('remote.unnamed')
+        const sName =
+          resolveLocalizedName(
+            item.value.src.name,
+            item.value.src.localized_names,
+            String(locale.value),
+          ) ||
+          item.value.src.url ||
+          t('repository.unnamed')
         for (const entry of item.value.feed.entries ?? []) {
           merged.push({ sourceId: item.value.src.id, sourceName: sName, entry })
         }
@@ -412,7 +421,7 @@ function openSubNavLink(link: OpdsNavLinkDto): void {
     subTrail.value = [
       ...subTrail.value,
       {
-        title: currentFeed.value?.title || t('remote.opdsCategories'),
+        title: currentFeed.value?.title || t('repository.opdsCategories'),
         url: currentUrl.value || currentFeed.value?.url || '',
       },
     ]
@@ -524,15 +533,15 @@ async function handleImportOpds(
         ? `/comic/item/${encodeURIComponent(res.imported_id)}`
         : `/book/item/${encodeURIComponent(res.imported_id)}`
     snackbarStore.show({
-      message: t('remote.importSuccess', { title: res.title || entry.title }),
-      actionLabel: t('remote.viewInLibrary'),
+      message: t('repository.importSuccess', { title: res.title || entry.title }),
+      actionLabel: t('repository.viewInLibrary'),
       onAction: () => {
         void router.push(targetRoute)
       },
     })
   } catch (err) {
     snackbarStore.show({
-      message: t('remote.importFailed', {
+      message: t('repository.importFailed', {
         message: err instanceof Error ? err.message : String(err),
       }),
       tone: 'error',
@@ -603,15 +612,15 @@ defineExpose({
   <div>
     <!-- Empty Remote OPDS Sources -->
     <MdEmptyState
-      v-if="appClientStore.opdsSources.length === 0"
+      v-if="appClientStore.opdsRepositories.length === 0"
       compact
       :icon="LuCloud"
-      :title="t('remote.opdsEmptySourcesTitle')"
-      :description="t('remote.opdsEmptySourcesHint')"
+      :title="t('repository.opdsEmptyTitle')"
+      :description="t('repository.opdsEmptyHint')"
     >
       <template #action>
         <Button size="sm" @click="emit('add-source')"><LuPlus class="size-3.5" /><span>
-          {{ t('remote.opdsAddBtn') }}
+          {{ t('repository.opdsAddBtn') }}
         </span></Button>
       </template>
     </MdEmptyState>
@@ -622,7 +631,7 @@ defineExpose({
         v-if="showSourceChips"
         class="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
       >
-        <Button v-for="src in appClientStore.opdsSources" :key="src.id" size="xs" :variant="effectiveBrowseSourceId === src.id ? 'default' : 'outline'" class="shrink-0" @click="selectBrowseSource(src.id)"><LuCloud class="size-3.5" /><span>{{ src.name || t('remote.unnamed') }}</span></Button>
+        <Button v-for="src in appClientStore.opdsRepositories" :key="src.id" size="xs" :variant="effectiveBrowseSourceId === src.id ? 'default' : 'outline'" class="shrink-0" @click="selectBrowseSource(src.id)"><LuCloud class="size-3.5" /><span>{{ resolveLocalizedName(src.name, src.localized_names, String(locale)) || src.url || t('repository.unnamed') }}</span></Button>
       </div>
 
       <!-- Persistent Top Root Category Chips (single-line horizontal scroll, matching online plugins) -->
@@ -630,7 +639,7 @@ defineExpose({
         v-if="showRootChipBar"
         class="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5"
       >
-        <Button v-if="rootHasEntries" size="xs" :variant="activeRootHref === '__root__' ? 'default' : 'outline'" class="shrink-0" @click="selectRootCategory(null)">{{ t('remote.opdsRoot') }}</Button>
+        <Button v-if="rootHasEntries" size="xs" :variant="activeRootHref === '__root__' ? 'default' : 'outline'" class="shrink-0" @click="selectRootCategory(null)">{{ t('repository.opdsRoot') }}</Button>
         <Button v-for="link in rootNavLinks" :key="`${link.href}-${link.title}`" size="xs" :variant="activeRootHref === link.href ? 'default' : 'outline'" class="shrink-0" @click="selectRootCategory(link)">{{ link.count !== undefined && link.count !== null ? `${formatOpdsNavTitle(link.title)} (${link.count})` : formatOpdsNavTitle(link.title) }}</Button>
       </div>
 
@@ -639,7 +648,7 @@ defineExpose({
         v-if="subTrail.length > 0 && currentFeed"
         class="flex items-center gap-1.5 rounded-lg bg-card px-2.5 py-1.5"
       >
-        <Button variant="ghost" size="icon-xs" :aria-label="t('remote.opdsBack')" :title="t('remote.opdsBack')" @click="handleSubBack"><LuArrowLeft class="size-4" /></Button>
+        <Button variant="ghost" size="icon-xs" :aria-label="t('repository.opdsBack')" :title="t('repository.opdsBack')" @click="handleSubBack"><LuArrowLeft class="size-4" /></Button>
         <span class="text-xs font-medium min-w-0 flex-1 truncate text-foreground">
           {{ formatOpdsNavTitle(currentFeed.title) }}
         </span>
@@ -741,10 +750,10 @@ defineExpose({
                     }
                   "><component :is="card.imported ? LuCheck : LuDownload" class="size-4 text-muted-foreground" /><span>{{ 
                     card.importing
-                      ? t('remote.importingBtn')
+                      ? t('repository.importingBtn')
                       : card.imported
-                        ? t('remote.importedBtn')
-                        : t('remote.importBtn')
+                        ? t('repository.importedBtn')
+                        : t('repository.importBtn')
                    }}</span></DropdownMenuItem>
               </template>
             </MediaItemCard>
@@ -756,7 +765,7 @@ defineExpose({
             mode="load-more"
             :has-more="Boolean(nextUrl)"
             :loading="loadingMore"
-            :load-more-label="t('remote.opdsNextPage')"
+            :load-more-label="t('repository.opdsNextPage')"
             @load-more="handleLoadMore"
           />
         </section>
@@ -766,7 +775,7 @@ defineExpose({
           v-if="!loading && currentSubNavLinks.length === 0 && cardItems.length === 0"
           compact
           :icon="LuBookOpen"
-          :title="activeKeyword ? t('common.noResults') : t('remote.opdsEmptyFeed')"
+          :title="activeKeyword ? t('common.noResults') : t('repository.opdsEmptyFeed')"
         />
       </template>
     </div>

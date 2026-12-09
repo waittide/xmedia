@@ -288,19 +288,30 @@ export const api = {
     requestJson<CoreLibraryDto[]>(
       mediaKind ? `/libraries?media_kind=${mediaKind}` : '/libraries',
     ),
-  createLibrary: (payload: { name: string; media_kind: MediaKind; root_path: string }) =>
+  createLibrary: (payload: {
+    name: string
+    media_kind: MediaKind
+    root_path: string
+    localized_names?: Record<string, string>
+  }) =>
     requestJson<CoreLibraryDto>('/libraries', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  renameLibrary: (id: string, name: string) =>
+  renameLibrary: (id: string, name: string, localized_names?: Record<string, string>) =>
     requestJson<CoreLibraryDto>(`/libraries/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(
+        localized_names !== undefined ? { name, localized_names } : { name },
+      ),
     }),
   updateLibrary: (
     id: string,
-    payload: { name?: string; settings?: CoreLibrarySettingsDto },
+    payload: {
+      name?: string
+      localized_names?: Record<string, string>
+      settings?: CoreLibrarySettingsDto
+    },
   ) =>
     requestJson<CoreLibraryDto>(`/libraries/${encodeURIComponent(id)}`, {
       method: 'PATCH',

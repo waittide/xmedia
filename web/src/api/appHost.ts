@@ -2,7 +2,7 @@ import { localizeApiErrorMessage } from '@/i18n/apiErrors'
 import { setHostSystemFonts, type HostSystemFontFaceDto } from '@/theme/customFonts'
 import type { AuthSessionDto, MediaKind, PingResponseDto } from '@/types/api'
 
-export type RemoteProtocol = 'opds' | 'subsonic' | 'jellyfin'
+export type RepositoryProtocol = 'opds' | 'subsonic' | 'jellyfin'
 export type SubsonicAlbumListType = 'newest' | 'random' | 'alphabeticalByName'
 
 export interface SafeAreaInsetsDto {
@@ -15,10 +15,86 @@ export interface SafeAreaInsetsDto {
 export interface StandaloneHealthResponse {
   mode: 'standalone'
   version: string
-  remote_source_count: number
+  platform: string
+  onboarding_completed: boolean
+  storage_dir: string | null
+  default_storage_dir: string
+  repository_count: number
   enabled_modules: MediaKind[]
   safe_area?: SafeAreaInsetsDto | null
   system_fonts?: HostSystemFontFaceDto[]
+}
+
+export interface AppOnboardingResponse {
+  platform: string
+  onboarding_completed: boolean
+  storage_dir: string | null
+  active_storage_dir: string
+  default_storage_dir: string
+}
+
+export interface AppPermissionsStatusDto {
+  platform: string
+  sdk_int: number
+  storage_granted: boolean
+  storage_manage_all: boolean
+  notifications_granted: boolean
+  notifications_required: boolean
+  default_storage_dir: string
+}
+
+export interface RequestPermissionResponse {
+  requested: boolean
+  permission: string
+  status: AppPermissionsStatusDto
+}
+
+export interface AppStorageSubfoldersDto {
+  book: string
+  comic: string
+  music: string
+  video: string
+}
+
+export interface AppStorageConfigResponse {
+  platform: string
+  storage_dir: string | null
+  active_root: string
+  default_storage_dir: string
+  fallback_data_dir: string
+  subfolders: AppStorageSubfoldersDto
+}
+
+export interface DirectoryPickerResultDto {
+  status: 'selected' | 'cancelled' | 'pending' | 'idle' | 'unsupported' | 'error'
+  path?: string | null
+  error?: string | null
+}
+
+export interface IncomingFileDto {
+  id: string
+  filename: string
+  mime_type: string
+  size_bytes: number
+  action: string
+  detected_kind?: MediaKind | null
+}
+
+export interface IncomingFilesListResponse {
+  files: IncomingFileDto[]
+}
+
+export interface ImportIncomingFileResponse {
+  id: string
+  kind: MediaKind
+  item_id: string
+  title: string
+  filename: string
+}
+
+export interface DismissIncomingFileResponse {
+  dismissed: boolean
+  id: string
 }
 
 export interface StandaloneAppearanceResponse {
@@ -61,10 +137,11 @@ export function applyHostSafeAreaInsets(raw?: Partial<SafeAreaInsetsDto> | null)
   }
 }
 
-export interface RemoteSourceSummaryDto {
+export interface RepositorySummaryDto {
   id: string
   name: string
-  protocol: RemoteProtocol
+  localized_names?: Record<string, string>
+  protocol: RepositoryProtocol
   url: string
   username: string
   has_password: boolean
@@ -72,27 +149,29 @@ export interface RemoteSourceSummaryDto {
   last_ok_at?: number | null
 }
 
-export interface RemoteSourcesListResponse {
-  sources: RemoteSourceSummaryDto[]
+export interface RepositoriesListResponse {
+  repositories: RepositorySummaryDto[]
 }
 
-export interface RemoteSourceMutationResponse {
-  source: RemoteSourceSummaryDto
-  sources: RemoteSourceSummaryDto[]
+export interface RepositoryMutationResponse {
+  repository: RepositorySummaryDto
+  repositories: RepositorySummaryDto[]
 }
 
-export interface CreateRemoteSourcePayload {
+export interface CreateRepositoryPayload {
   name: string
-  protocol: RemoteProtocol
+  localized_names?: Record<string, string>
+  protocol: RepositoryProtocol
   url: string
   username?: string
   password?: string
   allow_insecure_tls: boolean
 }
 
-export interface UpdateRemoteSourcePayload {
+export interface UpdateRepositoryPayload {
   name?: string
-  protocol?: RemoteProtocol
+  localized_names?: Record<string, string>
+  protocol?: RepositoryProtocol
   url?: string
   username?: string
   password?: string
@@ -100,16 +179,16 @@ export interface UpdateRemoteSourcePayload {
   allow_insecure_tls?: boolean
 }
 
-export interface TestRemoteSourcePayload {
-  source_id?: string
-  protocol: RemoteProtocol
+export interface TestRepositoryPayload {
+  repository_id?: string
+  protocol: RepositoryProtocol
   url: string
   username?: string
   password?: string
   allow_insecure_tls: boolean
 }
 
-export interface TestRemoteSourceResponse {
+export interface TestRepositoryResponse {
   ok: boolean
   latency_ms: number
   protocol: string
@@ -249,6 +328,7 @@ export interface AppSyncStatusDto {
   interval_secs: number
   device_id: string
   remote_host_id?: string | null
+  can_upload_media: boolean
   syncing: boolean
   last_sync_at?: number | null
   last_pushed: number
@@ -280,6 +360,7 @@ export interface TestAppSyncResultDto {
   host_id?: string | null
   username?: string | null
   protocol_version?: number | null
+  can_upload_media?: boolean | null
   error?: string | null
 }
 
@@ -292,12 +373,53 @@ export interface AppSyncRunResultDto {
   status: AppSyncStatusDto
 }
 
+export type PushMediaTargetInput =
+  | { kind: 'book'; id: string }
+  | { kind: 'comic_series'; id: string }
+  | { kind: 'comic_chapter'; id: string }
+  | { kind: 'music_track'; id: string }
+  | { kind: 'music_album'; id: string }
+  | { kind: 'video'; id: string }
+  | { kind: 'video_show'; id: string }
+
+export type PushMediaItemOutcome = 'uploaded' | 'already_exists' | 'skipped' | 'failed'
+
+export interface PushMediaItemResultDto {
+  item_id: string
+  title: string
+  outcome: PushMediaItemOutcome
+  message?: string | null
+}
+
+export interface PushMediaResultDto {
+  ok: boolean
+  uploaded: number
+  already_exists: number
+  skipped: number
+  failed: number
+  bytes_uploaded: number
+  synced_after_push: boolean
+  items: PushMediaItemResultDto[]
+}
+
+export class AppHostApiError extends Error {
+  readonly status: number
+  readonly code?: string
+
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'AppHostApiError'
+    this.status = status
+    this.code = code
+  }
+}
 function isJsonResponse(res: Response): boolean {
   const contentType = res.headers.get('content-type') ?? ''
   return contentType.toLowerCase().includes('application/json')
 }
 
 const APP_HOST_TIMEOUT_MS = 15_000
+const APP_MEDIA_PUSH_TIMEOUT_MS = 3_600_000
 const STANDALONE_BOOT_TOKEN_KEY = 'xmedia.standalone_boot_token'
 const RACE_WINNER_TTL_MS = 30_000
 const LAN_PREFERENCE_WINDOW_MS = 250
@@ -613,7 +735,11 @@ async function fetchWithTimeout(
   }
 }
 
-async function requestAppJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestAppJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = APP_HOST_TIMEOUT_MS,
+): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   headers.set('X-XMedia-App', 'standalone')
@@ -624,24 +750,30 @@ async function requestAppJson<T>(path: string, init: RequestInit = {}): Promise<
     headers.set('Content-Type', 'application/json')
   }
 
-  const res = await fetchWithTimeout(`/_app${path}`, {
-    ...init,
-    headers,
-    cache: 'no-store',
-  })
+  const res = await fetchWithTimeout(
+    `/_app${path}`,
+    {
+      ...init,
+      headers,
+      cache: 'no-store',
+    },
+    timeoutMs,
+  )
 
   if (!res.ok) {
     let message = res.statusText || `HTTP ${res.status}`
+    let code: string | undefined
     if (isJsonResponse(res)) {
       try {
         const data = (await res.json()) as {
-          error?: { message?: string } | string
+          error?: { code?: string; message?: string } | string
           message?: string
         }
         if (typeof data.error === 'string' && data.error) {
           message = data.error
-        } else if (data.error && typeof data.error === 'object' && data.error.message) {
-          message = data.error.message
+        } else if (data.error && typeof data.error === 'object') {
+          if (data.error.code) code = data.error.code
+          if (data.error.message) message = data.error.message
         } else if (typeof data.message === 'string' && data.message) {
           message = data.message
         }
@@ -649,9 +781,8 @@ async function requestAppJson<T>(path: string, init: RequestInit = {}): Promise<
         // ignore invalid error body
       }
     }
-    throw new Error(localizeApiErrorMessage(message))
+    throw new AppHostApiError(localizeApiErrorMessage(message), res.status, code)
   }
-
   if (res.status === 204) {
     return undefined as T
   }
@@ -697,8 +828,14 @@ export async function probeAppHost(): Promise<StandaloneHealthResponse | null> {
     return {
       mode: 'standalone',
       version: typeof data.version === 'string' ? data.version : '',
-      remote_source_count:
-        typeof data.remote_source_count === 'number' ? data.remote_source_count : 0,
+      platform: typeof data.platform === 'string' ? data.platform : '',
+      onboarding_completed:
+        typeof data.onboarding_completed === 'boolean' ? data.onboarding_completed : true,
+      storage_dir: typeof data.storage_dir === 'string' && data.storage_dir.trim() ? data.storage_dir : null,
+      default_storage_dir:
+        typeof data.default_storage_dir === 'string' ? data.default_storage_dir : '',
+      repository_count:
+        typeof data.repository_count === 'number' ? data.repository_count : 0,
       enabled_modules: Array.isArray(data.enabled_modules)
         ? data.enabled_modules
         : ['book', 'comic', 'music', 'video'],
@@ -789,32 +926,32 @@ export const appHostApi = {
 
   fetchAutoSession: () => requestAppJson<AuthSessionDto>('/auto-session', { method: 'POST' }),
 
-  listRemoteSources: () =>
-    requestAppJson<RemoteSourcesListResponse>('/remote-sources', { method: 'GET' }),
+  listRepositories: () =>
+    requestAppJson<RepositoriesListResponse>('/repositories', { method: 'GET' }),
 
-  createRemoteSource: (payload: CreateRemoteSourcePayload) =>
-    requestAppJson<RemoteSourceMutationResponse>('/remote-sources', {
+  createRepository: (payload: CreateRepositoryPayload) =>
+    requestAppJson<RepositoryMutationResponse>('/repositories', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  updateRemoteSource: (id: string, payload: UpdateRemoteSourcePayload) =>
-    requestAppJson<RemoteSourceMutationResponse>(
-      `/remote-sources/${encodeURIComponent(id)}`,
+  updateRepository: (id: string, payload: UpdateRepositoryPayload) =>
+    requestAppJson<RepositoryMutationResponse>(
+      `/repositories/${encodeURIComponent(id)}`,
       {
         method: 'PUT',
         body: JSON.stringify(payload),
       },
     ),
 
-  deleteRemoteSource: (id: string) =>
-    requestAppJson<RemoteSourcesListResponse>(
-      `/remote-sources/${encodeURIComponent(id)}`,
+  deleteRepository: (id: string) =>
+    requestAppJson<RepositoriesListResponse>(
+      `/repositories/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
     ),
 
-  testRemoteSource: (payload: TestRemoteSourcePayload) =>
-    requestAppJson<TestRemoteSourceResponse>('/remote-sources/test', {
+  testRepository: (payload: TestRepositoryPayload) =>
+    requestAppJson<TestRepositoryResponse>('/repositories/test', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -911,4 +1048,62 @@ export const appHostApi = {
     }),
 
   triggerSyncNow: () => requestAppJson<AppSyncRunResultDto>('/sync/now', { method: 'POST' }),
+
+  pushMediaToSync: (targets: PushMediaTargetInput[]) =>
+    requestAppJson<PushMediaResultDto>(
+      '/sync/push-media',
+      {
+        method: 'POST',
+        body: JSON.stringify({ targets }),
+      },
+      APP_MEDIA_PUSH_TIMEOUT_MS,
+    ),
+
+  getOnboarding: () =>
+    requestAppJson<AppOnboardingResponse>('/onboarding', { method: 'GET' }),
+
+  completeOnboarding: (payload?: { storage_dir?: string | null }) =>
+    requestAppJson<AppOnboardingResponse>('/onboarding/complete', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  getPermissions: () =>
+    requestAppJson<AppPermissionsStatusDto>('/permissions', { method: 'GET' }),
+
+  requestPermission: (permission: 'storage' | 'notifications') =>
+    requestAppJson<RequestPermissionResponse>('/permissions/request', {
+      method: 'POST',
+      body: JSON.stringify({ permission }),
+    }),
+
+  getStorageConfig: () =>
+    requestAppJson<AppStorageConfigResponse>('/storage', { method: 'GET' }),
+
+  updateStorageConfig: (storageDir: string | null) =>
+    requestAppJson<AppStorageConfigResponse>('/storage', {
+      method: 'PUT',
+      body: JSON.stringify({ storage_dir: storageDir }),
+    }),
+
+  pickStorageDirectory: () =>
+    requestAppJson<DirectoryPickerResultDto>('/storage/pick', { method: 'POST' }),
+
+  pollStorageDirectoryPick: () =>
+    requestAppJson<DirectoryPickerResultDto>('/storage/pick/result', { method: 'GET' }),
+
+  listIncomingFiles: () =>
+    requestAppJson<IncomingFilesListResponse>('/incoming-files', { method: 'GET' }),
+
+  importIncomingFile: (id: string, kind?: MediaKind) =>
+    requestAppJson<ImportIncomingFileResponse>('/incoming-files/import', {
+      method: 'POST',
+      body: JSON.stringify(kind ? { id, kind } : { id }),
+    }),
+
+  dismissIncomingFile: (id: string) =>
+    requestAppJson<DismissIncomingFileResponse>(
+      `/incoming-files/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
 }

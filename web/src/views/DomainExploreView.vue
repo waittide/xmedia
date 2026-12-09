@@ -23,7 +23,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
 import { DomainPoolSection } from '@/components/domain'
-import ExplorePluginsAndRemoteHub from '@/components/explore/ExplorePluginsAndRemoteHub.vue'
+import ExplorePluginsAndRepositoriesHub from '@/components/explore/ExplorePluginsAndRepositoriesHub.vue'
 import OnlineSourceLoginModal from '@/components/online-sources/OnlineSourceLoginModal.vue'
 import {
   hasSourceAuthOrSettings,
@@ -42,6 +42,7 @@ import { getDomainPlugin, isMediaKind, type SourceScope } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
 import { useDomainStore } from '@/stores/domain'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
 defineOptions({ name: 'DomainExploreView' })
 
@@ -69,7 +70,7 @@ const RemoteJellyfinSection = defineAsyncComponent(
 
 type ExploreScope = Exclude<SourceScope, 'local'>
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const domainStore = useDomainStore()
@@ -105,10 +106,10 @@ function readQueryStr(key: string): string {
 const isDrilledIn = ref(false)
 const activeScope = ref<ExploreScope>('online')
 const selectedOnlineSourceId = ref<string | null>(null)
-const selectedRemoteSourceId = ref<string | null>(null)
-const selectedPoolLibraryId = ref<string | null>(null)
+const selectedRepositoryId = ref<string | null>(null)
+const selectedLocalRepositoryId = ref<string | null>(null)
 
-const poolLibraries = ref<CoreLibraryDto[]>([])
+const localRepositories = ref<CoreLibraryDto[]>([])
 const onlineSources = ref<OnlineSourceSummaryDto[]>([])
 const sourcesLoading = ref(false)
 const manualRefreshing = ref(false)
@@ -120,7 +121,7 @@ const searchFieldRef = ref<InstanceType<typeof Input> | null>(null)
 const loginModalSource = ref<OnlineSourceSummaryDto | null>(null)
 
 const hubRootRef = ref<HTMLElement | null>(null)
-const exploreHubRef = ref<InstanceType<typeof ExplorePluginsAndRemoteHub> | null>(null)
+const exploreHubRef = ref<InstanceType<typeof ExplorePluginsAndRepositoriesHub> | null>(null)
 const hubReordering = ref(false)
 const poolRef = ref<{ refresh?: () => Promise<void> } | null>(null)
 const onlineBookRef = ref<{ refresh?: () => Promise<void> } | null>(null)
@@ -141,13 +142,15 @@ const activeOnlineSource = computed<OnlineSourceSummaryDto | null>(() => {
   return onlineSources.value.find((s) => s.id === selectedOnlineSourceId.value) ?? null
 })
 
-const remoteProtocol = computed(() => getDomainPlugin(domain.value).onlineSources.remoteProtocol)
+const repositoryProtocol = computed(
+  () => getDomainPlugin(domain.value).onlineSources.repositoryProtocol,
+)
 
-const remoteProtocolSources = computed(() => {
+const remoteRepositories = computed(() => {
   if (!appClientStore.isStandaloneApp) return []
-  if (remoteProtocol.value === 'opds') return appClientStore.opdsSources
-  if (remoteProtocol.value === 'subsonic') return appClientStore.subsonicSources
-  if (remoteProtocol.value === 'jellyfin') return appClientStore.jellyfinSources
+  if (repositoryProtocol.value === 'opds') return appClientStore.opdsRepositories
+  if (repositoryProtocol.value === 'subsonic') return appClientStore.subsonicRepositories
+  if (repositoryProtocol.value === 'jellyfin') return appClientStore.jellyfinRepositories
   return []
 })
 
@@ -178,19 +181,22 @@ const activeSourceIcon = computed(() => {
 })
 
 const activeSourceLabel = computed(() => {
+  const currentLocale = String(locale.value)
   if (activeScope.value === 'pool') {
-    if (selectedPoolLibraryId.value) {
-      const lib = poolLibraries.value.find((l) => l.id === selectedPoolLibraryId.value)
-      if (lib) return lib.name
+    if (selectedLocalRepositoryId.value) {
+      const lib = localRepositories.value.find((l) => l.id === selectedLocalRepositoryId.value)
+      if (lib) return resolveLocalizedName(lib.name, lib.localized_names, currentLocale)
     }
-    return t('domainUi.exploreAllPools')
+    return t('domainUi.exploreAllLocalRepositories')
   }
   if (activeScope.value === 'remote') {
-    if (selectedRemoteSourceId.value) {
-      const srv = remoteProtocolSources.value.find((s) => s.id === selectedRemoteSourceId.value)
-      if (srv) return srv.name
+    if (selectedRepositoryId.value) {
+      const repo = remoteRepositories.value.find((r) => r.id === selectedRepositoryId.value)
+      if (repo) {
+        return resolveLocalizedName(repo.name, repo.localized_names, currentLocale) || repo.url
+      }
     }
-    return t('domainUi.exploreAllRemoteSources', { count: remoteProtocolSources.value.length })
+    return t('domainUi.exploreAllRepositories', { count: remoteRepositories.value.length })
   }
   if (selectedOnlineSourceId.value) {
     const src = onlineSources.value.find((s) => s.id === selectedOnlineSourceId.value)
@@ -229,15 +235,15 @@ function applyRouteQuery(): void {
   if (rawScope === 'pool') {
     isDrilledIn.value = true
     activeScope.value = 'pool'
-    selectedPoolLibraryId.value = rawLib || null
+    selectedLocalRepositoryId.value = rawLib || null
     return
   }
 
   if (rawScope === 'remote') {
     isDrilledIn.value = true
     activeScope.value = 'remote'
-    selectedRemoteSourceId.value =
-      rawAll === '1' ? null : rawSource || remoteProtocolSources.value[0]?.id || null
+    selectedRepositoryId.value =
+      rawAll === '1' ? null : rawSource || remoteRepositories.value[0]?.id || null
     return
   }
 
@@ -259,7 +265,7 @@ function applyRouteQuery(): void {
 }
 
 interface ExploreSourcesCache {
-  poolLibraries: CoreLibraryDto[]
+  localRepositories: CoreLibraryDto[]
   onlineSources: OnlineSourceSummaryDto[]
 }
 
@@ -268,7 +274,7 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
   const cacheKey = `explore:sources:${targetDomain}`
   const cached = getSwr<ExploreSourcesCache>(cacheKey)
   if (cached) {
-    poolLibraries.value = cached.poolLibraries
+    localRepositories.value = cached.localRepositories ?? []
     onlineSources.value = cached.onlineSources
     sourcesLoading.value = false
   } else {
@@ -283,28 +289,28 @@ async function loadSourcesForDomain(targetDomain: MediaKind): Promise<void> {
     ])
     if (seq !== metaSeq) return
 
-    const nextPools =
+    const nextLocalRepos =
       libsRes.status === 'fulfilled'
         ? libsRes.value.filter(
             (l) => l.media_kind === targetDomain && l.kind.type === 'local_mount',
           )
-        : cached?.poolLibraries ?? []
+        : cached?.localRepositories ?? []
     const nextOnline =
       onlineRes.status === 'fulfilled'
         ? onlineRes.value
         : cached?.onlineSources ?? []
 
-    poolLibraries.value = nextPools
+    localRepositories.value = nextLocalRepos
     onlineSources.value = nextOnline
     if (libsRes.status === 'fulfilled' || onlineRes.status === 'fulfilled') {
       setSwr<ExploreSourcesCache>(cacheKey, {
-        poolLibraries: nextPools,
+        localRepositories: nextLocalRepos,
         onlineSources: nextOnline,
       })
     }
 
-    if (appClientStore.isStandaloneApp && appClientStore.remoteSources.length === 0) {
-      await appClientStore.refreshSources().catch(() => {})
+    if (appClientStore.isStandaloneApp && appClientStore.repositories.length === 0) {
+      await appClientStore.refreshRepositories().catch(() => {})
       if (seq !== metaSeq) return
     }
 
@@ -329,23 +335,23 @@ function enterOnlinePlugin(sourceId: string | null): void {
   pushExploreQuery(query, false)
 }
 
-function enterRemoteSource(sourceId: string | null): void {
+function enterRemoteRepository(repositoryId: string | null): void {
   isDrilledIn.value = true
   activeScope.value = 'remote'
-  selectedRemoteSourceId.value = sourceId
+  selectedRepositoryId.value = repositoryId
   searchInput.value = ''
   committedQuery.value = ''
   searchOpen.value = false
-  const query: LocationQueryRaw = sourceId
-    ? { scope: 'remote', source: sourceId }
+  const query: LocationQueryRaw = repositoryId
+    ? { scope: 'remote', source: repositoryId }
     : { scope: 'remote', all: '1' }
   pushExploreQuery(query, false)
 }
 
-function enterPoolLibrary(libraryId: string | null): void {
+function enterLocalRepository(libraryId: string | null): void {
   isDrilledIn.value = true
   activeScope.value = 'pool'
-  selectedPoolLibraryId.value = libraryId
+  selectedLocalRepositoryId.value = libraryId
   searchInput.value = ''
   committedQuery.value = ''
   searchOpen.value = false
@@ -363,8 +369,8 @@ function backToHub(): void {
   pushExploreQuery({}, false)
 }
 
-function goManageRemote(): void {
-  void router.push(`/${domain.value}/settings/remote`)
+function goManageRepositories(): void {
+  void router.push(`/${domain.value}/settings/repositories`)
 }
 
 function goDomainStore(): void {
@@ -500,16 +506,15 @@ watch(
     hubReordering.value = false
     const cached = getSwr<ExploreSourcesCache>(`explore:sources:${nextDomain}`)
     if (cached) {
-      poolLibraries.value = cached.poolLibraries
+      localRepositories.value = cached.localRepositories ?? []
       onlineSources.value = cached.onlineSources
     } else {
-      poolLibraries.value = []
+      localRepositories.value = []
       onlineSources.value = []
     }
     selectedOnlineSourceId.value = null
-    selectedRemoteSourceId.value = null
-    selectedPoolLibraryId.value = null
-    searchOpen.value = false
+    selectedRepositoryId.value = null
+    selectedLocalRepositoryId.value = null
     applyRouteQuery()
     void loadSourcesForDomain(nextDomain)
   },
@@ -587,22 +592,22 @@ onMounted(() => {
       <!-- MODE A: UNIFIED ENABLED-SOURCES EXPLORE HUB (ALL 4 DOMAINS)     -->
       <!-- =============================================================== -->
       <template v-if="!isDrilledIn">
-        <ExplorePluginsAndRemoteHub
+        <ExplorePluginsAndRepositoriesHub
           ref="exploreHubRef"
           :domain-label="domainLabel"
           :adapter="activeOnlineAdapter"
           :online-sources="onlineSources"
-          :remote-sources="remoteProtocolSources"
-          :pool-libraries="poolLibraries"
-          :remote-protocol="remoteProtocol"
+          :remote-repositories="remoteRepositories"
+          :local-repositories="localRepositories"
+          :repository-protocol="repositoryProtocol"
           :has-store-support="hasStoreSupport"
           :loading="sourcesLoading"
           @update:online-sources="onlineSources = $event"
           @update:reordering="hubReordering = $event"
           @reload-sources="loadSourcesForDomain(domain)"
           @enter-plugin="enterOnlinePlugin"
-          @enter-remote="enterRemoteSource"
-          @enter-pool="enterPoolLibrary"
+          @enter-remote-repository="enterRemoteRepository"
+          @enter-local-repository="enterLocalRepository"
           @open-store="goDomainStore"
           @open-settings="goDomainPluginSettings"
         />
@@ -718,33 +723,33 @@ onMounted(() => {
           ref="poolRef"
           :domain="domain"
           :search-query="searchInput"
-          :library-id="selectedPoolLibraryId"
+          :library-id="selectedLocalRepositoryId"
           hide-library-selector
-          @update:library-id="enterPoolLibrary($event)"
+          @update:library-id="enterLocalRepository($event)"
         />
 
-        <!-- 2. Remote Protocol Content (OPDS / OpenSubsonic / Jellyfin) -->
+        <!-- 2. Remote Protocol Repository Content (OPDS / OpenSubsonic / Jellyfin) -->
         <template v-else-if="activeScope === 'remote'">
           <RemoteOpdsBrowser
             v-if="domain === 'book' || domain === 'comic'"
             ref="remoteOpdsRef"
             :domain="domain"
-            :selected-source-id="selectedRemoteSourceId"
+            :selected-source-id="selectedRepositoryId"
             :keyword="committedQuery"
             :active="true"
-            :hide-source-selector="Boolean(selectedRemoteSourceId)"
-            @update:selected-source-id="enterRemoteSource"
-            @add-source="goManageRemote"
+            :hide-source-selector="Boolean(selectedRepositoryId)"
+            @update:selected-source-id="enterRemoteRepository"
+            @add-source="goManageRepositories"
           />
           <RemoteSubsonicSection
             v-else-if="domain === 'music'"
             ref="remoteSubsonicRef"
             :keyword="committedQuery"
-            :selected-source-id="selectedRemoteSourceId"
-            :hide-source-selector="Boolean(selectedRemoteSourceId)"
+            :selected-source-id="selectedRepositoryId"
+            :hide-source-selector="Boolean(selectedRepositoryId)"
             @update:source-id="
               (id) => {
-                if (id) enterRemoteSource(id)
+                if (id) enterRemoteRepository(id)
               }
             "
           />
@@ -752,11 +757,11 @@ onMounted(() => {
             v-else-if="domain === 'video'"
             ref="remoteJellyfinRef"
             :keyword="committedQuery"
-            :selected-source-id="selectedRemoteSourceId"
-            :hide-source-selector="Boolean(selectedRemoteSourceId)"
+            :selected-source-id="selectedRepositoryId"
+            :hide-source-selector="Boolean(selectedRepositoryId)"
             @update:source-id="
               (id) => {
-                if (id) enterRemoteSource(id)
+                if (id) enterRemoteRepository(id)
               }
             "
           />

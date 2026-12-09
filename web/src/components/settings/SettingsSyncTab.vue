@@ -83,6 +83,7 @@ const lastSyncText = computed(() => {
 
 function hydrateFormFromStatus(next: AppSyncStatusDto): void {
   status.value = next
+  appClientStore.setSyncStatus(next)
   if (next.server_url) serverUrl.value = next.server_url
   if (next.username) username.value = next.username
   allowInsecureTls.value = next.allow_insecure_tls
@@ -328,7 +329,16 @@ onMounted(() => {
           </div>
           <div>
             <div class="text-muted-foreground">{{ t('settings.sync.accountLabel') }}</div>
-            <div class="mt-0.5 truncate font-medium text-foreground">{{ status.username }}</div>
+            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+              <span class="truncate">{{ status.username }}</span>
+              <Badge :variant="status.can_upload_media ? 'secondary' : 'outline'" class="text-[10px]">
+                {{
+                  status.can_upload_media
+                    ? t('settings.sync.mediaPushEnabled')
+                    : t('settings.sync.mediaPushAdminOnly')
+                }}
+              </Badge>
+            </div>
           </div>
           <div>
             <div class="text-muted-foreground">{{ t('settings.sync.lastSyncLabel') }}</div>

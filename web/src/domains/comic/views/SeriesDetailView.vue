@@ -13,6 +13,7 @@ import {
   LuSparkles,
   LuTrash2,
   LuUpload,
+  LuUploadCloud,
   LuX,
 } from 'vue-icons-plus/lu'
 import { canonicalComicTarget, comicInteractionsApi } from '@/api/interactions'
@@ -23,6 +24,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { withAuthUrl } from '@/domains/comic/api'
 import ChapterMetadataModal from '@/domains/comic/components/ChapterMetadataModal.vue'
 import ComicSeriesChaptersSection from '@/domains/comic/components/ComicSeriesChaptersSection.vue'
@@ -36,6 +38,13 @@ const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
 const router = useRouter()
 const auth = useAuthStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 function handleBack(): void {
   navigateBackOrFallback(router, libraryRoute('comic'))
@@ -172,6 +181,18 @@ const comicDetailInteraction = computed(() => {
           </span>
         </div>
       </template><template v-if="detail" #overflow-menu="{ close }">
+        <DropdownMenuItem
+          v-if="showPushAction && detail.chapters.length > 0"
+          :disabled="!canPushMedia || isPushingSync(`comic_series:${detail.series.id}`)"
+          :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+          @select="
+            close();
+            pushMediaToSync([{ kind: 'comic_series', id: detail.series.id }], `comic_series:${detail.series.id}`)
+          "
+        >
+          <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="flex-1 truncate">{{ isPushingSync(`comic_series:${detail.series.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+        </DropdownMenuItem>
         <template v-if="isTrackedSeries">
           <DropdownMenuItem :disabled="refreshingTrackedToc" @select="
               close();

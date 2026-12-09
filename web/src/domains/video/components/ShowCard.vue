@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { LuTrash2, LuTv } from 'vue-icons-plus/lu'
+import { LuTrash2, LuTv, LuUploadCloud } from 'vue-icons-plus/lu'
 import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import type { MediaItemVM } from '@/sources'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -33,6 +34,13 @@ const { t: globalT } = useGlobalI18n()
 const videoStore = useVideoStore()
 const dialogStore = useDialogStore()
 const snackbar = useSnackbarStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const progressPercent = computed<number | undefined>(() => {
   if (props.show.episode_count <= 0 || props.show.watched_episode_count <= 0) return undefined
@@ -107,6 +115,18 @@ async function handleUnbindShow(close: () => void): Promise<void> {
     :fallback-icon="LuTv"
   >
     <template #menu="{ close }">
+      <DropdownMenuItem
+        v-if="showPushAction && show.episode_count > 0"
+        :disabled="!canPushMedia || isPushingSync(`video_show:${show.id}`)"
+        :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+        @select="
+          close();
+          pushMediaToSync([{ kind: 'video_show', id: show.id }], `video_show:${show.id}`)
+        "
+      >
+        <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="flex-1 truncate">{{ isPushingSync(`video_show:${show.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+      </DropdownMenuItem>
       <DropdownMenuItem variant="destructive" @select="handleUnbindShow(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>
     </template>
   </MediaItemCard></template>

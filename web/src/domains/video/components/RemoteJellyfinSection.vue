@@ -35,6 +35,7 @@ import {
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useAppClientStore } from '@/stores/appServers'
 import { formatDuration } from '@/utils/format'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
 const PAGE_SIZE = 36
 
@@ -53,7 +54,7 @@ const emit = defineEmits<{
   'update:sourceId': [id: string | null]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const appClientStore = useAppClientStore()
 
@@ -63,28 +64,28 @@ interface TaggedJellyfinItem {
   item: JellyfinItemDto
 }
 
-const jellyfinSources = computed(() => appClientStore.jellyfinSources)
+const jellyfinRepositories = computed(() => appClientStore.jellyfinRepositories)
 const isAggregateMode = computed(() => !props.selectedSourceId)
 const internalBrowseSourceId = ref('')
 
 const activeSourceId = computed<string>(() => {
   if (
     props.selectedSourceId &&
-    jellyfinSources.value.some((s) => s.id === props.selectedSourceId)
+    jellyfinRepositories.value.some((s) => s.id === props.selectedSourceId)
   ) {
     return props.selectedSourceId
   }
   if (
     internalBrowseSourceId.value &&
-    jellyfinSources.value.some((s) => s.id === internalBrowseSourceId.value)
+    jellyfinRepositories.value.some((s) => s.id === internalBrowseSourceId.value)
   ) {
     return internalBrowseSourceId.value
   }
-  return jellyfinSources.value[0]?.id ?? ''
+  return jellyfinRepositories.value[0]?.id ?? ''
 })
 
 const isAggregateSearch = computed(
-  () => isAggregateMode.value && props.keyword.trim().length > 0 && jellyfinSources.value.length > 1,
+  () => isAggregateMode.value && props.keyword.trim().length > 0 && jellyfinRepositories.value.length > 1,
 )
 
 function selectSource(srcId: string): void {
@@ -127,14 +128,18 @@ async function loadCatalog(): Promise<void> {
     errorMsg.value = null
     try {
       const settled = await Promise.allSettled(
-        jellyfinSources.value.map(async (src) => {
+        jellyfinRepositories.value.map(async (src) => {
           const res = await appHostApi.listJellyfinItems(src.id, {
             kind: kindFilter.value,
             q,
             limit: PAGE_SIZE,
             offset: 0,
           })
-          return { sourceId: src.id, sourceName: src.name || src.url || '', res }
+          const sourceName =
+            resolveLocalizedName(src.name, src.localized_names, String(locale.value)) ||
+            src.url ||
+            ''
+          return { sourceId: src.id, sourceName, res }
         }),
       )
       if (seq !== loadSeq) return
@@ -172,8 +177,12 @@ async function loadCatalog(): Promise<void> {
     totalItems.value = 0
     return
   }
-  const sourceObj = jellyfinSources.value.find((s) => s.id === sourceId)
-  const sourceName = sourceObj?.name || sourceObj?.url || ''
+  const sourceObj = jellyfinRepositories.value.find((s) => s.id === sourceId)
+  const sourceName = sourceObj
+    ? resolveLocalizedName(sourceObj.name, sourceObj.localized_names, String(locale.value)) ||
+      sourceObj.url ||
+      ''
+    : ''
   loading.value = true
   errorMsg.value = null
   try {
@@ -265,7 +274,7 @@ function onPageChange(nextPage: number): void {
 }
 
 function goManageRemote(): void {
-  void router.push('/video/settings/remote')
+  void router.push('/video/settings/repositories')
 }
 
 function reload(): void {
@@ -284,8 +293,8 @@ watch(
 )
 
 onMounted(async () => {
-  if (jellyfinSources.value.length === 0) {
-    await appClientStore.refreshSources().catch(() => {})
+  if (jellyfinRepositories.value.length === 0) {
+    await appClientStore.refreshRepositories().catch(() => {})
   }
   void loadCatalog()
 })
@@ -293,24 +302,24 @@ onMounted(async () => {
 
 <template><div class="space-y-3">
     <!-- Empty Remote Jellyfin Sources --><MdEmptyState
-      v-if="jellyfinSources.length === 0"
+      v-if="jellyfinRepositories.length === 0"
       compact
       :icon="LuClapperboard"
-      :title="t('remote.jellyfinEmptySourcesTitle')"
-      :description="t('remote.jellyfinEmptySourcesHint')"
+      :title="t('repository.jellyfinEmptyTitle')"
+      :description="t('repository.jellyfinEmptyHint')"
     >
       <template #action>
-        <Button size="sm" @click="goManageRemote"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('remote.jellyfinAddBtn') }}</Button>
+        <Button size="sm" @click="goManageRemote"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('repository.jellyfinAddBtn') }}</Button>
       </template>
     </MdEmptyState><template v-else>
       <!-- Single-line Type Filter Chips --><div class="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto py-0.5">
         <div class="flex items-center gap-1.5">
-          <Button size="xs" :variant="(kindFilter === 'all') ? 'default' : 'outline'" @click="selectKind('all')" class="h-7 rounded-md text-xs"><span>{{ t('remote.jellyfinFilterAll') }}</span></Button><Button size="xs" :variant="(kindFilter === 'movie') ? 'default' : 'outline'" @click="selectKind('movie')" class="h-7 rounded-md text-xs"><component :is="LuFilm" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('remote.jellyfinFilterMovies') }}</span></Button><Button size="xs" :variant="(kindFilter === 'series') ? 'default' : 'outline'" @click="selectKind('series')" class="h-7 rounded-md text-xs"><component :is="LuTv" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('remote.jellyfinFilterSeries') }}</span></Button>
+          <Button size="xs" :variant="(kindFilter === 'all') ? 'default' : 'outline'" @click="selectKind('all')" class="h-7 rounded-md text-xs"><span>{{ t('repository.jellyfinFilterAll') }}</span></Button><Button size="xs" :variant="(kindFilter === 'movie') ? 'default' : 'outline'" @click="selectKind('movie')" class="h-7 rounded-md text-xs"><component :is="LuFilm" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('repository.jellyfinFilterMovies') }}</span></Button><Button size="xs" :variant="(kindFilter === 'series') ? 'default' : 'outline'" @click="selectKind('series')" class="h-7 rounded-md text-xs"><component :is="LuTv" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('repository.jellyfinFilterSeries') }}</span></Button>
         </div><div
-          v-if="!hideSourceSelector && !isAggregateSearch && jellyfinSources.length > 1"
+          v-if="!hideSourceSelector && !isAggregateSearch && jellyfinRepositories.length > 1"
           class="flex items-center gap-1.5"
         >
-          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in jellyfinSources" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ src.name || src.url }}</span></Button>
+          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in jellyfinRepositories" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ resolveLocalizedName(src.name, src.localized_names, String(locale)) || src.url }}</span></Button>
         </div>
       </div><MediaErrorState
         v-if="errorMsg && items.length === 0"
@@ -328,7 +337,7 @@ onMounted(async () => {
         v-else-if="items.length === 0"
         compact
         :icon="LuClapperboard"
-        :title="t('remote.jellyfinEmptyItems')"
+        :title="t('repository.jellyfinEmptyItems')"
       /><template v-else>
         <div class="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
           <button
@@ -374,7 +383,7 @@ onMounted(async () => {
           @update:page="onPageChange"
         />
       </template>
-    </template><!-- Series Episodes Sheet --><Sheet :open="activeShow !== null" @update:open="(v: boolean) => { if (!v) { activeShow = null } }"><SheetContent side="responsive" class="p-0 sm:max-w-xl"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ activeShow?.item.name || t('remote.jellyfinEpisodesTitle') }}</SheetTitle></div></SheetHeader><div class="flex-1 overflow-y-auto p-5"><div v-if="loadingShow" class="space-y-2 py-2" aria-busy="true">
+    </template><!-- Series Episodes Sheet --><Sheet :open="activeShow !== null" @update:open="(v: boolean) => { if (!v) { activeShow = null } }"><SheetContent side="responsive" class="p-0 sm:max-w-xl"><SheetHeader class="flex-row items-center justify-between gap-2 pr-10"><div class="min-w-0"><SheetTitle class="truncate">{{ activeShow?.item.name || t('repository.jellyfinEpisodesTitle') }}</SheetTitle></div></SheetHeader><div class="flex-1 overflow-y-auto p-5"><div v-if="loadingShow" class="space-y-2 py-2" aria-busy="true">
         <Skeleton :style="{ height: '44px' }" v-for="n in 6" :key="`jf-ep-sk-${n}`" />
       </div><MediaErrorState
         v-else-if="showError"
@@ -384,7 +393,7 @@ onMounted(async () => {
         v-else-if="showEpisodes.length === 0"
         compact
         :icon="LuTv"
-        :title="t('remote.jellyfinNoEpisodes')"
+        :title="t('repository.jellyfinNoEpisodes')"
       /><div
         v-else
         class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card"

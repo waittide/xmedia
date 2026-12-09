@@ -13,6 +13,7 @@ import {
   LuSparkles,
   LuStar,
   LuTrash2,
+  LuUploadCloud,
 } from 'vue-icons-plus/lu'
 import {
   MediaDetailTemplate,
@@ -22,6 +23,7 @@ import {
 import {
   DropdownMenuItem,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { buildPosterUrl } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
 import type { VideoDetailDto, VideoSummaryDto } from '@/domains/video/types'
@@ -51,6 +53,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { t: globalT } = useGlobalI18n()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const video = computed(() => props.detail?.video ?? null)
 const movieTracking = computed(() => video.value?.online_tracking ?? null)
@@ -246,6 +255,18 @@ const movieSpecs = computed<MediaDetailSpec[]>(() => {
         </span>
       </div>
     </template><template v-if="video" #overflow-menu="{ close }">
+      <DropdownMenuItem
+        v-if="showPushAction && (!movieTracking || movieTracking.cached)"
+        :disabled="!canPushMedia || isPushingSync(`video:${video.id}`)"
+        :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+        @select="
+          close();
+          pushMediaToSync([{ kind: 'video', id: video.id }], `video:${video.id}`)
+        "
+      >
+        <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="flex-1 truncate">{{ isPushingSync(`video:${video.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+      </DropdownMenuItem>
       <DropdownMenuItem v-if="movieTracking && !movieTracking.cached" :disabled="cachingVideoIds.has(video.id)" @select="
           close();
           emit('cache-video', video)

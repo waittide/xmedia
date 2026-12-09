@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n as useGlobalI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import {
   LuArrowUpDown,
@@ -10,6 +11,7 @@ import {
   LuDownload,
   LuPencil,
   LuTrash2,
+  LuUploadCloud,
 } from 'vue-icons-plus/lu'
 import {
   Button,
@@ -19,6 +21,7 @@ import {
   FormField,
   MdEmptyState,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
 import { useComicI18n as useI18n } from '@/domains/comic/i18n'
 import type { ChapterItemDto, SeriesDetailDto } from '@/domains/comic/types'
@@ -40,6 +43,14 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const orderAsc = ref(true)
 const groupByVolume = ref(true)
@@ -205,6 +216,18 @@ function toggleVolumeCollapse(key: string): void {
             @open="emit('open-chapter', ch)"
           >
             <template #menu="{ close }">
+              <DropdownMenuItem
+                v-if="showPushAction && !ch.is_missing && (!ch.online_tracking || ch.online_tracking.cached)"
+                :disabled="!canPushMedia || isPushingSync(`comic_chapter:${ch.id}`)"
+                :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+                @select="
+                  close();
+                  pushMediaToSync([{ kind: 'comic_chapter', id: ch.id }], `comic_chapter:${ch.id}`)
+                "
+              >
+                <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="flex-1 truncate">{{ isPushingSync(`comic_chapter:${ch.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+              </DropdownMenuItem>
               <DropdownMenuItem v-if="ch.online_tracking && !ch.online_tracking.cached" :disabled="cachingChapterIds.has(ch.id)" @select="
                   close();
                   emit('cache-chapter', ch)

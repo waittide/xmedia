@@ -50,6 +50,7 @@ export type ScanStatus =
 export interface LibraryDto {
   id: string
   name: string
+  localized_names?: Record<string, string>
   kind: LibraryKind
   track_count: number
   scan_status: ScanStatus

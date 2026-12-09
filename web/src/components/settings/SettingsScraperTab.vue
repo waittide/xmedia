@@ -55,8 +55,9 @@ import { useEventsStore } from '@/stores/events'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { CoreLibraryDto, MediaKind } from '@/types/api'
 import { formatBytes } from '@/utils/format'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -142,7 +143,10 @@ const libraryOptions = computed(() => {
   )
   return [
     { value: '', label: t('scraper.filterAllLibraries') },
-    ...list.map((l) => ({ value: l.id, label: l.name })),
+    ...list.map((l) => ({
+      value: l.id,
+      label: resolveLocalizedName(l.name, l.localized_names, String(locale.value)),
+    })),
   ]
 })
 

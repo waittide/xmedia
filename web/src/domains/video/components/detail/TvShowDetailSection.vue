@@ -16,6 +16,7 @@ import {
   LuStar,
   LuTrash2,
   LuTv,
+  LuUploadCloud,
 } from 'vue-icons-plus/lu'
 import {
   MediaDetailTemplate,
@@ -32,6 +33,7 @@ import {
   MediaCoverImage,
   Progress,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { buildPosterUrl } from '@/domains/video/api'
 import { useVideoI18n as useI18n } from '@/domains/video/i18n'
 import type { SeasonGroupDto, ShowDetailDto, VideoSummaryDto } from '@/domains/video/types'
@@ -236,6 +238,13 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
   const dur = Math.max(1, ep.duration_secs || p.duration_secs || 1)
   return Math.min(100, Math.round((p.position_secs / dur) * 100))
 }
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 </script>
 
 <template><MediaDetailTemplate
@@ -296,6 +305,18 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
         </span>
       </div>
     </template><template v-if="detail" #overflow-menu="{ close }">
+      <DropdownMenuItem
+        v-if="showPushAction && detail.show.episode_count > 0"
+        :disabled="!canPushMedia || isPushingSync(`video_show:${detail.show.id}`)"
+        :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+        @select="
+          close();
+          pushMediaToSync([{ kind: 'video_show', id: detail.show.id }], `video_show:${detail.show.id}`)
+        "
+      >
+        <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="flex-1 truncate">{{ isPushingSync(`video_show:${detail.show.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+      </DropdownMenuItem>
       <template v-if="showTrackedStats.isTracked">
         <DropdownMenuItem :disabled="refreshingTrackedShow" @select="
             close();
@@ -498,7 +519,7 @@ function episodeProgressPercent(ep: VideoSummaryDto): number {
                     emit('edit-video', ep)
                   "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem v-if="!ep.online_tracking || ep.online_tracking.cached" @select="
                     emit('download-video', ep.id)
-                  "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div
+                  "><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><DropdownMenuItem v-if="showPushAction && (!ep.online_tracking || ep.online_tracking.cached)" :disabled="!canPushMedia || isPushingSync(`video:${ep.id}`)" :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined" @select="pushMediaToSync([{ kind: 'video', id: ep.id }], `video:${ep.id}`)"><component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ isPushingSync(`video:${ep.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span></DropdownMenuItem><div
                   v-if="isAdmin"
                   class="my-1 border-t border-border pt-1"
                   role="separator"

@@ -144,7 +144,7 @@ export const comicDomainPlugin: DomainPlugin = {
     unbindItem: (id, userId) => comicApi.unbindItem(id, userId),
   },
   onlineSources: {
-    remoteProtocol: 'opds',
+    repositoryProtocol: 'opds',
     getAdapter: () => comicSourceAdapter as OnlineSourceManagerAdapter<OnlineSourceSummaryDto>,
     loadEditSheet: () => import('@/domains/comic/components/ComicSourceEditSheet.vue'),
     loadDebugSheet: () => import('@/domains/comic/components/ComicSourceDebugSheet.vue'),

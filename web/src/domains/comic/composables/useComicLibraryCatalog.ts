@@ -65,8 +65,8 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
   const showRemoteScope = computed(
     () =>
       appClientStore.isStandaloneApp &&
-      (sourceFilter.hasRemoteSources.value ||
-        appClientStore.opdsSources.length > 0 ||
+      (sourceFilter.hasRemoteRepositories.value ||
+        appClientStore.opdsRepositories.length > 0 ||
         scope.value === 'remote'),
   )
 
@@ -133,10 +133,10 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
 
   const selectedRemoteSourceId = computed(() => {
     const fromUrl = activeSourceId.value
-    if (fromUrl && appClientStore.opdsSources.some((s) => s.id === fromUrl)) {
+    if (fromUrl && appClientStore.opdsRepositories.some((s) => s.id === fromUrl)) {
       return fromUrl
     }
-    return appClientStore.opdsSources[0]?.id ?? ''
+    return appClientStore.opdsRepositories[0]?.id ?? ''
   })
 
   const viewOptions = computed<Array<{ value: ComicBrowseView; label: string }>>(() => [
@@ -445,7 +445,7 @@ export function useComicLibraryCatalog(options: UseComicLibraryCatalogOptions) {
   }
 
   function goRemoteSettings(): void {
-    void router.push('/comic/settings/remote')
+    void router.push('/comic/settings/repositories')
   }
 
   watch(queryFromRoute, (next) => {

@@ -226,7 +226,7 @@ export const bookDomainPlugin: DomainPlugin = {
     unbindItem: (id, userId) => bookApi.unbindItem(id, userId),
   },
   onlineSources: {
-    remoteProtocol: 'opds',
+    repositoryProtocol: 'opds',
     getAdapter: () => bookSourceAdapter as OnlineSourceManagerAdapter<OnlineSourceSummaryDto>,
     loadEditSheet: () => import('@/domains/book/components/OnlineSourceEditSheet.vue'),
     loadDebugSheet: () => import('@/domains/book/components/OnlineSourceDebugSheet.vue'),

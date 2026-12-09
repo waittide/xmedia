@@ -15,6 +15,7 @@ import {
   LuPlay,
   LuTag,
   LuTrash2,
+  LuUploadCloud,
   LuVolume2,
   LuX,
 } from 'vue-icons-plus/lu'
@@ -26,6 +27,7 @@ import {
   DropdownMenuTrigger,
   MediaCoverImage,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { useAuthStore } from '@/stores/auth'
 import { useClientTransfersStore } from '@/stores/clientTransfers'
 import { useDialogStore } from '@/stores/dialog'
@@ -75,6 +77,13 @@ const musicStore = useMusicStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
 const clientTransfers = useClientTransfersStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 const cachingTrackIds = ref<Set<string>>(new Set())
 const downloadingTrackIds = ref<Set<string>>(new Set())
 const starringTrackIds = ref<Set<string>>(new Set())
@@ -472,7 +481,7 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
             @click="handleToggleStar(entry.track)"
           ><LuHeart class="size-4" :class="entry.track.starred_at ? 'fill-current' : ''" aria-hidden="true" /></Button><span class="text-xs font-medium hidden w-10 text-right font-mono tabular-nums text-muted-foreground sm:inline">
             {{ formatDuration(entry.track.duration_secs) }}
-          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem @select="handleEnqueueNext(entry.track)"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addToQueue') }}</span></DropdownMenuItem><DropdownMenuItem @select="openAddToPlaylist(entry.track)"><component :is="LuListMusic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.addToPlaylist') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleToggleStar(entry.track)"><component :is="LuHeart" class="size-4 shrink-0" :class="entry.track.starred_at ? 'fill-current text-rose-500' : 'text-muted-foreground'" aria-hidden="true" /><span class="flex-1 truncate">{{ entry.track.starred_at ? t('common.unfavorite') : t('common.favorite') }}</span></DropdownMenuItem><DropdownMenuItem v-if="removable" @select="emit('remove-track', { track: entry.track, index: entry.index })"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.removeTrack') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="editTrackTags(entry.track)"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('musicTags.editTags') }}</span></DropdownMenuItem><DropdownMenuItem v-if="entry.track.online_tracking && !isTrackedCached(entry.track)" :disabled="cachingTrackIds.has(entry.track.id)" @select="handleCacheTrackedTrack(entry.track)"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheTrackBtn') }}</span></DropdownMenuItem><DropdownMenuItem :disabled="downloadingTrackIds.has(entry.track.id)" @select="handleDownloadLocalTrack(entry.track)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div class="my-1 border-t border-border/40 pt-1">
+          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuItem @select="handleEnqueueNext(entry.track)"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addToQueue') }}</span></DropdownMenuItem><DropdownMenuItem @select="openAddToPlaylist(entry.track)"><component :is="LuListMusic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.addToPlaylist') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleToggleStar(entry.track)"><component :is="LuHeart" class="size-4 shrink-0" :class="entry.track.starred_at ? 'fill-current text-rose-500' : 'text-muted-foreground'" aria-hidden="true" /><span class="flex-1 truncate">{{ entry.track.starred_at ? t('common.unfavorite') : t('common.favorite') }}</span></DropdownMenuItem><DropdownMenuItem v-if="removable" @select="emit('remove-track', { track: entry.track, index: entry.index })"><component :is="LuX" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('playlist.removeTrack') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="editTrackTags(entry.track)"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('musicTags.editTags') }}</span></DropdownMenuItem><DropdownMenuItem v-if="entry.track.online_tracking && !isTrackedCached(entry.track)" :disabled="cachingTrackIds.has(entry.track.id)" @select="handleCacheTrackedTrack(entry.track)"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheTrackBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="showPushAction && (!entry.track.online_tracking || isTrackedCached(entry.track))" :disabled="!canPushMedia || isPushingSync(`music_track:${entry.track.id}`)" :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined" @select="pushMediaToSync([{ kind: 'music_track', id: entry.track.id }], `music_track:${entry.track.id}`)"><component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ isPushingSync(`music_track:${entry.track.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span></DropdownMenuItem><DropdownMenuItem :disabled="downloadingTrackIds.has(entry.track.id)" @select="handleDownloadLocalTrack(entry.track)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div class="my-1 border-t border-border/40 pt-1">
               <DropdownMenuItem variant="destructive" @select="confirmUnbindTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem><DropdownMenuItem variant="destructive" v-if="authStore.isAdmin" @select="confirmDeleteTrack(entry.track)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.delete') }}</span></DropdownMenuItem>
             </div></DropdownMenuContent></DropdownMenu>
         </div>

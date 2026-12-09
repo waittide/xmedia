@@ -17,6 +17,7 @@ import {
   LuPlay,
   LuPlus,
   LuTag,
+  LuUploadCloud,
   LuX,
 } from 'vue-icons-plus/lu'
 import { withAuthToken } from '@/api/client'
@@ -33,6 +34,7 @@ import {
   DropdownMenuTrigger,
   MediaCoverImage,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { api } from '@/domains/comic/api'
 import ComicCatalogFilterSheet from '@/domains/comic/components/catalog/ComicCatalogFilterSheet.vue'
 import ComicShelfLayoutSheet, {
@@ -399,6 +401,24 @@ async function handleBatchUnbind(): Promise<void> {
   } finally {
     batchBusy.value = false
   }
+}
+
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  pushing: pushingSync,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
+
+async function handleBatchPushToSync(): Promise<void> {
+  const ids = Array.from(selectedIds.value)
+  if (ids.length === 0 || batchBusy.value || pushingSync.value) return
+  await pushMediaToSync(
+    ids.map((id) => ({ kind: 'comic_series' as const, id })),
+    'comic:batch',
+  )
 }
 
 function coverUrl(s: SeriesSummaryDto): string | null {
@@ -774,6 +794,15 @@ watch(activeView, (next) => {
                   <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span class="flex-1 truncate">{{ t('library.removeFromGroup') }}</span>
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  v-if="showPushAction && s.chapter_count > 0"
+                  :disabled="!canPushMedia || isPushingSync(`comic_series:${s.id}`)"
+                  :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+                  @select="pushMediaToSync([{ kind: 'comic_series', id: s.id }], `comic_series:${s.id}`)"
+                >
+                  <LuUploadCloud class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class="flex-1 truncate">{{ isPushingSync(`comic_series:${s.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" @select="handleUnbindLocalSeries(s)">
                   <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -900,6 +929,15 @@ watch(activeView, (next) => {
                   <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span class="flex-1 truncate">{{ t('library.removeFromGroup') }}</span>
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  v-if="showPushAction && s.chapter_count > 0"
+                  :disabled="!canPushMedia || isPushingSync(`comic_series:${s.id}`)"
+                  :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+                  @select="pushMediaToSync([{ kind: 'comic_series', id: s.id }], `comic_series:${s.id}`)"
+                >
+                  <LuUploadCloud class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class="flex-1 truncate">{{ isPushingSync(`comic_series:${s.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" @select="handleUnbindLocalSeries(s)">
                   <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -973,6 +1011,18 @@ watch(activeView, (next) => {
           >
             <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ t('library.removeFromGroup') }}</span>
+          </Button>
+          <Button
+            v-if="showPushAction"
+            size="xs"
+            variant="secondary"
+            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
+            :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
+            :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+            @click="handleBatchPushToSync"
+          >
+            <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
           </Button>
           <Button
             size="xs"

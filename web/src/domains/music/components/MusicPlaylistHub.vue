@@ -3,10 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
+  LuChevronLeft,
   LuChevronRight,
   LuCompass,
   LuDisc3,
   LuHeart,
+  LuHistory,
   LuListMusic,
   LuPause,
   LuPlay,
@@ -23,14 +25,32 @@ import { usePlayerStore } from '../player'
 import { useMusicStore } from '../store'
 import type { PlaylistSummaryDto, TrackDto } from '../types'
 
+const MAX_HOME_PLAYLISTS = 9
+const MAX_RECENT_TRACKS = 9
+const RECENT_ROWS_PER_COLUMN = 3
+
 interface MusicHubCache {
   likedTracks: TrackDto[]
   playlists: PlaylistSummaryDto[]
-  latestTracks: TrackDto[]
-  latestTotal: number
+  recentTracks: TrackDto[]
 }
 
-const HUB_CACHE_KEY = 'music:hub:yesplay'
+interface HomePlaylistCard {
+  id: string
+  isLiked: boolean
+  name: string
+  trackCount: number
+  coverKey: string | null
+  to: string
+  playlist?: PlaylistSummaryDto
+}
+
+interface RecentTrackColumn {
+  columnIndex: number
+  items: Array<{ track: TrackDto; index: number }>
+}
+
+const HUB_CACHE_KEY = 'music:hub:v2'
 
 const props = withDefaults(
   defineProps<{
@@ -58,10 +78,11 @@ const loading = ref(!initialCache)
 const error = ref<string | null>(null)
 const likedTracks = ref<TrackDto[]>(initialCache?.likedTracks ?? [])
 const playlists = ref<PlaylistSummaryDto[]>(initialCache?.playlists ?? [])
-const latestTracks = ref<TrackDto[]>(initialCache?.latestTracks ?? [])
-const latestTotal = ref(initialCache?.latestTotal ?? 0)
+const recentTracks = ref<TrackDto[]>(initialCache?.recentTracks ?? [])
 const starringIds = ref<Set<string>>(new Set())
 const playingPlaylistId = ref<string | null>(null)
+const playlistsScrollerRef = ref<HTMLElement | null>(null)
+const recentScrollerRef = ref<HTMLElement | null>(null)
 let loadSeq = 0
 
 const searchNeedle = computed(() => props.searchQuery.trim().toLowerCase())
@@ -75,11 +96,6 @@ function matchesTrack(tr: TrackDto, needle: string): boolean {
   )
 }
 
-const filteredLikedTracks = computed(() => {
-  const needle = searchNeedle.value
-  return needle ? likedTracks.value.filter((tr) => matchesTrack(tr, needle)) : likedTracks.value
-})
-
 const filteredPlaylists = computed(() => {
   const needle = searchNeedle.value
   if (!needle) return playlists.value
@@ -90,32 +106,73 @@ const filteredPlaylists = computed(() => {
   )
 })
 
-const filteredLatestTracks = computed(() => {
+const homePlaylistCards = computed<HomePlaylistCard[]>(() => {
+  const cards: HomePlaylistCard[] = []
   const needle = searchNeedle.value
-  return needle ? latestTracks.value.filter((tr) => matchesTrack(tr, needle)) : latestTracks.value
+  const likedTitle = t('playlist.likedTitle')
+
+  if (
+    likedTracks.value.length > 0 &&
+    (!needle || likedTitle.toLowerCase().includes(needle))
+  ) {
+    cards.push({
+      id: '__liked__',
+      isLiked: true,
+      name: likedTitle,
+      trackCount: likedTracks.value.length,
+      coverKey: likedTracks.value[0]?.cover_key ?? null,
+      to: '/music/playlist/liked',
+    })
+  }
+
+  for (const pl of filteredPlaylists.value) {
+    cards.push({
+      id: pl.id,
+      isLiked: false,
+      name: pl.name,
+      trackCount: pl.track_count,
+      coverKey: pl.cover_key ?? null,
+      to: `/music/playlist/${encodeURIComponent(pl.id)}`,
+      playlist: pl,
+    })
+  }
+
+  return cards.slice(0, MAX_HOME_PLAYLISTS)
 })
 
-// YesPlayMusic right-side quick tracks grid: prefer liked songs, fall back to latest tracks
-const heroQuickTracks = computed(() => {
-  const pool = filteredLikedTracks.value.length > 0 ? filteredLikedTracks.value : filteredLatestTracks.value
-  return pool.slice(0, 8)
+const displayedRecentTracks = computed<TrackDto[]>(() => {
+  const needle = searchNeedle.value
+  const list = needle
+    ? recentTracks.value.filter((tr) => matchesTrack(tr, needle))
+    : recentTracks.value
+  return list.slice(0, MAX_RECENT_TRACKS)
 })
 
-// Subtle mood preview lines inside the "我喜欢的音乐" card (YesPlayMusic signature)
-const heroPreviewLines = computed(() =>
-  likedTracks.value
-    .slice(0, 2)
-    .map((tr) => `${tr.title} — ${tr.artist_name}`),
-)
+const recentTrackColumns = computed<RecentTrackColumn[]>(() => {
+  const list = displayedRecentTracks.value
+  const cols: RecentTrackColumn[] = []
+  for (let i = 0; i < list.length; i += RECENT_ROWS_PER_COLUMN) {
+    cols.push({
+      columnIndex: cols.length,
+      items: list.slice(i, i + RECENT_ROWS_PER_COLUMN).map((track, offset) => ({
+        track,
+        index: i + offset,
+      })),
+    })
+  }
+  return cols
+})
 
-const isCompletelyEmpty = computed(
-  () =>
-    !loading.value &&
-    !error.value &&
-    likedTracks.value.length === 0 &&
-    playlists.value.length === 0 &&
-    latestTracks.value.length === 0,
-)
+const recentColumnWidthClass = computed(() => {
+  const count = recentTrackColumns.value.length
+  if (count <= 1) {
+    return 'w-full lg:w-[calc((100%-32px)/3)]'
+  }
+  if (count === 2) {
+    return 'w-[calc(100%-40px)] sm:w-[calc((100%-16px)/2)] lg:w-[calc((100%-32px)/3)]'
+  }
+  return 'w-[calc(100%-40px)] sm:w-[calc((100%-44px)/2)] lg:w-[calc((100%-32px)/3)]'
+})
 
 function isCurrentTrack(track: TrackDto): boolean {
   return playerStore.currentTrack?.kind === 'local' && playerStore.currentTrack.id === track.id
@@ -131,25 +188,29 @@ function playTrackFromList(list: TrackDto[], index: number): void {
   }
 }
 
-function playLikedAll(): void {
-  if (likedTracks.value.length > 0) {
-    playerStore.playQueue(likedTracks.value, 0)
-  } else if (latestTracks.value.length > 0) {
-    playerStore.playQueue(latestTracks.value, 0)
-  } else {
-    void router.push('/music/playlist/liked')
-  }
+function scrollCarousel(el: HTMLElement | null, direction: -1 | 1): void {
+  if (!el) return
+  const step = Math.max(240, Math.round(el.clientWidth * 0.85))
+  el.scrollBy({ left: direction * step, behavior: 'smooth' })
 }
 
-async function handlePlayPlaylist(pl: PlaylistSummaryDto): Promise<void> {
-  if (playingPlaylistId.value === pl.id) return
-  playingPlaylistId.value = pl.id
+async function handlePlayPlaylistCard(card: HomePlaylistCard): Promise<void> {
+  if (card.isLiked) {
+    if (likedTracks.value.length > 0) {
+      playerStore.playQueue(likedTracks.value, 0)
+    } else {
+      void router.push('/music/playlist/liked')
+    }
+    return
+  }
+  if (!card.playlist || playingPlaylistId.value === card.id) return
+  playingPlaylistId.value = card.id
   try {
-    const detail = await api.getPlaylist(pl.id)
+    const detail = await api.getPlaylist(card.playlist.id)
     if (detail.tracks.length > 0) {
       playerStore.playQueue(detail.tracks, 0)
     } else {
-      void router.push(`/music/playlist/${encodeURIComponent(pl.id)}`)
+      void router.push(card.to)
     }
   } catch (err) {
     snackbarStore.show({
@@ -169,9 +230,9 @@ async function handleToggleStar(track: TrackDto): Promise<void> {
   try {
     const starred = await musicStore.toggleTrackStar(track)
     const ts = starred ? new Date().toISOString() : null
-    const syncList = (arr: TrackDto[]) =>
-      arr.map((item) => (item.id === track.id ? { ...item, starred_at: ts } : item))
-    latestTracks.value = syncList(latestTracks.value)
+    recentTracks.value = recentTracks.value.map((item) =>
+      item.id === track.id ? { ...item, starred_at: ts } : item,
+    )
     if (starred) {
       if (!likedTracks.value.some((item) => item.id === track.id)) {
         likedTracks.value = [{ ...track, starred_at: ts }, ...likedTracks.value]
@@ -182,8 +243,7 @@ async function handleToggleStar(track: TrackDto): Promise<void> {
     setSwr<MusicHubCache>(HUB_CACHE_KEY, {
       likedTracks: likedTracks.value,
       playlists: playlists.value,
-      latestTracks: latestTracks.value,
-      latestTotal: latestTotal.value,
+      recentTracks: recentTracks.value,
     })
   } catch (err) {
     snackbarStore.show({
@@ -223,31 +283,26 @@ async function loadHub(silent = false): Promise<void> {
   if (cached) {
     likedTracks.value = cached.likedTracks
     playlists.value = cached.playlists
-    latestTracks.value = cached.latestTracks
-    latestTotal.value = cached.latestTotal
+    recentTracks.value = cached.recentTracks
     loading.value = false
   } else if (!silent) {
     loading.value = true
   }
   error.value = null
   try {
-    const [starredRes, playlistsRes, latestRes] = await Promise.all([
+    const [starredRes, playlistsRes, recentRes] = await Promise.all([
       api.getStarred().catch(() => ({ tracks: [] as TrackDto[], albums: [], artists: [] })),
       api.listPlaylists().catch(() => [] as PlaylistSummaryDto[]),
-      api
-        .queryTracks({ sort_by: 'created_at', sort_order: 'desc', page: 1, page_size: 16 })
-        .catch(() => ({ items: [] as TrackDto[], total: 0 })),
+      api.recentTracks(MAX_RECENT_TRACKS).catch(() => [] as TrackDto[]),
     ])
     if (seq !== loadSeq) return
     likedTracks.value = starredRes.tracks
     playlists.value = playlistsRes
-    latestTracks.value = latestRes.items
-    latestTotal.value = latestRes.total
+    recentTracks.value = recentRes.slice(0, MAX_RECENT_TRACKS)
     setSwr<MusicHubCache>(HUB_CACHE_KEY, {
-      likedTracks: starredRes.tracks,
-      playlists: playlistsRes,
-      latestTracks: latestRes.items,
-      latestTotal: latestRes.total,
+      likedTracks: likedTracks.value,
+      playlists: playlists.value,
+      recentTracks: recentTracks.value,
     })
   } catch (err) {
     if (seq !== loadSeq) return
@@ -279,21 +334,42 @@ defineExpose({
 <template>
   <div class="space-y-7">
     <!-- Loading Skeleton (Cold Start Only) -->
-    <div v-if="loading" class="space-y-6">
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Skeleton class="h-28 w-full rounded-2xl sm:h-32 lg:col-span-4" />
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-8">
-          <Skeleton v-for="i in 6" :key="`sk-t-${i}`" class="h-14 w-full rounded-xl" />
+    <div v-if="loading" class="space-y-7">
+      <div class="space-y-3">
+        <Skeleton class="h-5 w-24 rounded-md" />
+        <div
+          class="no-scrollbar -mx-4 flex gap-3 overflow-hidden px-4 sm:-mx-6 sm:gap-4 sm:px-6 lg:mx-0 lg:px-0"
+        >
+          <div
+            v-for="i in 4"
+            :key="`sk-pl-${i}`"
+            class="flex shrink-0 flex-col gap-2 w-[calc((100%-44px)/3)] sm:w-[calc((100%-60px)/3)] lg:w-[calc((100%-108px)/3)]"
+          >
+            <Skeleton class="aspect-square w-full rounded-xl sm:rounded-2xl" />
+            <Skeleton class="h-3.5 w-3/4 rounded-md" />
+          </div>
         </div>
       </div>
-      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-        <Skeleton v-for="i in 5" :key="`sk-p-${i}`" class="aspect-square w-full rounded-2xl" />
+
+      <div class="space-y-3">
+        <Skeleton class="h-5 w-24 rounded-md" />
+        <div
+          class="no-scrollbar -mx-4 flex gap-3 overflow-hidden px-4 sm:-mx-6 sm:gap-4 sm:px-6 lg:mx-0 lg:px-0"
+        >
+          <div
+            v-for="col in 3"
+            :key="`sk-col-${col}`"
+            class="flex shrink-0 flex-col gap-2 w-[calc(100%-40px)] sm:w-[calc((100%-44px)/2)] lg:w-[calc((100%-32px)/3)]"
+          >
+            <Skeleton v-for="row in 3" :key="`sk-tr-${col}-${row}`" class="h-14 w-full rounded-xl" />
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- Error State -->
     <div
-      v-else-if="error && likedTracks.length === 0 && playlists.length === 0"
+      v-else-if="error && homePlaylistCards.length === 0 && displayedRecentTracks.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card p-8 text-center ring-1 ring-border/50"
     >
       <p class="text-sm text-muted-foreground">{{ error }}</p>
@@ -302,231 +378,119 @@ defineExpose({
       </Button>
     </div>
 
-    <!-- Clean Empty State -->
-    <section
-      v-else-if="isCompletelyEmpty"
-      class="flex flex-col items-center justify-center gap-4 rounded-2xl bg-card px-6 py-12 text-center ring-1 ring-border/50"
-    >
-      <div class="flex size-12 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-        <LuDisc3 class="size-6" aria-hidden="true" />
-      </div>
-      <div class="space-y-1">
-        <h3 class="text-base font-semibold text-foreground">{{ t('playlist.emptyPlaylists') }}</h3>
-        <p class="max-w-sm text-xs text-muted-foreground">{{ t('playlist.createPlaylistHint') }}</p>
-      </div>
-      <div class="flex flex-wrap items-center justify-center gap-2">
-        <Button size="sm" class="rounded-full px-4" @click="openCreatePlaylist">
-          <LuPlus class="size-4 shrink-0" aria-hidden="true" />
-          <span>{{ t('playlist.createBtn') }}</span>
-        </Button>
-        <Button size="sm" variant="secondary" class="rounded-full px-4" to="/music/explore">
-          <LuCompass class="size-4 shrink-0" aria-hidden="true" />
-          <span>{{ globalT('nav.explore') }}</span>
-        </Button>
-      </div>
-    </section>
-
     <template v-else>
-      <!-- SECTION 1: YesPlayMusic Signature Split Hero (我喜欢的音乐 + Quick Track Grid) -->
-      <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <!-- Left: YesPlayMusic Tinted "我喜欢的音乐" Hero Card -->
-        <div
-          class="group relative flex min-h-[96px] flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-primary/16 via-primary/8 to-card p-3.5 ring-1 ring-primary/20 transition-all hover:ring-primary/40 sm:min-h-[112px] sm:p-4 lg:col-span-4 lg:min-h-[128px] lg:self-start"
-        >
-          <RouterLink
-            to="/music/playlist/liked"
-            class="absolute inset-0 z-0 outline-none"
-            :aria-label="t('playlist.likedTitle')"
-          />
-
-          <!-- Soft Lyric / Track Preview Mood Lines -->
-          <div class="pointer-events-none relative z-10 space-y-0.5">
-            <template v-if="heroPreviewLines.length > 0">
-              <p
-                v-for="(line, idx) in heroPreviewLines"
-                :key="`mood-${idx}`"
-                class="truncate text-[11.5px] leading-snug text-foreground/65"
-              >
-                {{ line }}
-              </p>
-            </template>
-            <p v-else class="text-[11.5px] leading-snug text-foreground/60">
-              {{ t('playlist.likedEmptyHint') }}
-            </p>
-          </div>
-
-          <!-- Bottom Title + Iconic Circular Play FAB -->
-          <div class="relative z-10 mt-3 flex items-center justify-between gap-2.5">
-            <RouterLink to="/music/playlist/liked" class="min-w-0 flex-1 outline-none">
-              <div class="flex items-center gap-1.5">
-                <LuHeart class="size-3.5 shrink-0 fill-current text-rose-500" aria-hidden="true" />
-                <h2 class="truncate text-[15px] font-bold tracking-tight text-foreground sm:text-base">
-                  {{ t('playlist.likedTitle') }}
-                </h2>
-              </div>
-              <p class="mt-0.5 text-[11.5px] font-medium text-muted-foreground tabular-nums">
-                {{ t('common.tracksCount', { count: likedTracks.length }) }}
-              </p>
-            </RouterLink>
-
-            <button
-              type="button"
-              class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform hover:scale-105 active:scale-95 sm:size-10"
-              :title="t('common.playAllBtn')"
-              :aria-label="t('common.playAllBtn')"
-              @click.stop="playLikedAll"
-            >
-              <LuPlay class="ml-0.5 size-4 fill-current" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <!-- Right: YesPlayMusic 2-Column Compact Track Grid -->
-        <div
-          v-if="heroQuickTracks.length > 0"
-          class="grid grid-cols-1 content-start gap-1.5 sm:grid-cols-2 lg:col-span-8"
-        >
-          <div
-            v-for="(tr, idx) in heroQuickTracks"
-            :key="`hq-${tr.id}`"
-            class="group flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/75"
-            :class="isCurrentTrack(tr) ? 'bg-primary/10' : ''"
-            @click="playTrackFromList(heroQuickTracks, idx)"
-          >
-            <div class="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted shadow-2xs ring-1 ring-black/10">
-              <MediaCoverImage
-                :src="buildCoverUrl(tr.cover_key, 128)"
-                :alt="tr.title"
-                aspect-class="h-full w-full"
-                rounded="rounded-lg"
-                cover-style="plain"
-                :fallback-icon="LuDisc3"
-                fallback-icon-class="size-4 text-muted-foreground/50"
-              />
-              <div
-                class="absolute inset-0 flex items-center justify-center bg-black/35 text-white transition-opacity"
-                :class="
-                  isCurrentTrack(tr)
-                    ? 'opacity-100'
-                    : 'opacity-0 group-hover:opacity-100'
-                "
-              >
-                <LuPause
-                  v-if="isCurrentTrack(tr) && playerStore.isPlaying"
-                  class="size-4 fill-current"
-                  aria-hidden="true"
-                />
-                <LuVolume2
-                  v-else-if="isCurrentTrack(tr)"
-                  class="size-4"
-                  aria-hidden="true"
-                />
-                <LuPlay v-else class="ml-0.5 size-4 fill-current" aria-hidden="true" />
-              </div>
-            </div>
-
-            <div class="min-w-0 flex-1">
-              <p
-                class="truncate text-[13.5px] font-semibold leading-snug"
-                :class="isCurrentTrack(tr) ? 'text-primary' : 'text-foreground'"
-              >
-                {{ tr.title }}
-              </p>
-              <p class="truncate text-xs text-muted-foreground">
-                {{ tr.artist_name }}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-background/80"
-              :class="
-                tr.starred_at
-                  ? 'text-rose-500'
-                  : 'text-muted-foreground/60 sm:opacity-0 sm:group-hover:opacity-100'
-              "
-              :disabled="starringIds.has(tr.id)"
-              @click.stop="handleToggleStar(tr)"
-            >
-              <LuHeart
-                class="size-3.5"
-                :class="tr.starred_at ? 'fill-current' : ''"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECTION 2: YesPlayMusic Editorial Playlist CoverRow Grid -->
-      <section class="space-y-3.5">
+      <!-- SECTION 1: 歌单列表 (1 row, 3 visible + right peek, max 9) -->
+      <section class="space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-base font-bold tracking-tight text-foreground sm:text-lg">
-            {{ t('nav.collections') }}
-            <span v-if="filteredPlaylists.length > 0" class="ml-1 text-xs font-medium tabular-nums text-muted-foreground">
-              {{ filteredPlaylists.length }}
+          <div class="flex min-w-0 items-baseline gap-1.5">
+            <h2 class="text-base font-bold tracking-tight text-foreground sm:text-lg">
+              {{ t('playlist.playlistsSectionTitle') }}
+            </h2>
+            <span
+              v-if="homePlaylistCards.length > 0"
+              class="text-xs font-medium tabular-nums text-muted-foreground"
+            >
+              {{ homePlaylistCards.length }}
             </span>
-          </h2>
-          <Button
-            size="xs"
-            variant="ghost"
-            class="h-7.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
-            @click="openCreatePlaylist"
-          >
-            <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('playlist.createBtn') }}</span>
-          </Button>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <div v-if="homePlaylistCards.length > 3" class="hidden items-center gap-0.5 sm:flex">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                :aria-label="globalT('domainUi.exploreScrollLeft')"
+                @click="scrollCarousel(playlistsScrollerRef, -1)"
+              >
+                <LuChevronLeft class="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                :aria-label="globalT('domainUi.exploreScrollRight')"
+                @click="scrollCarousel(playlistsScrollerRef, 1)"
+              >
+                <LuChevronRight class="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="h-7.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              @click="openCreatePlaylist"
+            >
+              <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{{ t('playlist.createBtn') }}</span>
+            </Button>
+          </div>
         </div>
 
         <div
-          v-if="filteredPlaylists.length > 0"
-          class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-5"
+          v-if="homePlaylistCards.length > 0"
+          ref="playlistsScrollerRef"
+          data-music-home-playlists
+          class="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-pl-4 scroll-pr-4 px-4 pb-1 sm:-mx-6 sm:gap-4 sm:scroll-pl-6 sm:scroll-pr-6 sm:px-6 lg:mx-0 lg:scroll-pl-0 lg:scroll-pr-0 lg:px-0"
         >
           <article
-            v-for="pl in filteredPlaylists"
-            :key="pl.id"
-            class="group flex flex-col gap-2"
+            v-for="card in homePlaylistCards"
+            :key="card.id"
+            class="group flex shrink-0 snap-start flex-col gap-1.5 w-[calc((100%-44px)/3)] sm:w-[calc((100%-60px)/3)] lg:w-[calc((100%-108px)/3)]"
           >
             <div
-              class="relative aspect-square w-full overflow-hidden rounded-2xl bg-muted shadow-xs ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-lg"
+              class="relative aspect-square w-full overflow-hidden rounded-xl bg-muted shadow-xs ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-md sm:rounded-2xl"
+              :class="
+                card.isLiked && !card.coverKey
+                  ? 'bg-gradient-to-br from-rose-500/20 via-primary/10 to-card'
+                  : ''
+              "
             >
-              <RouterLink
-                :to="`/music/playlist/${encodeURIComponent(pl.id)}`"
-                class="block h-full w-full outline-none"
-              >
+              <RouterLink :to="card.to" class="block h-full w-full outline-none">
                 <MediaCoverImage
-                  :src="buildCoverUrl(pl.cover_key, 480)"
-                  :alt="pl.name"
+                  v-if="!card.isLiked || card.coverKey"
+                  :src="buildCoverUrl(card.coverKey, 480)"
+                  :alt="card.name"
                   aspect-class="aspect-square"
-                  rounded="rounded-2xl"
+                  rounded="rounded-xl sm:rounded-2xl"
                   cover-style="plain"
-                  :fallback-icon="LuListMusic"
-                  fallback-icon-class="size-9 text-muted-foreground/45"
+                  :fallback-icon="card.isLiked ? LuHeart : LuListMusic"
+                  fallback-icon-class="size-8 text-muted-foreground/45"
                   class="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
+                <div
+                  v-else
+                  class="flex h-full w-full items-center justify-center text-rose-500/80"
+                >
+                  <LuHeart class="size-9 fill-current" aria-hidden="true" />
+                </div>
               </RouterLink>
 
-              <!-- YesPlayMusic Centered Frosted Circular Play Button -->
+              <span
+                v-if="card.isLiked && card.coverKey"
+                class="pointer-events-none absolute top-2 left-2 inline-flex size-6 items-center justify-center rounded-full bg-background/80 text-rose-500 shadow-2xs backdrop-blur-sm"
+              >
+                <LuHeart class="size-3.5 fill-current" aria-hidden="true" />
+              </span>
+
               <button
                 type="button"
-                class="absolute right-2.5 bottom-2.5 flex size-10 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-md backdrop-blur-md transition-all hover:scale-105 hover:bg-primary hover:text-primary-foreground sm:top-1/2 sm:left-1/2 sm:right-auto sm:bottom-auto sm:size-12 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:opacity-0 sm:group-hover:opacity-100"
-                :disabled="playingPlaylistId === pl.id"
+                class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-md backdrop-blur-md transition-all hover:scale-105 hover:bg-primary hover:text-primary-foreground sm:top-1/2 sm:left-1/2 sm:right-auto sm:bottom-auto sm:size-11 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:opacity-0 sm:group-hover:opacity-100"
+                :disabled="playingPlaylistId === card.id"
                 :title="t('common.playAllBtn')"
-                @click.stop="handlePlayPlaylist(pl)"
+                :aria-label="t('common.playAllBtn')"
+                @click.stop="handlePlayPlaylistCard(card)"
               >
-                <LuPlay class="ml-0.5 size-5 fill-current" aria-hidden="true" />
+                <LuPlay class="ml-0.5 size-4 fill-current sm:size-5" aria-hidden="true" />
               </button>
             </div>
 
-            <RouterLink
-              :to="`/music/playlist/${encodeURIComponent(pl.id)}`"
-              class="min-w-0 px-0.5 outline-none"
-            >
-              <p class="line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
-                {{ pl.name }}
+            <RouterLink :to="card.to" class="min-w-0 px-0.5 outline-none">
+              <p
+                class="line-clamp-1 text-xs font-semibold text-foreground group-hover:text-primary sm:text-sm"
+              >
+                {{ card.name }}
               </p>
-              <p class="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
-                {{ t('common.tracksCount', { count: pl.track_count }) }}
+              <p class="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums sm:text-xs">
+                {{ t('common.tracksCount', { count: card.trackCount }) }}
               </p>
             </RouterLink>
           </article>
@@ -534,79 +498,169 @@ defineExpose({
 
         <div
           v-else
-          class="flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-4 py-3.5 text-xs text-muted-foreground"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 px-4 py-3.5 text-xs text-muted-foreground"
         >
-          <span>{{ t('playlist.createPlaylistHint') }}</span>
-          <Button size="xs" variant="secondary" class="shrink-0 rounded-full" @click="openCreatePlaylist">
+          <span>{{ searchNeedle ? t('common.noResults') : t('playlist.createPlaylistHint') }}</span>
+          <Button
+            v-if="!searchNeedle"
+            size="xs"
+            variant="secondary"
+            class="shrink-0 rounded-full"
+            @click="openCreatePlaylist"
+          >
             <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ t('playlist.createBtn') }}</span>
           </Button>
         </div>
       </section>
 
-      <!-- SECTION 3: Latest Added Tracks (Compact 2-Column Grid) -->
-      <section v-if="filteredLatestTracks.length > 0" class="space-y-3">
+      <!-- SECTION 2: 最近播放 (mobile 1 col x 3 rows with next-track peek, max 3 pages = 9 tracks) -->
+      <section class="space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-base font-bold tracking-tight text-foreground sm:text-lg">
-            {{ t('playlist.latestTitle') }}
-          </h2>
-          <button
-            type="button"
-            class="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            @click="emit('open-tracks')"
-          >
-            <span>{{ t('common.tracksCount', { count: latestTotal }) }}</span>
-            <LuChevronRight class="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+          <div class="flex min-w-0 items-baseline gap-1.5">
+            <h2 class="text-base font-bold tracking-tight text-foreground sm:text-lg">
+              {{ t('playlist.recentlyPlayedTitle') }}
+            </h2>
+            <span
+              v-if="displayedRecentTracks.length > 0"
+              class="text-xs font-medium tabular-nums text-muted-foreground"
+            >
+              {{ displayedRecentTracks.length }}
+            </span>
+          </div>
 
-        <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-          <div
-            v-for="(tr, idx) in filteredLatestTracks.slice(0, 9)"
-            :key="`lat-${tr.id}`"
-            class="group flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/75"
-            :class="isCurrentTrack(tr) ? 'bg-primary/10' : ''"
-            @click="playTrackFromList(filteredLatestTracks, idx)"
-          >
-            <div class="relative size-10 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-black/10">
-              <MediaCoverImage
-                :src="buildCoverUrl(tr.cover_key, 128)"
-                :alt="tr.title"
-                aspect-class="h-full w-full"
-                rounded="rounded-lg"
-                cover-style="plain"
-                :fallback-icon="LuDisc3"
-                fallback-icon-class="size-4 text-muted-foreground/50"
-              />
-            </div>
-            <div class="min-w-0 flex-1">
-              <p
-                class="truncate text-[13px] font-medium"
-                :class="isCurrentTrack(tr) ? 'text-primary' : 'text-foreground'"
+          <div class="flex shrink-0 items-center gap-1">
+            <div
+              v-if="recentTrackColumns.length > 2"
+              class="hidden items-center gap-0.5 sm:flex lg:hidden"
+            >
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                :aria-label="globalT('domainUi.exploreScrollLeft')"
+                @click="scrollCarousel(recentScrollerRef, -1)"
               >
-                {{ tr.title }}
-              </p>
-              <p class="truncate text-[11.5px] text-muted-foreground">
-                {{ [tr.artist_name, tr.album_title].filter(Boolean).join(' · ') }}
-              </p>
+                <LuChevronLeft class="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                :aria-label="globalT('domainUi.exploreScrollRight')"
+                @click="scrollCarousel(recentScrollerRef, 1)"
+              >
+                <LuChevronRight class="size-4" aria-hidden="true" />
+              </Button>
             </div>
             <button
               type="button"
-              class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-background/80"
-              :class="
-                tr.starred_at
-                  ? 'text-rose-500'
-                  : 'text-muted-foreground/60 sm:opacity-0 sm:group-hover:opacity-100'
-              "
-              :disabled="starringIds.has(tr.id)"
-              @click.stop="handleToggleStar(tr)"
+              class="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              @click="emit('open-tracks')"
             >
-              <LuHeart
-                class="size-3.5"
-                :class="tr.starred_at ? 'fill-current' : ''"
-                aria-hidden="true"
-              />
+              <span>{{ t('playlist.viewAllSongs') }}</span>
+              <LuChevronRight class="size-3.5" aria-hidden="true" />
             </button>
+          </div>
+        </div>
+
+        <div
+          v-if="recentTrackColumns.length > 0"
+          ref="recentScrollerRef"
+          data-music-home-recent
+          class="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-pl-4 scroll-pr-4 px-4 pb-1 sm:-mx-6 sm:gap-4 sm:scroll-pl-6 sm:scroll-pr-6 sm:px-6 lg:mx-0 lg:scroll-pl-0 lg:scroll-pr-0 lg:px-0"
+        >
+          <div
+            v-for="col in recentTrackColumns"
+            :key="`recent-col-${col.columnIndex}`"
+            class="flex shrink-0 snap-start flex-col gap-1.5"
+            :class="recentColumnWidthClass"
+          >
+            <div
+              v-for="entry in col.items"
+              :key="`recent-${entry.track.id}`"
+              class="group flex cursor-pointer items-center gap-2.5 rounded-xl bg-card/70 px-2 py-1.5 ring-1 ring-border/40 transition-colors hover:bg-muted/75"
+              :class="isCurrentTrack(entry.track) ? 'bg-primary/10 ring-primary/30' : ''"
+              @click="playTrackFromList(displayedRecentTracks, entry.index)"
+            >
+              <div
+                class="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-black/10"
+              >
+                <MediaCoverImage
+                  :src="buildCoverUrl(entry.track.cover_key, 128)"
+                  :alt="entry.track.title"
+                  aspect-class="h-full w-full"
+                  rounded="rounded-lg"
+                  cover-style="plain"
+                  :fallback-icon="LuDisc3"
+                  fallback-icon-class="size-4 text-muted-foreground/50"
+                />
+                <span
+                  v-if="isCurrentTrack(entry.track)"
+                  class="absolute inset-0 flex items-center justify-center bg-black/45 text-white"
+                >
+                  <LuPause v-if="playerStore.isPlaying" class="size-4 fill-current" aria-hidden="true" />
+                  <LuVolume2 v-else class="size-4" aria-hidden="true" />
+                </span>
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <p
+                  class="truncate text-[13.5px] font-medium"
+                  :class="isCurrentTrack(entry.track) ? 'text-primary' : 'text-foreground'"
+                >
+                  {{ entry.track.title }}
+                </p>
+                <p class="truncate text-xs text-muted-foreground">
+                  {{ [entry.track.artist_name, entry.track.album_title].filter(Boolean).join(' · ') }}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-background/80"
+                :class="
+                  entry.track.starred_at
+                    ? 'text-rose-500'
+                    : 'text-muted-foreground/60 sm:opacity-0 sm:group-hover:opacity-100'
+                "
+                :disabled="starringIds.has(entry.track.id)"
+                :aria-label="
+                  entry.track.starred_at ? t('common.unfavorite') : t('common.favorite')
+                "
+                @click.stop="handleToggleStar(entry.track)"
+              >
+                <LuHeart
+                  class="size-3.5"
+                  :class="entry.track.starred_at ? 'fill-current' : ''"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card px-5 py-8 text-center ring-1 ring-border/50"
+        >
+          <div class="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <LuHistory class="size-5" aria-hidden="true" />
+          </div>
+          <div class="space-y-1">
+            <p class="text-sm font-semibold text-foreground">
+              {{ searchNeedle ? t('common.noResults') : t('playlist.recentEmptyTitle') }}
+            </p>
+            <p v-if="!searchNeedle" class="text-xs text-muted-foreground">
+              {{ t('playlist.recentEmptyHint') }}
+            </p>
+          </div>
+          <div v-if="!searchNeedle" class="flex flex-wrap items-center justify-center gap-2">
+            <Button size="xs" variant="secondary" class="rounded-full px-3.5" @click="emit('open-tracks')">
+              <span>{{ t('playlist.viewAllSongs') }}</span>
+            </Button>
+            <Button size="xs" variant="ghost" class="rounded-full px-3.5" to="/music/explore">
+              <LuCompass class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{{ globalT('nav.explore') }}</span>
+            </Button>
           </div>
         </div>
       </section>

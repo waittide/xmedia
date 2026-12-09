@@ -76,7 +76,7 @@ const activeScope = computed<SourceScope>(() => {
 const includeRemote = computed(() => {
   if (props.showRemote !== undefined) return props.showRemote
   if (activeScope.value === 'remote') return true
-  return Boolean(sourceFilter?.hasRemoteSources.value)
+  return Boolean(sourceFilter?.hasRemoteRepositories.value)
 })
 
 const options = computed<readonly SegmentedOption<SourceScope>[]>(() => {

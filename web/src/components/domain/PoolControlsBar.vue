@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { LuDatabase, LuFolderPlus, LuLibrary, LuUserCheck } from 'vue-icons-plus/lu'
 import { Button, SimpleSelect, type SelectOption } from '@/components/ui'
 import type { CoreLibraryDto } from '@/types/api'
+import { resolveLocalizedName } from '@/utils/localizedName'
 
 withDefaults(
   defineProps<{
@@ -27,7 +28,7 @@ const emit = defineEmits<{
   'bind-visible': []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 </script>
 
 <template>
@@ -57,7 +58,7 @@ const { t } = useI18n()
         @click="emit('select-library', lib.id)"
       >
         <LuLibrary class="size-3.5" />
-        <span>{{ lib.name }} ({{ lib.item_count }})</span>
+        <span>{{ resolveLocalizedName(lib.name, lib.localized_names, String(locale)) }} ({{ lib.item_count }})</span>
       </Button>
     </div>
 

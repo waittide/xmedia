@@ -39,6 +39,7 @@ import { useAppClientStore } from '@/stores/appServers'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useUploadStore } from '@/stores/uploads'
 import { formatTime as formatDuration } from '@/utils/format'
+import { resolveLocalizedName } from '@/utils/localizedName'
 import { useMusicI18n as useI18n } from '../i18n'
 import { buildRemoteSongKey, usePlayerStore } from '../player'
 
@@ -60,7 +61,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { t: globalT } = useGlobalI18n()
+const { t: globalT, locale } = useGlobalI18n()
 const router = useRouter()
 const appClientStore = useAppClientStore()
 const snackbarStore = useSnackbarStore()
@@ -79,26 +80,27 @@ interface TaggedSubsonicSong {
   song: SubsonicSongDto
 }
 
-const subsonicSources = computed(() => appClientStore.subsonicSources)
+const subsonicRepositories = computed(() => appClientStore.subsonicRepositories)
 const isAggregateMode = computed(() => !props.selectedSourceId)
 const internalBrowseSourceId = ref('')
 
 const activeSourceId = computed<string>(() => {
-  if (props.selectedSourceId && subsonicSources.value.some((s) => s.id === props.selectedSourceId)) {
+  if (props.selectedSourceId && subsonicRepositories.value.some((s) => s.id === props.selectedSourceId)) {
     return props.selectedSourceId
   }
   if (
     internalBrowseSourceId.value &&
-    subsonicSources.value.some((s) => s.id === internalBrowseSourceId.value)
+    subsonicRepositories.value.some((s) => s.id === internalBrowseSourceId.value)
   ) {
     return internalBrowseSourceId.value
   }
-  return subsonicSources.value[0]?.id ?? ''
+  return subsonicRepositories.value[0]?.id ?? ''
 })
 
 function sourceNameFor(sourceId: string): string {
-  const src = subsonicSources.value.find((s) => s.id === sourceId)
-  return src?.name || src?.url || ''
+  const src = subsonicRepositories.value.find((s) => s.id === sourceId)
+  if (!src) return ''
+  return resolveLocalizedName(src.name, src.localized_names, String(locale.value)) || src.url || ''
 }
 
 const albumSortType = ref<SubsonicAlbumListType>('newest')
@@ -110,7 +112,7 @@ const error = ref<string | null>(null)
 
 const searchActive = computed(() => props.keyword.trim().length > 0)
 const isAggregateSearch = computed(
-  () => isAggregateMode.value && searchActive.value && subsonicSources.value.length > 1,
+  () => isAggregateMode.value && searchActive.value && subsonicRepositories.value.length > 1,
 )
 const searchAlbums = ref<TaggedSubsonicAlbum[]>([])
 const searchSongs = ref<TaggedSubsonicSong[]>([])
@@ -129,9 +131,9 @@ let listSeq = 0
 let detailSeq = 0
 
 const sortOptions = computed<SegmentedOption<SubsonicAlbumListType>[]>(() => [
-  { value: 'newest', label: globalT('remote.subsonicSortNewest') },
-  { value: 'random', label: globalT('remote.subsonicSortRandom') },
-  { value: 'alphabeticalByName', label: globalT('remote.subsonicSortName') },
+  { value: 'newest', label: globalT('repository.subsonicSortNewest') },
+  { value: 'random', label: globalT('repository.subsonicSortRandom') },
+  { value: 'alphabeticalByName', label: globalT('repository.subsonicSortName') },
 ])
 
 function isSongCurrent(song: SubsonicSongDto, sourceId = activeSourceId.value): boolean {
@@ -199,8 +201,8 @@ async function runSearch(): Promise<void> {
   const q = props.keyword.trim()
   if (!q) return
   const targets = isAggregateMode.value
-    ? subsonicSources.value
-    : subsonicSources.value.filter((s) => s.id === activeSourceId.value)
+    ? subsonicRepositories.value
+    : subsonicRepositories.value.filter((s) => s.id === activeSourceId.value)
   if (targets.length === 0) return
 
   const seq = ++listSeq
@@ -210,7 +212,14 @@ async function runSearch(): Promise<void> {
     const settled = await Promise.allSettled(
       targets.map(async (src) => {
         const res = await appHostApi.searchSubsonic(src.id, q)
-        return { sourceId: src.id, sourceName: src.name || src.url || '', res }
+        return {
+          sourceId: src.id,
+          sourceName:
+            resolveLocalizedName(src.name, src.localized_names, String(locale.value)) ||
+            src.url ||
+            '',
+          res,
+        }
       }),
     )
     if (seq !== listSeq) return
@@ -332,15 +341,15 @@ async function handleImportSong(
     importedIds.value = { ...importedIds.value, [key]: true }
     uploadStore.notifyCatalogChanged('music')
     snackbarStore.show({
-      message: globalT('remote.importSuccess', { title: res.title || song.title }),
-      actionLabel: globalT('remote.viewInLibrary'),
+      message: globalT('repository.importSuccess', { title: res.title || song.title }),
+      actionLabel: globalT('repository.viewInLibrary'),
       onAction: () => {
         void router.push('/music/library?view=tracks')
       },
     })
   } catch (err) {
     snackbarStore.show({
-      message: globalT('remote.importFailed', {
+      message: globalT('repository.importFailed', {
         message: err instanceof Error ? err.message : String(err),
       }),
       tone: 'error',
@@ -369,13 +378,13 @@ defineExpose({
 
 <template><div class="space-y-4">
     <!-- Empty Remote Sources --><MdEmptyState
-      v-if="subsonicSources.length === 0"
+      v-if="subsonicRepositories.length === 0"
       :icon="LuCloud"
-      :title="globalT('remote.subsonicEmptySourcesTitle')"
-      :description="globalT('remote.subsonicEmptySourcesHint')"
+      :title="globalT('repository.subsonicEmptyTitle')"
+      :description="globalT('repository.subsonicEmptyHint')"
     >
       <template #action>
-        <Button variant="secondary" :to="{ path: '/music/settings/remote' }"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.manageSources') }}</Button>
+        <Button variant="secondary" :to="{ path: '/music/settings/repositories' }"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.manageSources') }}</Button>
       </template>
     </MdEmptyState><template v-else>
       <!-- Remote Source Chips + Sort Controls --><div class="flex flex-wrap items-center justify-between gap-2">
@@ -383,7 +392,7 @@ defineExpose({
           v-if="!hideSourceSelector && !isAggregateSearch"
           class="flex flex-wrap items-center gap-1.5"
         >
-          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in subsonicSources" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ src.name || globalT('remote.unnamed') }}</span></Button>
+          <Button size="xs" :variant="(activeSourceId === src.id) ? 'default' : 'outline'" v-for="src in subsonicRepositories" :key="src.id" @click="selectSource(src.id)" class="h-7 rounded-md text-xs"><component :is="LuCloud" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ resolveLocalizedName(src.name, src.localized_names, String(locale)) || src.url || globalT('repository.unnamed') }}</span></Button>
         </div><div class="flex items-center gap-2">
           <SegmentedControl size="sm" v-if="!searchActive" v-model="albumSortType" :options="sortOptions" /><Button variant="ghost" size="icon-sm" v-if="!hideSourceSelector" :disabled="loading" :aria-label="globalT('common.refresh')" @click="reloadCurrent"><component :is="LuRefreshCw" class="size-4" aria-hidden="true" /></Button>
         </div>
@@ -407,7 +416,7 @@ defineExpose({
         /><section v-if="searchSongs.length > 0" class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-semibold text-foreground">
-              {{ globalT('remote.subsonicSearchSongs') }}
+              {{ globalT('repository.subsonicSearchSongs') }}
             </h2><div v-if="!isAggregateSearch" class="flex items-center gap-1.5">
               <Button variant="secondary" @click="playAllSearchSongs(false)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playAllSearchSongs(true)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
             </div>
@@ -440,15 +449,15 @@ defineExpose({
               </span><div class="flex shrink-0 items-center gap-2" @click.stop>
                 <Button variant="ghost" size="icon-sm" :aria-label="t('online.enqueue')" @click="enqueueSong(entry.song, entry.sourceId)" :class="(playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isRemoteSongInQueue(entry.sourceId, entry.song.id)" class="h-4 w-4" /><LuListPlus v-else class="h-4 w-4" /></Button><Button variant="ghost" size="icon-sm" :loading="Boolean(importingIds[importKey(entry.song.id, entry.sourceId)])" :aria-label="
                     importedIds[importKey(entry.song.id, entry.sourceId)]
-                      ? globalT('remote.importedBtn')
-                      : globalT('remote.importBtn')
+                      ? globalT('repository.importedBtn')
+                      : globalT('repository.importBtn')
                   " @click="handleImportSong(entry.song, entry.sourceId)"><LuCheck v-if="importedIds[importKey(entry.song.id, entry.sourceId)]" class="h-4 w-4 text-success" /><LuDownload v-else class="h-4 w-4" /></Button>
               </div>
             </div>
           </div>
         </section><section v-if="searchAlbums.length > 0" class="space-y-3">
           <h2 class="text-base font-semibold text-foreground">
-            {{ globalT('remote.subsonicSearchAlbums') }}
+            {{ globalT('repository.subsonicSearchAlbums') }}
           </h2><div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             <button
               v-for="entry in searchAlbums"
@@ -478,7 +487,7 @@ defineExpose({
           v-if="albums.length === 0"
           compact
           :icon="LuDisc3"
-          :title="globalT('remote.subsonicAlbumsEmpty')"
+          :title="globalT('repository.subsonicAlbumsEmpty')"
         /><template v-else>
           <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             <button
@@ -549,7 +558,7 @@ defineExpose({
               {{ formatDuration(song.duration) }}
             </span>
           </button><div class="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="icon-sm" :loading="Boolean(importingIds[importKey(song.id, activeAlbumSourceId || activeSourceId)])" :aria-label="globalT('remote.importBtn')" @click="handleImportSong(song, activeAlbumSourceId || activeSourceId)"><LuCheck v-if="importedIds[importKey(song.id, activeAlbumSourceId || activeSourceId)]" class="h-4 w-4 text-success" /><LuDownload v-else class="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon-sm" :loading="Boolean(importingIds[importKey(song.id, activeAlbumSourceId || activeSourceId)])" :aria-label="globalT('repository.importBtn')" @click="handleImportSong(song, activeAlbumSourceId || activeSourceId)"><LuCheck v-if="importedIds[importKey(song.id, activeAlbumSourceId || activeSourceId)]" class="h-4 w-4 text-success" /><LuDownload v-else class="h-4 w-4" /></Button>
           </div>
         </div>
       </div></div></SheetContent></Sheet>

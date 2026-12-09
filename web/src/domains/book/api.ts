@@ -29,6 +29,7 @@ export function mapBookLibrary(raw: CoreLibraryDto): LibraryDto {
   return {
     id: raw.id,
     name: raw.name,
+    localized_names: raw.localized_names,
     kind:
       raw.kind.type === 'managed'
         ? { type: 'managed' }

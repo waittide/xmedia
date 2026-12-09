@@ -14,6 +14,7 @@ import {
 } from 'vue-icons-plus/lu'
 import { api } from '@/api/client'
 import { localizeApiErrorMessage } from '@/i18n/apiErrors'
+import LocalizedNamesFields from '@/components/common/LocalizedNamesFields.vue'
 import {
   Button,
   Card,
@@ -29,6 +30,7 @@ import {
   SimpleSelect,
   Switch,
 } from '@/components/ui'
+import { invalidateSwr } from '@/composables/useSwrCache'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
 import { useDomainStore } from '@/stores/domain'
@@ -41,6 +43,11 @@ import type {
   MediaKind,
 } from '@/types/api'
 import { DOMAIN_ICONS, resolveLibraryRoute } from './sections'
+import {
+  areLocalizedNamesEqual,
+  resolveLocalizedName,
+  sanitizeLocalizedNames,
+} from '@/utils/localizedName'
 
 const props = withDefaults(
   defineProps<{
@@ -58,7 +65,7 @@ const emit = defineEmits<{
   'update:filterDomain': [value: 'all' | MediaKind]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
 const dialogStore = useDialogStore()
@@ -82,6 +89,7 @@ const libKind = ref<MediaKind>(
     (props.filterDomain !== 'all' ? props.filterDomain : domainStore.activeDomain),
 )
 const libName = ref('')
+const libLocalizedNames = ref<Record<string, string>>({})
 const libPath = ref('')
 const scanNow = ref(true)
 const mounting = ref(false)
@@ -91,6 +99,7 @@ const dialogError = ref('')
 const renameDialogOpen = ref(false)
 const renameTarget = ref<CoreLibraryDto | null>(null)
 const renameValue = ref('')
+const renameLocalizedNames = ref<Record<string, string>>({})
 const renaming = ref(false)
 const renameError = ref('')
 
@@ -141,6 +150,9 @@ const filteredLibraries = computed(() => {
 const hasLocalMountInView = computed(() =>
   filteredLibraries.value.some((lib) => lib.kind.type === 'local_mount'),
 )
+function displayLibraryName(lib: CoreLibraryDto): string {
+  return resolveLocalizedName(lib.name, lib.localized_names, String(locale.value))
+}
 
 async function refreshAdminLibraries(): Promise<void> {
   if (!authStore.isAdmin) return
@@ -198,6 +210,7 @@ function openAddDialog(): void {
         ? domainStore.activeDomain
         : (enabledDomains.value[0] ?? 'book'))
   libName.value = ''
+  libLocalizedNames.value = {}
   libPath.value = ''
   scanNow.value = true
   addDialogOpen.value = true
@@ -207,7 +220,10 @@ async function handleMountLibrary(): Promise<void> {
   dialogError.value = ''
   emit('error', '')
   const trimmedPath = libPath.value.trim()
-  const resolvedName = libName.value.trim() || inferNameFromPath(trimmedPath)
+  const cleanedLocalized = sanitizeLocalizedNames(libLocalizedNames.value)
+  const localizedFallback =
+    cleanedLocalized[String(locale.value)] ?? Object.values(cleanedLocalized)[0] ?? ''
+  const resolvedName = libName.value.trim() || localizedFallback || inferNameFromPath(trimmedPath)
   if (!trimmedPath || !resolvedName) {
     dialogError.value = t('admin.libraryPathPlaceholder')
     return
@@ -218,16 +234,19 @@ async function handleMountLibrary(): Promise<void> {
       name: resolvedName,
       media_kind: libKind.value,
       root_path: trimmedPath,
+      localized_names: cleanedLocalized,
     })
     if (scanNow.value) {
       await api.scanLibrary(created.id)
     }
     addDialogOpen.value = false
     libName.value = ''
+    libLocalizedNames.value = {}
     libPath.value = ''
     eventsStore.bumpDomain(created.media_kind)
+    invalidateSwr(`explore:sources:${created.media_kind}`)
     await refreshAdminLibraries()
-    snackbarStore.show(t('settings.libraryMountedMsg', { name: created.name }))
+    snackbarStore.show(t('settings.libraryMountedMsg', { name: displayLibraryName(created) }))
   } catch (err) {
     dialogError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -318,7 +337,7 @@ async function handleSavePolicy(): Promise<void> {
     policyDialogOpen.value = false
     policyTarget.value = null
     await refreshAdminLibraries()
-    snackbarStore.show(t('scraper.libPolicySavedToast', { name: updated.name }))
+    snackbarStore.show(t('scraper.libPolicySavedToast', { name: displayLibraryName(updated) }))
   } catch (err) {
     policyError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -329,6 +348,7 @@ async function handleSavePolicy(): Promise<void> {
 function openRenameDialog(lib: CoreLibraryDto): void {
   renameTarget.value = lib
   renameValue.value = lib.name
+  renameLocalizedNames.value = { ...(lib.localized_names ?? {}) }
   renameError.value = ''
   renameDialogOpen.value = true
 }
@@ -339,22 +359,29 @@ async function handleRenameLibrary(): Promise<void> {
   renameError.value = ''
   emit('error', '')
   const trimmed = renameValue.value.trim()
+  const cleanedLocalized = sanitizeLocalizedNames(renameLocalizedNames.value)
   if (!trimmed) {
     renameError.value = t('admin.libraryNamePlaceholder')
     return
   }
-  if (trimmed === target.name) {
+  const nameUnchanged = trimmed === target.name
+  const localizedUnchanged = areLocalizedNamesEqual(cleanedLocalized, target.localized_names)
+  if (nameUnchanged && localizedUnchanged) {
     renameDialogOpen.value = false
     return
   }
   renaming.value = true
   try {
-    const updated = await api.renameLibrary(target.id, trimmed)
+    const updated = await api.updateLibrary(target.id, {
+      name: trimmed,
+      localized_names: cleanedLocalized,
+    })
     renameDialogOpen.value = false
     renameTarget.value = null
     eventsStore.bumpDomain(updated.media_kind)
+    invalidateSwr(`explore:sources:${updated.media_kind}`)
     await refreshAdminLibraries()
-    snackbarStore.show(t('admin.libraryRenamedMsg', { name: updated.name }))
+    snackbarStore.show(t('admin.libraryRenamedMsg', { name: displayLibraryName(updated) }))
   } catch (err) {
     renameError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -365,7 +392,7 @@ async function handleRenameLibrary(): Promise<void> {
 async function handleDeleteLibrary(lib: CoreLibraryDto): Promise<void> {
   const confirmed = await dialogStore.confirm({
     title: t('admin.deleteLibrary'),
-    message: t('admin.confirmDeleteLibrary', { name: lib.name }),
+    message: t('admin.confirmDeleteLibrary', { name: displayLibraryName(lib) }),
     danger: true,
   })
   if (!confirmed) return
@@ -373,6 +400,7 @@ async function handleDeleteLibrary(lib: CoreLibraryDto): Promise<void> {
   try {
     await api.deleteLibrary(lib.id)
     eventsStore.bumpDomain(lib.media_kind)
+    invalidateSwr(`explore:sources:${lib.media_kind}`)
     await refreshAdminLibraries()
   } catch (err) {
     emit('error', err instanceof Error ? err.message : String(err))
@@ -463,7 +491,7 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
               class="text-sm min-w-0 cursor-pointer truncate text-left font-medium text-foreground transition-colors hover:text-primary"
               @click="openLibraryInDomain(lib)"
             >
-              {{ lib.name }}
+              {{ displayLibraryName(lib) }}
             </button><span class="text-[11px] font-medium shrink-0 tabular-nums text-muted-foreground">
               {{ t('admin.itemsCountBadge', { count: lib.item_count }) }}
             </span><span
@@ -504,7 +532,7 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
           <label class="text-xs font-medium mb-1.5 block text-muted-foreground">
             {{ t('admin.libraryKind') }}
           </label><SimpleSelect :model-value="libKind" :options="domainSelectOptions" :disabled="mounting" @update:model-value="libKind = $event as MediaKind" />
-        </div><FormField v-model="libPath" required :disabled="mounting" :label="t('admin.libraryPath')" :placeholder="t('admin.libraryPathPlaceholder')" /><FormField :hint="t('settings.libraryNameAutoHint')" v-model="libName" :disabled="mounting" :label="t('admin.libraryName')" :placeholder="inferNameFromPath(libPath) || t('admin.libraryNamePlaceholder')" /><div class="rounded-md bg-muted px-4 py-2.5">
+        </div><FormField v-model="libPath" required :disabled="mounting" :label="t('admin.libraryPath')" :placeholder="t('admin.libraryPathPlaceholder')" /><FormField :hint="t('settings.libraryNameAutoHint')" v-model="libName" :disabled="mounting" :label="t('admin.libraryName')" :placeholder="inferNameFromPath(libPath) || t('admin.libraryNamePlaceholder')" /><LocalizedNamesFields v-model="libLocalizedNames" :disabled="mounting" id-prefix="mount-library-localized" /><div class="rounded-md bg-muted px-4 py-2.5">
           <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="scanNow" :disabled="mounting" /><span>{{ t('admin.scanAfterMountLabel') }}</span></label>
         </div>
       </form><DialogFooter><Button variant="ghost" :disabled="mounting" @click="addDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-add-library-form" :loading="mounting" :disabled="!libPath.trim()"><component :is="LuLibrary" v-if="!(mounting)" class="size-4 shrink-0" aria-hidden="true" />{{ scanNow ? t('admin.mountAndScanBtn') : t('admin.mountOnlyBtn') }}</Button></DialogFooter></DialogContent></Dialog><!-- Rename Library Dialog --><Dialog :open="renameDialogOpen" @update:open="(v: boolean) => { if (!v) { !renaming && (renameDialogOpen = false) } }"><DialogContent class="flex flex-col sm:max-w-sm"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" /><span>{{ t('admin.renameLibraryTitle') }}</span></DialogTitle><DialogDescription>{{ t('admin.renameLibraryDesc') }}</DialogDescription></div></DialogHeader><form
@@ -524,6 +552,6 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
           :title="renameTarget.kind.root_path"
         >
           {{ renameTarget.kind.root_path }}
-        </p><FormField v-model="renameValue" required autofocus :maxlength="128" :disabled="renaming" :label="t('admin.libraryName')" :placeholder="t('admin.libraryNamePlaceholder')" />
+        </p><FormField v-model="renameValue" required autofocus :maxlength="128" :disabled="renaming" :label="t('admin.libraryName')" :placeholder="t('admin.libraryNamePlaceholder')" /><LocalizedNamesFields v-model="renameLocalizedNames" :disabled="renaming" id-prefix="rename-library-localized" />
       </form><DialogFooter><Button variant="ghost" :disabled="renaming" @click="renameDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-rename-library-form" :loading="renaming" :disabled="!renameValue.trim()">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog><!-- Library Scrape & NAS Discovery Policy Dialog --><Dialog :open="policyDialogOpen" @update:open="(v: boolean) => { if (!v && !savingPolicy) policyDialogOpen = false }"><DialogContent class="flex flex-col sm:max-w-md"><DialogHeader class="pr-8"><DialogTitle class="flex items-center gap-2"><LuSlidersHorizontal class="h-5 w-5 text-primary" /><span class="truncate">{{ t('scraper.libPolicyTitle', { name: policyTarget?.name ?? '' }) }}</span></DialogTitle></DialogHeader><form id="settings-library-policy-form" class="flex flex-col gap-4 py-1" @submit.prevent="handleSavePolicy"><div v-if="policyError" role="alert" class="rounded-md bg-destructive/15 px-3.5 py-2 text-xs text-destructive">{{ policyError }}</div><div class="rounded-md bg-muted/60 p-3 space-y-1"><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="policyWriteSidecar" :disabled="savingPolicy" /><span>{{ t('scraper.libWriteSidecarLabel') }}</span></label><p class="text-xs text-muted-foreground pl-11">{{ t('scraper.libWriteSidecarHint') }}</p></div><template v-if="policyTarget?.kind.type === 'local_mount'"><div><label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('scraper.libWatchModeLabel') }}</label><SimpleSelect :model-value="policyWatchMode" :options="watchModeOptions" :disabled="savingPolicy" @update:model-value="policyWatchMode = $event as LibraryWatchMode" /></div><FormField v-if="policyWatchMode === 'realtime'" v-model="policyDebounceSecs" type="number" :disabled="savingPolicy" :label="t('scraper.libDebounceLabel')" :hint="t('scraper.libDebounceHint')" /><FormField v-if="policyWatchMode === 'periodic'" v-model="policyIntervalHours" type="number" :disabled="savingPolicy" :label="t('scraper.libIntervalLabel')" /><div class="rounded-md bg-muted/60 p-3 space-y-2.5"><div class="space-y-1"><label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"><Switch v-model="policyAutoScrape" :disabled="savingPolicy" /><span>{{ t('scraper.libAutoScrapeLabel') }}</span></label><p class="text-xs text-muted-foreground pl-11">{{ t('scraper.libAutoScrapeHint') }}</p></div><label v-if="policyAutoScrape" class="inline-flex cursor-pointer items-center gap-2.5 text-xs font-medium text-foreground pl-1"><Switch v-model="policyAutoFillMissing" :disabled="savingPolicy" /><span>{{ t('scraper.libAutoFillMissingLabel') }}</span></label></div></template></form><DialogFooter><Button variant="ghost" :disabled="savingPolicy" @click="policyDialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" form="settings-library-policy-form" :loading="savingPolicy">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog>
   </div></template>

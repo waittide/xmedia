@@ -196,7 +196,7 @@ export const videoDomainPlugin: DomainPlugin = {
     unbindItem: (id, userId) => videoApi.unbindItem(id, userId),
   },
   onlineSources: {
-    remoteProtocol: 'jellyfin',
+    repositoryProtocol: 'jellyfin',
     getAdapter: () => videoSourceAdapter as OnlineSourceManagerAdapter<OnlineSourceSummaryDto>,
     loadEditSheet: () => import('@/domains/video/components/VideoSourceEditSheet.vue'),
     loadDebugSheet: () => import('@/domains/video/components/VideoSourceDebugSheet.vue'),

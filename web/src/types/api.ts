@@ -232,6 +232,7 @@ export interface CoreLibrarySettingsDto {
 export interface CoreLibraryDto {
   id: string
   name: string
+  localized_names?: Record<string, string>
   media_kind: MediaKind
   kind: CoreLibraryKind
   settings?: CoreLibrarySettingsDto

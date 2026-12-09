@@ -19,6 +19,7 @@ export type ScanState =
 export interface Library {
   id: string
   name: string
+  localized_names?: Record<string, string>
   root_path: string
   kind: LibraryKind
   scan_state: ScanState

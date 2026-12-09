@@ -223,7 +223,7 @@ export const musicDomainPlugin: DomainPlugin = {
     bindAlbum: (albumId, userId) => musicApi.bindItems({ album_id: albumId, user_id: userId }),
   },
   onlineSources: {
-    remoteProtocol: 'subsonic',
+    repositoryProtocol: 'subsonic',
     getAdapter: () => musicSourceAdapter as OnlineSourceManagerAdapter<OnlineSourceSummaryDto>,
     loadEditSheet: () => import('@/domains/music/components/MusicSourceEditSheet.vue'),
     loadDebugSheet: () => import('@/domains/music/components/MusicSourceDebugSheet.vue'),

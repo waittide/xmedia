@@ -49,6 +49,7 @@ export function mapMusicLibrary(raw: CoreLibraryDto): LibraryDto {
   return {
     id: raw.id,
     name: raw.name,
+    localized_names: raw.localized_names,
     kind: raw.kind,
     track_count: raw.item_count,
     scan_status: raw.scan_status,

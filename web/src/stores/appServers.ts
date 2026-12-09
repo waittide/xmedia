@@ -5,65 +5,17 @@ import {
   clearServerRaceCache,
   normalizeServerBaseUrl,
   raceServerCandidates,
-  type CreateRemoteSourcePayload,
-  type RemoteSourceSummaryDto,
+  type AppSyncStatusDto,
+  type CreateRepositoryPayload,
+  type RepositorySummaryDto,
   type ServerRaceResult,
-  type TestRemoteSourcePayload,
-  type TestRemoteSourceResponse,
-  type UpdateRemoteSourcePayload,
+  type TestRepositoryPayload,
+  type TestRepositoryResponse,
+  type UpdateRepositoryPayload,
 } from '@/api/appHost'
 import type { AuthSessionDto, MediaKind } from '@/types/api'
 
 const SAVED_HOSTS_STORAGE_KEY = 'xmedia.host_groups.v1'
-const REMOTE_ORDER_STORAGE_KEY = 'xmedia.remote_source_order.v1'
-
-type RemoteOrderMap = Record<string, string[]>
-
-function loadRemoteOrderMap(): RemoteOrderMap {
-  if (typeof localStorage === 'undefined') return {}
-  try {
-    const raw = localStorage.getItem(REMOTE_ORDER_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const out: RemoteOrderMap = {}
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(v)) {
-        out[k] = v.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-      }
-    }
-    return out
-  } catch {
-    return {}
-  }
-}
-
-function persistRemoteOrderMap(map: RemoteOrderMap): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(REMOTE_ORDER_STORAGE_KEY, JSON.stringify(map))
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function applySourceOrder(
-  sources: RemoteSourceSummaryDto[],
-  orderIds: string[] | undefined,
-): RemoteSourceSummaryDto[] {
-  if (!orderIds || orderIds.length === 0) return sources
-  const rank = new Map<string, number>()
-  orderIds.forEach((id, idx) => rank.set(id, idx))
-  return [...sources].sort((a, b) => {
-    const ra = rank.get(a.id)
-    const rb = rank.get(b.id)
-    if (ra !== undefined && rb !== undefined) return ra - rb
-    if (ra !== undefined) return -1
-    if (rb !== undefined) return 1
-    return 0
-  })
-}
-
 export interface SavedHostGroup {
   hostId: string
   label: string
@@ -117,44 +69,33 @@ export const useAppClientStore = defineStore('appClient', () => {
   const initialized = ref(false)
   const isStandaloneApp = ref(false)
   const appVersion = ref<string | null>(null)
+  const platform = ref<string>('')
+  const onboardingCompleted = ref(true)
+  const storageDir = ref<string | null>(null)
+  const defaultStorageDir = ref<string>('')
   const enabledModules = ref<MediaKind[]>(['book', 'comic', 'music', 'video'])
-  const remoteSourceCount = ref(0)
-  const remoteSources = ref<RemoteSourceSummaryDto[]>([])
-  const loadingSources = ref(false)
+  const repositoryCount = ref(0)
+  const repositories = ref<RepositorySummaryDto[]>([])
+  const loadingRepositories = ref(false)
+  const syncStatus = ref<AppSyncStatusDto | null>(null)
   const savedHosts = ref<SavedHostGroup[]>(loadSavedHosts())
-  const remoteOrderByProtocol = ref<RemoteOrderMap>(loadRemoteOrderMap())
-
-  const opdsSources = computed(() =>
-    applySourceOrder(
-      remoteSources.value.filter((source) => source.protocol === 'opds'),
-      remoteOrderByProtocol.value.opds,
-    ),
+  const isAndroid = computed(() => platform.value === 'android')
+  const isMobileApp = computed(() => platform.value === 'android' || platform.value === 'ios')
+  const syncConfigured = computed(() =>
+    Boolean(isStandaloneApp.value && syncStatus.value?.configured),
   )
-  const subsonicSources = computed(() =>
-    applySourceOrder(
-      remoteSources.value.filter((source) => source.protocol === 'subsonic'),
-      remoteOrderByProtocol.value.subsonic,
-    ),
+  const canPushMediaToSync = computed(() =>
+    Boolean(isStandaloneApp.value && syncStatus.value?.configured && syncStatus.value?.can_upload_media),
   )
-  const jellyfinSources = computed(() =>
-    applySourceOrder(
-      remoteSources.value.filter((source) => source.protocol === 'jellyfin'),
-      remoteOrderByProtocol.value.jellyfin,
-    ),
+  const opdsRepositories = computed(() =>
+    repositories.value.filter((repo) => repo.protocol === 'opds'),
   )
-
-  function reorderProtocolSources(
-    protocol: 'opds' | 'subsonic' | 'jellyfin',
-    orderedIds: string[],
-  ): void {
-    const next: RemoteOrderMap = {
-      ...remoteOrderByProtocol.value,
-      [protocol]: [...orderedIds],
-    }
-    remoteOrderByProtocol.value = next
-    persistRemoteOrderMap(next)
-  }
-
+  const subsonicRepositories = computed(() =>
+    repositories.value.filter((repo) => repo.protocol === 'subsonic'),
+  )
+  const jellyfinRepositories = computed(() =>
+    repositories.value.filter((repo) => repo.protocol === 'jellyfin'),
+  )
   let bootstrapPromise: Promise<void> | null = null
   let autoSessionPromise: Promise<AuthSessionDto> | null = null
 
@@ -168,14 +109,23 @@ export const useAppClientStore = defineStore('appClient', () => {
         if (!health) {
           isStandaloneApp.value = false
           appVersion.value = null
-          remoteSourceCount.value = 0
-          remoteSources.value = []
+          platform.value = ''
+          onboardingCompleted.value = true
+          storageDir.value = null
+          defaultStorageDir.value = ''
+          repositoryCount.value = 0
+          repositories.value = []
+          syncStatus.value = null
           return
         }
 
         isStandaloneApp.value = true
         appVersion.value = health.version || null
-        remoteSourceCount.value = health.remote_source_count
+        platform.value = health.platform || ''
+        onboardingCompleted.value = health.onboarding_completed
+        storageDir.value = health.storage_dir
+        defaultStorageDir.value = health.default_storage_dir || ''
+        repositoryCount.value = health.repository_count
         enabledModules.value = health.enabled_modules
       } finally {
         initialized.value = true
@@ -194,48 +144,85 @@ export const useAppClientStore = defineStore('appClient', () => {
     return autoSessionPromise
   }
 
-  async function refreshSources(): Promise<RemoteSourceSummaryDto[]> {
-    if (!isStandaloneApp.value) return []
-    loadingSources.value = true
-    try {
-      const res = await appHostApi.listRemoteSources()
-      remoteSources.value = res.sources
-      remoteSourceCount.value = res.sources.length
-      return res.sources
-    } finally {
-      loadingSources.value = false
+  async function completeOnboarding(nextStorageDir?: string | null): Promise<void> {
+    const payload = nextStorageDir !== undefined ? { storage_dir: nextStorageDir } : {}
+    const res = await appHostApi.completeOnboarding(payload)
+    onboardingCompleted.value = res.onboarding_completed
+    storageDir.value = res.storage_dir
+    if (res.default_storage_dir) {
+      defaultStorageDir.value = res.default_storage_dir
     }
   }
 
-  async function createSource(
-    payload: CreateRemoteSourcePayload,
-  ): Promise<RemoteSourceSummaryDto> {
-    const res = await appHostApi.createRemoteSource(payload)
-    remoteSources.value = res.sources
-    remoteSourceCount.value = res.sources.length
-    return res.source
+  async function updateStorageDir(nextStorageDir: string | null): Promise<string> {
+    const res = await appHostApi.updateStorageConfig(nextStorageDir)
+    storageDir.value = res.storage_dir
+    if (res.default_storage_dir) {
+      defaultStorageDir.value = res.default_storage_dir
+    }
+    return res.active_root
   }
 
-  async function updateSource(
+  async function refreshRepositories(): Promise<RepositorySummaryDto[]> {
+    if (!isStandaloneApp.value) return []
+    loadingRepositories.value = true
+    try {
+      const res = await appHostApi.listRepositories()
+      repositories.value = res.repositories
+      repositoryCount.value = res.repositories.length
+      return res.repositories
+    } finally {
+      loadingRepositories.value = false
+    }
+  }
+
+  async function createRepository(
+    payload: CreateRepositoryPayload,
+  ): Promise<RepositorySummaryDto> {
+    const res = await appHostApi.createRepository(payload)
+    repositories.value = res.repositories
+    repositoryCount.value = res.repositories.length
+    return res.repository
+  }
+
+  async function updateRepository(
     id: string,
-    payload: UpdateRemoteSourcePayload,
-  ): Promise<RemoteSourceSummaryDto> {
-    const res = await appHostApi.updateRemoteSource(id, payload)
-    remoteSources.value = res.sources
-    remoteSourceCount.value = res.sources.length
-    return res.source
+    payload: UpdateRepositoryPayload,
+  ): Promise<RepositorySummaryDto> {
+    const res = await appHostApi.updateRepository(id, payload)
+    repositories.value = res.repositories
+    repositoryCount.value = res.repositories.length
+    return res.repository
   }
 
-  async function deleteSource(id: string): Promise<void> {
-    const res = await appHostApi.deleteRemoteSource(id)
-    remoteSources.value = res.sources
-    remoteSourceCount.value = res.sources.length
+  async function deleteRepository(id: string): Promise<void> {
+    const res = await appHostApi.deleteRepository(id)
+    repositories.value = res.repositories
+    repositoryCount.value = res.repositories.length
   }
 
-  async function testSource(
-    payload: TestRemoteSourcePayload,
-  ): Promise<TestRemoteSourceResponse> {
-    return appHostApi.testRemoteSource(payload)
+  async function testRepository(
+    payload: TestRepositoryPayload,
+  ): Promise<TestRepositoryResponse> {
+    return appHostApi.testRepository(payload)
+  }
+
+  function setSyncStatus(next: AppSyncStatusDto | null): void {
+    syncStatus.value = next
+  }
+
+  async function refreshSyncStatus(): Promise<AppSyncStatusDto | null> {
+    if (!isStandaloneApp.value) {
+      syncStatus.value = null
+      return null
+    }
+    try {
+      const res = await appHostApi.getSyncStatus()
+      syncStatus.value = res
+      return res
+    } catch {
+      return syncStatus.value
+    }
   }
 
   function registerHostCandidates(
@@ -310,22 +297,34 @@ export const useAppClientStore = defineStore('appClient', () => {
     initialized,
     isStandaloneApp,
     appVersion,
+    platform,
+    isAndroid,
+    isMobileApp,
+    onboardingCompleted,
+    storageDir,
+    defaultStorageDir,
     enabledModules,
-    remoteSourceCount,
-    remoteSources,
-    opdsSources,
-    subsonicSources,
-    jellyfinSources,
-    loadingSources,
+    repositoryCount,
+    repositories,
+    opdsRepositories,
+    subsonicRepositories,
+    jellyfinRepositories,
+    loadingRepositories,
+    syncStatus,
+    syncConfigured,
+    canPushMediaToSync,
     savedHosts,
     bootstrap,
     fetchAutoSession,
-    refreshSources,
-    reorderProtocolSources,
-    createSource,
-    updateSource,
-    deleteSource,
-    testSource,
+    completeOnboarding,
+    updateStorageDir,
+    refreshRepositories,
+    createRepository,
+    updateRepository,
+    deleteRepository,
+    testRepository,
+    setSyncStatus,
+    refreshSyncStatus,
     registerHostCandidates,
     selectFastestHostUrl,
     removeHostGroup,

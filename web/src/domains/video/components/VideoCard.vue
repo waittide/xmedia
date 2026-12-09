@@ -9,11 +9,13 @@ import {
   LuPlay,
   LuTrash2,
   LuTv,
+  LuUploadCloud,
 } from 'vue-icons-plus/lu'
 import { MediaItemCard, type MediaItemCardLayout } from '@/components/domain'
 import {
   DropdownMenuItem,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import type { MediaItemVM } from '@/sources'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
@@ -51,6 +53,13 @@ const authStore = useAuthStore()
 const videoStore = useVideoStore()
 const dialogStore = useDialogStore()
 const snackbar = useSnackbarStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const progressPercent = computed<number | undefined>(() => {
   const p = props.video.progress
@@ -203,7 +212,7 @@ async function handleConfirmDelete(close: () => void): Promise<void> {
       <DropdownMenuItem :to="`/video/play/${encodeURIComponent(video.id)}`" @select="close()"><component :is="LuPlay" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.play') }}</span></DropdownMenuItem><DropdownMenuItem v-if="video.show_id" :to="`/video/item/${encodeURIComponent(video.show_id)}`" @select="close()"><component :is="LuTv" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewSeries') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleToggleWatched(close)"><component :is="LuCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ video.progress?.completed ? t('common.markUnwatched') : t('common.markWatched') }}</span></DropdownMenuItem><DropdownMenuItem v-if="authStore.isAdmin" @select="
           close();
           emit('edit', video)
-        "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleDownload(close)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><div
+        "><component :is="LuPencil" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.editMetadata') }}</span></DropdownMenuItem><DropdownMenuItem @select="handleDownload(close)"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.download') }}</span></DropdownMenuItem><DropdownMenuItem v-if="showPushAction && (!video.online_tracking || video.online_tracking.cached)" :disabled="!canPushMedia || isPushingSync(`video:${video.id}`)" :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined" @select="close(); pushMediaToSync([{ kind: 'video', id: video.id }], `video:${video.id}`)"><component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ isPushingSync(`video:${video.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span></DropdownMenuItem><div
         class="my-1 border-t border-border pt-1"
         role="separator"
       >

@@ -9,6 +9,7 @@ export type VideoSortBy = 'created_at' | 'title' | 'year' | 'duration'
 export interface VideoLibraryDto {
   id: string
   name: string
+  localized_names?: Record<string, string>
   kind: CoreLibraryKind
   video_count: number
   scan_status: CoreScanStatus

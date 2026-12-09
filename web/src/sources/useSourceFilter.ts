@@ -14,6 +14,7 @@ import { requestJson } from '@/api/client'
 import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { useAppClientStore } from '@/stores/appServers'
 import type { MediaKind } from '@/types/api'
+import { resolveLocalizedName } from '@/utils/localizedName'
 import { parseSourceFilter } from './routes'
 import type { SourceDescriptor, SourceFilter, SourceHealth, SourceScope } from './types'
 
@@ -111,12 +112,12 @@ export interface UseSourceFilterReturn {
   sources: ComputedRef<SourceDescriptor[]>
   /** Enabled online source descriptors for the active domain. */
   onlineSources: ComputedRef<SourceDescriptor[]>
-  /** Remote OPDS/Subsonic source descriptors for the active domain (standalone app only). */
-  remoteSources: ComputedRef<SourceDescriptor[]>
+  /** Remote OPDS/Subsonic/Jellyfin repository descriptors for the active domain (standalone app only). */
+  remoteRepositories: ComputedRef<SourceDescriptor[]>
   /** Active source descriptor, or `null` when browsing all sources within online/remote scope. */
   current: ComputedRef<SourceDescriptor | null>
   hasOnlineSources: ComputedRef<boolean>
-  hasRemoteSources: ComputedRef<boolean>
+  hasRemoteRepositories: ComputedRef<boolean>
   loading: Ref<boolean>
   error: Ref<string | null>
   setScope: (scope: SourceScope) => Promise<void>
@@ -177,24 +178,24 @@ export function useSourceFilter(
       }))
   })
 
-  const remoteSources = computed<SourceDescriptor[]>(() => {
+  const remoteRepositories = computed<SourceDescriptor[]>(() => {
     if (!appClientStore.isStandaloneApp) return []
     const d = activeDomain.value
 
     const list =
       d === 'music'
-        ? appClientStore.subsonicSources
+        ? appClientStore.subsonicRepositories
         : d === 'video'
-          ? appClientStore.jellyfinSources
-          : appClientStore.opdsSources
-    return list.map((src) => ({
+          ? appClientStore.jellyfinRepositories
+          : appClientStore.opdsRepositories
+    return list.map((repo) => ({
       scope: 'remote' as const,
-      id: src.id,
+      id: repo.id,
       domain: d,
-      name: src.name || src.url,
+      name: resolveLocalizedName(repo.name, repo.localized_names, String(locale.value)) || repo.url,
       enabled: true,
       health: 'untested' as const,
-      protocol: src.protocol,
+      protocol: repo.protocol,
       capabilities: {
         search: true,
         explore: true,
@@ -207,7 +208,7 @@ export function useSourceFilter(
   const sources = computed<SourceDescriptor[]>(() => [
     localDescriptor.value,
     ...onlineSources.value,
-    ...remoteSources.value,
+    ...remoteRepositories.value,
   ])
 
   const current = computed<SourceDescriptor | null>(() => {
@@ -225,7 +226,7 @@ export function useSourceFilter(
   })
 
   const hasOnlineSources = computed(() => onlineSources.value.length > 0)
-  const hasRemoteSources = computed(() => remoteSources.value.length > 0)
+  const hasRemoteRepositories = computed(() => remoteRepositories.value.length > 0)
 
   async function refresh(force = true): Promise<void> {
     const targetDomain = activeDomain.value
@@ -236,10 +237,9 @@ export function useSourceFilter(
       const tasks: Promise<unknown>[] = [fetchDomainOnlineSources(targetDomain, force)]
       if (
         appClientStore.isStandaloneApp &&
-        targetDomain !== 'video' &&
-        (force || (appClientStore.remoteSources.length === 0 && appClientStore.remoteSourceCount > 0))
+        (force || (appClientStore.repositories.length === 0 && appClientStore.repositoryCount > 0))
       ) {
-        tasks.push(appClientStore.refreshSources().catch(() => []))
+        tasks.push(appClientStore.refreshRepositories().catch(() => []))
       }
       await Promise.all(tasks)
     } catch (err) {
@@ -367,10 +367,10 @@ export function useSourceFilter(
     filter,
     sources,
     onlineSources,
-    remoteSources,
+    remoteRepositories,
     current,
     hasOnlineSources,
-    hasRemoteSources,
+    hasRemoteRepositories,
     loading,
     error,
     setScope,

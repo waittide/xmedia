@@ -354,8 +354,9 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navDomainPlugins')
     case 'store':
       return t('settings.navDomainStore')
+    case 'repositories':
     case 'remote':
-      return t('settings.navDomainRemote')
+      return t('settings.navDomainRepositories')
     case 'protocols':
       return t('settings.navDomainProtocols')
     case 'libraries':
@@ -391,7 +392,11 @@ const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>
     const queryKind = typeof route.query.kind === 'string' ? route.query.kind.trim() : ''
     const resolved =
       paramSection ||
-      (queryKind === 'remote' ? 'remote' : queryTab === 'domain-libraries' ? 'libraries' : queryTab)
+      (queryKind === 'remote' || queryKind === 'repositories'
+        ? 'repositories'
+        : queryTab === 'domain-libraries'
+          ? 'libraries'
+          : queryTab)
     const label = resolveSettingsSectionLabel(resolved, d)
     if (label) {
       return {

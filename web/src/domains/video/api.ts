@@ -43,6 +43,7 @@ export function mapVideoLibrary(raw: CoreLibraryDto): VideoLibraryDto {
   return {
     id: raw.id,
     name: raw.name,
+    localized_names: raw.localized_names,
     kind: raw.kind,
     video_count: raw.item_count,
     scan_status: raw.scan_status,

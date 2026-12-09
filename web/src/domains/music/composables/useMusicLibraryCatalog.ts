@@ -13,6 +13,7 @@ import {
 import type { SelectOption } from '@/components/ui'
 import { useSourceFilter, type SourceScope } from '@/sources'
 import { useUploadStore } from '@/stores/uploads'
+import { resolveLocalizedName } from '@/utils/localizedName'
 import { api } from '../api'
 import { useMusicI18n as useI18n } from '../i18n'
 import { useMusicStore } from '../store'
@@ -42,7 +43,7 @@ const ARTISTS_PAGE_SIZE = 48
 
 export function useMusicLibraryCatalog() {
   const { t } = useI18n()
-  const { t: globalT } = useGlobalI18n()
+  const { t: globalT, locale } = useGlobalI18n()
   const route = useRoute()
   const router = useRouter()
   const musicStore = useMusicStore()
@@ -143,7 +144,8 @@ export function useMusicLibraryCatalog() {
 
   const activeLibraryName = computed(() => {
     if (!selectedLibrary.value) return ''
-    return musicStore.libraries.find((l) => l.id === selectedLibrary.value)?.name ?? ''
+    const lib = musicStore.libraries.find((l) => l.id === selectedLibrary.value)
+    return lib ? resolveLocalizedName(lib.name, lib.localized_names, String(locale.value)) : ''
   })
 
   const filteredGenres = computed(() => {
@@ -163,7 +165,7 @@ export function useMusicLibraryCatalog() {
   const pageTitle = computed(() => {
     if (activeScope.value === 'pool') return globalT('pool.title')
     if (activeScope.value === 'online') return t('online.scopeOnline')
-    if (activeScope.value === 'remote') return globalT('remote.subsonicTab')
+    if (activeScope.value === 'remote') return globalT('repository.subsonicTab')
     if (activeLibraryName.value) return activeLibraryName.value
     if (selectedTag.value) return `#${selectedTag.value}`
     if (selectedGenre.value) return selectedGenre.value
@@ -280,7 +282,7 @@ export function useMusicLibraryCatalog() {
 
   const searchPlaceholder = computed(() => {
     if (activeScope.value === 'online') return t('online.searchPlaceholder')
-    if (activeScope.value === 'remote') return globalT('remote.subsonicSearchPlaceholder')
+    if (activeScope.value === 'remote') return globalT('repository.subsonicSearchPlaceholder')
     return t('common.filterPlaceholder')
   })
 

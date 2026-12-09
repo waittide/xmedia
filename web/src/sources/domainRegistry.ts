@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import type { RemoteProtocol } from '@/api/appHost'
+import type { RepositoryProtocol } from '@/api/appHost'
 import type {
   OnlineSourceManagerAdapter,
   OnlineSourceSummaryDto,
@@ -90,7 +90,7 @@ export interface DomainPoolAdapter {
 }
 
 export interface DomainOnlineSourceComponentsAdapter {
-  remoteProtocol: RemoteProtocol | null
+  repositoryProtocol: RepositoryProtocol | null
   getAdapter: () => OnlineSourceManagerAdapter<OnlineSourceSummaryDto>
   loadEditSheet: () => Promise<{ default: Component }>
   loadDebugSheet: () => Promise<{ default: Component }>

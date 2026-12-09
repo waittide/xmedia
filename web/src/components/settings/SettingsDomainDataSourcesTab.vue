@@ -4,7 +4,7 @@ import { getDomainPlugin } from '@/sources'
 import { useAppClientStore } from '@/stores/appServers'
 import type { MediaKind } from '@/types/api'
 
-const RemoteSourcesView = defineAsyncComponent(() => import('@/views/RemoteSourcesView.vue'))
+const RepositoriesView = defineAsyncComponent(() => import('@/views/RepositoriesView.vue'))
 
 const props = defineProps<{
   domain: MediaKind
@@ -12,15 +12,15 @@ const props = defineProps<{
 
 const appClientStore = useAppClientStore()
 
-const remoteProtocol = computed(
-  () => getDomainPlugin(props.domain).onlineSources.remoteProtocol,
+const repositoryProtocol = computed(
+  () => getDomainPlugin(props.domain).onlineSources.repositoryProtocol,
 )
 </script>
 
 <template><div
-    v-if="appClientStore.isStandaloneApp && remoteProtocol"
-    id="remote-servers"
+    v-if="appClientStore.isStandaloneApp && repositoryProtocol"
+    id="repositories-section"
     class="scroll-mt-20"
   >
-    <RemoteSourcesView :embedded-protocol="remoteProtocol" :domain="domain" />
+    <RepositoriesView :embedded-protocol="repositoryProtocol" :domain="domain" />
   </div></template>

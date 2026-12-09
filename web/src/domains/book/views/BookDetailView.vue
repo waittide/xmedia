@@ -13,6 +13,7 @@ import {
   LuRepeat,
   LuSparkles,
   LuTrash2,
+  LuUploadCloud,
   LuX,
 } from 'vue-icons-plus/lu'
 import { bookInteractionsApi, type InteractionTargetScope } from '@/api/interactions'
@@ -32,6 +33,7 @@ import BookMetadataModal from '@/domains/book/components/BookMetadataModal.vue'
 import BookSourceSwitchDialog from '@/domains/book/components/BookSourceSwitchDialog.vue'
 import OnlineDownloadModal from '@/domains/book/components/OnlineDownloadModal.vue'
 import { useBookDetailActions } from '@/domains/book/composables/useBookDetailActions'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
 import {
   formatProgressPercentValue,
@@ -48,6 +50,13 @@ const { t: globalT } = useGlobalI18n()
 const route = useRoute()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 
@@ -283,6 +292,15 @@ const bookDetailInteraction = computed(() => {
           </p>
         </div>
       </template><template v-if="book" #overflow-menu>
+        <DropdownMenuItem
+          v-if="showPushAction && !book.is_missing"
+          :disabled="!canPushMedia || isPushingSync(`book:${book.id}`)"
+          :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+          @select="pushMediaToSync([{ kind: 'book', id: book.id }], `book:${book.id}`)"
+        >
+          <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="flex-1 truncate">{{ isPushingSync(`book:${book.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem v-if="!book.is_missing" @select="triggerFileDownload"><component :is="LuDownload" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ book.online_tracking ? t('online.downloadEpub3') : t('catalog.download') }}</span></DropdownMenuItem><template v-if="book.online_tracking">
           <DropdownMenuItem :disabled="refreshingToc" @select="handleRefreshTrackedToc"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.refreshToc') }}</span></DropdownMenuItem><DropdownMenuItem v-if="book.online_tracking.epub_dirty" :disabled="syncingEpub" @select="handleSyncTrackedEpub"><component :is="LuFileCheck" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ syncingEpub ? t('online.syncingEpub') : t('online.syncEpub') }}</span></DropdownMenuItem><template v-if="authStore.isAdmin">
             <DropdownMenuItem @select="switchSourceOpen = true"><component :is="LuRepeat" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.switchSource') }}</span></DropdownMenuItem><DropdownMenuItem @select="openTrackedBatchDownload"><component :is="LuCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('online.cacheChapters') }}</span></DropdownMenuItem>

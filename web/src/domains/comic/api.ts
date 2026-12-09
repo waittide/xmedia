@@ -57,6 +57,7 @@ export function mapComicLibrary(raw: CoreLibraryDto): Library {
   return {
     id: raw.id,
     name: raw.name,
+    localized_names: raw.localized_names,
     root_path: raw.kind.type === 'local_mount' ? raw.kind.root_path : '',
     kind: raw.kind.type === 'managed' ? 'managed_upload' : 'local_mount',
     scan_state,

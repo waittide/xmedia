@@ -12,6 +12,7 @@ import {
   LuSparkles,
   LuTag,
   LuTrash2,
+  LuUploadCloud,
 } from 'vue-icons-plus/lu'
 import {
   MediaDetailTemplate,
@@ -24,6 +25,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialog'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -43,6 +45,13 @@ const musicStore = useMusicStore()
 const playerStore = usePlayerStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const detail = ref<AlbumDetailDto | null>(null)
 const scrapeModalOpen = ref(false)
@@ -209,6 +218,15 @@ watch(() => route.params.id, loadAlbum)
       @secondary-action="detail && playerStore.shuffleAndPlay(detail.tracks)"
     >
       <template #overflow-menu>
+        <DropdownMenuItem
+          v-if="showPushAction && detail && detail.tracks.length > 0"
+          :disabled="!canPushMedia || isPushingSync(`music_album:${detail.album.id}`)"
+          :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+          @select="pushMediaToSync([{ kind: 'music_album', id: detail.album.id }], `music_album:${detail.album.id}`)"
+        >
+          <component :is="LuUploadCloud" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="flex-1 truncate">{{ isPushingSync(`music_album:${detail.album.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem v-if="authStore.isAdmin && detail" @select="scrapeModalOpen = true"><component :is="LuSparkles" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('scraper.actionBtn') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail && detail.tracks.length > 0" @select="handleAddAlbumToQueue"><component :is="LuListPlus" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.addAlbumToQueue') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.album_artist_id"><component :is="LuMic" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ t('common.viewArtist') }}</span></DropdownMenuItem><DropdownMenuItem v-if="detail?.album.genre"><component :is="LuTag" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ detail.album.genre }}</span></DropdownMenuItem><DropdownMenuItem @select="loadAlbum"><component :is="LuRefreshCw" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ $t('common.refresh') }}</span></DropdownMenuItem>
       </template><template v-if="detail && detail.tracks.length > 0" #overflow-danger="{ close }">
         <DropdownMenuItem variant="destructive" @select="handleUnbindAlbum(close)"><component :is="LuTrash2" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ globalT('pool.unbindBtn') }}</span></DropdownMenuItem>

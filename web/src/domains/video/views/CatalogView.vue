@@ -18,6 +18,7 @@ import {
   LuStar,
   LuTag,
   LuTv,
+  LuUploadCloud,
   LuX,
 } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate } from '@/components/domain'
@@ -31,6 +32,7 @@ import {
   MediaCoverImage,
 } from '@/components/ui'
 import { getSwr, setSwr } from '@/composables/useSwrCache'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { api, buildPosterUrl } from '@/domains/video/api'
 import VideoMetadataModal from '@/domains/video/components/VideoMetadataModal.vue'
 import VideoCatalogFilterSheet from '@/domains/video/components/catalog/VideoCatalogFilterSheet.vue'
@@ -649,6 +651,27 @@ async function handleBatchUnbind(): Promise<void> {
   }
 }
 
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  pushing: pushingSync,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
+
+function entryToPushTarget(entry: AnimekoEntry) {
+  return entry.kind === 'show'
+    ? ({ kind: 'video_show' as const, id: entry.show.id })
+    : ({ kind: 'video' as const, id: entry.video.id })
+}
+
+async function handleBatchPushToSync(): Promise<void> {
+  const selected = filteredEntries.value.filter((e) => selectedIds.value.has(e.key))
+  if (selected.length === 0 || batchBusy.value || pushingSync.value) return
+  await pushMediaToSync(selected.map(entryToPushTarget), 'video:batch')
+}
+
 async function handleFullRefresh(): Promise<void> {
   await Promise.allSettled([
     handleRefresh(),
@@ -977,6 +1000,15 @@ const hasToolbarChips = computed(
                         <LuPencil class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>{{ t('common.editMetadata') }}</span>
                       </DropdownMenuItem>
+                      <DropdownMenuItem
+                        v-if="showPushAction"
+                        :disabled="!canPushMedia || isPushingSync(entry.key)"
+                        :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+                        @select="pushMediaToSync([entryToPushTarget(entry)], entry.key)"
+                      >
+                        <LuUploadCloud class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span class="flex-1 truncate">{{ isPushingSync(entry.key) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem variant="destructive" @select="handleUnbindEntry(entry)">
                         <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -1170,6 +1202,18 @@ const hasToolbarChips = computed(
           >
             <LuHeart class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ t('common.favorite') }}</span>
+          </Button>
+          <Button
+            v-if="showPushAction"
+            size="xs"
+            variant="secondary"
+            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
+            :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
+            :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+            @click="handleBatchPushToSync"
+          >
+            <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
           </Button>
           <Button
             size="xs"

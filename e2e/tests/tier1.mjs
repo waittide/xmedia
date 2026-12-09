@@ -2849,7 +2849,7 @@ function buildTier1Cases() {
       feature: 'F19',
       domain: 'nonreg',
       sut: 'standalone',
-      title: 'xmedia-app --headless-gateway enforces session ACL, encrypts remote_sources.json, proxies OPDS-PSE & sniffs image magic bytes',
+      title: 'xmedia-app --headless-gateway enforces session ACL, encrypts repositories.json, proxies OPDS-PSE & sniffs image magic bytes',
       async run(ctx) {
         const opdsPort = await allocateFreePort('127.0.0.1');
         const expectedAuth = `Basic ${Buffer.from('opds_reader:UltraSecretOpdsPass!').toString('base64')}`;
@@ -2931,7 +2931,7 @@ function buildTier1Cases() {
           assert.equal(csrfFetchSiteRes.status, 403);
 
           // 2. Protected /_app/* routes reject unauthenticated callers with 401.
-          const unauthSources = await rawHttpRequest(gwUrl, 'GET', '/_app/remote-sources');
+          const unauthSources = await rawHttpRequest(gwUrl, 'GET', '/_app/repositories');
           assert.equal(unauthSources.status, 401);
           const unauthIcon = await rawHttpRequest(gwUrl, 'PUT', '/_app/icon', {
             body: { icon: 'obsidian' },
@@ -2956,7 +2956,7 @@ function buildTier1Cases() {
 
           const cookieHeaders = { Cookie: `xmedia_token=${sessionCookie.value}` };
 
-          // 4. Authenticated PUT /_app/icon & POST /_app/remote-sources succeed, and secrets are encrypted at rest.
+          // 4. Authenticated PUT /_app/icon & POST /_app/repositories succeed, and secrets are encrypted at rest.
           const setIcon = await rawHttpRequest(gwUrl, 'PUT', '/_app/icon', {
             headers: cookieHeaders,
             body: { icon: 'obsidian' },
@@ -2964,7 +2964,7 @@ function buildTier1Cases() {
           assert.equal(setIcon.status, 200);
           assert.equal(setIcon.json?.icon, 'obsidian');
 
-          const createSource = await rawHttpRequest(gwUrl, 'POST', '/_app/remote-sources', {
+          const createSource = await rawHttpRequest(gwUrl, 'POST', '/_app/repositories', {
             headers: cookieHeaders,
             body: {
               name: 'Protected OPDS',
@@ -2975,23 +2975,23 @@ function buildTier1Cases() {
             },
           });
           assert.equal(createSource.status, 201);
-          const sourceId = createSource.json?.source?.id;
+          const sourceId = createSource.json?.repository?.id;
           assert.ok(sourceId);
 
-          const sourcesFilePath = path.join(appMgr.dataDir, 'remote_sources.json');
+          const sourcesFilePath = path.join(appMgr.dataDir, 'repositories.json');
           const rawSourcesJson = readFileSync(sourcesFilePath, 'utf8');
           assert.ok(
             !rawSourcesJson.includes('UltraSecretOpdsPass!'),
-            'remote_sources.json must never store plaintext password',
+            'repositories.json must never store plaintext password',
           );
           const parsedDiskSources = JSON.parse(rawSourcesJson);
           assert.ok(
-            String(parsedDiskSources.sources?.[0]?.password || '').startsWith('enc:v1:'),
+            String(parsedDiskSources.repositories?.[0]?.password || '').startsWith('enc:v1:'),
             'Expected AES-256-GCM enc:v1: encrypted password on disk',
           );
           if (process.platform !== 'win32') {
             const mode = statSync(sourcesFilePath).mode & 0o777;
-            assert.equal(mode, 0o600, `Expected remote_sources.json mode 0600, got 0${mode.toString(8)}`);
+            assert.equal(mode, 0o600, `Expected repositories.json mode 0600, got 0${mode.toString(8)}`);
           }
 
           // 5. Browse OPDS -> verify pse_stream_url is proxied through /_app/opds/{id}/proxy-image and streams page 4.
@@ -3091,7 +3091,7 @@ function buildTier1Cases() {
           assert.equal(seedSession.status, 200);
           const seedCookie = extractSetCookiePair(seedSession.rawSetCookies, 'xmedia_token');
           assert.ok(seedCookie);
-          const createSource = await rawHttpRequest(gwUrl, 'POST', '/_app/remote-sources', {
+          const createSource = await rawHttpRequest(gwUrl, 'POST', '/_app/repositories', {
             headers: { Cookie: `xmedia_token=${seedCookie.value}` },
             body: {
               name: 'Browser OPDS Feed',
@@ -3100,6 +3100,16 @@ function buildTier1Cases() {
             },
           });
           assert.equal(createSource.status, 201);
+          const completeOnboarding = await rawHttpRequest(gwUrl, 'POST', '/_app/onboarding/complete', {
+            headers: {
+              Cookie: `xmedia_token=${seedCookie.value}`,
+              Origin: gwUrl,
+              'Sec-Fetch-Site': 'same-origin',
+              'X-XMedia-App': 'standalone',
+            },
+            body: {},
+          });
+          assert.equal(completeOnboarding.status, 200);
 
           // Launch clean Chromium profile (zero pre-injected cookies/JWT) to test real auto-session bootstrap
           cdp = new ctx.CdpClient({
@@ -3110,10 +3120,10 @@ function buildTier1Cases() {
             ],
           });
           await cdp.launch();
-          await cdp.goto(`${gwUrl}/book/settings?tab=sources&kind=remote`);
+          await cdp.goto(`${gwUrl}/book/settings/repositories`);
 
           await cdp.waitForFn(
-            `!location.pathname.includes('/login') && !location.pathname.includes('/setup') && Boolean(document.querySelector('#remote-servers')?.innerText.includes('Browser OPDS Feed'))`,
+            `!location.pathname.includes('/login') && !location.pathname.includes('/setup') && Boolean(document.querySelector('#repositories-section')?.innerText.includes('Browser OPDS Feed'))`,
             { timeoutMs: 12000, label: 'standalone auto-session bootstrapped and rendered Browser OPDS Feed card' },
           );
 
@@ -3128,7 +3138,7 @@ function buildTier1Cases() {
 
           // Click "Open in Library" on the OPDS source card -> navigates to /book/library?scope=remote
           await clickButtonMatching(cdp, [/库|浏览|打开|library|browse|open/i], {
-            rootSelector: '#remote-servers',
+            rootSelector: '#repositories-section',
           });
 
           await cdp.waitForFn(
@@ -3153,10 +3163,10 @@ function buildTier1Cases() {
           );
 
           // Also verify Subsonic remote server settings section renders cleanly
-          await cdp.goto(`${gwUrl}/music/settings?tab=sources&kind=remote`);
+          await cdp.goto(`${gwUrl}/music/settings/repositories`);
           await cdp.waitForFn(
-            `Boolean(document.querySelector('#remote-servers'))`,
-            { timeoutMs: 10000, label: 'music Subsonic #remote-servers section rendered' },
+            `Boolean(document.querySelector('#repositories-section'))`,
+            { timeoutMs: 10000, label: 'music Subsonic #repositories-section rendered' },
           );
 
           cdp.assertNoErrors('T1-F19-05');

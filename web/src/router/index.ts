@@ -66,6 +66,12 @@ export const router = createRouter({
       component: () => import('@/views/LoginView.vue'),
       meta: { public: true, fullscreen: true },
     },
+    {
+      path: '/app-onboarding',
+      name: 'app-onboarding',
+      component: () => import('@/views/AppOnboardingView.vue'),
+      meta: { fullscreen: true },
+    },
 
     // Standalone Fullscreen Readers & Players (static `/play/online` MUST precede `/play/:id`)
     {
@@ -433,7 +439,14 @@ router.beforeEach(async (to) => {
       }
     }
 
-    if (to.name === 'login' || to.name === 'setup') {
+    if (!appClient.onboardingCompleted) {
+      if (to.name !== 'app-onboarding') {
+        return { name: 'app-onboarding', replace: true }
+      }
+      return true
+    }
+
+    if (to.name === 'app-onboarding' || to.name === 'login' || to.name === 'setup') {
       return '/'
     }
   } else {
@@ -452,6 +465,10 @@ router.beforeEach(async (to) => {
 
     if (to.name === 'setup') {
       return auth.isAuthenticated ? '/' : { name: 'login' }
+    }
+
+    if (to.name === 'app-onboarding') {
+      return '/'
     }
 
     if (!auth.isAuthenticated && !to.meta.public) {

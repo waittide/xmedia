@@ -1,25 +1,35 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   LuAlertCircle,
   LuCheckCircle2,
   LuDatabase,
   LuDownload,
+  LuFolderOpen,
   LuRotateCcw,
+  LuShieldAlert,
+  LuShieldCheck,
   LuTrash2,
 } from 'vue-icons-plus/lu'
+import {
+  appHostApi,
+  type AppPermissionsStatusDto,
+  type AppStorageConfigResponse,
+} from '@/api/appHost'
 import { api } from '@/api/client'
 import {
+  Badge,
   Button,
+  Input,
 } from '@/components/ui'
+import { useAppDirectoryPicker } from '@/composables/useAppDirectoryPicker'
 import { useAppClientStore } from '@/stores/appServers'
 import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
 import type { BackupStatusDto } from '@/types/api'
 import { DOMAIN_ICONS } from './sections'
-
 const { t } = useI18n()
 const authStore = useAuthStore()
 const appClientStore = useAppClientStore()
@@ -34,6 +44,12 @@ const backupStatus = ref<BackupStatusDto | null>(null)
 const backupsLoading = ref(false)
 const creatingBackup = ref(false)
 const actionFilename = ref<string | null>(null)
+const { picking, pickDirectory } = useAppDirectoryPicker()
+const appStorage = ref<AppStorageConfigResponse | null>(null)
+const appPermissions = ref<AppPermissionsStatusDto | null>(null)
+const storageDraftPath = ref('')
+const savingStorage = ref(false)
+const requestingPerm = ref<'storage' | 'notifications' | null>(null)
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
@@ -128,9 +144,126 @@ async function handleDeleteBackup(filename: string): Promise<void> {
   }
 }
 
+async function loadStandaloneHostInfo(): Promise<void> {
+  if (!appClientStore.isStandaloneApp) return
+  try {
+    const [storageRes, permRes] = await Promise.all([
+      appHostApi.getStorageConfig(),
+      appHostApi.getPermissions(),
+    ])
+    appStorage.value = storageRes
+    appPermissions.value = permRes
+    storageDraftPath.value = storageRes.storage_dir || storageRes.default_storage_dir || ''
+  } catch {
+    // non-fatal
+  }
+}
+
+async function handlePickAppStorage(): Promise<void> {
+  const res = await pickDirectory()
+  if (res.status === 'selected' && res.path) {
+    storageDraftPath.value = res.path
+    await handleSaveAppStorage(res.path)
+  } else if (res.status === 'error' && res.error) {
+    snackbarStore.show({
+      message: t('appOnboarding.pickerError', { error: res.error }),
+      tone: 'error',
+    })
+  } else if (res.status === 'unsupported') {
+    snackbarStore.show(t('appOnboarding.pickerUnsupported'))
+  }
+}
+
+async function handleSaveAppStorage(overridePath?: string): Promise<void> {
+  if (savingStorage.value) return
+  const next = (overridePath ?? storageDraftPath.value).trim()
+  if (!next) return
+  savingStorage.value = true
+  try {
+    const activeRoot = await appClientStore.updateStorageDir(next)
+    appStorage.value = await appHostApi.getStorageConfig()
+    storageDraftPath.value = appStorage.value.storage_dir || activeRoot
+    snackbarStore.show(t('appStorage.savedToast', { path: activeRoot }))
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    savingStorage.value = false
+  }
+}
+
+async function handleResetAppStorage(): Promise<void> {
+  if (savingStorage.value) return
+  savingStorage.value = true
+  try {
+    await appClientStore.updateStorageDir(null)
+    appStorage.value = await appHostApi.getStorageConfig()
+    storageDraftPath.value = appStorage.value.default_storage_dir || ''
+    snackbarStore.show(t('appStorage.resetToast'))
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    savingStorage.value = false
+  }
+}
+
+async function handleRequestStandalonePermission(
+  kind: 'storage' | 'notifications',
+): Promise<void> {
+  if (requestingPerm.value) return
+  requestingPerm.value = kind
+  try {
+    const res = await appHostApi.requestPermission(kind)
+    appPermissions.value = res.status
+  } catch (err) {
+    snackbarStore.show({
+      message: err instanceof Error ? err.message : String(err),
+      tone: 'error',
+    })
+  } finally {
+    requestingPerm.value = null
+  }
+}
+
+let prevSettingsPermCallback: (() => void) | undefined
+
+const onSettingsPermChanged = (): void => {
+  if (prevSettingsPermCallback) {
+    try {
+      prevSettingsPermCallback()
+    } catch {
+      // ignore chained listener
+    }
+  }
+  void loadStandaloneHostInfo()
+}
+
+const onSettingsFocus = (): void => {
+  void loadStandaloneHostInfo()
+}
+
 onMounted(() => {
   void loadBackups()
+  void loadStandaloneHostInfo()
+  if (appClientStore.isStandaloneApp) {
+    prevSettingsPermCallback = window.__xmediaPermissionsChanged
+    window.__xmediaPermissionsChanged = onSettingsPermChanged
+    window.addEventListener('focus', onSettingsFocus)
+  }
 })
+
+onBeforeUnmount(() => {
+  if (window.__xmediaPermissionsChanged === onSettingsPermChanged) {
+    window.__xmediaPermissionsChanged = prevSettingsPermCallback
+  }
+  window.removeEventListener('focus', onSettingsFocus)
+})
+
 </script>
 
 <template><div class="flex flex-col gap-5">
@@ -192,7 +325,154 @@ onMounted(() => {
           <LuAlertCircle class="h-3.5 w-3.5" /><span>{{ t('settings.ffmpegMissing') }}</span>
         </span>
       </div>
-    </section><!-- Admin Online SQLite Hot Backup & Safe Restore --><section
+    </section>
+    <!-- Standalone App Local Storage Directory & System Permissions -->
+    <section
+      v-if="appClientStore.isStandaloneApp && appStorage"
+      class="space-y-2.5"
+    >
+      <div class="px-1">
+        <h3 class="text-sm font-medium text-foreground">
+          {{ t('appStorage.sectionTitle') }}
+        </h3>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          {{ t('appStorage.sectionHint') }}
+        </p>
+      </div>
+
+      <div class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card">
+        <!-- Active Storage Directory -->
+        <div class="space-y-3 px-4 py-4 sm:px-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium text-foreground">
+              {{ t('appStorage.activePathLabel') }}
+            </span>
+            <Badge variant="secondary" class="text-[11px]">
+              {{
+                appStorage.storage_dir
+                  ? t('appStorage.modeVisibleBadge')
+                  : t('appStorage.modeInternalBadge')
+              }}
+            </Badge>
+          </div>
+          <div class="rounded-md bg-muted/50 px-3 py-2 font-mono text-xs break-all text-foreground/90">
+            {{ appStorage.active_root }}
+          </div>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <Input
+              v-model="storageDraftPath"
+              class="font-mono text-xs"
+              :placeholder="t('appStorage.changePathPlaceholder')"
+            />
+            <div class="flex shrink-0 items-center gap-2">
+              <Button
+                v-if="appClientStore.isAndroid"
+                variant="secondary"
+                size="sm"
+                class="gap-1.5"
+                :loading="picking"
+                @click="handlePickAppStorage"
+              >
+                <LuFolderOpen class="size-3.5" />
+                <span>{{ t('appStorage.pickFolderBtn') }}</span>
+              </Button>
+              <Button
+                size="sm"
+                :loading="savingStorage"
+                :disabled="!storageDraftPath.trim()"
+                @click="handleSaveAppStorage()"
+              >
+                {{ t('appStorage.saveBtn') }}
+              </Button>
+            </div>
+          </div>
+          <div v-if="appStorage.storage_dir" class="flex justify-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="text-xs text-muted-foreground"
+              :disabled="savingStorage"
+              @click="handleResetAppStorage"
+            >
+              {{ t('appStorage.resetInternalBtn') }}
+            </Button>
+          </div>
+        </div>
+
+        <!-- Android Permissions Row -->
+        <div
+          v-if="appClientStore.isAndroid && appPermissions"
+          class="space-y-2.5 px-4 py-4 sm:px-5"
+        >
+          <div class="text-xs font-medium text-muted-foreground">
+            {{ t('appStorage.permissionsRowTitle') }}
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 text-sm text-foreground">
+              <LuShieldCheck
+                v-if="appPermissions.storage_granted"
+                class="size-4 text-emerald-600 dark:text-emerald-400"
+              />
+              <LuShieldAlert
+                v-else
+                class="size-4 text-amber-600 dark:text-amber-400"
+              />
+              <span>{{ t('appStorage.storagePermLabel') }}</span>
+            </div>
+            <Badge
+              v-if="appPermissions.storage_granted"
+              variant="secondary"
+              class="text-[11px] text-emerald-600 dark:text-emerald-400"
+            >
+              {{ t('appOnboarding.permGranted') }}
+            </Badge>
+            <Button
+              v-else
+              size="sm"
+              variant="secondary"
+              :loading="requestingPerm === 'storage'"
+              @click="handleRequestStandalonePermission('storage')"
+            >
+              {{ t('appStorage.manageBtn') }}
+            </Button>
+          </div>
+          <div
+            v-if="appPermissions.notifications_required"
+            class="flex items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2 text-sm text-foreground">
+              <LuShieldCheck
+                v-if="appPermissions.notifications_granted"
+                class="size-4 text-emerald-600 dark:text-emerald-400"
+              />
+              <LuShieldAlert
+                v-else
+                class="size-4 text-amber-600 dark:text-amber-400"
+              />
+              <span>{{ t('appStorage.notifPermLabel') }}</span>
+            </div>
+            <Badge
+              v-if="appPermissions.notifications_granted"
+              variant="secondary"
+              class="text-[11px] text-emerald-600 dark:text-emerald-400"
+            >
+              {{ t('appOnboarding.permGranted') }}
+            </Badge>
+            <Button
+              v-else
+              size="sm"
+              variant="secondary"
+              :loading="requestingPerm === 'notifications'"
+              @click="handleRequestStandalonePermission('notifications')"
+            >
+              {{ t('appStorage.manageBtn') }}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- Admin Online SQLite Hot Backup & Safe Restore -->
+    <section
       v-if="authStore.isAdmin && backupStatus?.supported"
       class="space-y-2"
     >

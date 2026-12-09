@@ -10,6 +10,7 @@ import {
   LuHeart,
   LuMoreVertical,
   LuTrash2,
+  LuUploadCloud,
   LuX,
 } from 'vue-icons-plus/lu'
 import type { LibraryViewMode } from '@/components/domain'
@@ -22,6 +23,7 @@ import {
   DropdownMenuTrigger,
   MediaCoverImage,
 } from '@/components/ui'
+import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import { api } from '@/domains/book/api'
 import { useBookI18n } from '@/domains/book/i18n'
 import type { BookSummaryDto } from '@/domains/book/types'
@@ -61,6 +63,13 @@ const { t: globalT } = useGlobalI18n()
 const authStore = useAuthStore()
 const dialogStore = useDialogStore()
 const snackbarStore = useSnackbarStore()
+const {
+  showPushAction,
+  canPushMedia,
+  pushMenuLabel,
+  isPushing: isPushingSync,
+  pushMedia: pushMediaToSync,
+} = usePushMediaToSync()
 
 const gridContainerClass = computed(() => {
   switch (props.gridCols) {
@@ -336,6 +345,15 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
               <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span class="flex-1 truncate">{{ t('catalog.removeFromGroup') }}</span>
             </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="showPushAction && !book.is_missing"
+              :disabled="!canPushMedia || isPushingSync(`book:${book.id}`)"
+              :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+              @select="pushMediaToSync([{ kind: 'book', id: book.id }], `book:${book.id}`)"
+            >
+              <LuUploadCloud class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="flex-1 truncate">{{ isPushingSync(`book:${book.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" @select="handleUnbindBookFromCard(book)">
               <LuX class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -481,6 +499,15 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
               >
                 <LuFolderMinus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span class="flex-1 truncate">{{ t('catalog.removeFromGroup') }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                v-if="showPushAction && !book.is_missing"
+                :disabled="!canPushMedia || isPushingSync(`book:${book.id}`)"
+                :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+                @select="pushMediaToSync([{ kind: 'book', id: book.id }], `book:${book.id}`)"
+              >
+                <LuUploadCloud class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="flex-1 truncate">{{ isPushingSync(`book:${book.id}`) ? globalT('syncPush.pushingBtn') : pushMenuLabel }}</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" @select="handleUnbindBookFromCard(book)">

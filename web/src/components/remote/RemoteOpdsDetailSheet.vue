@@ -87,10 +87,10 @@ const { t, locale } = useI18n()
                 />
                 <span>{{
                   importingKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
-                    ? t('remote.importingBtn')
+                    ? t('repository.importingBtn')
                     : importedKeys[opdsImportKey(item.sourceId, item.entry.downloads[0].href)]
-                      ? t('remote.importedBtn')
-                      : `${t('remote.importBtn')} (${(item.entry.downloads[0].format || 'FILE').toUpperCase()})`
+                      ? t('repository.importedBtn')
+                      : `${t('repository.importBtn')} (${(item.entry.downloads[0].format || 'FILE').toUpperCase()})`
                 }}</span>
               </Button>
             </div>
@@ -110,13 +110,13 @@ const { t, locale } = useI18n()
         <!-- Available Formats List -->
         <div class="space-y-2">
           <h4 class="text-xs font-medium text-muted-foreground">
-            {{ t('remote.opdsFormats') }}
+            {{ t('repository.opdsFormats') }}
           </h4>
           <div
             v-if="item.entry.downloads.length === 0"
             class="text-xs rounded-lg bg-muted p-4 text-center text-muted-foreground"
           >
-            {{ t('remote.opdsNoDownload') }}
+            {{ t('repository.opdsNoDownload') }}
           </div>
           <div v-else class="space-y-2">
             <div
@@ -154,10 +154,10 @@ const { t, locale } = useI18n()
                 <span>
                 {{
                   importingKeys[opdsImportKey(item.sourceId, dl.href)]
-                    ? t('remote.importingBtn')
+                    ? t('repository.importingBtn')
                     : importedKeys[opdsImportKey(item.sourceId, dl.href)]
-                      ? t('remote.importedBtn')
-                      : t('remote.importBtn')
+                      ? t('repository.importedBtn')
+                      : t('repository.importBtn')
                 }}
               </span>
               </Button>

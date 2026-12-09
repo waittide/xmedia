@@ -38,7 +38,7 @@ export type DomainSettingsSection =
   | 'history'
   | 'sources'
   | 'store'
-  | 'remote'
+  | 'repositories'
   | 'protocols'
   | 'libraries'
 
@@ -55,7 +55,7 @@ const VALID_SECTIONS = new Set<DomainSettingsSection>([
   'history',
   'sources',
   'store',
-  'remote',
+  'repositories',
   'protocols',
   'libraries',
 ])
@@ -78,10 +78,10 @@ const domain = computed<MediaKind>(() => {
   return domainStore.activeDomain
 })
 
-const hasRemoteProtocol = computed(
+const hasRepositoryProtocol = computed(
   () =>
     appClientStore.isStandaloneApp &&
-    Boolean(getDomainPlugin(domain.value).onlineSources.remoteProtocol),
+    Boolean(getDomainPlugin(domain.value).onlineSources.repositoryProtocol),
 )
 
 const hasStoreSupport = computed(() => {
@@ -134,11 +134,11 @@ const domainItems = computed<SettingsListItem[]>(() => {
       icon: LuStore,
     })
   }
-  if (hasRemoteProtocol.value) {
+  if (hasRepositoryProtocol.value) {
     items.push({
-      id: 'remote',
-      label: t('settings.navDomainRemote'),
-      summary: t('settings.summaryRemote'),
+      id: 'repositories',
+      label: t('settings.navDomainRepositories'),
+      summary: t('settings.summaryRepositories'),
       icon: LuCloud,
     })
   }
@@ -166,20 +166,23 @@ function resolveExplicitSectionFromRoute(): DomainSettingsSection | null {
   if (paramRaw === 'reading' || paramRaw === 'preferences') {
     return 'appearance'
   }
+  if (paramRaw === 'remote') {
+    return hasRepositoryProtocol.value ? 'repositories' : 'sources'
+  }
   if (paramRaw && isValidSection(paramRaw)) {
     if (paramRaw === 'cache' && domain.value !== 'book') {
       return null
     }
     if (paramRaw === 'libraries' && !authStore.isAdmin) return null
     if (paramRaw === 'store' && !hasStoreSupport.value) return 'sources'
-    if (paramRaw === 'remote' && !hasRemoteProtocol.value) return 'sources'
+    if (paramRaw === 'repositories' && !hasRepositoryProtocol.value) return 'sources'
     if (paramRaw === 'protocols' && appClientStore.isStandaloneApp) return null
     return paramRaw
   }
 
   const rawKind = readSingleQuery(route.query, 'kind').toLowerCase()
-  if (rawKind === 'remote') {
-    return hasRemoteProtocol.value ? 'remote' : 'sources'
+  if (rawKind === 'remote' || rawKind === 'repositories') {
+    return hasRepositoryProtocol.value ? 'repositories' : 'sources'
   }
 
   const rawTab = readSingleQuery(route.query, 'tab').toLowerCase()
@@ -345,9 +348,9 @@ watch(
             :domain="domain"
           />
 
-          <!-- 3. Remote Protocol Servers -->
+          <!-- 3. Remote Protocol Repositories -->
           <SettingsDomainDataSourcesTab
-            v-else-if="activeSection === 'remote'"
+            v-else-if="activeSection === 'repositories'"
             :domain="domain"
           />
 
