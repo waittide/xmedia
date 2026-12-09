@@ -1058,6 +1058,7 @@ class MediaPlaybackService : Service() {{
 def build_main_activity_kotlin(pkg_name: str, has_edge_to_edge: bool) -> str:
     edge_import = "\nimport androidx.activity.enableEdgeToEdge" if has_edge_to_edge else ""
     edge_call = "\n    enableEdgeToEdge()" if has_edge_to_edge else ""
+    safe_name_regex = r'Regex("[/\\\\:*?\"<>|\\p{Cntrl}]")'
     return f"""package {pkg_name}
 
 import android.Manifest
@@ -1446,7 +1447,7 @@ class MainActivity : TauriActivity() {{
           val mime = contentResolver.getType(uri)?.trim()?.takeIf {{ it.isNotEmpty() }} ?: intentMime
           val displayName = resolveDisplayNameForUri(uri, mime)
           val id = UUID.randomUUID().toString()
-          val safeName = displayName.replace(Regex("[/\\\\:*?\"<>|\\p{{Cntrl}}]"), "_").ifBlank {{ "file" }}
+          val safeName = displayName.replace({safe_name_regex}, "_").ifBlank {{ "file" }}
           val destFile = File(stageDir, "${{id}}_${{safeName}}")
           var totalBytes = 0L
           val inputStream = try {{
