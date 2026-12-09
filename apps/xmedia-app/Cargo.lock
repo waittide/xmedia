@@ -8571,7 +8571,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8603,7 +8603,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-app"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
@@ -8646,7 +8646,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-book"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "axum",
@@ -8673,7 +8673,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-comic"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "axum",
@@ -8696,7 +8696,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-core"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -8729,7 +8729,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-formats"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -8753,7 +8753,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-music"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "axum",
@@ -8776,7 +8776,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-scraper"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -8800,7 +8800,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-source"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -8841,7 +8841,7 @@ dependencies = [
 
 [[package]]
 name = "xmedia-video"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "axum",
