@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 
 use async_trait::async_trait;
@@ -45,6 +46,7 @@ pub trait UserRepository: Send + Sync {
 #[derive(Debug, Clone, Copy)]
 pub enum LibraryMutation<'a> {
     Name(&'a str),
+    LocalizedNames(&'a BTreeMap<String, String>),
     Settings(&'a LibrarySettings),
     ScanState {
         status: &'a ScanStatus,

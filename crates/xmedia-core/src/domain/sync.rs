@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::error::{DomainError, DomainResult};
+use crate::domain::library::MediaKind;
 use crate::domain::user::UserId;
 
 pub const SYNC_PROTOCOL_VERSION: u32 = 1;
@@ -10,7 +11,8 @@ pub const SYNC_PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FUTURE_CLOCK_SKEW_SECS: i64 = 300;
 /// Maximum records accepted in a single exchange push batch to guard memory.
 pub const MAX_SYNC_PUSH_BATCH: usize = 5_000;
-
+/// Maximum media items accepted in a single preflight hash-check batch.
+pub const MAX_SYNC_MEDIA_CHECK_BATCH: usize = 200;
 /// Logical entity scopes synchronized between standalone clients and xmedia-server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -184,8 +186,10 @@ pub struct SyncInfoDto {
     pub latest_seq: i64,
     pub user_id: Uuid,
     pub username: String,
+    /// Whether the authenticated user is permitted to push/upload local media files to this server.
+    #[serde(default)]
+    pub can_upload_media: bool,
 }
-
 /// Request body for `POST /api/v1/sync/exchange`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SyncExchangeRequest {
@@ -213,8 +217,52 @@ pub struct SyncExchangeResponse {
     pub next_seq: i64,
     pub push_stats: SyncApplyStats,
     pub changes: Vec<SyncChangeDto>,
+    /// Refreshed server-side capability flag so clients reflect role changes without re-binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_upload_media: Option<bool>,
 }
 
+fn default_bind_existing() -> bool {
+    true
+}
+
+/// One local media file candidate for `POST /api/v1/sync/media/check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncMediaCheckItem {
+    /// One or more content hashes for the same file (e.g. DB `file_hash` + `fast_content_fingerprint`),
+    /// enabling deduplication across both managed uploads and local-mount libraries.
+    pub hashes: Vec<String>,
+}
+
+/// Request body for `POST /api/v1/sync/media/check`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncMediaCheckRequest {
+    pub media_kind: MediaKind,
+    #[serde(default)]
+    pub items: Vec<SyncMediaCheckItem>,
+    /// When `true` (default), bind matched pool items to the calling admin and reapply deferred sync records.
+    #[serde(default = "default_bind_existing")]
+    pub bind_existing: bool,
+}
+
+/// Matched entry returned by `POST /api/v1/sync/media/check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncMediaCheckMatch {
+    /// Zero-based index into `SyncMediaCheckRequest::items`.
+    pub index: usize,
+    pub matched_hash: String,
+    pub item_id: Uuid,
+    pub binding_id: Uuid,
+    pub newly_bound: bool,
+}
+
+/// Response body for `POST /api/v1/sync/media/check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncMediaCheckResponse {
+    pub media_kind: MediaKind,
+    pub matches: Vec<SyncMediaCheckMatch>,
+    pub reapplied_deferred: usize,
+}
 /// Clamps abnormally future client timestamps so a misconfigured clock cannot permanently
 /// win every Last-Write-Wins conflict.
 pub fn clamp_client_timestamp(incoming: Timestamp, server_now: Timestamp) -> Timestamp {

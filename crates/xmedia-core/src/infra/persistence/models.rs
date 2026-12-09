@@ -40,6 +40,8 @@ pub(crate) struct LibraryModel {
     pub id: Uuid,
 
     pub name: String,
+    #[column(type = text)]
+    pub localized_names: Option<toasty::Json<BTreeMap<String, String>>>,
 
     #[index]
     pub media_kind: String,

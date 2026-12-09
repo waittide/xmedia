@@ -8,6 +8,8 @@ pub mod fs_filter;
 #[cfg(feature = "server")]
 pub mod host_discovery;
 #[cfg(feature = "server")]
+pub mod media_root;
+#[cfg(feature = "server")]
 pub mod persistence;
 #[cfg(feature = "server")]
 pub mod security;

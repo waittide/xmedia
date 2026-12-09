@@ -305,6 +305,7 @@ async fn comic_etag_pse_and_scan_roundtrip() {
                     .join("mounted_comics")
                     .to_string_lossy()
                     .into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

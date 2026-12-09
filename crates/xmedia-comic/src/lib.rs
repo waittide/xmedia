@@ -94,6 +94,29 @@ pub fn init_comic_module_with_bindings(
     bindings: Arc<MediaBindingService>,
     allow_private_ips: bool,
 ) -> DomainResult<ComicServices> {
+    init_comic_module_with_media_root(
+        db,
+        data_dir,
+        xmedia_core::infra::media_root::ManagedMediaRoot::new(data_dir),
+        libraries_repo,
+        library_service,
+        events,
+        bindings,
+        allow_private_ips,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn init_comic_module_with_media_root(
+    db: Db,
+    data_dir: &Path,
+    media_root: xmedia_core::infra::media_root::ManagedMediaRoot,
+    libraries_repo: Arc<dyn LibraryRepository>,
+    library_service: &LibraryService,
+    events: Arc<dyn RealtimeEventPort>,
+    bindings: Arc<MediaBindingService>,
+    allow_private_ips: bool,
+) -> DomainResult<ComicServices> {
     let series = Arc::new(ToastySeriesRepository::new(db.clone()));
     let chapters = Arc::new(ToastyChapterRepository::new(db.clone()));
     let sources = Arc::new(ToastyComicSourceRepository::new(db.clone()));
@@ -103,8 +126,7 @@ pub fn init_comic_module_with_bindings(
     let archives = Arc::new(PureRustArchiveReader::new());
     let scanner = Arc::new(SmartComicScanner::new(archives.clone()));
     let thumbnails = Arc::new(WebpThumbnailGenerator::new(data_dir)?);
-    let storage = Arc::new(LocalComicFileStorage::new(data_dir)?);
-
+    let storage = Arc::new(LocalComicFileStorage::with_media_root(media_root)?);
     let lifecycle = Arc::new(ComicDomainLifecycle::new(
         libraries_repo.clone(),
         series.clone(),

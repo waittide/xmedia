@@ -103,13 +103,38 @@ pub fn init_music_module_with_bindings(
     bindings: Arc<MediaBindingService>,
     allow_private_ips: bool,
 ) -> DomainResult<MusicServices> {
+    init_music_module_with_media_root(
+        db,
+        data_dir,
+        xmedia_core::infra::media_root::ManagedMediaRoot::new(data_dir),
+        ffmpeg,
+        libraries_repo,
+        library_service,
+        events,
+        bindings,
+        allow_private_ips,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn init_music_module_with_media_root(
+    db: Db,
+    data_dir: &Path,
+    media_root: xmedia_core::infra::media_root::ManagedMediaRoot,
+    ffmpeg: FfmpegToolkit,
+    libraries_repo: Arc<dyn LibraryRepository>,
+    library_service: &LibraryService,
+    events: Arc<dyn RealtimeEventPort>,
+    bindings: Arc<MediaBindingService>,
+    allow_private_ips: bool,
+) -> DomainResult<MusicServices> {
     let catalog_repo = Arc::new(ToastyMusicCatalogRepository::new(db.clone()));
     let collections_repo = Arc::new(ToastyMusicCollectionRepository::new(db.clone()));
     let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
     let sources_repo: Arc<dyn SourceRepository> = Arc::new(ToastyMusicSourceRepository::new(db));
     let sources_crud = Arc::new(SourceCrudService::<MusicSourceSpec>::new(sources_repo));
 
-    let storage = Arc::new(LocalMusicStorage::new(data_dir)?);
+    let storage = Arc::new(LocalMusicStorage::with_media_root(data_dir, media_root)?);
     let scanner = Arc::new(LocalMusicScanner);
     let probe = Arc::new(LoftyAudioProbe);
     let lyrics = Arc::new(HybridLyricsResolver);

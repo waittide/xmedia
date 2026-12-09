@@ -163,6 +163,7 @@ async fn delete_library_cascades_all_collection_references() {
                 name: "ToDelete".into(),
                 media_kind: MediaKind::Music,
                 root_path: mount_dir.to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

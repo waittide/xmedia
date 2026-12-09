@@ -195,7 +195,12 @@ impl LibraryService {
         let _mount_guard = self.mount_lock.lock().await;
 
         let raw_root = input.root_path.trim().to_string();
-        let name = input.name;
+        let localized_names = Library::normalize_localized_names(input.localized_names)?;
+        let name = if input.name.trim().is_empty() {
+            localized_names.values().next().cloned().unwrap_or_default()
+        } else {
+            input.name
+        };
         let media_kind = input.media_kind;
         let data_dir = self.data_dir.clone();
         let allowed_prefixes = self.allowed_mount_prefixes.clone();
@@ -210,7 +215,7 @@ impl LibraryService {
             })
             .collect();
 
-        let lib = tokio::task::spawn_blocking(move || {
+        let mut lib = tokio::task::spawn_blocking(move || {
             build_canonical_local_mount(
                 media_kind,
                 name,
@@ -222,6 +227,9 @@ impl LibraryService {
         })
         .await
         .map_err(|e| DomainError::Storage(format!("mount validation task failed: {e}")))??;
+        if !localized_names.is_empty() {
+            lib.set_localized_names(localized_names)?;
+        }
         self.libraries.save(&lib).await?;
         Ok(LibraryDto::from_domain(lib, 0))
     }
@@ -250,6 +258,21 @@ impl LibraryService {
             }
             changed = true;
         }
+        if let Some(localized_names) = input.localized_names {
+            lib.set_localized_names(localized_names)?;
+            if !self
+                .libraries
+                .update(
+                    lib.id,
+                    LibraryMutation::LocalizedNames(&lib.localized_names),
+                    lib.updated_at,
+                )
+                .await?
+            {
+                return Err(DomainError::NotFound("library not found".into()));
+            }
+            changed = true;
+        }
         if let Some(settings) = input.settings {
             lib.update_settings(settings);
             if !self
@@ -269,7 +292,7 @@ impl LibraryService {
         }
         if !changed {
             return Err(DomainError::Validation(
-                "must provide name or settings to update library".into(),
+                "must provide name, localized_names, or settings to update library".into(),
             ));
         }
         let count = self.count_items(&lib).await?;

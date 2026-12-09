@@ -216,6 +216,7 @@ impl ToastyLibraryRepository {
         Ok(Library {
             id: LibraryId(m.id),
             name: m.name,
+            localized_names: m.localized_names.map(|n| n.0).unwrap_or_default(),
             media_kind: MediaKind::parse(&m.media_kind)?,
             kind: m.kind.0,
             settings: m.settings.map(|s| s.0.normalized()).unwrap_or_default(),
@@ -286,6 +287,10 @@ impl LibraryRepository for ToastyLibraryRepository {
         if let Some(mut m) = exists {
             m.update()
                 .name(library.name.clone())
+                .localized_names(
+                    (!library.localized_names.is_empty())
+                        .then(|| toasty::Json(library.localized_names.clone())),
+                )
                 .media_kind(library.media_kind.as_str().to_string())
                 .is_managed(library.kind.is_managed())
                 .kind(toasty::Json(library.kind.clone()))
@@ -300,6 +305,8 @@ impl LibraryRepository for ToastyLibraryRepository {
             toasty::create!(LibraryModel {
                 id: library.id.0,
                 name: library.name.clone(),
+                localized_names: (!library.localized_names.is_empty())
+                    .then(|| toasty::Json(library.localized_names.clone())),
                 media_kind: library.media_kind.as_str().to_string(),
                 is_managed: library.kind.is_managed(),
                 kind: toasty::Json(library.kind.clone()),
@@ -339,6 +346,17 @@ impl LibraryRepository for ToastyLibraryRepository {
                     .exec(&mut db)
                     .await
                     .map_err(|e| db_err("update library name", e))?;
+            }
+            LibraryMutation::LocalizedNames(localized_names) => {
+                m.update()
+                    .localized_names(
+                        (!localized_names.is_empty())
+                            .then(|| toasty::Json(localized_names.clone())),
+                    )
+                    .updated_at(updated_at)
+                    .exec(&mut db)
+                    .await
+                    .map_err(|e| db_err("update library localized names", e))?;
             }
             LibraryMutation::Settings(settings) => {
                 m.update()

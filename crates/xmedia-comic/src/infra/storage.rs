@@ -2,40 +2,37 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use xmedia_core::domain::error::{DomainError, DomainResult};
+use xmedia_core::domain::library::MediaKind;
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::stream::move_or_copy_file;
 
 use crate::application::ports::{ComicFileStoragePort, StoredUploadFile};
 use crate::infra::archive::fast_file_fingerprint;
 
 pub struct LocalComicFileStorage {
-    uploads_root: PathBuf,
+    media_root: ManagedMediaRoot,
 }
 
 impl LocalComicFileStorage {
     pub fn new(data_dir: impl AsRef<Path>) -> DomainResult<Self> {
-        let uploads_root = data_dir.as_ref().join("comic").join("uploads");
-        std::fs::create_dir_all(&uploads_root).map_err(|e| {
-            DomainError::Storage(format!(
-                "failed to create comic uploads directory '{}': {e}",
-                uploads_root.display()
-            ))
-        })?;
-        Ok(Self { uploads_root })
+        let media_root = ManagedMediaRoot::new(data_dir.as_ref());
+        Self::with_media_root(media_root)
+    }
+
+    pub fn with_media_root(media_root: ManagedMediaRoot) -> DomainResult<Self> {
+        let _ = media_root.ensure_uploads_dir(MediaKind::Comic)?;
+        Ok(Self { media_root })
     }
 }
 
 #[async_trait]
 impl ComicFileStoragePort for LocalComicFileStorage {
     async fn ensure_managed_root(&self) -> DomainResult<String> {
-        tokio::fs::create_dir_all(&self.uploads_root)
-            .await
-            .map_err(|e| {
-                DomainError::Storage(format!(
-                    "failed to ensure comic uploads root '{}': {e}",
-                    self.uploads_root.display()
-                ))
-            })?;
-        Ok(self.uploads_root.to_string_lossy().into_owned())
+        let dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Comic)
+            .await?;
+        Ok(dir.to_string_lossy().into_owned())
     }
 
     async fn store_uploaded_archive(
@@ -44,9 +41,13 @@ impl ComicFileStoragePort for LocalComicFileStorage {
         filename: &str,
         bytes: &[u8],
     ) -> DomainResult<StoredUploadFile> {
+        let uploads_root = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Comic)
+            .await?;
         let safe_series = sanitize_component(series_folder);
         let safe_file = sanitize_component(filename);
-        let series_dir = self.uploads_root.join(safe_series);
+        let series_dir = uploads_root.join(safe_series);
         tokio::fs::create_dir_all(&series_dir).await.map_err(|e| {
             DomainError::Storage(format!(
                 "failed to create series upload dir '{}': {e}",
@@ -68,6 +69,7 @@ impl ComicFileStoragePort for LocalComicFileStorage {
                 dest.display()
             )));
         }
+        self.media_root.notify_file_written(&dest);
 
         let dest_clone = dest.clone();
         let (file_size, file_hash) =
@@ -89,9 +91,13 @@ impl ComicFileStoragePort for LocalComicFileStorage {
         filename: &str,
         src_path: &Path,
     ) -> DomainResult<StoredUploadFile> {
+        let uploads_root = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Comic)
+            .await?;
         let safe_series = sanitize_component(series_folder);
         let safe_file = sanitize_component(filename);
-        let series_dir = self.uploads_root.join(safe_series);
+        let series_dir = uploads_root.join(safe_series);
         tokio::fs::create_dir_all(&series_dir).await.map_err(|e| {
             DomainError::Storage(format!(
                 "failed to create series upload dir '{}': {e}",
@@ -110,6 +116,7 @@ impl ComicFileStoragePort for LocalComicFileStorage {
             let _ = tokio::fs::remove_file(&dest).await;
             return Err(err);
         }
+        self.media_root.notify_file_written(&dest);
 
         let dest_clone = dest.clone();
         let (file_size, file_hash) =
@@ -126,16 +133,17 @@ impl ComicFileStoragePort for LocalComicFileStorage {
     }
 
     async fn delete_managed_file(&self, path: &str) -> DomainResult<()> {
-        let root = self.uploads_root.clone();
+        let roots = self.media_root.candidate_uploads_dirs(MediaKind::Comic);
         let target = PathBuf::from(path);
         tokio::task::spawn_blocking(move || {
-            let Ok(canon_root) = root.canonicalize() else {
-                return;
-            };
             let Ok(canon_target) = target.canonicalize() else {
                 return;
             };
-            if canon_target.starts_with(&canon_root) && canon_target.is_file() {
+            let in_managed = roots
+                .into_iter()
+                .filter_map(|r| r.canonicalize().ok())
+                .any(|canon_root| canon_target.starts_with(&canon_root));
+            if in_managed && canon_target.is_file() {
                 let _ = std::fs::remove_file(&canon_target);
             }
         })

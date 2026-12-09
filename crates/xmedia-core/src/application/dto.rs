@@ -1,6 +1,8 @@
 #[cfg(feature = "server")]
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "server")]
+use std::collections::BTreeMap;
 
 #[cfg(feature = "server")]
 use crate::domain::library::{
@@ -191,6 +193,8 @@ pub enum SubsonicCredentials {
 pub struct LibraryDto {
     pub id: LibraryId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized_names: BTreeMap<String, String>,
     pub media_kind: MediaKind,
     pub kind: LibraryKind,
     pub settings: LibrarySettings,
@@ -207,6 +211,7 @@ impl LibraryDto {
         Self {
             id: lib.id,
             name: lib.name,
+            localized_names: lib.localized_names,
             media_kind: lib.media_kind,
             kind: lib.kind,
             settings: lib.settings,
@@ -225,6 +230,8 @@ pub struct CreateLibraryInput {
     pub name: String,
     pub media_kind: MediaKind,
     pub root_path: String,
+    #[serde(default)]
+    pub localized_names: BTreeMap<String, String>,
 }
 
 #[cfg(feature = "server")]
@@ -232,6 +239,8 @@ pub struct CreateLibraryInput {
 pub struct RenameLibraryInput {
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub localized_names: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub settings: Option<LibrarySettings>,
 }

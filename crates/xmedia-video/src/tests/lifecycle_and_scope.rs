@@ -249,6 +249,7 @@ async fn delete_library_cascades_progress_favorites_and_shelf_items() {
                 name: "Mount A".into(),
                 media_kind: MediaKind::Video,
                 root_path: tmp.path().join("mount_a").to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await
@@ -522,6 +523,7 @@ async fn taxonomy_counts_show_genres_tags_and_jellyfin_enforces_user_scope_and_b
                 name: "Private Shows".into(),
                 media_kind: MediaKind::Video,
                 root_path: mount_root.to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

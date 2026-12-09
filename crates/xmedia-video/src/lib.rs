@@ -89,12 +89,37 @@ pub fn init_video_module_with_bindings(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<VideoServices> {
+    init_video_module_with_media_root(
+        db,
+        data_dir,
+        xmedia_core::infra::media_root::ManagedMediaRoot::new(data_dir),
+        ffmpeg,
+        libraries_repo,
+        library_service,
+        bindings,
+        events,
+        allow_private_ips,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn init_video_module_with_media_root(
+    db: Db,
+    data_dir: &Path,
+    media_root: xmedia_core::infra::media_root::ManagedMediaRoot,
+    ffmpeg: FfmpegToolkit,
+    libraries_repo: Arc<dyn LibraryRepository>,
+    library_service: &LibraryService,
+    bindings: Arc<MediaBindingService>,
+    events: Arc<dyn RealtimeEventPort>,
+    allow_private_ips: bool,
+) -> DomainResult<VideoServices> {
     let catalog_repo = Arc::new(ToastyVideoCatalogRepository::new(db.clone()));
     let watch_repo = Arc::new(ToastyVideoWatchRepository::new(db.clone()));
     let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
     let source_repo = Arc::new(ToastyVideoSourceRepository::new(db));
 
-    let storage = Arc::new(LocalVideoStorage::new(data_dir)?);
+    let storage = Arc::new(LocalVideoStorage::with_media_root(data_dir, media_root)?);
     let scanner = Arc::new(LocalVideoScanner);
     let engine = Arc::new(FfmpegVideoEngine::new(ffmpeg));
 

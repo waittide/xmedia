@@ -1,10 +1,10 @@
 mod gateway;
+pub mod local_media_export;
 pub mod plugin_cli;
 pub mod scraper;
 mod static_files;
 pub mod sync;
 mod watcher;
-
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -33,6 +33,7 @@ use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::fonts::FsFontStore;
 use xmedia_core::infra::fs_filter::WriteSuppressionTracker;
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::persistence::repositories::{
     ToastyInteractionRepository, ToastyLibraryRepository, ToastyOnlineLibraryItemRepository,
     ToastyScrapeStoreRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
@@ -88,6 +89,7 @@ pub struct XMediaInitOptions {
     pub allow_private_ips: bool,
     pub disable_open_protocols: bool,
     pub scraper_providers: Option<Vec<Arc<dyn xmedia_scraper::ScraperProviderPort>>>,
+    pub media_root: Option<ManagedMediaRoot>,
 }
 
 pub struct XMediaApp {
@@ -96,6 +98,7 @@ pub struct XMediaApp {
     pub events: Arc<BroadcastEventHub>,
     pub sync: Arc<SyncService>,
     pub scraper: Arc<ServerScraperService>,
+    pub media_root: ManagedMediaRoot,
     enabled_modules: Vec<MediaKind>,
     router: Router,
     temp_dir: PathBuf,
@@ -107,8 +110,9 @@ pub struct XMediaApp {
     comic_catalog: Arc<xmedia_comic::application::catalog::ComicCatalogService>,
     #[cfg(feature = "music")]
     music_ingest: Arc<xmedia_music::application::ingest::MusicIngestService>,
+    #[cfg(feature = "video")]
+    video_ingest: Arc<xmedia_video::application::ingest::VideoIngestService>,
 }
-
 #[cfg(any(feature = "book", feature = "comic", feature = "music"))]
 struct ScopedImportTempFile {
     path: PathBuf,
@@ -256,6 +260,10 @@ impl XMediaApp {
             .await
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
+        let media_root = opts
+            .media_root
+            .clone()
+            .unwrap_or_else(|| ManagedMediaRoot::new(&cfg.data_dir));
         #[allow(unused_mut)]
         let mut enabled_modules = Vec::new();
         #[allow(unused_mut)]
@@ -278,9 +286,10 @@ impl XMediaApp {
         #[cfg(feature = "book")]
         {
             enabled_modules.push(MediaKind::Book);
-            let book_services = xmedia_book::init_book_module_with_bindings(
+            let book_services = xmedia_book::init_book_module_with_media_root(
                 db.clone(),
                 &cfg.data_dir,
+                media_root.clone(),
                 libraries_repo.clone(),
                 &libraries,
                 bindings.clone(),
@@ -320,9 +329,10 @@ impl XMediaApp {
         #[cfg(feature = "comic")]
         {
             enabled_modules.push(MediaKind::Comic);
-            let comic_services = xmedia_comic::init_comic_module_with_bindings(
+            let comic_services = xmedia_comic::init_comic_module_with_media_root(
                 db.clone(),
                 &cfg.data_dir,
+                media_root.clone(),
                 libraries_repo.clone(),
                 &libraries,
                 events.clone(),
@@ -362,9 +372,10 @@ impl XMediaApp {
         #[cfg(feature = "music")]
         {
             enabled_modules.push(MediaKind::Music);
-            let music_services = xmedia_music::init_music_module_with_bindings(
+            let music_services = xmedia_music::init_music_module_with_media_root(
                 db.clone(),
                 &cfg.data_dir,
+                media_root.clone(),
                 ffmpeg.clone(),
                 libraries_repo.clone(),
                 &libraries,
@@ -408,9 +419,10 @@ impl XMediaApp {
         #[cfg(feature = "video")]
         {
             enabled_modules.push(MediaKind::Video);
-            let video_services = xmedia_video::init_video_module_with_bindings(
+            let video_services = xmedia_video::init_video_module_with_media_root(
                 db.clone(),
                 &cfg.data_dir,
+                media_root.clone(),
                 ffmpeg.clone(),
                 libraries_repo.clone(),
                 &libraries,
@@ -515,12 +527,12 @@ impl XMediaApp {
             online_items: online_items_repo,
             plugins: plugins_repo,
             sync_records: sync_records_repo,
+            bindings: bindings.clone(),
             events: events.clone(),
             #[cfg(feature = "book")]
             book_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookRepository::new(db.clone())),
             #[cfg(feature = "book")]
             book_reading_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookReadingRepository::new(db.clone())),
-            #[cfg(feature = "comic")]
             comic_series_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastySeriesRepository::new(db.clone())),
             #[cfg(feature = "comic")]
             comic_chapter_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastyChapterRepository::new(db.clone())),
@@ -574,6 +586,7 @@ impl XMediaApp {
             events,
             sync,
             scraper,
+            media_root,
             enabled_modules,
             router,
             temp_dir,
@@ -585,6 +598,8 @@ impl XMediaApp {
             comic_catalog,
             #[cfg(feature = "music")]
             music_ingest,
+            #[cfg(feature = "video")]
+            video_ingest,
         })
     }
 
@@ -669,21 +684,31 @@ impl XMediaApp {
         filename: String,
         data: bytes::Bytes,
     ) -> DomainResult<(String, String)> {
+        let temp = ScopedImportTempFile::write_in(&self.temp_dir, &filename, &data).await?;
+        self.import_local_media_from_path(actor, kind, filename, temp.path())
+            .await
+    }
+
+    pub async fn import_local_media_from_path(
+        &self,
+        actor: &User,
+        kind: MediaKind,
+        filename: String,
+        src_path: &std::path::Path,
+    ) -> DomainResult<(String, String)> {
         match kind {
             MediaKind::Book => {
                 #[cfg(feature = "book")]
                 {
-                    let temp =
-                        ScopedImportTempFile::write_in(&self.temp_dir, &filename, &data).await?;
                     let book = self
                         .book_catalog
-                        .upload_book_from_path(actor, &filename, temp.path())
+                        .upload_book_from_path(actor, &filename, src_path)
                         .await?;
                     Ok((book.id.to_string(), book.metadata.title))
                 }
                 #[cfg(not(feature = "book"))]
                 {
-                    let _ = (&self.temp_dir, actor, filename, data);
+                    let _ = (actor, filename, src_path);
                     Err(DomainError::UnsupportedFormat(
                         "book module is not enabled".into(),
                     ))
@@ -692,15 +717,13 @@ impl XMediaApp {
             MediaKind::Comic => {
                 #[cfg(feature = "comic")]
                 {
-                    let temp =
-                        ScopedImportTempFile::write_in(&self.temp_dir, &filename, &data).await?;
                     let uploaded = self
                         .comic_catalog
                         .upload_archive_from_path(
                             actor,
                             xmedia_comic::application::dto::UploadArchivePathInput {
                                 filename,
-                                temp_path: temp.path().to_path_buf(),
+                                temp_path: src_path.to_path_buf(),
                                 target_series_id: None,
                                 series_title_override: None,
                             },
@@ -710,7 +733,7 @@ impl XMediaApp {
                 }
                 #[cfg(not(feature = "comic"))]
                 {
-                    let _ = (&self.temp_dir, actor, filename, data);
+                    let _ = (actor, filename, src_path);
                     Err(DomainError::UnsupportedFormat(
                         "comic module is not enabled".into(),
                     ))
@@ -719,15 +742,13 @@ impl XMediaApp {
             MediaKind::Music => {
                 #[cfg(feature = "music")]
                 {
-                    let temp =
-                        ScopedImportTempFile::write_in(&self.temp_dir, &filename, &data).await?;
                     let batch = self
                         .music_ingest
                         .upload_files_from_paths(
                             actor,
                             vec![xmedia_music::application::dto::UploadFilePathItem {
                                 filename,
-                                temp_path: temp.path().to_path_buf(),
+                                temp_path: src_path.to_path_buf(),
                             }],
                         )
                         .await?;
@@ -740,17 +761,39 @@ impl XMediaApp {
                 }
                 #[cfg(not(feature = "music"))]
                 {
-                    let _ = (&self.temp_dir, actor, filename, data);
+                    let _ = (actor, filename, src_path);
                     Err(DomainError::UnsupportedFormat(
                         "music module is not enabled".into(),
                     ))
                 }
             }
             MediaKind::Video => {
-                let _ = (&self.temp_dir, actor, filename, data);
-                Err(DomainError::UnsupportedFormat(
-                    "direct video payload import is not supported".into(),
-                ))
+                #[cfg(feature = "video")]
+                {
+                    let batch = self
+                        .video_ingest
+                        .upload_files_from_paths(
+                            actor,
+                            vec![xmedia_video::application::dto::VideoUploadPathItem {
+                                filename,
+                                temp_path: src_path.to_path_buf(),
+                            }],
+                        )
+                        .await?;
+                    let video = batch.uploaded_videos.into_iter().next().ok_or_else(|| {
+                        DomainError::Validation(
+                            "no video item produced from imported payload".into(),
+                        )
+                    })?;
+                    Ok((video.id.to_string(), video.title))
+                }
+                #[cfg(not(feature = "video"))]
+                {
+                    let _ = (actor, filename, src_path);
+                    Err(DomainError::UnsupportedFormat(
+                        "video module is not enabled".into(),
+                    ))
+                }
             }
         }
     }

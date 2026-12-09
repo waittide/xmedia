@@ -6,8 +6,10 @@ use bytes::Bytes;
 use walkdir::WalkDir;
 use xmedia_core::application::ports::{ByteRangeSpec, ByteRangeStream};
 use xmedia_core::domain::error::{DomainError, DomainResult};
+use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::library::{Library, LibraryKind};
 use xmedia_core::infra::fingerprint::{fast_bytes_fingerprint, max_mtime_secs};
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::stream::{open_file_range_stream_spec, sanitize_join, sha256_hex};
 use xmedia_core::infra::thumbnail::ThumbnailStore;
 use xmedia_formats::book::sidecar::{
@@ -23,7 +25,7 @@ use crate::domain::book::{Book, BookFormat, BookId, BookSource};
 
 #[derive(Clone)]
 pub struct LocalBookStorage {
-    uploads_dir: PathBuf,
+    media_root: ManagedMediaRoot,
     covers_dir: PathBuf,
     online_tracked_dir: PathBuf,
     thumbnails: ThumbnailStore,
@@ -31,19 +33,21 @@ pub struct LocalBookStorage {
 
 impl LocalBookStorage {
     pub fn new(data_dir: impl AsRef<Path>) -> DomainResult<Self> {
+        let media_root = ManagedMediaRoot::new(data_dir.as_ref());
+        Self::with_media_root(data_dir, media_root)
+    }
+
+    pub fn with_media_root(
+        data_dir: impl AsRef<Path>,
+        media_root: ManagedMediaRoot,
+    ) -> DomainResult<Self> {
         let base = data_dir.as_ref().join("book");
-        let uploads_dir = base.join("uploads");
         let covers_dir = base.join("covers");
         let online_tracked_dir = base.join("online_tracked");
-        std::fs::create_dir_all(&uploads_dir).map_err(|e| {
-            DomainError::Storage(format!(
-                "failed to create book uploads directory {}: {e}",
-                uploads_dir.display()
-            ))
-        })?;
+        let _ = media_root.ensure_uploads_dir(MediaKind::Book)?;
         let thumbnails = ThumbnailStore::new(&base)?;
         Ok(Self {
-            uploads_dir,
+            media_root,
             covers_dir,
             online_tracked_dir,
             thumbnails,
@@ -56,7 +60,9 @@ impl LocalBookStorage {
                 _,
                 BookSource::ManagedUpload { storage_key }
                 | BookSource::OnlineTracked { storage_key, .. },
-            ) => sanitize_join(&self.uploads_dir, storage_key),
+            ) => self
+                .media_root
+                .resolve_managed_file(MediaKind::Book, storage_key),
             (
                 LibraryKind::LocalMount { root_path },
                 BookSource::MountedFile { relative_path, .. },
@@ -91,10 +97,14 @@ impl BookStoragePort for LocalBookStorage {
         format: BookFormat,
         data: Bytes,
     ) -> DomainResult<StoredManagedBook> {
+        let uploads_dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Book)
+            .await?;
         let file_name = format!("{}.{format}", book_id.0);
-        let full_path = self.uploads_dir.join(&file_name);
+        let full_path = uploads_dir.join(&file_name);
         let tmp_name = format!(".{}.{}.tmp", file_name, uuid::Uuid::new_v4().simple());
-        let tmp_path = self.uploads_dir.join(tmp_name);
+        let tmp_path = uploads_dir.join(tmp_name);
         let file_hash = fast_bytes_fingerprint(&data);
         let file_size = data.len() as u64;
 
@@ -110,7 +120,7 @@ impl BookStoragePort for LocalBookStorage {
                 "failed to commit managed book: {e}"
             )));
         }
-
+        self.media_root.notify_file_written(&full_path);
         Ok(StoredManagedBook {
             storage_key: file_name,
             file_hash,
@@ -119,11 +129,13 @@ impl BookStoragePort for LocalBookStorage {
     }
 
     async fn delete_managed_book(&self, storage_key: &str) -> DomainResult<()> {
-        let path = sanitize_join(&self.uploads_dir, storage_key)?;
-        if path.exists() {
-            tokio::fs::remove_file(&path)
-                .await
-                .map_err(|e| DomainError::Storage(format!("failed to remove managed book: {e}")))?;
+        for base in self.media_root.candidate_uploads_dirs(MediaKind::Book) {
+            let path = sanitize_join(&base, storage_key)?;
+            if path.exists() {
+                tokio::fs::remove_file(&path).await.map_err(|e| {
+                    DomainError::Storage(format!("failed to remove managed book: {e}"))
+                })?;
+            }
         }
         // If this managed book also had an online tracked chapter workspace, clean it up too.
         if let Some(stem) = Path::new(storage_key).file_stem().and_then(|s| s.to_str())

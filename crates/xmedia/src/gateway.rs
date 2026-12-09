@@ -34,7 +34,10 @@ use xmedia_core::application::ports::{ByteRangeSpec, SystemEvent};
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::library::{LibraryId, LibraryKind, MediaKind, ScanStatus};
 use xmedia_core::domain::repository::LibraryRepository;
-use xmedia_core::domain::sync::{SyncExchangeRequest, SyncExchangeResponse, SyncInfoDto};
+use xmedia_core::domain::sync::{
+    SyncExchangeRequest, SyncExchangeResponse, SyncInfoDto, SyncMediaCheckRequest,
+    SyncMediaCheckResponse,
+};
 use xmedia_core::domain::user::{User, UserId, UserPreferences};
 use xmedia_core::http::{
     AUTH_COOKIE_NAME, ApiError, ApiResult, ClientIp, PeerIp, attach_cookie, clear_cookie,
@@ -239,6 +242,7 @@ pub fn core_api_router() -> Router<GatewayState> {
         .route("/activity/heatmap", get(get_activity_heatmap))
         .route("/sync/info", get(get_sync_info))
         .route("/sync/exchange", post(post_sync_exchange))
+        .route("/sync/media/check", post(post_sync_media_check))
         .route("/events/stream", get(events_stream))
         .merge(core_fonts_router())
 }
@@ -368,6 +372,13 @@ async fn post_sync_exchange(
     Ok(Json(state.sync.exchange_as_server(&user, input).await?))
 }
 
+async fn post_sync_media_check(
+    State(state): State<GatewayState>,
+    CoreWebAuth(user): CoreWebAuth,
+    Json(input): Json<SyncMediaCheckRequest>,
+) -> ApiResult<Json<SyncMediaCheckResponse>> {
+    Ok(Json(state.sync.check_and_bind_media(&user, input).await?))
+}
 async fn get_me(CoreWebAuth(user): CoreWebAuth) -> Json<UserDto> {
     Json(UserDto::from(user))
 }

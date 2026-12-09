@@ -18,6 +18,7 @@ use std::sync::Arc;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::Mutex;
 use uuid::Uuid;
+use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::ports::{RealtimeEventPort, SystemEvent};
 use xmedia_core::domain::activity::UserActivityRepository;
 use xmedia_core::domain::error::{DomainError, DomainResult};
@@ -26,8 +27,9 @@ use xmedia_core::domain::repository::{
     OnlineLibraryItemRepository, SyncRecordRepository, UserPluginRepository, UserRepository,
 };
 use xmedia_core::domain::sync::{
-    MAX_SYNC_PUSH_BATCH, SYNC_PROTOCOL_VERSION, SyncApplyStats, SyncChangeDto, SyncExchangeRequest,
-    SyncExchangeResponse, SyncInfoDto, SyncRecord, SyncScope, clamp_client_timestamp,
+    MAX_SYNC_MEDIA_CHECK_BATCH, MAX_SYNC_PUSH_BATCH, SYNC_PROTOCOL_VERSION, SyncApplyStats,
+    SyncChangeDto, SyncExchangeRequest, SyncExchangeResponse, SyncInfoDto, SyncMediaCheckMatch,
+    SyncMediaCheckRequest, SyncMediaCheckResponse, SyncRecord, SyncScope, clamp_client_timestamp,
     incoming_wins,
 };
 use xmedia_core::domain::user::{User, UserId};
@@ -55,6 +57,7 @@ pub struct SyncService {
     pub(crate) online_items: Arc<dyn OnlineLibraryItemRepository>,
     pub(crate) plugins: Arc<dyn UserPluginRepository>,
     pub(crate) sync_records: Arc<dyn SyncRecordRepository>,
+    pub(crate) bindings: Arc<MediaBindingService>,
     pub(crate) events: Arc<dyn RealtimeEventPort>,
     #[cfg(feature = "book")]
     pub(crate) book_repo: Arc<dyn xmedia_book::domain::repository::BookRepository>,
@@ -90,6 +93,7 @@ pub struct SyncServiceDeps {
     pub online_items: Arc<dyn OnlineLibraryItemRepository>,
     pub plugins: Arc<dyn UserPluginRepository>,
     pub sync_records: Arc<dyn SyncRecordRepository>,
+    pub bindings: Arc<MediaBindingService>,
     pub events: Arc<dyn RealtimeEventPort>,
     #[cfg(feature = "book")]
     pub book_repo: Arc<dyn xmedia_book::domain::repository::BookRepository>,
@@ -120,6 +124,7 @@ impl SyncService {
             online_items: deps.online_items,
             plugins: deps.plugins,
             sync_records: deps.sync_records,
+            bindings: deps.bindings,
             events: deps.events,
             #[cfg(feature = "book")]
             book_repo: deps.book_repo,
@@ -161,9 +166,9 @@ impl SyncService {
             latest_seq,
             user_id: user.id.0,
             username: user.username.clone(),
+            can_upload_media: user.role.is_admin(),
         })
     }
-
     /// Server-side bidirectional delta exchange endpoint (`POST /api/v1/sync/exchange`).
     pub async fn exchange_as_server(
         &self,
@@ -186,13 +191,15 @@ impl SyncService {
         let server_now = Timestamp::now();
         let server_device = format!("server:{}", self.host_id);
 
+        // 0. Re-apply any previously deferred sync records (e.g., if a client just uploaded
+        //    a media file whose reading/watch progress had arrived earlier).
+        let (_reapplied, deferred_touched) = self.reapply_deferred_locked(user.id).await?;
+
         // 1. Capture any recent direct server mutations (web UI / OPDS / Subsonic / Jellyfin)
         //    into the sync journal before merging incoming client changes.
         let _ = self
             .capture_local_snapshot_locked(user.id, &server_device)
             .await?;
-
-        // 2. Clamp abnormal client timestamps and apply LWW merge.
         let mut normalized_changes = Vec::with_capacity(req.changes.len());
         let mut exact_echo_skip: HashSet<(SyncScope, String)> = HashSet::new();
         for mut ch in req.changes {
@@ -211,10 +218,10 @@ impl SyncService {
             normalized_changes.push(ch);
         }
 
-        let (push_stats, accepted_keys, touched_domains) = self
+        let (push_stats, accepted_keys, mut touched_domains) = self
             .apply_incoming_locked(user.id, normalized_changes)
             .await?;
-
+        touched_domains.extend(deferred_touched);
         // 3. Gather all records newer than `req.since_seq` to return to the client.
         //    Skip records that were just accepted verbatim from this client (not clamped)
         //    so we don't echo back its own unchanged push; keep server-won conflicts!
@@ -241,9 +248,195 @@ impl SyncService {
             next_seq,
             push_stats,
             changes: outbound,
+            can_upload_media: Some(user.role.is_admin()),
         })
     }
 
+    /// Admin-only preflight deduplication & instant-bind endpoint (`POST /api/v1/sync/media/check`).
+    /// Checks whether any candidate file hashes already exist in the server's live media pool;
+    /// when `bind_existing` is true, matched entries are bound to the admin and deferred sync
+    /// records are reapplied immediately without transferring file bytes.
+    pub async fn check_and_bind_media(
+        &self,
+        user: &User,
+        req: SyncMediaCheckRequest,
+    ) -> DomainResult<SyncMediaCheckResponse> {
+        user.ensure_admin()?;
+        if req.items.len() > MAX_SYNC_MEDIA_CHECK_BATCH {
+            return Err(DomainError::Validation(format!(
+                "media check batch exceeds limit of {MAX_SYNC_MEDIA_CHECK_BATCH} items"
+            )));
+        }
+        if req.items.is_empty() {
+            return Ok(SyncMediaCheckResponse {
+                media_kind: req.media_kind,
+                matches: Vec::new(),
+                reapplied_deferred: 0,
+            });
+        }
+
+        let hash_index = self.load_live_media_hash_index(req.media_kind).await?;
+        let mut matches = Vec::new();
+        let mut newly_bound_any = false;
+        let mut seen_bindings: HashSet<Uuid> = HashSet::new();
+
+        for (index, item) in req.items.iter().enumerate() {
+            let mut found: Option<(String, Uuid, Uuid)> = None;
+            for raw_hash in &item.hashes {
+                let normalized = raw_hash.trim().to_ascii_lowercase();
+                if normalized.is_empty() {
+                    continue;
+                }
+                if let Some(&(item_id, binding_id)) = hash_index.get(&normalized) {
+                    found = Some((normalized, item_id, binding_id));
+                    break;
+                }
+            }
+            if let Some((matched_hash, item_id, binding_id)) = found {
+                let newly_bound = if req.bind_existing && seen_bindings.insert(binding_id) {
+                    let created = self
+                        .bindings
+                        .bind(user.id, req.media_kind, binding_id)
+                        .await?;
+                    if created {
+                        newly_bound_any = true;
+                    }
+                    created
+                } else {
+                    false
+                };
+                matches.push(SyncMediaCheckMatch {
+                    index,
+                    matched_hash,
+                    item_id,
+                    binding_id,
+                    newly_bound,
+                });
+            }
+        }
+
+        let reapplied_deferred = if !matches.is_empty() {
+            self.reapply_deferred(user.id).await?
+        } else {
+            0
+        };
+        if newly_bound_any {
+            self.events.publish(SystemEvent::MediaChanged {
+                media_kind: req.media_kind,
+            });
+        }
+
+        Ok(SyncMediaCheckResponse {
+            media_kind: req.media_kind,
+            matches,
+            reapplied_deferred,
+        })
+    }
+
+    async fn load_live_media_hash_index(
+        &self,
+        kind: MediaKind,
+    ) -> DomainResult<HashMap<String, (Uuid, Uuid)>> {
+        let mut map = HashMap::new();
+        match kind {
+            MediaKind::Book => {
+                #[cfg(feature = "book")]
+                {
+                    let query = xmedia_book::domain::book::BookQuery {
+                        page: 1,
+                        page_size: u32::MAX / 2,
+                        ..xmedia_book::domain::book::BookQuery::default()
+                    };
+                    let page = self.book_repo.search(&query).await?;
+                    for book in page.items {
+                        if book.is_missing {
+                            continue;
+                        }
+                        let h = book.file_hash.trim().to_ascii_lowercase();
+                        if !h.is_empty() {
+                            map.entry(h).or_insert((book.id.0, book.id.0));
+                        }
+                    }
+                }
+            }
+            MediaKind::Comic => {
+                #[cfg(feature = "comic")]
+                {
+                    let series_list = self
+                        .comic_series_repo
+                        .query(xmedia_comic::domain::repository::SeriesQuery::All)
+                        .await?;
+                    let series_ids: Vec<_> = series_list.into_iter().map(|s| s.id).collect();
+                    if !series_ids.is_empty() {
+                        let chapters = self
+                            .comic_chapter_repo
+                            .query(xmedia_comic::domain::repository::ChapterQuery::SeriesIds(
+                                series_ids,
+                            ))
+                            .await?;
+                        for ch in chapters {
+                            if ch.is_missing || ch.source.resolved_local().is_none() {
+                                continue;
+                            }
+                            let h = ch.file_hash.trim().to_ascii_lowercase();
+                            if !h.is_empty() {
+                                map.entry(h).or_insert((ch.id.0, ch.series_id.0));
+                            }
+                        }
+                    }
+                }
+            }
+            MediaKind::Music => {
+                #[cfg(feature = "music")]
+                {
+                    let query = xmedia_music::domain::catalog::TrackQuery {
+                        page: 1,
+                        page_size: u32::MAX / 2,
+                        ..xmedia_music::domain::catalog::TrackQuery::default()
+                    };
+                    let page = self.music_catalog_repo.search_tracks(None, &query).await?;
+                    for track in page.items {
+                        if track.is_missing {
+                            continue;
+                        }
+                        if matches!(
+                            &track.source,
+                            xmedia_music::domain::catalog::TrackSource::OnlineTracked(info)
+                                if !info.cached || info.storage_key.is_none()
+                        ) {
+                            continue;
+                        }
+                        let h = track.file_hash.trim().to_ascii_lowercase();
+                        if !h.is_empty() {
+                            map.entry(h).or_insert((track.id.0, track.id.0));
+                        }
+                    }
+                }
+            }
+            MediaKind::Video => {
+                #[cfg(feature = "video")]
+                {
+                    let filter = xmedia_video::domain::video::VideoQueryFilter::default();
+                    let videos = self
+                        .video_catalog_repo
+                        .query_videos(xmedia_video::domain::repository::VideoScope::Filter(
+                            &filter,
+                        ))
+                        .await?;
+                    for video in videos {
+                        if video.is_missing || !video.source.is_cached() {
+                            continue;
+                        }
+                        let h = video.file_hash.trim().to_ascii_lowercase();
+                        if !h.is_empty() {
+                            map.entry(h).or_insert((video.id.0, video.binding_id()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(map)
+    }
     /// Client-side step 1: capture local changes into the local journal and collect all entries
     /// modified since `since_local_seq` to push to the remote server.
     pub async fn prepare_client_push(
@@ -292,9 +485,20 @@ impl SyncService {
     /// imported/scanned locally). Safe to call after any scan or remote import.
     pub async fn reapply_deferred(&self, user_id: UserId) -> DomainResult<usize> {
         let _guard = self.sync_lock.lock().await;
+        let (newly_applied, touched_domains) = self.reapply_deferred_locked(user_id).await?;
+        drop(_guard);
+
+        self.broadcast_touched_domains(&touched_domains);
+        Ok(newly_applied)
+    }
+
+    async fn reapply_deferred_locked(
+        &self,
+        user_id: UserId,
+    ) -> DomainResult<(usize, HashSet<MediaKind>)> {
         let mut deferred = self.sync_records.list_deferred(user_id).await?;
         if deferred.is_empty() {
-            return Ok(0);
+            return Ok((0, HashSet::new()));
         }
         deferred.sort_by_key(|r| scope_apply_priority(r.scope));
         let mut newly_applied = 0usize;
@@ -312,12 +516,8 @@ impl SyncService {
                 ApplyOutcome::Deferred => {}
             }
         }
-        drop(_guard);
-
-        self.broadcast_touched_domains(&touched_domains);
-        Ok(newly_applied)
+        Ok((newly_applied, touched_domains))
     }
-
     fn broadcast_touched_domains(&self, domains: &HashSet<MediaKind>) {
         for &kind in domains {
             self.events

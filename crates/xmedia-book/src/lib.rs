@@ -88,6 +88,29 @@ pub fn init_book_module_with_bindings(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<BookServices> {
+    init_book_module_with_media_root(
+        db,
+        data_dir,
+        xmedia_core::infra::media_root::ManagedMediaRoot::new(data_dir),
+        libraries_repo,
+        library_service,
+        bindings,
+        events,
+        allow_private_ips,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn init_book_module_with_media_root(
+    db: Db,
+    data_dir: &Path,
+    media_root: xmedia_core::infra::media_root::ManagedMediaRoot,
+    libraries_repo: Arc<dyn LibraryRepository>,
+    library_service: &LibraryService,
+    bindings: Arc<MediaBindingService>,
+    events: Arc<dyn RealtimeEventPort>,
+    allow_private_ips: bool,
+) -> DomainResult<BookServices> {
     let books = Arc::new(ToastyBookRepository::new(db.clone()));
     let readings = Arc::new(ToastyBookReadingRepository::new(db.clone()));
     let sources_repo = Arc::new(ToastyBookSourceRepository::with_cache_dir(
@@ -97,7 +120,7 @@ pub fn init_book_module_with_bindings(
     let sources = Arc::new(SourceCrudService::<BookPluginSpec>::new(sources_repo));
     let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db));
     let parser = Arc::new(CompositeBookParser);
-    let storage = Arc::new(LocalBookStorage::new(data_dir)?);
+    let storage = Arc::new(LocalBookStorage::with_media_root(data_dir, media_root)?);
     let scanner = Arc::new(LocalBookScanner);
 
     let catalog = Arc::new(BookCatalogService::new(

@@ -1,4 +1,6 @@
 #[cfg(feature = "server")]
+use std::collections::BTreeMap;
+#[cfg(feature = "server")]
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "server")]
@@ -200,6 +202,8 @@ impl LibrarySettings {
 pub struct Library {
     pub id: LibraryId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized_names: BTreeMap<String, String>,
     pub media_kind: MediaKind,
     pub kind: LibraryKind,
     #[serde(default)]
@@ -218,6 +222,7 @@ impl Library {
         Ok(Self {
             id: LibraryId::new(),
             name,
+            localized_names: BTreeMap::new(),
             media_kind,
             kind: LibraryKind::Managed,
             settings: LibrarySettings::default(),
@@ -248,6 +253,7 @@ impl Library {
         Ok(Self {
             id: LibraryId::new(),
             name,
+            localized_names: BTreeMap::new(),
             media_kind,
             kind: LibraryKind::LocalMount { root_path },
             settings: LibrarySettings::default(),
@@ -293,8 +299,51 @@ impl Library {
         Ok(trimmed)
     }
 
+    pub fn normalize_localized_names(
+        raw: BTreeMap<String, String>,
+    ) -> DomainResult<BTreeMap<String, String>> {
+        let mut normalized = BTreeMap::new();
+        for (raw_locale, raw_value) in raw {
+            let locale = raw_locale.trim();
+            let value = raw_value.trim();
+            if locale.is_empty() || value.is_empty() {
+                continue;
+            }
+            if locale.len() > 32
+                || !locale
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            {
+                return Err(DomainError::Validation(format!(
+                    "invalid locale code '{locale}' for localized repository name"
+                )));
+            }
+            if value.chars().count() > 128 {
+                return Err(DomainError::Validation(
+                    "localized library name must be at most 128 characters".into(),
+                ));
+            }
+            normalized.insert(locale.to_string(), value.to_string());
+        }
+        if normalized.len() > 32 {
+            return Err(DomainError::Validation(
+                "at most 32 localized names are supported".into(),
+            ));
+        }
+        Ok(normalized)
+    }
+
     pub fn rename(&mut self, name: impl Into<String>) -> DomainResult<()> {
         self.name = Self::validate_name(name.into())?;
+        self.updated_at = Timestamp::now();
+        Ok(())
+    }
+
+    pub fn set_localized_names(
+        &mut self,
+        localized_names: BTreeMap<String, String>,
+    ) -> DomainResult<()> {
+        self.localized_names = Self::normalize_localized_names(localized_names)?;
         self.updated_at = Timestamp::now();
         Ok(())
     }

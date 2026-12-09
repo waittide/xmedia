@@ -352,6 +352,7 @@ mod smoke_and_overview_tests {
                     name: "Local Books".into(),
                     media_kind: MediaKind::Book,
                     root_path: book_dir.to_string_lossy().into_owned(),
+                    localized_names: Default::default(),
                 },
             )
             .await
@@ -2603,5 +2604,251 @@ mod custom_font_and_preferences_tests {
         assert!(prom_body.contains("xmedia_zip_index_cache_hits_total"));
         assert!(prom_body.contains("xmedia_js_bytecode_cache_hits_total"));
         assert!(prom_body.contains("xmedia_thumbnail_singleflight_coalesced_total"));
+    }
+
+    #[tokio::test]
+    async fn sync_info_and_media_check_enforce_admin_only_and_dedup_bind() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = XMediaConfig {
+            data_dir: tmp.path().to_path_buf(),
+            database_url: format!("sqlite:{}", tmp.path().join("xmedia.db").display()),
+            secret: "test-sync-media-check-secret-0123456789".to_string(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "ffmpeg-nonexistent-bin".to_string(),
+            external_web_dir: None,
+        };
+        let app = XMediaApp::init(cfg).await.unwrap();
+        let router = app.router.clone();
+
+        // Setup admin
+        let setup_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/setup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "sync-admin",
+                            "password": "strong-password-123"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(setup_res.status(), StatusCode::CREATED);
+        let setup_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let admin_token = setup_json["token"].as_str().unwrap().to_string();
+
+        // Create regular member
+        let create_user_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/users")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "sync-member",
+                            "display_name": "Member",
+                            "password": "member-password-123",
+                            "role": "member"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_user_res.status(), StatusCode::CREATED);
+
+        let login_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "sync-member",
+                            "password": "member-password-123"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        let login_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(login_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let member_token = login_json["token"].as_str().unwrap().to_string();
+
+        // 1. GET /api/v1/sync/info reports can_upload_media accurately by role
+        let admin_info_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/sync/info")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_info_res.status(), StatusCode::OK);
+        let admin_info: serde_json::Value = serde_json::from_slice(
+            &to_bytes(admin_info_res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(admin_info["can_upload_media"], true);
+
+        let member_info_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/sync/info")
+                    .header("authorization", format!("Bearer {member_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(member_info_res.status(), StatusCode::OK);
+        let member_info: serde_json::Value = serde_json::from_slice(
+            &to_bytes(member_info_res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(member_info["can_upload_media"], false);
+
+        // 2. Non-admin POST /api/v1/sync/media/check -> 403 Forbidden
+        let member_check_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/sync/media/check")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {member_token}"))
+                    .body(Body::from(
+                        serde_json::json!({
+                            "media_kind": "book",
+                            "items": [{ "hashes": ["deadbeef"] }],
+                            "bind_existing": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(member_check_res.status(), StatusCode::FORBIDDEN);
+
+        // 3. Import a book into server pool, unbind it from admin, then verify check_and_bind_media re-binds it
+        let txt_bytes = bytes::Bytes::from_static(b"Chapter 1\n\nHello sync deduplication test.");
+        let expected_hash = xmedia_core::infra::fingerprint::fast_bytes_fingerprint(&txt_bytes);
+        let admin_actor = app
+            .auth
+            .authenticate(
+                xmedia_core::application::dto::AuthCredential::Jwt(&admin_token),
+                None,
+            )
+            .await
+            .unwrap();
+        let (book_id_str, _title) = app
+            .import_local_media(
+                &admin_actor,
+                xmedia_core::domain::library::MediaKind::Book,
+                "dedup-test.txt".to_string(),
+                txt_bytes,
+            )
+            .await
+            .unwrap();
+
+        let unbind_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/book/bindings/{book_id_str}"))
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unbind_res.status(), StatusCode::OK);
+
+        let check_res = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/sync/media/check")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::from(
+                        serde_json::json!({
+                            "media_kind": "book",
+                            "items": [
+                                { "hashes": ["nonexistent-hash"] },
+                                { "hashes": [expected_hash.to_ascii_uppercase()] }
+                            ],
+                            "bind_existing": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(check_res.status(), StatusCode::OK);
+        let check_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(check_res.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let matches = check_json["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["index"], 1);
+        assert_eq!(matches[0]["item_id"], book_id_str);
+        assert_eq!(matches[0]["newly_bound"], true);
+
+        // Second check on same hash reports newly_bound == false (idempotent)
+        let check_res2 = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/sync/media/check")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {admin_token}"))
+                    .body(Body::from(
+                        serde_json::json!({
+                            "media_kind": "book",
+                            "items": [{ "hashes": [expected_hash] }],
+                            "bind_existing": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(check_res2.status(), StatusCode::OK);
+        let check_json2: serde_json::Value =
+            serde_json::from_slice(&to_bytes(check_res2.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(check_json2["matches"][0]["newly_bound"], false);
     }
 }

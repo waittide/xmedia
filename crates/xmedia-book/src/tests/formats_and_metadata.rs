@@ -439,6 +439,7 @@ async fn mobi_azw3_fb2_upload_scan_toc_and_chapters_http_roundtrip() {
                 name: "Kindle Shelf".into(),
                 media_kind: MediaKind::Book,
                 root_path: mount_dir.to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

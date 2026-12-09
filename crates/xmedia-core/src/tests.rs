@@ -322,6 +322,7 @@ mod server_tests {
                         name: "BadDataMount".into(),
                         media_kind: MediaKind::Book,
                         root_path: inside_data.to_string_lossy().into_owned(),
+                        localized_names: Default::default(),
                     }
                 )
                 .await,
@@ -338,10 +339,42 @@ mod server_tests {
                     name: "Books".into(),
                     media_kind: MediaKind::Book,
                     root_path: books_root.to_string_lossy().into_owned(),
+                    localized_names: std::collections::BTreeMap::from([
+                        ("zh-CN".into(), "本地书库".into()),
+                        ("en-US".into(), "Local Books".into()),
+                    ]),
                 },
             )
             .await
             .unwrap();
+        assert_eq!(
+            mounted.localized_names.get("zh-CN").map(String::as_str),
+            Some("本地书库")
+        );
+        assert_eq!(
+            mounted.localized_names.get("en-US").map(String::as_str),
+            Some("Local Books")
+        );
+        let updated_loc = lib_svc
+            .rename_library(
+                &admin,
+                mounted.id,
+                crate::application::dto::RenameLibraryInput {
+                    name: None,
+                    localized_names: Some(std::collections::BTreeMap::from([
+                        ("zh-CN".into(), "书库一".into()),
+                        ("en-US".into(), "   ".into()),
+                    ])),
+                    settings: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated_loc.localized_names.len(), 1);
+        assert_eq!(
+            updated_loc.localized_names.get("zh-CN").map(String::as_str),
+            Some("书库一")
+        );
         assert!(matches!(
             lib_svc
                 .create_local_mount(
@@ -350,6 +383,7 @@ mod server_tests {
                         name: "NestedBooks".into(),
                         media_kind: MediaKind::Book,
                         root_path: books_child.to_string_lossy().into_owned(),
+                        localized_names: Default::default(),
                     }
                 )
                 .await,
@@ -390,6 +424,7 @@ mod server_tests {
                         name: "Denied".into(),
                         media_kind: MediaKind::Book,
                         root_path: denied_dir.to_string_lossy().into_owned(),
+                        localized_names: Default::default(),
                     }
                 )
                 .await,
@@ -402,6 +437,7 @@ mod server_tests {
                     name: "Allowed".into(),
                     media_kind: MediaKind::Book,
                     root_path: allowed_sub.to_string_lossy().into_owned(),
+                    localized_names: Default::default(),
                 },
             )
             .await

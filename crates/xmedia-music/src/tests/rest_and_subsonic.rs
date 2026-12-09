@@ -257,6 +257,7 @@ async fn music_rest_opensubsonic_and_incremental_scan_e2e() {
                 name: "Lossless Mount".into(),
                 media_kind: MediaKind::Music,
                 root_path: mount_dir.to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

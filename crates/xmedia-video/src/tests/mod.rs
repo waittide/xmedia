@@ -267,6 +267,7 @@ async fn video_upload_subtitles_range_show_scan_and_watch_progress_e2e() {
                     .join("mounted_videos")
                     .to_string_lossy()
                     .into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await

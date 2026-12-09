@@ -6,10 +6,12 @@ use bytes::Bytes;
 use walkdir::WalkDir;
 use xmedia_core::application::ports::{BinaryPayload, ByteRangeSpec, ByteRangeStream};
 use xmedia_core::domain::error::{DomainError, DomainResult};
+use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::library::{Library, LibraryKind};
 use xmedia_core::infra::fingerprint::{
     fast_bytes_fingerprint, fast_content_fingerprint, max_mtime_secs,
 };
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::stream::{move_or_copy_file, open_file_range_stream_spec, sanitize_join};
 use xmedia_core::infra::thumbnail::ThumbnailStore;
 use xmedia_formats::video::{
@@ -28,7 +30,7 @@ use crate::domain::video::{SidecarSubtitle, VideoContainer, VideoItem, VideoSour
 
 #[derive(Clone)]
 pub struct LocalVideoStorage {
-    uploads_dir: PathBuf,
+    media_root: ManagedMediaRoot,
     subtitles_dir: PathBuf,
     danmaku_dir: PathBuf,
     posters: ThumbnailStore,
@@ -36,18 +38,26 @@ pub struct LocalVideoStorage {
 
 impl LocalVideoStorage {
     pub fn new(data_dir: impl AsRef<Path>) -> DomainResult<Self> {
+        let media_root = ManagedMediaRoot::new(data_dir.as_ref());
+        Self::with_media_root(data_dir, media_root)
+    }
+
+    pub fn with_media_root(
+        data_dir: impl AsRef<Path>,
+        media_root: ManagedMediaRoot,
+    ) -> DomainResult<Self> {
         let base = data_dir.as_ref().join("video");
-        let uploads_dir = base.join("uploads");
         let subtitles_dir = base.join("subtitles");
         let danmaku_dir = base.join("danmaku");
-        for dir in [&uploads_dir, &subtitles_dir, &danmaku_dir] {
+        let _ = media_root.ensure_uploads_dir(MediaKind::Video)?;
+        for dir in [&subtitles_dir, &danmaku_dir] {
             std::fs::create_dir_all(dir).map_err(|e| {
                 DomainError::Storage(format!("failed to create video dir {}: {e}", dir.display()))
             })?;
         }
         let posters = ThumbnailStore::new(&base)?;
         Ok(Self {
-            uploads_dir,
+            media_root,
             subtitles_dir,
             danmaku_dir,
             posters,
@@ -56,14 +66,14 @@ impl LocalVideoStorage {
 
     fn resolve_video_path(&self, library: &Library, video: &VideoItem) -> DomainResult<PathBuf> {
         match (&library.kind, &video.source) {
-            (LibraryKind::Managed, VideoSource::Managed { storage_key, .. }) => {
-                sanitize_join(&self.uploads_dir, storage_key)
-            }
+            (LibraryKind::Managed, VideoSource::Managed { storage_key, .. }) => self
+                .media_root
+                .resolve_managed_file(MediaKind::Video, storage_key),
             (LibraryKind::Managed, VideoSource::OnlineTracked(info)) => {
                 if info.cached
                     && let Some(ref key) = info.storage_key
                 {
-                    sanitize_join(&self.uploads_dir, key)
+                    self.media_root.resolve_managed_file(MediaKind::Video, key)
                 } else {
                     Err(DomainError::NotFound(
                         "online-tracked video is not cached yet".into(),
@@ -89,15 +99,19 @@ impl VideoStoragePort for LocalVideoStorage {
         container: VideoContainer,
         bytes: Bytes,
     ) -> DomainResult<StoredManagedVideo> {
+        let uploads_dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Video)
+            .await?;
         let storage_key = format!("{}.{container}", video_id.0);
-        let dest = self.uploads_dir.join(&storage_key);
+        let dest = uploads_dir.join(&storage_key);
         let file_hash = fast_bytes_fingerprint(&bytes);
         let file_size = bytes.len() as u64;
 
         tokio::fs::write(&dest, &bytes)
             .await
             .map_err(|e| DomainError::Storage(format!("failed saving managed video: {e}")))?;
-
+        self.media_root.notify_file_written(&dest);
         Ok(StoredManagedVideo {
             storage_key,
             absolute_path: dest.to_string_lossy().into_owned(),
@@ -112,9 +126,14 @@ impl VideoStoragePort for LocalVideoStorage {
         container: VideoContainer,
         src_path: &Path,
     ) -> DomainResult<StoredManagedVideo> {
+        let uploads_dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Video)
+            .await?;
         let storage_key = format!("{}.{container}", video_id.0);
-        let dest = self.uploads_dir.join(&storage_key);
+        let dest = uploads_dir.join(&storage_key);
         let file_size = move_or_copy_file(src_path, &dest).await?;
+        self.media_root.notify_file_written(&dest);
         let dest_for_hash = dest.clone();
         let (_, file_hash) =
             tokio::task::spawn_blocking(move || fast_content_fingerprint(&dest_for_hash))
@@ -166,7 +185,9 @@ impl VideoStoragePort for LocalVideoStorage {
     }
 
     async fn delete_managed_file(&self, key: &str) -> DomainResult<()> {
-        for base in [&self.uploads_dir, &self.subtitles_dir] {
+        let mut bases = self.media_root.candidate_uploads_dirs(MediaKind::Video);
+        bases.push(self.subtitles_dir.clone());
+        for base in &bases {
             if let Ok(path) = sanitize_join(base, key)
                 && path.exists()
             {

@@ -6,8 +6,10 @@ use bytes::Bytes;
 use walkdir::WalkDir;
 use xmedia_core::application::ports::{BinaryPayload, ByteRangeSpec, ByteRangeStream};
 use xmedia_core::domain::error::{DomainError, DomainResult};
+use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::library::{Library, LibraryKind};
 use xmedia_core::infra::fingerprint::{fast_content_fingerprint, max_mtime_secs};
+use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::stream::{
     move_or_copy_file, open_file_range_stream_spec, sanitize_join, sha256_file_hex, sha256_hex,
 };
@@ -23,24 +25,33 @@ use crate::domain::catalog::{AudioFormat, Track, TrackId, TrackSource};
 
 #[derive(Clone)]
 pub struct LocalMusicStorage {
-    uploads_dir: PathBuf,
+    media_root: ManagedMediaRoot,
     lyrics_dir: PathBuf,
     thumbnails: ThumbnailStore,
 }
 
 impl LocalMusicStorage {
     pub fn new(data_dir: impl AsRef<Path>) -> DomainResult<Self> {
+        let media_root = ManagedMediaRoot::new(data_dir.as_ref());
+        Self::with_media_root(data_dir, media_root)
+    }
+
+    pub fn with_media_root(
+        data_dir: impl AsRef<Path>,
+        media_root: ManagedMediaRoot,
+    ) -> DomainResult<Self> {
         let base = data_dir.as_ref().join("music");
-        let uploads_dir = base.join("uploads");
         let lyrics_dir = base.join("lyrics");
-        for dir in [&uploads_dir, &lyrics_dir] {
-            std::fs::create_dir_all(dir).map_err(|e| {
-                DomainError::Storage(format!("failed to create music dir {}: {e}", dir.display()))
-            })?;
-        }
+        let _ = media_root.ensure_uploads_dir(MediaKind::Music)?;
+        std::fs::create_dir_all(&lyrics_dir).map_err(|e| {
+            DomainError::Storage(format!(
+                "failed to create music dir {}: {e}",
+                lyrics_dir.display()
+            ))
+        })?;
         let thumbnails = ThumbnailStore::new(&base)?;
         Ok(Self {
-            uploads_dir,
+            media_root,
             lyrics_dir,
             thumbnails,
         })
@@ -48,14 +59,14 @@ impl LocalMusicStorage {
 
     fn resolve_track_path(&self, library: &Library, track: &Track) -> DomainResult<PathBuf> {
         match (&library.kind, &track.source) {
-            (LibraryKind::Managed, TrackSource::Managed { storage_key, .. }) => {
-                sanitize_join(&self.uploads_dir, storage_key)
-            }
+            (LibraryKind::Managed, TrackSource::Managed { storage_key, .. }) => self
+                .media_root
+                .resolve_managed_file(MediaKind::Music, storage_key),
             (LibraryKind::Managed, TrackSource::OnlineTracked(info)) => {
                 if info.cached
                     && let Some(ref key) = info.storage_key
                 {
-                    sanitize_join(&self.uploads_dir, key)
+                    self.media_root.resolve_managed_file(MediaKind::Music, key)
                 } else {
                     Err(DomainError::NotFound(
                         "online-tracked audio is not cached yet".into(),
@@ -81,8 +92,12 @@ impl MusicStoragePort for LocalMusicStorage {
         format: AudioFormat,
         data: Bytes,
     ) -> DomainResult<StoredManagedAudio> {
+        let uploads_dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Music)
+            .await?;
         let file_name = format!("{}.{}", track_id.0, format.extension());
-        let dest = self.uploads_dir.join(&file_name);
+        let dest = uploads_dir.join(&file_name);
         let file_size = data.len() as u64;
         let data_for_hash = data.clone();
         let file_hash = tokio::task::spawn_blocking(move || sha256_hex(&data_for_hash))
@@ -92,7 +107,7 @@ impl MusicStoragePort for LocalMusicStorage {
         tokio::fs::write(&dest, &data)
             .await
             .map_err(|e| DomainError::Storage(format!("failed saving managed audio: {e}")))?;
-
+        self.media_root.notify_file_written(&dest);
         Ok(StoredManagedAudio {
             storage_key: file_name,
             file_hash,
@@ -106,11 +121,15 @@ impl MusicStoragePort for LocalMusicStorage {
         format: AudioFormat,
         src_path: &Path,
     ) -> DomainResult<StoredManagedAudio> {
+        let uploads_dir = self
+            .media_root
+            .ensure_uploads_dir_async(MediaKind::Music)
+            .await?;
         let file_name = format!("{}.{}", track_id.0, format.extension());
-        let dest = self.uploads_dir.join(&file_name);
+        let dest = uploads_dir.join(&file_name);
         let _ = move_or_copy_file(src_path, &dest).await?;
+        self.media_root.notify_file_written(&dest);
         let (file_size, file_hash) = sha256_file_hex(dest).await?;
-
         Ok(StoredManagedAudio {
             storage_key: file_name,
             file_hash,
@@ -145,7 +164,9 @@ impl MusicStoragePort for LocalMusicStorage {
     }
 
     async fn delete_managed_file(&self, storage_key: &str) -> DomainResult<()> {
-        for base in [&self.uploads_dir, &self.lyrics_dir] {
+        let mut bases = self.media_root.candidate_uploads_dirs(MediaKind::Music);
+        bases.push(self.lyrics_dir.clone());
+        for base in &bases {
             if let Ok(p) = sanitize_join(base, storage_key) {
                 let _ = tokio::fs::remove_file(&p).await;
             }

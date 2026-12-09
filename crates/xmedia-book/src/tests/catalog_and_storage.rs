@@ -313,6 +313,7 @@ async fn book_upload_scan_range_and_opds_roundtrip() {
                 name: "Local Sci-Fi".into(),
                 media_kind: MediaKind::Book,
                 root_path: mount_dir.to_string_lossy().into_owned(),
+                localized_names: Default::default(),
             },
         )
         .await
