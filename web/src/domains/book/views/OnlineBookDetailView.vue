@@ -22,7 +22,7 @@ import {
   Card,
   DropdownMenuItem,
   FormField,
-  MdEmptyState,
+  EmptyState,
   Skeleton,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
@@ -531,7 +531,7 @@ watch(
           </div>
         </div><div v-if="loadingToc" class="space-y-2">
           <Skeleton v-for="idx in 8" :key="idx" class="h-4 w-full h-11 w-full rounded-md" />
-        </div><MdEmptyState
+        </div><EmptyState
           v-else-if="tocError"
           compact
           :icon="LuBookOpen"
@@ -540,12 +540,12 @@ watch(
           <template #action>
             <Button variant="secondary" @click="loadDetailAndToc">{{ t('reader.retry') }}</Button>
           </template>
-        </MdEmptyState><MdEmptyState
+        </EmptyState><EmptyState
           v-else-if="chapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="t('reader.onlineEmptyToc')"
-        /><MdEmptyState
+        /><EmptyState
           v-else-if="displayedChapters.length === 0"
           compact
           :icon="LuBookOpen"

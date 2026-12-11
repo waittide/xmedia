@@ -18,7 +18,7 @@ import {
   Button,
   DropdownMenuItem,
   FormField,
-  MdEmptyState,
+  EmptyState,
   type TabItem,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
@@ -457,7 +457,7 @@ watch(
               <FormField size="sm" v-model="episodeQuery" type="search" clearable :placeholder="t('online.filterEpisodesPlaceholder')" />
             </div><Button variant="outline" size="sm" v-if="activeEpisodes.length > 1" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('online.orderAsc') : t('online.orderDesc') }}</Button>
           </div>
-        </div><MdEmptyState
+        </div><EmptyState
           v-if="!loading && totalEpisodesCount === 0"
           compact
           :icon="LuFilm"

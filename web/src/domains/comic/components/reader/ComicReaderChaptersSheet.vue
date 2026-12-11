@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { LuBookmark, LuTrash2 } from 'vue-icons-plus/lu'
 import {
   Button,
-  MdEmptyState,
+  EmptyState,
 } from '@/components/ui'
 import { useComicI18n } from '@/domains/comic/i18n'
 import type {
@@ -48,7 +48,7 @@ onMounted(async () => {
 
 <template><div ref="listRef" class="space-y-1">
     <template v-if="tab === 'bookmarks'">
-      <MdEmptyState
+      <EmptyState
         v-if="sortedBookmarks.length === 0"
         compact
         :icon="LuBookmark"

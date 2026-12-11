@@ -42,7 +42,7 @@ import {
   Card,
   FormField,
   Input,
-  MdEmptyState,
+  EmptyState,
   Progress,
   RefreshButton,
   SimpleSelect,
@@ -690,7 +690,7 @@ onBeforeUnmount(() => {
 
       <!-- Audit Entity List -->
       <Card class="overflow-hidden p-0">
-        <MdEmptyState
+        <EmptyState
           v-if="!loadingAudit && (auditData?.items.length ?? 0) === 0"
           compact
           :icon="LuSparkles"
@@ -829,7 +829,7 @@ onBeforeUnmount(() => {
     <!-- Tab 2: Pending Review Queue -->
     <template v-else-if="activeTab === 'review'">
       <Card class="overflow-hidden p-0">
-        <MdEmptyState
+        <EmptyState
           v-if="!loadingReview && reviewItems.length === 0"
           compact
           :icon="LuCheck"

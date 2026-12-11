@@ -2,7 +2,7 @@
   <img src="web/public/icons/cobalt.svg" width="80" height="80" alt="XMedia Logo" />
   <h1>XMedia</h1>
   <p><strong>自托管多用户一体化数字媒体服务器与跨平台客户端</strong></p>
-  <p>以单一 Rust 二进制程序、统一数据库与响应式 Material Design 3 界面，整合书籍、漫画、音乐与视频管理，同时原生兼容主流开放客户端协议。</p>
+  <p>以单一 Rust 二进制程序、统一数据库与响应式 shadcn-vue 界面，整合书籍、漫画、音乐与视频管理，同时原生兼容主流开放客户端协议。</p>
 
   <p>
     <img src="https://img.shields.io/badge/Rust-2024_Edition-000000?style=flat-square&logo=rust" alt="Rust 2024" />
@@ -80,7 +80,7 @@
 | **视频 (`video`)** | 基于 FFprobe 探测多音轨、内封字幕与章节信息；支持直通流式播放与 fMP4 智能重封装或按需转码；自动将 SRT / ASS 字幕转换为 WebVTT；兼容 Jellyfin 客户端协议。 |
 | **多用户与权限** | 共享资源池（Pool）与个人媒体库绑定隔离；各用户阅读进度、播放记录、收藏书架、热力图统计与界面偏好完全独立；支持 Cookie、Bearer JWT、HTTP Basic、API Key 与 Subsonic 令牌认证。 |
 | **在线插件引擎 (`source`)** | 内置标准 ES2023 模块插件引擎（`definePlugin` QuickJS 沙箱、HTML/CSS 选择器、加密哈希、契约化登录认证与声明式配置），具备并发限流与私有地址 SSRF 防护。 |
-| **个性化与多端体验** | 基于 Material Design 3 动态色彩生成算法；支持自定义主题种子色、界面字体（跟随系统原生字体、本机已安装字体枚举、自定义字体上传）及导航文字标签开关。 |
+| **个性化与多端体验** | 基于 shadcn-vue 与 Tailwind CSS v4 构建的自适应主题系统；支持自定义主题强调色、界面字体（跟随系统原生字体、本机已安装字体枚举、自定义字体上传）及导航文字标签开关。 |
 
 ---
 

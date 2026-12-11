@@ -17,7 +17,7 @@ import {
 import {
   Button,
   FormField,
-  MdEmptyState,
+  EmptyState,
   Skeleton,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
@@ -192,7 +192,7 @@ onMounted(() => {
           <Button variant="ghost" size="icon-sm" :title="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')" :aria-label="copiedKey === `repo-${idx}` ? t('common.copied') : t('common.copy')" @click="copyText(`repo-${idx}`, repoUrl)"><component :is="copiedKey === `repo-${idx}` ? LuCheck : LuCopy" class="size-4" aria-hidden="true" /></Button><Button variant="ghost" size="icon-sm" :title="t('common.delete')" :disabled="saving" :aria-label="t('common.delete')" @click="handleRemoveRepo(idx)" class="text-muted-foreground hover:text-destructive"><component :is="LuTrash2" class="size-4" aria-hidden="true" /></Button>
         </div>
       </div>
-    </div><MdEmptyState
+    </div><EmptyState
       v-else-if="!loading"
       compact
       :icon="LuGlobe"

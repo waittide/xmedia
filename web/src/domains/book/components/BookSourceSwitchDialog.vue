@@ -8,7 +8,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  MdEmptyState,
+  EmptyState,
   Spinner,
 } from '@/components/ui'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
@@ -115,7 +115,7 @@ function isCurrent(item: AggregatedSearchItemDto): boolean {
         class="flex flex-col items-center justify-center gap-2.5 py-10 text-muted-foreground"
       >
         <Spinner  /><span class="text-xs">{{ t('online.searchingSources') }}</span>
-      </div><MdEmptyState
+      </div><EmptyState
         v-else-if="(candidates ?? internalCandidates).length === 0"
         compact
         :icon="LuRepeat"

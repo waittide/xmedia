@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { LuPanelLeftClose, LuPanelLeftOpen, LuSettings } from 'vue-icons-plus/lu'
 import {
   Button,
-  MdDomainIcons,
+  DomainIcons,
   Separator,
   Tooltip,
   TooltipContent,
@@ -115,7 +115,7 @@ const themeStore = useThemeStore()
                 "
                 @click="emit('switchDomain', tab.kind)"
               >
-                <MdDomainIcons
+                <DomainIcons
                   :kind="tab.kind"
                   :active="!isSettingsRoute && activeDomain === tab.kind"
                   class="size-4 shrink-0"
@@ -139,7 +139,7 @@ const themeStore = useThemeStore()
             "
             @click="emit('switchDomain', tab.kind)"
           >
-            <MdDomainIcons
+            <DomainIcons
               :kind="tab.kind"
               :active="!isSettingsRoute && activeDomain === tab.kind"
               class="size-4 shrink-0"

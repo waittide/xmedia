@@ -29,7 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   Sheet,
   SheetContent,
@@ -468,7 +468,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Error State -->
-    <MdEmptyState
+    <EmptyState
       v-else-if="error"
       compact
       :icon="LuListMusic"
@@ -477,7 +477,7 @@ onBeforeUnmount(() => {
       <template #action>
         <Button variant="secondary" @click="loadPlaylist">{{ t('common.retry') }}</Button>
       </template>
-    </MdEmptyState>
+    </EmptyState>
 
     <template v-else>
       <!-- Hero Banner Card -->
@@ -655,7 +655,7 @@ onBeforeUnmount(() => {
 
       <!-- Tracks Table or Empty State -->
       <div v-if="tracks.length === 0">
-        <MdEmptyState
+        <EmptyState
           compact
           :icon="isLikedView ? LuHeart : LuListMusic"
           :title="isLikedView ? t('favorites.empty') : t('playlist.emptyTracks')"
@@ -671,11 +671,11 @@ onBeforeUnmount(() => {
               <span>{{ globalT('nav.explore') }}</span>
             </Button>
           </template>
-        </MdEmptyState>
+        </EmptyState>
       </div>
 
       <div v-else-if="filteredTracks.length === 0">
-        <MdEmptyState
+        <EmptyState
           compact
           :icon="LuSearch"
           :title="t('common.noResults')"
@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
               {{ t('common.clearFilter') }}
             </Button>
           </template>
-        </MdEmptyState>
+        </EmptyState>
       </div>
 
       <TrackTable

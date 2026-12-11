@@ -23,7 +23,7 @@ import {
   type TestRepositoryResponse,
 } from '@/api/appHost'
 import RepositoryFormDialog from '@/components/remote/RepositoryFormDialog.vue'
-import { Badge, Button, Card, MdEmptyState, Spinner } from '@/components/ui'
+import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { resolveLibraryRoute } from '@/components/settings/sections'
 import { useAppClientStore } from '@/stores/appServers'
@@ -280,7 +280,7 @@ onMounted(async () => {
       </template>
     </div>
 
-    <MdEmptyState
+    <EmptyState
       v-else-if="managedRepositories.length === 0"
       compact
       :icon="
@@ -331,7 +331,7 @@ onMounted(async () => {
           </span>
         </Button>
       </template>
-    </MdEmptyState>
+    </EmptyState>
 
     <ul v-else class="divide-y divide-border">
       <li

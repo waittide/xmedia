@@ -81,7 +81,7 @@ watch(() => props.artistId, loadArtist)
         </div>
       </div>
     </div><template v-else-if="detail">
-      <!-- Artist Header Card (minimalist MD3, zero technical role badges) --><section
+      <!-- Artist Header Card (minimalist, zero technical role badges) --><section
         class="flex flex-col items-start gap-5 rounded-lg bg-card p-5 sm:flex-row sm:items-center"
       >
         <MediaCoverImage

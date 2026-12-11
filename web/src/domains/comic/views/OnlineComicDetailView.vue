@@ -21,7 +21,7 @@ import {
   Card,
   DropdownMenuItem,
   FormField,
-  MdEmptyState,
+  EmptyState,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
@@ -490,12 +490,12 @@ async function handleTrackToLibrary(): Promise<void> {
               <FormField size="sm" v-model="chapterQuery" type="search" clearable :placeholder="t('online.filterChaptersPlaceholder')" />
             </div><Button variant="outline" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}</Button>
           </div>
-        </div><MdEmptyState
+        </div><EmptyState
           v-if="!loading && chapters.length === 0"
           compact
           :icon="LuBookOpen"
           :title="t('online.emptyChapters')"
-        /><MdEmptyState
+        /><EmptyState
           v-else-if="!loading && displayedChapters.length === 0"
           compact
           :icon="LuBookOpen"

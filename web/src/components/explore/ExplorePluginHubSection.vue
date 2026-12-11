@@ -33,7 +33,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
-  MdEmptyState,
+  EmptyState,
   Textarea,
 } from '@/components/ui'
 import { useLongPress } from '@/composables/useLongPress'
@@ -607,7 +607,7 @@ defineExpose({
       {{ t('domainUi.exploreReorderHint') }}
     </p>
 
-    <MdEmptyState
+    <EmptyState
       v-if="orderedSources.length === 0"
       compact
       :icon="LuGlobe"
@@ -642,6 +642,6 @@ defineExpose({
           </Button>
         </div>
       </template>
-    </MdEmptyState>
+    </EmptyState>
   </section>
 </template>

@@ -23,7 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
-  MdEmptyState,
+  EmptyState,
   PullRefreshIndicator,
   Sheet,
   SheetContent,
@@ -661,7 +661,7 @@ defineExpose({
       </template>
     </div>
 
-    <MdEmptyState
+    <EmptyState
       v-else-if="empty"
       :icon="domainIcon"
       :title="resolvedEmptyTitle"
@@ -670,7 +670,7 @@ defineExpose({
       <template v-if="$slots['empty-actions']" #action>
         <slot name="empty-actions" />
       </template>
-    </MdEmptyState>
+    </EmptyState>
 
     <template v-else>
       <slot />

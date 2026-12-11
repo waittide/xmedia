@@ -19,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
-  MdEmptyState,
+  EmptyState,
   type SegmentedOption,
   Spinner,
   TabBar,
@@ -52,7 +52,7 @@ const props = withDefaults(
     resultTabs: DebugResultTabItem<Tab>[]
     hasQuickHint?: boolean
     stageToTab: (stage: string) => Tab
-    /** Render as MD3 full-screen dialog (default: true). */
+    /** Render as full-screen dialog (default: true). */
     fullscreen?: boolean
   }>(),
   {
@@ -130,7 +130,7 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
         </p><p class="text-xs text-muted-foreground">
           {{ t('onlineSources.debug.runningHint') }}
         </p>
-      </div><!-- Idle Empty State --><MdEmptyState
+      </div><!-- Idle Empty State --><EmptyState
         v-else-if="!report && !running"
         :icon="LuFlaskConical"
         :title="t('onlineSources.debug.idleTitle', { domain: domainLabel })"
@@ -140,7 +140,7 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
         <template #action>
           <Button variant="secondary" @click="emit('run')"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.runFullBtn') }}</Button>
         </template>
-      </MdEmptyState><!-- Debug Report --><template v-if="report">
+      </EmptyState><!-- Debug Report --><template v-if="report">
         <div class="rounded-lg bg-muted p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">

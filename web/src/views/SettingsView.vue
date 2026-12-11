@@ -86,7 +86,7 @@ function selectSection(section: SettingsSection): void {
         </h1>
       </div>
 
-      <!-- MD3 Single-Level List-Detail Grid -->
+      <!-- Single-Level List-Detail Grid -->
       <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[224px_minmax(0,1fr)] md:gap-8">
         <!-- Left List Pane: Desktop sticky nav / Mobile SplicedColumnGroup -->
         <nav

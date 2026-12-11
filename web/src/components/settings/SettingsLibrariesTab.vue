@@ -25,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
-  MdEmptyState,
+  EmptyState,
   RefreshButton,
   SimpleSelect,
   Switch,
@@ -460,7 +460,7 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
       </div><div v-else class="flex-1" /><div class="flex shrink-0 items-center gap-1.5">
         <RefreshButton :action="refreshAdminLibraries" /><Button variant="outline" size="sm" v-if="hasLocalMountInView" :loading="scanningAll" @click="handleScanAll"><component :is="LuRefreshCw" v-if="!(scanningAll)" class="size-4 shrink-0" aria-hidden="true" />{{ t('admin.scanAllBtn') }}</Button><Button size="sm" @click="openAddDialog"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.addLibraryBtn') }}</Button>
       </div>
-    </div><!-- Compact Single-Line Library List --><Card class="p-0 overflow-hidden"><MdEmptyState
+    </div><!-- Compact Single-Line Library List --><Card class="p-0 overflow-hidden"><EmptyState
         v-if="filteredLibraries.length === 0 && !loading"
         compact
         :icon="LuLibrary"
@@ -470,7 +470,7 @@ function formatScanTooltip(lib: CoreLibraryDto): string {
         <template #action>
           <Button size="sm" @click="openAddDialog"><component :is="LuPlus" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.addLibraryBtn') }}</Button>
         </template>
-      </MdEmptyState><ul v-else class="divide-y divide-border/6">
+      </EmptyState><ul v-else class="divide-y divide-border/6">
         <li
           v-for="lib in filteredLibraries"
           :key="lib.id"

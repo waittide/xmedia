@@ -70,7 +70,7 @@ const qualityInput = ref('')
 const pendingPayload = ref<MusicSourceTestInput | null>(null)
 const pendingPreserve = ref(false)
 
-// Custom MD3 audio preview state (mutually exclusive with global playerStore)
+// Custom audio preview state (mutually exclusive with global playerStore)
 const previewAudioRef = ref<HTMLAudioElement | null>(null)
 const previewPlaying = ref(false)
 const previewCurrentSecs = ref(0)
@@ -490,14 +490,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div><!-- Stream Probe & Custom MD3 Audio Preview --><div v-else-if="activeTab === 'stream' && report" class="flex flex-col gap-3">
+      </div><!-- Stream Probe & Custom Audio Preview --><div v-else-if="activeTab === 'stream' && report" class="flex flex-col gap-3">
         <div
           v-if="!report.stream_probe"
           class="text-xs rounded-lg bg-muted py-10 text-center text-muted-foreground"
         >
           {{ t('onlineSources.debug.emptyStream') }}
         </div><div v-else class="flex flex-col gap-4 rounded-lg bg-muted p-4">
-          <!-- Custom MD3 Preview Player (auto-pauses global playerStore to avoid overlap) --><div
+          <!-- Custom Preview Player (auto-pauses global playerStore to avoid overlap) --><div
             v-if="previewAudioUrl"
             class="flex flex-col gap-2 rounded-md bg-muted p-3"
           >

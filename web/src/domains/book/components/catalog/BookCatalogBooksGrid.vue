@@ -187,7 +187,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
 </script>
 
 <template>
-  <!-- Legado-MD3 Dense Bookshelf List Mode (7–8 books per mobile screen) -->
+  <!-- Dense Bookshelf List Mode (7–8 books per mobile screen) -->
   <div
     v-if="viewMode === 'list'"
     class="divide-y divide-border/35 overflow-hidden rounded-xl bg-card ring-1 ring-border/45"
@@ -373,7 +373,7 @@ async function handleUnbindBookFromCard(book: BookSummaryDto): Promise<void> {
     </div>
   </div>
 
-  <!-- Legado-MD3 High-Density Compact Cover Grid (Configurable Columns) -->
+  <!-- High-Density Compact Cover Grid (Configurable Columns) -->
   <div v-else :class="gridContainerClass">
     <article
       v-for="book in books"

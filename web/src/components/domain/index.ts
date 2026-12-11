@@ -1,4 +1,4 @@
-// Unified minimalist MD3 domain primitives & page templates
+// Unified minimalist domain primitives & page templates
 export { default as MediaErrorState } from './MediaErrorState.vue'
 export { default as PaginationBar } from './PaginationBar.vue'
 export type { PaginationMode } from './PaginationBar.vue'

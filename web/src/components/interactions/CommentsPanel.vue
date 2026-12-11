@@ -17,7 +17,7 @@ import {
   type PluginCommentItemDto,
   type PluginCommentsResponseDto,
 } from '@/api/interactions'
-import { Button, MdEmptyState, Spinner, Textarea } from '@/components/ui'
+import { Button, EmptyState, Spinner, Textarea } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { MediaKind } from '@/types/api'
 
@@ -502,7 +502,7 @@ defineExpose({ reload })
       <span class="min-w-0 truncate">{{ activeError }}</span>
       <Button size="xs" variant="outline" @click="reload">{{ t('common.refresh') }}</Button>
     </div>
-    <MdEmptyState
+    <EmptyState
       v-else-if="activeRenderNodes.length === 0"
       compact
       :icon="LuMessageSquare"

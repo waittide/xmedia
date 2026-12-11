@@ -13,7 +13,7 @@ withDefaults(
 </script>
 
 <template>
-  <!-- Book: Material 3 auto_stories / open book (24dp filled vs outlined) -->
+  <!-- Book: open book icon (24px filled vs outlined) -->
   <svg
     v-if="kind === 'book'"
     viewBox="0 0 24 24"
@@ -30,7 +30,7 @@ withDefaults(
     />
   </svg>
 
-  <!-- Comic: Material 3 layers / stacked volumes (24dp filled vs outlined) -->
+  <!-- Comic: stacked volumes icon (24px filled vs outlined) -->
   <svg
     v-else-if="kind === 'comic'"
     viewBox="0 0 24 24"
@@ -47,7 +47,7 @@ withDefaults(
     />
   </svg>
 
-  <!-- Music: Material 3 album / vinyl disc (24dp filled vs outlined) -->
+  <!-- Music: vinyl disc icon (24px filled vs outlined) -->
   <svg
     v-else-if="kind === 'music'"
     viewBox="0 0 24 24"
@@ -66,7 +66,7 @@ withDefaults(
     />
   </svg>
 
-  <!-- Video: Material 3 movie / clapperboard (24dp filled vs outlined) -->
+  <!-- Video: clapperboard icon (24px filled vs outlined) -->
   <svg
     v-else
     viewBox="0 0 24 24"

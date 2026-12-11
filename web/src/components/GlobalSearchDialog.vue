@@ -7,7 +7,7 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-  MdDomainIcons,
+  DomainIcons,
   Separator,
 } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -160,7 +160,7 @@ function onSubmit(): void {
               class="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:outline-none"
               @click="goOnlineSearch(item.kind)"
             >
-              <MdDomainIcons :kind="item.kind" active class="size-4 shrink-0 text-muted-foreground" />
+              <DomainIcons :kind="item.kind" active class="size-4 shrink-0 text-muted-foreground" />
               <div class="min-w-0 flex-1">
                 <p class="truncate font-medium text-foreground">{{ item.title }}</p>
                 <p class="truncate text-xs text-muted-foreground">{{ item.subtitle }}</p>
@@ -184,7 +184,7 @@ function onSubmit(): void {
               class="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:outline-none"
               @click="goDomain(kind)"
             >
-              <MdDomainIcons :kind="kind" :active="domainStore.activeDomain === kind" class="size-4 shrink-0 text-muted-foreground" />
+              <DomainIcons :kind="kind" :active="domainStore.activeDomain === kind" class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate font-medium">{{ t(`app.domains.${kind}`) }}</span>
             </button>
           </div>

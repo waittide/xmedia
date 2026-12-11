@@ -47,7 +47,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   FormField,
-  MdEmptyState,
+  EmptyState,
   PullRefreshIndicator,
   type SelectOption,
   SimpleSelect,
@@ -768,7 +768,7 @@ function handleKeywordClear(): void {
       /><div v-if="primaryAuthSource" class="flex justify-center">
         <Button variant="secondary" size="sm" @click="openSourceLogin(primaryAuthSource)"><component :is="LuKeyRound" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSearch.loginNamedSourceBtn', { name: primaryAuthSource.name }) }}</Button>
       </div>
-    </div><!-- Empty Enabled Sources Guidance (T2-F13-01: includes 来源/source, hidden on error) --><MdEmptyState
+    </div><!-- Empty Enabled Sources Guidance (T2-F13-01: includes 来源/source, hidden on error) --><EmptyState
       v-if="hasNoEnabledSources"
       :icon="LuGlobe"
       :title="noSourcesTitle"
@@ -777,11 +777,11 @@ function handleKeywordClear(): void {
       <template v-if="resolvedIsAdmin" #action>
         <Button variant="secondary" :to="resolvedSettingsTo"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ manageSourcesLabel }}</Button>
       </template>
-    </MdEmptyState><!-- Primary Loading Skeleton (delayed to avoid flash on fast navigations) --><div v-else-if="isLoadingContent" :class="gridClass" aria-busy="true">
+    </EmptyState><!-- Primary Loading Skeleton (delayed to avoid flash on fast navigations) --><div v-else-if="isLoadingContent" :class="gridClass" aria-busy="true">
       <template v-if="showSkeleton">
         <div v-for="idx in skeletonCount" :key="`online-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg" :class="skeletonAspectClass" :style="skeletonAspectStyle" /><Skeleton class="h-4 w-3/4" /></div>
       </template>
-    </div><!-- Empty Search Results (only when no search errors) --><MdEmptyState
+    </div><!-- Empty Search Results (only when no search errors) --><EmptyState
       v-else-if="showEmptySearch"
       compact
       :icon="LuSearch"
@@ -795,9 +795,9 @@ function handleKeywordClear(): void {
               : t('onlineSearch.loginSourceBtn')
           }}</Button>
       </template>
-    </MdEmptyState><!-- Idle State (when q is empty and source has no explore items) --><template v-else-if="showIdleState">
+    </EmptyState><!-- Idle State (when q is empty and source has no explore items) --><template v-else-if="showIdleState">
       <slot name="idle">
-        <MdEmptyState
+        <EmptyState
           compact
           :icon="domainIcon"
           :title="resolvedIdleHint"
@@ -812,7 +812,7 @@ function handleKeywordClear(): void {
                   : t('onlineSearch.loginSourceBtn')
               }}</Button>
           </template>
-        </MdEmptyState>
+        </EmptyState>
       </slot>
     </template><!-- Componentized Multi-Section Discovery Home (`getHome`: banner / scroller / list) --><div
       v-else-if="!hasFatalBrowseError && showHomeView && renderedHomeSections.length > 0"
@@ -997,7 +997,7 @@ function handleKeywordClear(): void {
         </span><div class="flex flex-wrap items-center gap-2">
           <slot name="summary-actions" />
         </div>
-      </div><!-- Custom Results Slot or Default Borderless MD3 MediaItemCard Grid --><slot name="results" :items="resolvedItems" :item-states="resolvedItemStates" :aspect="resolvedAspect" :grid-class="gridClass">
+      </div><!-- Custom Results Slot or Default Borderless MediaItemCard Grid --><slot name="results" :items="resolvedItems" :item-states="resolvedItemStates" :aspect="resolvedAspect" :grid-class="gridClass">
         <div :class="gridClass">
           <MediaItemCard
             v-for="(item, idx) in resolvedItems"

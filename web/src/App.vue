@@ -9,7 +9,7 @@ import { useEventsStore } from '@/stores/events'
 import { useThemeStore } from '@/stores/theme'
 import { usePlayerStore } from '@/domains/music/player'
 import AppDialogHost from '@/components/ui/AppDialogHost.vue'
-import MdSnackbarHost from '@/components/ui/MdSnackbarHost.vue'
+import SnackbarHost from '@/components/ui/SnackbarHost.vue'
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, TooltipProvider } from '@/components/ui'
 
 useThemeStore()
@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
   <TooltipProvider :delay-duration="250">
     <RouterView />
     <AppDialogHost />
-    <MdSnackbarHost />
+    <SnackbarHost />
     <Dialog
       :open="activeUnrecognizedFile !== null"
       @update:open="(open) => { if (!open && activeUnrecognizedFile) void dismissUnrecognized(activeUnrecognizedFile) }"

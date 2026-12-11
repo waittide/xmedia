@@ -27,7 +27,7 @@ import MediaErrorState from '@/components/domain/MediaErrorState.vue'
 import {
   Button,
   Input,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   PullRefreshIndicator,
   Sheet,
@@ -509,7 +509,7 @@ watch(activityFlushRevision, () => {
       </div>
 
       <template v-else>
-        <!-- Legado-with-MD3 Compact Summary Banner (tapping opens Calendar Heatmap Sheet) -->
+        <!-- Compact Summary Banner (tapping opens Calendar Heatmap Sheet) -->
         <button
           type="button"
           class="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg bg-card border border-border px-4 py-3.5 text-left transition-colors duration-150 hover:bg-muted/60 sm:px-5 sm:py-4"
@@ -648,7 +648,7 @@ watch(activityFlushRevision, () => {
         </div>
 
         <!-- Empty Search Filter Match -->
-        <MdEmptyState
+        <EmptyState
           v-else-if="searchQuery.trim() && recentShelf.items.value.length > 0"
           compact
           :icon="LuSearch"
@@ -660,10 +660,10 @@ watch(activityFlushRevision, () => {
               {{ t('common.reset') }}
             </Button>
           </template>
-        </MdEmptyState>
+        </EmptyState>
 
         <!-- Empty Domain History State -->
-        <MdEmptyState
+        <EmptyState
           v-else-if="!recentShelf.loading.value"
           compact
           :icon="domainIcon"
@@ -679,11 +679,11 @@ watch(activityFlushRevision, () => {
               {{ t('domainUi.exploreOnlineBtn') }}
             </span></Button>
           </template>
-        </MdEmptyState>
+        </EmptyState>
       </template>
     </div>
 
-    <!-- On-Demand Activity Heatmap Calendar Sheet (aligned with legado-with-MD3 ReadRecordScreen) -->
+    <!-- On-Demand Activity Heatmap Calendar Sheet -->
     <Sheet :open="calendarOpen" @update:open="(v) => { if (!v) calendarOpen = false }">
       <SheetContent side="responsive" class="sm:max-w-2xl p-0">
         <SheetHeader>

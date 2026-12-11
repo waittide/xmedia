@@ -24,7 +24,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   Sheet,
   SheetContent,
@@ -301,7 +301,7 @@ onMounted(async () => {
 </script>
 
 <template><div class="space-y-3">
-    <!-- Empty Remote Jellyfin Sources --><MdEmptyState
+    <!-- Empty Remote Jellyfin Sources --><EmptyState
       v-if="jellyfinRepositories.length === 0"
       compact
       :icon="LuClapperboard"
@@ -311,7 +311,7 @@ onMounted(async () => {
       <template #action>
         <Button size="sm" @click="goManageRemote"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('repository.jellyfinAddBtn') }}</Button>
       </template>
-    </MdEmptyState><template v-else>
+    </EmptyState><template v-else>
       <!-- Single-line Type Filter Chips --><div class="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto py-0.5">
         <div class="flex items-center gap-1.5">
           <Button size="xs" :variant="(kindFilter === 'all') ? 'default' : 'outline'" @click="selectKind('all')" class="h-7 rounded-md text-xs"><span>{{ t('repository.jellyfinFilterAll') }}</span></Button><Button size="xs" :variant="(kindFilter === 'movie') ? 'default' : 'outline'" @click="selectKind('movie')" class="h-7 rounded-md text-xs"><component :is="LuFilm" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('repository.jellyfinFilterMovies') }}</span></Button><Button size="xs" :variant="(kindFilter === 'series') ? 'default' : 'outline'" @click="selectKind('series')" class="h-7 rounded-md text-xs"><component :is="LuTv" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('repository.jellyfinFilterSeries') }}</span></Button>
@@ -333,7 +333,7 @@ onMounted(async () => {
         <template v-if="showSkeleton">
           <Skeleton v-for="n in 12" :key="n" class="h-4 w-full aspect-[2/3] rounded-md" />
         </template>
-      </div><MdEmptyState
+      </div><EmptyState
         v-else-if="items.length === 0"
         compact
         :icon="LuClapperboard"
@@ -389,7 +389,7 @@ onMounted(async () => {
         v-else-if="showError"
         :message="showError"
         @retry="activeShow && openItem(activeShow)"
-      /><MdEmptyState
+      /><EmptyState
         v-else-if="showEpisodes.length === 0"
         compact
         :icon="LuTv"

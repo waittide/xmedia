@@ -13,7 +13,7 @@ function findNearestScrollContainer(el: HTMLElement | null): HTMLElement | null 
 }
 
 /**
- * Touch pull-to-refresh composable with horizontal-swipe lock, MD3 rubber-band
+ * Touch pull-to-refresh composable with horizontal-swipe lock, rubber-band
  * damping, and subtle haptic feedback on release.
  */
 export function usePullToRefresh(

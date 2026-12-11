@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { LuCheck, LuCopy, LuEye, LuEyeOff, LuKeyRound, LuRadio } from 'vue-icons-plus/lu'
 import {
   Button,
-  MdEmptyState,
+  EmptyState,
 } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import type { MediaKind } from '@/types/api'
@@ -155,7 +155,7 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
     id="protocols"
     class="scroll-mt-20 overflow-hidden rounded-lg bg-card"
   >
-    <MdEmptyState
+    <EmptyState
       compact
       :icon="LuRadio"
       :title="t('settings.domainProtocolEmptyTitle')"

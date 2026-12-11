@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { LuFilm, LuTv } from 'vue-icons-plus/lu'
 import { api as coreApi } from '@/api/client'
-import { MdEmptyState, Skeleton, type SelectOption } from '@/components/ui'
+import { EmptyState, Skeleton, type SelectOption } from '@/components/ui'
 import {
   getPoolBrowseSnapshot,
   savePoolBrowseSnapshot,
@@ -451,7 +451,7 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <MdEmptyState
+    <EmptyState
       v-else-if="isEmpty"
       :icon="domainIcon"
       :title="t('pool.emptyTitle')"

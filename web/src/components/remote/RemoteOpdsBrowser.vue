@@ -31,7 +31,7 @@ import {
 import {
   Button,
   DropdownMenuItem,
-  MdEmptyState,
+  EmptyState,
   Skeleton,
 } from '@/components/ui'
 import RemoteOpdsDetailSheet from './RemoteOpdsDetailSheet.vue'
@@ -611,7 +611,7 @@ defineExpose({
 <template>
   <div>
     <!-- Empty Remote OPDS Sources -->
-    <MdEmptyState
+    <EmptyState
       v-if="appClientStore.opdsRepositories.length === 0"
       compact
       :icon="LuCloud"
@@ -623,7 +623,7 @@ defineExpose({
           {{ t('repository.opdsAddBtn') }}
         </span></Button>
       </template>
-    </MdEmptyState>
+    </EmptyState>
 
     <div v-else class="space-y-3.5">
       <!-- Source Selector Chips (shown in All Remote Sources mode when multiple servers exist) -->
@@ -771,7 +771,7 @@ defineExpose({
         </section>
 
         <!-- Empty State -->
-        <MdEmptyState
+        <EmptyState
           v-if="!loading && currentSubNavLinks.length === 0 && cardItems.length === 0"
           compact
           :icon="LuBookOpen"

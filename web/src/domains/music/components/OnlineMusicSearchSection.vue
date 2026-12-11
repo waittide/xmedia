@@ -19,7 +19,7 @@ import {
 } from '@/components/online-sources/useOnlineSearchBrowse'
 import {
   Button,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   Skeleton,
 } from '@/components/ui'
@@ -519,7 +519,7 @@ defineExpose({
       </div>
     </div><div v-if="playlistLoading" class="space-y-2">
       <Skeleton v-for="i in 6" :key="i" class="h-4 w-full h-14 w-full rounded-md" />
-    </div><MdEmptyState
+    </div><EmptyState
       v-else-if="playlistError"
       compact
       :icon="LuMusic"
@@ -528,7 +528,7 @@ defineExpose({
       <template #action>
         <Button variant="secondary" @click="fetchPlaylistPage(activePlaylist, 1)">{{ t('common.retry') }}</Button>
       </template>
-    </MdEmptyState><MdEmptyState
+    </EmptyState><EmptyState
       v-else-if="playlistTracks.length === 0"
       compact
       :icon="LuListMusic"
@@ -590,11 +590,11 @@ defineExpose({
     @apply-filters="browse.applyFilters()"
   >
     <template #idle>
-      <MdEmptyState compact :icon="LuMusic" :title="t('online.promptToSearch')">
+      <EmptyState compact :icon="LuMusic" :title="t('online.promptToSearch')">
         <template v-if="exploreTargetSourceId" #action>
           <Button variant="secondary" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ browse.browsing.value ? t('online.exploringBtn') : t('online.exploreBtn') }}</Button>
         </template>
-      </MdEmptyState>
+      </EmptyState>
     </template><template #summary-actions>
       <Button variant="ghost" v-if="exploreTargetSourceId && !browse.showBrowseView.value" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.exploreBtn') }}</Button><template v-if="displayTracks.length > 0">
         <Button variant="secondary" @click="playerStore.playOnlineTracks(displayTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(displayTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>

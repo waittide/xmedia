@@ -8,7 +8,7 @@ import {
   type PluginDanmakuItemDto,
   type VideoDanmakuSearchCandidateDto,
 } from '@/api/interactions'
-import { Button, Input, MdEmptyState, Spinner } from '@/components/ui'
+import { Button, Input, EmptyState, Spinner } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 
 const props = withDefaults(
@@ -178,14 +178,14 @@ async function handleDeleteXml(): Promise<void> {
         <span>{{ t('interactions.danmakuSearching') }}</span>
       </div>
 
-      <MdEmptyState
+      <EmptyState
         v-else-if="searchedOnce && sourcesQueried === 0"
         compact
         :icon="LuSparkles"
         :title="t('interactions.danmakuNoProviders')"
       />
 
-      <MdEmptyState
+      <EmptyState
         v-else-if="searchedOnce && candidates.length === 0"
         compact
         :icon="LuSearch"

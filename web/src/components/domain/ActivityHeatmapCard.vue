@@ -560,7 +560,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
       </div>
     </div>
 
-    <!-- Footer: Peak Day Highlight + MD3 5-Level Intensity Legend -->
+    <!-- Footer: Peak Day Highlight + 5-Level Intensity Legend -->
     <div
       class="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted-foreground"
     >
@@ -596,7 +596,7 @@ const LEGEND_LEVELS: readonly (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
       </div>
     </div>
 
-    <!-- Floating MD3 Inverse Surface Tooltip (teleported to avoid overflow clipping) -->
+    <!-- Floating Inverse Surface Tooltip (teleported to avoid overflow clipping) -->
     <Teleport to="body">
       <div
         v-if="hoveredCell"

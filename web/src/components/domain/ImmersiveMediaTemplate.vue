@@ -11,7 +11,7 @@ import {
 import { useI18n } from 'vue-i18n'
 import { LuArrowLeft } from 'vue-icons-plus/lu'
 import { Button, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui'
-type MdSheetSize = 'sm' | 'md' | 'lg' | 'xl'
+type SheetSize = 'sm' | 'md' | 'lg' | 'xl'
 import { useEscapeStack } from '@/composables/useEscapeStack'
 import {
   usePageFocusOwnership,
@@ -35,7 +35,7 @@ const props = withDefaults(
     /** Controlled HUD visibility. Omit for internal auto-hide management. */
     hudVisible?: boolean
     autoHide?: boolean
-    /** Auto-hide delay in ms (MD3 immersive spec: 2500–3000ms). */
+    /** Auto-hide delay in ms (immersive spec: 2500–3000ms). */
     autoHideDelayMs?: number
     /** Externally lock HUD visible (e.g. while paused, buffering, or menu open). */
     lockHud?: boolean
@@ -49,7 +49,7 @@ const props = withDefaults(
     activeSheet?: string | null
     sheetTitle?: string
     sheetSubtitle?: string
-    sheetSize?: MdSheetSize
+    sheetSize?: SheetSize
     sheetTeleportTo?: string | HTMLElement | null
     /** Controlled transient centered OSD message. */
     osdText?: string | null
@@ -321,7 +321,7 @@ watch(
 )
 
 onMounted(() => {
-  // Lowest priority inside the immersive view: MdSheet/MdMenu/MdDialog push above this when open.
+  // Lowest priority inside the immersive view: Sheet/Menu/Dialog push above this when open.
   escapeStack.push(() => {
     if (isSheetOpen.value) {
       closeSheet()

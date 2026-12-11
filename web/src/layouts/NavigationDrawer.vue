@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { LuListChecks, LuSettings } from 'vue-icons-plus/lu'
 import {
   Badge,
-  MdDomainIcons,
+  DomainIcons,
   Separator,
   Sheet,
   SheetContent,
@@ -86,7 +86,7 @@ function handleOpenTasks(): void {
           "
           @click="selectDomain(tab.kind)"
         >
-          <MdDomainIcons
+          <DomainIcons
             :kind="tab.kind"
             :active="!isSettingsRoute && activeDomain === tab.kind"
             class="size-4 shrink-0"

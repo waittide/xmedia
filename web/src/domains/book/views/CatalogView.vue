@@ -503,7 +503,7 @@ watch(activeView, (next) => {
       </template>
 
       <template v-if="isShowingBooksGrid" #subheader>
-        <!-- Legado-MD3 Single-Row Bookshelf Group Tab Strip + Group Management Shortcut -->
+        <!-- Single-Row Bookshelf Group Tab Strip + Group Management Shortcut -->
         <div
           class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
         >
@@ -597,7 +597,7 @@ watch(activeView, (next) => {
       />
     </DomainLibraryTemplate>
 
-    <!-- Legado MD3 Floating Bottom Batch Management Bar -->
+    <!-- Floating Bottom Batch Management Bar -->
     <Transition
       enter-active-class="transition duration-150 ease-out"
       enter-from-class="translate-y-4 opacity-0"

@@ -29,7 +29,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   Progress,
 } from '@/components/ui'
@@ -531,14 +531,14 @@ const {
           </div>
         </div>
         </div>
-        <MdEmptyState
+        <EmptyState
           v-else
           compact
           :icon="LuFilm"
           :title="t('common.noResults')"
         />
       </section>
-      <MdEmptyState
+      <EmptyState
         v-else
         compact
         :icon="LuFilm"

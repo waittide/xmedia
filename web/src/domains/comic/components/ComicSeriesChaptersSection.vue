@@ -19,7 +19,7 @@ import {
   Checkbox,
   DropdownMenuItem,
   FormField,
-  MdEmptyState,
+  EmptyState,
 } from '@/components/ui'
 import { usePushMediaToSync } from '@/composables/usePushMediaToSync'
 import ComicChapterRow from '@/domains/comic/components/ComicChapterRow.vue'
@@ -167,7 +167,7 @@ function toggleVolumeCollapse(key: string): void {
           <FormField size="sm" v-model="chapterQuery" type="search" clearable :placeholder="t('series.filterChaptersPlaceholder')" />
         </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox v-if="hasAnyVolumes" v-model="groupByVolume" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('series.groupByVolume') }}</span></span></label><Button variant="outline" @click="orderAsc = !orderAsc"><component :is="LuArrowUpDown" class="size-4 shrink-0" aria-hidden="true" />{{ orderAsc ? t('series.orderAsc') : t('series.orderDesc') }}</Button>
       </div>
-    </div><MdEmptyState
+    </div><EmptyState
       v-if="filteredSortedChapters.length === 0"
       compact
       :icon="LuBookOpen"

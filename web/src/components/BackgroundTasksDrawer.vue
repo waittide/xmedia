@@ -23,7 +23,7 @@ import {
   Badge,
   Button,
   Card,
-  MdEmptyState,
+  EmptyState,
   Progress,
   Sheet,
   SheetContent,
@@ -358,7 +358,7 @@ async function handleClearFinished(): Promise<void> {
       </SheetHeader>
 
       <div class="flex-1 overflow-y-auto p-4">
-        <MdEmptyState
+        <EmptyState
           v-if="allTasks.length === 0"
           :icon="LuInbox"
           :title="t('transfers.emptyAll')"
@@ -459,7 +459,7 @@ async function handleClearFinished(): Promise<void> {
             </Card>
           </section>
 
-          <MdEmptyState
+          <EmptyState
             v-else-if="finishedTasks.length === 0"
             :icon="LuCheckCircle2"
             :title="t('transfers.emptyFiltered')"

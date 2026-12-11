@@ -24,7 +24,7 @@ import {
 import { MediaErrorState, PaginationBar } from '@/components/domain'
 import {
   Button,
-  MdEmptyState,
+  EmptyState,
   MediaCoverImage,
   SegmentedControl,
   type SegmentedOption,
@@ -377,7 +377,7 @@ defineExpose({
 </script>
 
 <template><div class="space-y-4">
-    <!-- Empty Remote Sources --><MdEmptyState
+    <!-- Empty Remote Sources --><EmptyState
       v-if="subsonicRepositories.length === 0"
       :icon="LuCloud"
       :title="globalT('repository.subsonicEmptyTitle')"
@@ -386,7 +386,7 @@ defineExpose({
       <template #action>
         <Button variant="secondary" :to="{ path: '/music/settings/repositories' }"><component :is="LuSettings2" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.manageSources') }}</Button>
       </template>
-    </MdEmptyState><template v-else>
+    </EmptyState><template v-else>
       <!-- Remote Source Chips + Sort Controls --><div class="flex flex-wrap items-center justify-between gap-2">
         <div
           v-if="!hideSourceSelector && !isAggregateSearch"
@@ -408,7 +408,7 @@ defineExpose({
       >
         <div v-for="idx in 12" :key="`sub-sk-${idx}`" class="flex flex-col gap-2"><Skeleton class="w-full rounded-lg aspect-square" /><Skeleton class="h-4 w-3/4" /></div>
       </div><!-- Search Results --><template v-else-if="searchActive">
-        <MdEmptyState
+        <EmptyState
           v-if="searchSongs.length === 0 && searchAlbums.length === 0"
           compact
           :icon="LuDisc3"
@@ -483,7 +483,7 @@ defineExpose({
           </div>
         </section>
       </template><!-- Album Grid --><template v-else>
-        <MdEmptyState
+        <EmptyState
           v-if="albums.length === 0"
           compact
           :icon="LuDisc3"

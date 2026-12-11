@@ -26,7 +26,7 @@ import {
   Button,
   Card,
   FormField,
-  MdEmptyState,
+  EmptyState,
   SimpleSelect,
   Switch,
 } from '@/components/ui'
@@ -523,7 +523,7 @@ watch(
               </div>
             </div>
 
-            <MdEmptyState
+            <EmptyState
               v-if="!loadingCache && (providerCache?.entries.length ?? 0) === 0"
               compact
               :icon="LuDatabase"
