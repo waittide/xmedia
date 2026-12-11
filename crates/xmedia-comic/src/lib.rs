@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::online_items::OnlineLibraryService;
@@ -21,7 +21,7 @@ use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::repository::LibraryRepository;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyOnlineLibraryItemRepository, ToastyUserMediaBindingRepository,
+    SqlxOnlineLibraryItemRepository, SqlxUserMediaBindingRepository,
 };
 use xmedia_source::crud::SourceCrudService;
 
@@ -34,15 +34,15 @@ use application::reading::ComicReadingService;
 use domain::online::ComicSourceSpec;
 use infra::archive::PureRustArchiveReader;
 use infra::persistence::repositories::{
-    ToastyChapterRepository, ToastyComicReadingRepository, ToastyComicSourceRepository,
-    ToastySeriesRepository,
+    SqlxChapterRepository, SqlxComicReadingRepository, SqlxComicSourceRepository,
+    SqlxSeriesRepository,
 };
 use infra::scanner::SmartComicScanner;
 use infra::source::{ComicSourceEngine, http::HttpClientConfig};
 use infra::storage::LocalComicFileStorage;
 use infra::thumbnail::WebpThumbnailGenerator;
 
-pub use infra::persistence::{ensure_comic_indexes, ensure_comic_schema, register_comic_models};
+pub use infra::persistence::{ensure_comic_indexes, ensure_comic_schema};
 
 pub fn init_comic_module(
     db: Db,
@@ -69,7 +69,7 @@ pub fn init_comic_module_with_allow_private_ips(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<ComicServices> {
-    let bindings_repo = Arc::new(ToastyUserMediaBindingRepository::new(db.clone()));
+    let bindings_repo = Arc::new(SqlxUserMediaBindingRepository::new(db.clone()));
     let bindings = Arc::new(MediaBindingService::new(
         bindings_repo,
         Some(events.clone()),
@@ -117,11 +117,11 @@ pub fn init_comic_module_with_media_root(
     bindings: Arc<MediaBindingService>,
     allow_private_ips: bool,
 ) -> DomainResult<ComicServices> {
-    let series = Arc::new(ToastySeriesRepository::new(db.clone()));
-    let chapters = Arc::new(ToastyChapterRepository::new(db.clone()));
-    let sources = Arc::new(ToastyComicSourceRepository::new(db.clone()));
-    let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
-    let reading_repo = Arc::new(ToastyComicReadingRepository::new(db));
+    let series = Arc::new(SqlxSeriesRepository::new(db.clone()));
+    let chapters = Arc::new(SqlxChapterRepository::new(db.clone()));
+    let sources = Arc::new(SqlxComicSourceRepository::new(db.clone()));
+    let online_items_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(db.clone()));
+    let reading_repo = Arc::new(SqlxComicReadingRepository::new(db));
 
     let archives = Arc::new(PureRustArchiveReader::new());
     let scanner = Arc::new(SmartComicScanner::new(archives.clone()));

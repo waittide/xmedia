@@ -1,19 +1,12 @@
-pub(crate) mod models;
 pub mod repositories;
 
-use toasty::Db;
-use toasty::schema::{Model, ModelSet};
-use tracing::info;
+use xmedia_core::Db;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::infra::persistence::{
-    SqlColumnSpec, ensure_sql_columns, ensure_sql_index, push_model_set, sql_table_exists,
+    SqlColType, SqlColumnSpec, SqlTableCol, ensure_sql_columns, ensure_sql_index, ensure_sql_table,
 };
 
-use models::{
-    BookBookmarkModel, BookFavoriteModel, BookModel, BookReadingProgressModel, BookShelfModel,
-};
-
-pub async fn ensure_book_indexes(db: &mut Db) -> DomainResult<()> {
+pub async fn ensure_book_indexes(db: &Db) -> DomainResult<()> {
     for (idx, spec) in [
         (
             "idx_books_library_missing_title",
@@ -26,55 +19,112 @@ pub async fn ensure_book_indexes(db: &mut Db) -> DomainResult<()> {
     Ok(())
 }
 
-pub fn register_book_models(set: &mut ModelSet) {
-    <BookModel as Model>::register(set);
-    <BookReadingProgressModel as Model>::register(set);
-    <BookBookmarkModel as Model>::register(set);
-    <BookFavoriteModel as Model>::register(set);
-    <BookShelfModel as Model>::register(set);
-}
-
 const BOOK_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
     SqlColumnSpec::text_nullable("series"),
     SqlColumnSpec::real_nullable("series_index"),
     SqlColumnSpec::real_nullable("rating"),
 ];
 
-pub async fn ensure_book_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if !sql_table_exists(db, "book_books").await {
-        info!("initializing book database schema via toasty");
-        let mut set = ModelSet::new();
-        register_book_models(&mut set);
-        push_model_set(database_url, "book database", set).await?;
-        ensure_book_indexes(db).await?;
-        return Ok(());
-    }
+pub async fn ensure_book_schema(db: &Db) -> DomainResult<()> {
+    ensure_sql_table(
+        db,
+        "book_books",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("library_id", SqlColType::Uuid),
+            SqlTableCol::not_null("format", SqlColType::VarChar),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("title_lower", SqlColType::VarChar),
+            SqlTableCol::not_null("source", SqlColType::Text),
+            SqlTableCol::not_null("file_size", SqlColType::BigInt),
+            SqlTableCol::not_null("file_hash", SqlColType::VarChar),
+            SqlTableCol::nullable("cover_key", SqlColType::Text),
+            SqlTableCol::nullable("series", SqlColType::Text),
+            SqlTableCol::nullable("series_index", SqlColType::Double),
+            SqlTableCol::nullable("rating", SqlColType::Double),
+            SqlTableCol::not_null("metadata", SqlColType::Text),
+            SqlTableCol::not_null("is_missing", SqlColType::Bool),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_book_books_library_id", "library_id"),
+            ("idx_book_books_format", "format"),
+            ("idx_book_books_is_missing", "is_missing"),
+        ],
+    )
+    .await?;
 
     ensure_sql_columns(db, "book_books", BOOK_LEGACY_COLUMNS).await?;
 
-    let mut missing = ModelSet::new();
-    let mut labels = Vec::new();
-    if !sql_table_exists(db, "book_reading_progresses").await {
-        <BookReadingProgressModel as Model>::register(&mut missing);
-        labels.push("book_reading_progresses");
-    }
-    if !sql_table_exists(db, "book_bookmarks").await {
-        <BookBookmarkModel as Model>::register(&mut missing);
-        labels.push("book_bookmarks");
-    }
-    if !sql_table_exists(db, "book_favorites").await {
-        <BookFavoriteModel as Model>::register(&mut missing);
-        labels.push("book_favorites");
-    }
-    if !sql_table_exists(db, "book_shelves").await {
-        <BookShelfModel as Model>::register(&mut missing);
-        labels.push("book_shelves");
-    }
-    if !labels.is_empty() {
-        let joined = labels.join(", ");
-        info!("migrating book tables ({joined}) via toasty");
-        push_model_set(database_url, &joined, missing).await?;
-    }
+    ensure_sql_table(
+        db,
+        "book_reading_progresses",
+        &[
+            SqlTableCol::pk("progress_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("book_id", SqlColType::Uuid),
+            SqlTableCol::not_null("location", SqlColType::Text),
+            SqlTableCol::not_null("last_read_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_book_reading_progresses_user_id", "user_id"),
+            ("idx_book_reading_progresses_book_id", "book_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "book_bookmarks",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("book_id", SqlColType::Uuid),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::nullable("note", SqlColType::Text),
+            SqlTableCol::not_null("location", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_book_bookmarks_user_id", "user_id"),
+            ("idx_book_bookmarks_book_id", "book_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "book_favorites",
+        &[
+            SqlTableCol::pk("fav_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("book_id", SqlColType::Uuid),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_book_favorites_user_id", "user_id"),
+            ("idx_book_favorites_book_id", "book_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "book_shelves",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("name", SqlColType::Text),
+            SqlTableCol::not_null("is_favorite", SqlColType::Bool),
+            SqlTableCol::not_null("book_ids", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[("idx_book_shelves_user_id", "user_id")],
+    )
+    .await?;
+
     ensure_book_indexes(db).await?;
     Ok(())
 }
@@ -89,11 +139,9 @@ mod tests {
     async fn ensure_book_schema_migrates_legacy_book_books_missing_columns() {
         let tmp = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", tmp.path().join("legacy_books.db").display());
-        let mut set = ModelSet::new();
-        register_book_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
 
-        toasty::sql::statement(
+        db.exec_raw_stmt(
             r#"CREATE TABLE "book_books" (
                 "id" BLOB NOT NULL PRIMARY KEY,
                 "library_id" BLOB NOT NULL,
@@ -110,13 +158,16 @@ mod tests {
                 "updated_at" TEXT NOT NULL
             )"#,
         )
-        .exec(&mut db)
         .await
         .unwrap();
 
-        ensure_book_schema(&mut db, &db_url).await.unwrap();
-        ensure_book_schema(&mut db, &db_url).await.unwrap();
+        ensure_book_schema(&db).await.unwrap();
+        ensure_book_schema(&db).await.unwrap();
 
-        assert!(BookModel::all().limit(1).exec(&mut db).await.is_ok());
+        assert!(
+            db.exec_raw_query("SELECT id, series, series_index, rating FROM book_books LIMIT 1")
+                .await
+                .is_ok()
+        );
     }
 }

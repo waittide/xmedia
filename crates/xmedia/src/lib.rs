@@ -13,8 +13,6 @@ use std::sync::{Arc, RwLock};
 use anyhow::Context;
 use axum::Router;
 use axum::http::{HeaderValue, Method};
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
@@ -35,16 +33,13 @@ use xmedia_core::infra::fonts::FsFontStore;
 use xmedia_core::infra::fs_filter::WriteSuppressionTracker;
 use xmedia_core::infra::media_root::ManagedMediaRoot;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyInteractionRepository, ToastyLibraryRepository, ToastyOnlineLibraryItemRepository,
-    ToastyScrapeStoreRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
-    ToastyUserMediaBindingRepository, ToastyUserPluginRepository, ToastyUserRepository,
+    SqlxInteractionRepository, SqlxLibraryRepository, SqlxOnlineLibraryItemRepository,
+    SqlxScrapeStoreRepository, SqlxSyncRecordRepository, SqlxUserActivityRepository,
+    SqlxUserMediaBindingRepository, SqlxUserPluginRepository, SqlxUserRepository,
 };
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager, derive_host_id};
 use xmedia_core::infra::storage_guard::{DataDirLock, apply_staged_sqlite_restore_on_startup};
-use xmedia_core::{
-    configure_sqlite_pragmas, ensure_core_schema, ensure_sqlite_parent_dir,
-    is_core_schema_initialized, register_core_models,
-};
+use xmedia_core::{Db, configure_sqlite_pragmas, ensure_core_schema, ensure_sqlite_parent_dir};
 use xmedia_source::crud::{PluginDomainHandler, PluginRegistry, plugins_router};
 
 use gateway::{FfmpegStatusCache, GatewayState, SseConnectionLimiter, core_api_router};
@@ -205,18 +200,18 @@ impl XMediaApp {
 
         let (db, bindings_table_created) = connect_and_migrate_db(&cfg.database_url).await?;
 
-        let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-        let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
-        let binding_repo = Arc::new(ToastyUserMediaBindingRepository::new(db.clone()));
-        let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
+        let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+        let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
+        let binding_repo = Arc::new(SqlxUserMediaBindingRepository::new(db.clone()));
+        let online_items_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(db.clone()));
         let plugins_repo: Arc<dyn UserPluginRepository> =
-            Arc::new(ToastyUserPluginRepository::with_book_cache_dir(
+            Arc::new(SqlxUserPluginRepository::with_book_cache_dir(
                 db.clone(),
                 cfg.data_dir.join("online_book_cache"),
             ));
-        let activity_repo = Arc::new(ToastyUserActivityRepository::new(db.clone()));
-        let interactions_repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
-        let sync_records_repo = Arc::new(ToastySyncRecordRepository::new(db.clone()));
+        let activity_repo = Arc::new(SqlxUserActivityRepository::new(db.clone()));
+        let interactions_repo = Arc::new(SqlxInteractionRepository::new(db.clone()));
+        let sync_records_repo = Arc::new(SqlxSyncRecordRepository::new(db.clone()));
         let activity = Arc::new(ActivityService::new(activity_repo.clone()));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let events = Arc::new(BroadcastEventHub::default());
@@ -232,7 +227,7 @@ impl XMediaApp {
         );
         let ffmpeg = FfmpegToolkit::from_ffmpeg_bin(&cfg.ffmpeg_bin);
 
-        let scrape_store = Arc::new(ToastyScrapeStoreRepository::new(db.clone()));
+        let scrape_store = Arc::new(SqlxScrapeStoreRepository::new(db.clone()));
         let write_suppress = Arc::new(WriteSuppressionTracker::new());
 
         let auth = Arc::new(
@@ -530,22 +525,56 @@ impl XMediaApp {
             bindings: bindings.clone(),
             events: events.clone(),
             #[cfg(feature = "book")]
-            book_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookRepository::new(db.clone())),
+            book_repo: Arc::new(
+                xmedia_book::infra::persistence::repositories::SqlxBookRepository::new(db.clone()),
+            ),
             #[cfg(feature = "book")]
-            book_reading_repo: Arc::new(xmedia_book::infra::persistence::repositories::ToastyBookReadingRepository::new(db.clone())),
-            comic_series_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastySeriesRepository::new(db.clone())),
+            book_reading_repo: Arc::new(
+                xmedia_book::infra::persistence::repositories::SqlxBookReadingRepository::new(
+                    db.clone(),
+                ),
+            ),
+            comic_series_repo: Arc::new(
+                xmedia_comic::infra::persistence::repositories::SqlxSeriesRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "comic")]
-            comic_chapter_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastyChapterRepository::new(db.clone())),
+            comic_chapter_repo: Arc::new(
+                xmedia_comic::infra::persistence::repositories::SqlxChapterRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "comic")]
-            comic_reading_repo: Arc::new(xmedia_comic::infra::persistence::repositories::ToastyComicReadingRepository::new(db.clone())),
+            comic_reading_repo: Arc::new(
+                xmedia_comic::infra::persistence::repositories::SqlxComicReadingRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "music")]
-            music_catalog_repo: Arc::new(xmedia_music::infra::persistence::repositories::ToastyMusicCatalogRepository::new(db.clone())),
+            music_catalog_repo: Arc::new(
+                xmedia_music::infra::persistence::repositories::SqlxMusicCatalogRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "music")]
-            music_collection_repo: Arc::new(xmedia_music::infra::persistence::repositories::ToastyMusicCollectionRepository::new(db.clone())),
+            music_collection_repo: Arc::new(
+                xmedia_music::infra::persistence::repositories::SqlxMusicCollectionRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "video")]
-            video_catalog_repo: Arc::new(xmedia_video::infra::persistence::repositories::ToastyVideoCatalogRepository::new(db.clone())),
+            video_catalog_repo: Arc::new(
+                xmedia_video::infra::persistence::repositories::SqlxVideoCatalogRepository::new(
+                    db.clone(),
+                ),
+            ),
             #[cfg(feature = "video")]
-            video_watch_repo: Arc::new(xmedia_video::infra::persistence::repositories::ToastyVideoWatchRepository::new(db.clone())),
+            video_watch_repo: Arc::new(
+                xmedia_video::infra::persistence::repositories::SqlxVideoWatchRepository::new(
+                    db.clone(),
+                ),
+            ),
         }));
 
         watcher::spawn_library_watcher(
@@ -800,75 +829,35 @@ impl XMediaApp {
 }
 
 async fn connect_and_migrate_db(database_url: &str) -> anyhow::Result<(Db, bool)> {
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    #[cfg(feature = "book")]
-    xmedia_book::register_book_models(&mut models);
-    #[cfg(feature = "comic")]
-    xmedia_comic::register_comic_models(&mut models);
-    #[cfg(feature = "music")]
-    xmedia_music::register_music_models(&mut models);
-    #[cfg(feature = "video")]
-    xmedia_video::register_video_models(&mut models);
-
-    let mut db = Db::builder()
-        .models(models)
-        .connect(database_url)
+    let db = Db::connect(database_url)
         .await
         .map_err(|e| anyhow::anyhow!("database connection failed: {e}"))?;
 
-    configure_sqlite_pragmas(&mut db, database_url)
+    configure_sqlite_pragmas(&db, database_url)
         .await
         .map_err(|e| anyhow::anyhow!("failed to configure SQLite PRAGMAs: {e}"))?;
 
-    let bindings_table_created = if !is_core_schema_initialized(&mut db).await {
-        tracing::info!(
-            "cold start detected: pushing unified database schema for core and all enabled modules"
-        );
-        db.push_schema()
-            .await
-            .map_err(|e| anyhow::anyhow!("failed to push unified database schema: {e}"))?;
-        #[cfg(feature = "book")]
-        xmedia_book::ensure_book_indexes(&mut db)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "comic")]
-        xmedia_comic::ensure_comic_indexes(&mut db)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "music")]
-        xmedia_music::ensure_music_indexes(&mut db)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "video")]
-        xmedia_video::ensure_video_indexes(&mut db)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        false
-    } else {
-        let core_report = ensure_core_schema(&mut db, database_url)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "book")]
-        xmedia_book::ensure_book_schema(&mut db, database_url)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "comic")]
-        xmedia_comic::ensure_comic_schema(&mut db, database_url)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "music")]
-        xmedia_music::ensure_music_schema(&mut db, database_url)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        #[cfg(feature = "video")]
-        xmedia_video::ensure_video_schema(&mut db, database_url)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        core_report.bindings_table_created
-    };
+    let core_report = ensure_core_schema(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    #[cfg(feature = "book")]
+    xmedia_book::ensure_book_schema(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    #[cfg(feature = "comic")]
+    xmedia_comic::ensure_comic_schema(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    #[cfg(feature = "music")]
+    xmedia_music::ensure_music_schema(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    #[cfg(feature = "video")]
+    xmedia_video::ensure_video_schema(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
-    Ok((db, bindings_table_created))
+    Ok((db, core_report.bindings_table_created))
 }
 
 async fn backfill_admin_bindings(

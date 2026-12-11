@@ -4,15 +4,13 @@ use crate::application::bindings::MediaBindingService;
 use crate::application::dto::{CreateUserInput, SetupAdminInput};
 use crate::domain::repository::{UserLookup, UserRepository};
 use crate::domain::user::UserRole;
-use crate::infra::persistence::models::{LibraryModel, UserModel};
+use crate::infra::persistence::Db;
 use crate::infra::persistence::repositories::{
-    ToastyOnlineLibraryItemRepository, ToastyUserMediaBindingRepository, ToastyUserRepository,
+    SqlxOnlineLibraryItemRepository, SqlxUserMediaBindingRepository, SqlxUserRepository,
 };
 use crate::infra::security::{JwtTokenService, SecurityManager};
 use std::sync::RwLock;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::{Model, ModelSet};
 
 struct FakeSources(HashMap<Uuid, OnlineSourceInfo>);
 
@@ -36,16 +34,8 @@ struct Fixture {
 async fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     let db_url = format!("sqlite:{}", dir.path().join("test.db").display());
-    let mut legacy = ModelSet::new();
-    <UserModel as Model>::register(&mut legacy);
-    <LibraryModel as Model>::register(&mut legacy);
-    let bootstrap = Db::builder().models(legacy).connect(&db_url).await.unwrap();
-    bootstrap.push_schema().await.unwrap();
-
-    let mut models = ModelSet::new();
-    crate::infra::persistence::register_core_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    crate::infra::persistence::ensure_core_schema(&mut db, &db_url)
+    let db = Db::connect(&db_url).await.unwrap();
+    crate::infra::persistence::ensure_core_schema(&db)
         .await
         .unwrap();
     Fixture {
@@ -74,7 +64,7 @@ fn service(fx: &Fixture, media_kind: MediaKind) -> OnlineLibraryService {
     );
     OnlineLibraryService::new(
         media_kind,
-        Arc::new(ToastyOnlineLibraryItemRepository::new(fx.db.clone())),
+        Arc::new(SqlxOnlineLibraryItemRepository::new(fx.db.clone())),
         Arc::new(FakeSources(sources)),
     )
 }
@@ -414,9 +404,9 @@ async fn items_are_isolated_by_user_and_media_kind() {
 #[tokio::test]
 async fn auth_service_delete_user_purges_online_items_and_bindings_via_ports() {
     let fx = fixture().await;
-    let users_repo = Arc::new(ToastyUserRepository::new(fx.db.clone()));
-    let online_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(fx.db.clone()));
-    let binding_repo = Arc::new(ToastyUserMediaBindingRepository::new(fx.db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(fx.db.clone()));
+    let online_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(fx.db.clone()));
+    let binding_repo = Arc::new(SqlxUserMediaBindingRepository::new(fx.db.clone()));
     let bindings = Arc::new(MediaBindingService::new(binding_repo, None));
 
     let auth = AuthService::new(

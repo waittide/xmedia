@@ -8,24 +8,21 @@ use axum::http::{Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateLibraryInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::library::MediaKind;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use super::sample_epub_bytes;
 use crate::http::state::BookHttpState;
 use crate::http::{opds_router, plugins_router, rest_router};
-use crate::{ensure_book_schema, init_book_module, register_book_models};
+use crate::{ensure_book_schema, init_book_module};
 
 const TINY_PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -165,15 +162,12 @@ async fn setup_test_book_app() -> (
     let db_path = tmp.path().join("formats_meta_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-fmt-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-fmt-secret", 3600));

@@ -7,19 +7,16 @@ use axum::Router;
 use axum::extract::Path as AxumPath;
 use axum::routing::get;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::SetupAdminInput;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::user::User;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use crate::application::online::helpers::{DownloadRateLimiter, validate_safe_cover_image};
 use crate::application::online::*;
@@ -28,7 +25,7 @@ use crate::domain::online::ConcurrentRateSpec;
 use crate::infra::source::BookSourceEngine;
 use crate::infra::source::packager::BookFormatPackager;
 use crate::infra::source::tracked_store::TrackedBookStore;
-use crate::{ensure_book_schema, init_book_module, register_book_models};
+use crate::{ensure_book_schema, init_book_module};
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::plugin_v2::PluginAuthActionRequest;
 
@@ -77,19 +74,12 @@ async fn setup_test_online_service_with_member() -> (TempDir, User, User, Arc<Bo
     let db_path = tmp.path().join("online_unit_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut model_set = ModelSet::new();
-    register_core_models(&mut model_set);
-    register_book_models(&mut model_set);
-    let mut db = Db::builder()
-        .models(model_set)
-        .connect(&db_url)
-        .await
-        .unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(std::sync::RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-unit-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-unit-secret", 3600));

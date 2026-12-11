@@ -1,22 +1,22 @@
 use std::sync::Arc;
 
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::domain::library::MediaKind;
-use xmedia_core::infra::persistence::repositories::ToastyUserPluginRepository;
+use xmedia_core::infra::persistence::repositories::SqlxUserPluginRepository;
 use xmedia_source::crud::CoreUserPluginSourceRepository;
 
 #[derive(Clone)]
-pub struct ToastyMusicSourceRepository {
+pub struct SqlxMusicSourceRepository {
     inner: CoreUserPluginSourceRepository,
 }
 
-impl ToastyMusicSourceRepository {
+impl SqlxMusicSourceRepository {
     pub fn new(db: Db) -> Self {
-        let plugins = Arc::new(ToastyUserPluginRepository::new(db));
+        let plugins = Arc::new(SqlxUserPluginRepository::new(db));
         Self {
             inner: CoreUserPluginSourceRepository::new(plugins, MediaKind::Music),
         }
     }
 }
 
-xmedia_source::delegate_source_repository!(ToastyMusicSourceRepository);
+xmedia_source::delegate_source_repository!(SqlxMusicSourceRepository);

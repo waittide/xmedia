@@ -1,19 +1,12 @@
-pub(crate) mod models;
 pub mod repositories;
 
-use toasty::Db;
-use toasty::schema::{Model, ModelSet};
-use tracing::info;
+use xmedia_core::Db;
 use xmedia_core::domain::error::DomainResult;
-use xmedia_core::infra::persistence::{ensure_sql_index, push_model_set, sql_table_exists};
-
-use models::{
-    MusicAlbumModel, MusicArtistModel, MusicBookmarkModel, MusicPlayQueueModel, MusicPlayStatModel,
-    MusicPlaylistModel, MusicRatingModel, MusicScrobbleModel, MusicStarredModel, MusicTrackModel,
-    MusicTrackTagModel,
+use xmedia_core::infra::persistence::{
+    SqlColType, SqlTableCol, ensure_sql_index, ensure_sql_table,
 };
 
-pub async fn ensure_music_indexes(db: &mut Db) -> DomainResult<()> {
+pub async fn ensure_music_indexes(db: &Db) -> DomainResult<()> {
     for (idx, spec) in [
         ("idx_music_tracks_cover_key", "music_tracks (cover_key)"),
         ("idx_music_albums_cover_key", "music_albums (cover_key)"),
@@ -23,79 +16,243 @@ pub async fn ensure_music_indexes(db: &mut Db) -> DomainResult<()> {
     Ok(())
 }
 
-pub fn register_music_models(set: &mut ModelSet) {
-    <MusicArtistModel as Model>::register(set);
-    <MusicAlbumModel as Model>::register(set);
-    <MusicTrackModel as Model>::register(set);
-    <MusicPlaylistModel as Model>::register(set);
-    <MusicStarredModel as Model>::register(set);
-    <MusicRatingModel as Model>::register(set);
-    <MusicPlayStatModel as Model>::register(set);
-    <MusicScrobbleModel as Model>::register(set);
-    <MusicPlayQueueModel as Model>::register(set);
-    <MusicBookmarkModel as Model>::register(set);
-    <MusicTrackTagModel as Model>::register(set);
-}
+pub async fn ensure_music_schema(db: &Db) -> DomainResult<()> {
+    ensure_sql_table(
+        db,
+        "music_artists",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("name", SqlColType::Text),
+            SqlTableCol::unique("name_lower", SqlColType::VarChar),
+            SqlTableCol::not_null("is_album_artist", SqlColType::Bool),
+            SqlTableCol::not_null("is_track_artist", SqlColType::Bool),
+            SqlTableCol::not_null("album_count", SqlColType::BigInt),
+            SqlTableCol::not_null("track_count", SqlColType::BigInt),
+            SqlTableCol::nullable("cover_key", SqlColType::VarChar),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[],
+    )
+    .await?;
 
-pub async fn ensure_music_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if !sql_table_exists(db, "music_tracks").await {
-        info!("initializing music database schema via toasty");
-        let mut set = ModelSet::new();
-        register_music_models(&mut set);
-        push_model_set(database_url, "music database", set).await?;
-        if sql_table_exists(db, "music_tracks").await {
-            ensure_music_indexes(db).await?;
-        }
-        return Ok(());
-    }
+    ensure_sql_table(
+        db,
+        "music_albums",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("library_id", SqlColType::Uuid),
+            SqlTableCol::unique("album_key", SqlColType::VarChar),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("album_artist_id", SqlColType::Uuid),
+            SqlTableCol::not_null("album_artist_name", SqlColType::Text),
+            SqlTableCol::nullable("year", SqlColType::BigInt),
+            SqlTableCol::nullable("genre", SqlColType::Text),
+            SqlTableCol::not_null("disc_count", SqlColType::BigInt),
+            SqlTableCol::not_null("track_count", SqlColType::BigInt),
+            SqlTableCol::not_null("duration_secs", SqlColType::BigInt),
+            SqlTableCol::not_null("is_compilation", SqlColType::Bool),
+            SqlTableCol::nullable("cover_key", SqlColType::VarChar),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_albums_library_id", "library_id"),
+            ("idx_music_albums_album_artist_id", "album_artist_id"),
+            ("idx_music_albums_cover_key", "cover_key"),
+        ],
+    )
+    .await?;
 
-    let mut missing = ModelSet::new();
-    let mut labels = Vec::new();
-    if !sql_table_exists(db, "music_artists").await {
-        <MusicArtistModel as Model>::register(&mut missing);
-        labels.push("music_artists");
-    }
-    if !sql_table_exists(db, "music_albums").await {
-        <MusicAlbumModel as Model>::register(&mut missing);
-        labels.push("music_albums");
-    }
-    if !sql_table_exists(db, "music_playlists").await {
-        <MusicPlaylistModel as Model>::register(&mut missing);
-        labels.push("music_playlists");
-    }
-    if !sql_table_exists(db, "music_starred_items").await {
-        <MusicStarredModel as Model>::register(&mut missing);
-        labels.push("music_starred_items");
-    }
-    if !sql_table_exists(db, "music_ratings").await {
-        <MusicRatingModel as Model>::register(&mut missing);
-        labels.push("music_ratings");
-    }
-    if !sql_table_exists(db, "music_play_stats").await {
-        <MusicPlayStatModel as Model>::register(&mut missing);
-        labels.push("music_play_stats");
-    }
-    if !sql_table_exists(db, "music_scrobbles").await {
-        <MusicScrobbleModel as Model>::register(&mut missing);
-        labels.push("music_scrobbles");
-    }
-    if !sql_table_exists(db, "music_play_queues").await {
-        <MusicPlayQueueModel as Model>::register(&mut missing);
-        labels.push("music_play_queues");
-    }
-    if !sql_table_exists(db, "music_bookmarks").await {
-        <MusicBookmarkModel as Model>::register(&mut missing);
-        labels.push("music_bookmarks");
-    }
-    if !sql_table_exists(db, "music_track_tags").await {
-        <MusicTrackTagModel as Model>::register(&mut missing);
-        labels.push("music_track_tags");
-    }
-    if !labels.is_empty() {
-        let joined = labels.join(", ");
-        info!("migrating music tables ({joined}) via toasty");
-        push_model_set(database_url, &joined, missing).await?;
-    }
+    ensure_sql_table(
+        db,
+        "music_tracks",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("library_id", SqlColType::Uuid),
+            SqlTableCol::not_null("album_id", SqlColType::Uuid),
+            SqlTableCol::not_null("artist_id", SqlColType::Uuid),
+            SqlTableCol::not_null("album_artist_id", SqlColType::Uuid),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("artist_name", SqlColType::Text),
+            SqlTableCol::not_null("album_artist_name", SqlColType::Text),
+            SqlTableCol::not_null("album_title", SqlColType::Text),
+            SqlTableCol::nullable("track_number", SqlColType::BigInt),
+            SqlTableCol::nullable("disc_number", SqlColType::BigInt),
+            SqlTableCol::nullable("year", SqlColType::BigInt),
+            SqlTableCol::nullable("genre", SqlColType::Text),
+            SqlTableCol::not_null("duration_secs", SqlColType::BigInt),
+            SqlTableCol::nullable("bit_rate_kbps", SqlColType::BigInt),
+            SqlTableCol::nullable("sample_rate_hz", SqlColType::BigInt),
+            SqlTableCol::nullable("bit_depth", SqlColType::BigInt),
+            SqlTableCol::nullable("channels", SqlColType::BigInt),
+            SqlTableCol::not_null("format", SqlColType::VarChar),
+            SqlTableCol::not_null("file_size", SqlColType::BigInt),
+            SqlTableCol::not_null("file_hash", SqlColType::Text),
+            SqlTableCol::not_null("replay_gain", SqlColType::Text),
+            SqlTableCol::not_null("has_embedded_lyrics", SqlColType::Bool),
+            SqlTableCol::not_null("has_sidecar_lyrics", SqlColType::Bool),
+            SqlTableCol::not_null("is_compilation", SqlColType::Bool),
+            SqlTableCol::nullable("cover_key", SqlColType::VarChar),
+            SqlTableCol::not_null("source", SqlColType::Text),
+            SqlTableCol::not_null("is_missing", SqlColType::Bool),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_tracks_library_id", "library_id"),
+            ("idx_music_tracks_album_id", "album_id"),
+            ("idx_music_tracks_artist_id", "artist_id"),
+            ("idx_music_tracks_album_artist_id", "album_artist_id"),
+            ("idx_music_tracks_format", "format"),
+            ("idx_music_tracks_cover_key", "cover_key"),
+            ("idx_music_tracks_is_missing", "is_missing"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_playlists",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("owner_id", SqlColType::Uuid),
+            SqlTableCol::not_null("owner_username", SqlColType::Text),
+            SqlTableCol::not_null("name", SqlColType::Text),
+            SqlTableCol::nullable("comment", SqlColType::Text),
+            SqlTableCol::not_null("is_public", SqlColType::Bool),
+            SqlTableCol::not_null("track_ids", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_playlists_owner_id", "owner_id"),
+            ("idx_music_playlists_is_public", "is_public"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_starred_items",
+        &[
+            SqlTableCol::pk("star_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("kind", SqlColType::VarChar),
+            SqlTableCol::not_null("target_id", SqlColType::Uuid),
+            SqlTableCol::not_null("starred_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_starred_items_user_id", "user_id"),
+            ("idx_music_starred_items_target_id", "target_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_ratings",
+        &[
+            SqlTableCol::pk("rating_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("kind", SqlColType::VarChar),
+            SqlTableCol::not_null("target_id", SqlColType::Uuid),
+            SqlTableCol::not_null("rating", SqlColType::BigInt),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_ratings_user_id", "user_id"),
+            ("idx_music_ratings_target_id", "target_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_play_stats",
+        &[
+            SqlTableCol::pk("stat_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("track_id", SqlColType::Uuid),
+            SqlTableCol::not_null("album_id", SqlColType::Uuid),
+            SqlTableCol::not_null("play_count", SqlColType::BigInt),
+            SqlTableCol::not_null("last_played_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_play_stats_user_id", "user_id"),
+            ("idx_music_play_stats_track_id", "track_id"),
+            ("idx_music_play_stats_album_id", "album_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_scrobbles",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("track_id", SqlColType::Uuid),
+            SqlTableCol::not_null("played_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_scrobbles_user_id", "user_id"),
+            ("idx_music_scrobbles_track_id", "track_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_play_queues",
+        &[
+            SqlTableCol::pk("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("track_ids", SqlColType::Text),
+            SqlTableCol::nullable("current_track_id", SqlColType::Uuid),
+            SqlTableCol::not_null("position_ms", SqlColType::BigInt),
+            SqlTableCol::not_null("changed_by", SqlColType::Text),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_bookmarks",
+        &[
+            SqlTableCol::pk("bookmark_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("track_id", SqlColType::Uuid),
+            SqlTableCol::not_null("position_ms", SqlColType::BigInt),
+            SqlTableCol::nullable("comment", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_bookmarks_user_id", "user_id"),
+            ("idx_music_bookmarks_track_id", "track_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "music_track_tags",
+        &[
+            SqlTableCol::pk("composite_key", SqlColType::VarChar),
+            SqlTableCol::not_null("track_id", SqlColType::Uuid),
+            SqlTableCol::not_null("tag_lower", SqlColType::VarChar),
+            SqlTableCol::not_null("tag", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_music_track_tags_track_id", "track_id"),
+            ("idx_music_track_tags_tag_lower", "tag_lower"),
+        ],
+    )
+    .await?;
+
     ensure_music_indexes(db).await?;
     Ok(())
 }
@@ -106,27 +263,25 @@ mod tests {
 
     use super::*;
     use crate::domain::repository::{AlbumScope, MusicCatalogRepository, TrackScope};
-    use crate::infra::persistence::repositories::ToastyMusicCatalogRepository;
+    use crate::infra::persistence::repositories::SqlxMusicCatalogRepository;
 
     #[tokio::test]
     async fn ensure_music_schema_creates_cover_indexes_and_lookup_queries_work() {
         let tmp = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", tmp.path().join("music_idx.db").display());
-        let mut set = ModelSet::new();
-        register_music_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
-        ensure_music_schema(&mut db, &db_url).await.unwrap();
-        ensure_music_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        ensure_music_schema(&db).await.unwrap();
+        ensure_music_schema(&db).await.unwrap();
 
-        let rows = toasty::sql::query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_music_tracks_cover_key', 'idx_music_albums_cover_key')",
-        )
-        .exec(&mut db)
-        .await
-        .unwrap();
+        let rows = db
+            .exec_raw_query(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_music_tracks_cover_key', 'idx_music_albums_cover_key')",
+            )
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 2);
 
-        let repo = ToastyMusicCatalogRepository::new(db);
+        let repo = SqlxMusicCatalogRepository::new(db);
         assert!(
             repo.query_tracks(TrackScope::CoverKey("missing.jpg"))
                 .await

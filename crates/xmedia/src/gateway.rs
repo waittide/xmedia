@@ -15,10 +15,10 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use futures_core::Stream;
 use serde::{Deserialize, Serialize};
-use toasty::Db;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{RwLock, mpsc};
 use uuid::Uuid;
+use xmedia_core::Db;
 use xmedia_core::application::activity::{
     ActivityDayDto, ActivityHeatmapDto, ActivityHeatmapQuery, ActivityService, RecordActivityInput,
 };

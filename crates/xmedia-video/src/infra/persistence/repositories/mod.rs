@@ -3,22 +3,17 @@ pub mod sources;
 pub mod videos;
 pub mod watch;
 
-use toasty::Db;
-use xmedia_core::domain::error::DomainError;
+use xmedia_core::infra::persistence::Db;
 
-pub use sources::ToastyVideoSourceRepository;
-pub use watch::ToastyVideoWatchRepository;
-
-pub(super) fn db_err(err: impl std::fmt::Display) -> DomainError {
-    DomainError::Persistence(err.to_string())
-}
+pub use sources::SqlxVideoSourceRepository;
+pub use watch::SqlxVideoWatchRepository;
 
 #[derive(Clone)]
-pub struct ToastyVideoCatalogRepository {
+pub struct SqlxVideoCatalogRepository {
     pub(super) db: Db,
 }
 
-impl ToastyVideoCatalogRepository {
+impl SqlxVideoCatalogRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }

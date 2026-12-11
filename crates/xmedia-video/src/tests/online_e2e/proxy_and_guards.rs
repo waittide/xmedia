@@ -7,15 +7,14 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::get;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::SetupAdminInput;
-use xmedia_core::infra::persistence::repositories::ToastyUserRepository;
+use xmedia_core::ensure_core_schema;
+use xmedia_core::infra::persistence::repositories::SqlxUserRepository;
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
-use crate::{ensure_video_schema, register_video_models};
+use crate::ensure_video_schema;
 
 use super::{
     delayed_chunked_response, fake_mp4_payload, get_bytes_with_auth, post_json, setup_test_app,
@@ -1220,7 +1219,7 @@ async fn video_online_endpoints_enforce_timeout_on_stalled_upstream() {
 
     use crate::application::online::VideoOnlineService;
     use crate::http::online::RestVideoProxyUrlBuilder;
-    use crate::infra::persistence::repositories::ToastyVideoSourceRepository;
+    use crate::infra::persistence::repositories::SqlxVideoSourceRepository;
     use crate::infra::source::{HttpVideoStreamTransport, VideoSourceEngine};
 
     let after_hits = Arc::new(AtomicUsize::new(0));
@@ -1262,14 +1261,11 @@ async fn video_online_endpoints_enforce_timeout_on_stalled_upstream() {
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("xmedia_video_timeout.db");
     let db_url = format!("sqlite:{}", db_path.display());
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_video_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_video_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_video_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("video-timeout-secret"));
     let tokens = Arc::new(JwtTokenService::new("video-timeout-secret", 3600));
@@ -1290,7 +1286,7 @@ async fn video_online_endpoints_enforce_timeout_on_stalled_upstream() {
         .await
         .unwrap();
 
-    let sources_repo = Arc::new(ToastyVideoSourceRepository::new(db));
+    let sources_repo = Arc::new(SqlxVideoSourceRepository::new(db));
     let source_crud = Arc::new(xmedia_source::crud::SourceCrudService::new(sources_repo));
     let http_cfg = HttpClientConfig {
         allow_private_ips: true,

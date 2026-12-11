@@ -8,98 +8,26 @@ mod tracks;
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::domain::error::DomainResult;
-use xmedia_core::domain::library::LibraryId;
 
 use crate::domain::catalog::{
-    Album, AlbumId, Artist, ArtistId, AudioFormat, PagedResult, Track, TrackId, TrackQuery,
+    Album, AlbumId, Artist, ArtistId, PagedResult, Track, TrackId, TrackQuery,
 };
 use crate::domain::collection::StarTargetKind;
 use crate::domain::repository::{
     AlbumScope, ArtistScope, CatalogFacetQuery, CatalogFacetResult, CatalogMutation,
     MusicCatalogRepository, TrackDeleteScope, TrackScope,
 };
-use crate::infra::persistence::models::{MusicAlbumModel, MusicArtistModel, MusicTrackModel};
 
 #[derive(Clone)]
-pub struct ToastyMusicCatalogRepository {
+pub struct SqlxMusicCatalogRepository {
     pub(super) db: Db,
 }
 
-impl ToastyMusicCatalogRepository {
+impl SqlxMusicCatalogRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
-    }
-
-    pub(super) fn track_to_domain(m: MusicTrackModel) -> Track {
-        let format = m.format.parse::<AudioFormat>().unwrap_or(AudioFormat::Mp3);
-        Track {
-            id: TrackId(m.id),
-            library_id: LibraryId(m.library_id),
-            album_id: AlbumId(m.album_id),
-            artist_id: ArtistId(m.artist_id),
-            album_artist_id: ArtistId(m.album_artist_id),
-            title: m.title,
-            artist_name: m.artist_name,
-            album_artist_name: m.album_artist_name,
-            album_title: m.album_title,
-            track_number: m.track_number.and_then(|n| u32::try_from(n).ok()),
-            disc_number: m.disc_number.and_then(|n| u32::try_from(n).ok()),
-            year: m.year.and_then(|y| i32::try_from(y).ok()),
-            genre: m.genre,
-            duration_secs: u32::try_from(m.duration_secs.max(0)).unwrap_or(0),
-            bit_rate_kbps: m.bit_rate_kbps.and_then(|b| u32::try_from(b).ok()),
-            sample_rate_hz: m.sample_rate_hz.and_then(|s| u32::try_from(s).ok()),
-            bit_depth: m.bit_depth.and_then(|d| u16::try_from(d).ok()),
-            channels: m.channels.and_then(|c| u8::try_from(c).ok()),
-            format,
-            file_size: u64::try_from(m.file_size.max(0)).unwrap_or(0),
-            file_hash: m.file_hash,
-            replay_gain: m.replay_gain.0,
-            has_embedded_lyrics: m.has_embedded_lyrics,
-            has_sidecar_lyrics: m.has_sidecar_lyrics,
-            is_compilation: m.is_compilation,
-            cover_key: m.cover_key,
-            source: m.source.0,
-            is_missing: m.is_missing,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }
-    }
-
-    pub(super) fn album_to_domain(m: MusicAlbumModel) -> Album {
-        Album {
-            id: AlbumId(m.id),
-            library_id: LibraryId(m.library_id),
-            album_key: m.album_key,
-            title: m.title,
-            album_artist_id: ArtistId(m.album_artist_id),
-            album_artist_name: m.album_artist_name,
-            year: m.year.and_then(|y| i32::try_from(y).ok()),
-            genre: m.genre,
-            disc_count: u32::try_from(m.disc_count.max(1)).unwrap_or(1),
-            track_count: u32::try_from(m.track_count.max(0)).unwrap_or(0),
-            duration_secs: u32::try_from(m.duration_secs.max(0)).unwrap_or(0),
-            is_compilation: m.is_compilation,
-            cover_key: m.cover_key,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }
-    }
-
-    pub(super) fn artist_to_domain(m: MusicArtistModel) -> Artist {
-        Artist {
-            id: ArtistId(m.id),
-            name: m.name,
-            is_album_artist: m.is_album_artist,
-            is_track_artist: m.is_track_artist,
-            album_count: u32::try_from(m.album_count.max(0)).unwrap_or(0),
-            track_count: u32::try_from(m.track_count.max(0)).unwrap_or(0),
-            cover_key: m.cover_key,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }
     }
 }
 
@@ -115,7 +43,7 @@ fn unpaged<T>(items: Vec<T>) -> PagedResult<T> {
 }
 
 #[async_trait]
-impl MusicCatalogRepository for ToastyMusicCatalogRepository {
+impl MusicCatalogRepository for SqlxMusicCatalogRepository {
     async fn query_tracks(&self, scope: TrackScope<'_>) -> DomainResult<Vec<Track>> {
         match scope {
             TrackScope::Id(id) => Ok(self.find_track_by_id_impl(id).await?.into_iter().collect()),

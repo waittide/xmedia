@@ -9,7 +9,7 @@ mod tests;
 use std::path::Path;
 use std::sync::Arc;
 
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::online_items::OnlineLibraryService;
@@ -18,7 +18,7 @@ use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::repository::LibraryRepository;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyOnlineLibraryItemRepository, ToastyUserMediaBindingRepository,
+    SqlxOnlineLibraryItemRepository, SqlxUserMediaBindingRepository,
 };
 
 use application::BookServices;
@@ -29,7 +29,7 @@ use application::reading::BookReadingService;
 use domain::online::BookPluginSpec;
 use infra::parser::CompositeBookParser;
 use infra::persistence::repositories::{
-    ToastyBookReadingRepository, ToastyBookRepository, ToastyBookSourceRepository,
+    SqlxBookReadingRepository, SqlxBookRepository, SqlxBookSourceRepository,
 };
 use infra::source::BookSourceEngine;
 use infra::source::packager::BookFormatPackager;
@@ -37,7 +37,7 @@ use infra::source::tracked_store::TrackedBookStore;
 use infra::storage::{LocalBookScanner, LocalBookStorage};
 use xmedia_source::crud::SourceCrudService;
 
-pub use infra::persistence::{ensure_book_indexes, ensure_book_schema, register_book_models};
+pub use infra::persistence::{ensure_book_indexes, ensure_book_schema};
 
 pub fn init_book_module(
     db: Db,
@@ -65,7 +65,7 @@ pub fn init_book_module_with_allow_private_ips(
     allow_private_ips: bool,
 ) -> DomainResult<BookServices> {
     let bindings = Arc::new(MediaBindingService::new(
-        Arc::new(ToastyUserMediaBindingRepository::new(db.clone())),
+        Arc::new(SqlxUserMediaBindingRepository::new(db.clone())),
         Some(events.clone()),
     ));
     init_book_module_with_bindings(
@@ -111,14 +111,14 @@ pub fn init_book_module_with_media_root(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<BookServices> {
-    let books = Arc::new(ToastyBookRepository::new(db.clone()));
-    let readings = Arc::new(ToastyBookReadingRepository::new(db.clone()));
-    let sources_repo = Arc::new(ToastyBookSourceRepository::with_cache_dir(
+    let books = Arc::new(SqlxBookRepository::new(db.clone()));
+    let readings = Arc::new(SqlxBookReadingRepository::new(db.clone()));
+    let sources_repo = Arc::new(SqlxBookSourceRepository::with_cache_dir(
         db.clone(),
         data_dir.join("online_book_cache"),
     ));
     let sources = Arc::new(SourceCrudService::<BookPluginSpec>::new(sources_repo));
-    let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db));
+    let online_items_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(db));
     let parser = Arc::new(CompositeBookParser);
     let storage = Arc::new(LocalBookStorage::with_media_root(data_dir, media_root)?);
     let scanner = Arc::new(LocalBookScanner);

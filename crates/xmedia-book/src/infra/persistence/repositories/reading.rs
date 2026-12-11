@@ -1,28 +1,33 @@
-use std::collections::HashSet;
-
 use async_trait::async_trait;
 use jiff::Timestamp;
-use toasty::Db;
 use uuid::Uuid;
-use xmedia_core::domain::error::DomainResult;
+use xmedia_core::Db;
+use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::UserId;
+use xmedia_core::infra::persistence::sql::{
+    SqlBuilder, SqlValue, prune_json_uuid_shelf_column, row_fields, val_bool, val_json,
+    val_opt_string, val_string, val_timestamp, val_uuid,
+};
 
-use super::db_err;
 use crate::domain::book::BookId;
-use crate::domain::reading::{Bookmark, BookmarkId, ReadingProgress, Shelf, ShelfId};
+use crate::domain::reading::{
+    Bookmark, BookmarkId, ReadingLocation, ReadingProgress, Shelf, ShelfId,
+};
 use crate::domain::repository::{
     BookReadingRepository, ProgressScope, ReadingDeleteScope, ReadingMutation,
 };
-use crate::infra::persistence::models::{
-    BookBookmarkModel, BookFavoriteModel, BookReadingProgressModel, BookShelfModel,
-};
+
+const PROGRESS_COLS: &str = "progress_key, user_id, book_id, location, last_read_at";
+const BOOKMARK_COLS: &str = "id, user_id, book_id, title, note, location, created_at";
+const FAVORITE_COLS: &str = "fav_key, user_id, book_id, created_at";
+const SHELF_COLS: &str = "id, user_id, name, is_favorite, book_ids, created_at, updated_at";
 
 #[derive(Clone)]
-pub struct ToastyBookReadingRepository {
+pub struct SqlxBookReadingRepository {
     db: Db,
 }
 
-impl ToastyBookReadingRepository {
+impl SqlxBookReadingRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
@@ -31,86 +36,118 @@ impl ToastyBookReadingRepository {
         format!("{}:{}", user_id.0, book_id.0)
     }
 
-    fn progress_to_domain(m: BookReadingProgressModel) -> ReadingProgress {
-        ReadingProgress {
-            user_id: UserId(m.user_id),
-            book_id: BookId(m.book_id),
-            location: m.location.0,
-            last_read_at: m.last_read_at,
+    fn row_to_progress(row: &SqlValue) -> DomainResult<ReadingProgress> {
+        let f = row_fields(row)?;
+        if f.len() < 5 {
+            return Err(DomainError::Persistence(
+                "short book_reading_progresses row".into(),
+            ));
         }
+        let location: ReadingLocation = val_json(&f[3])?;
+        Ok(ReadingProgress {
+            user_id: UserId(val_uuid(&f[1])?),
+            book_id: BookId(val_uuid(&f[2])?),
+            location,
+            last_read_at: val_timestamp(&f[4])?,
+        })
     }
 
-    fn bookmark_to_domain(m: BookBookmarkModel) -> Bookmark {
-        Bookmark {
-            id: BookmarkId(m.id),
-            user_id: UserId(m.user_id),
-            book_id: BookId(m.book_id),
-            title: m.title,
-            note: m.note,
-            location: m.location.0,
-            created_at: m.created_at,
+    fn row_to_bookmark(row: &SqlValue) -> DomainResult<Bookmark> {
+        let f = row_fields(row)?;
+        if f.len() < 7 {
+            return Err(DomainError::Persistence("short book_bookmarks row".into()));
         }
+        let location: ReadingLocation = val_json(&f[5])?;
+        Ok(Bookmark {
+            id: BookmarkId(val_uuid(&f[0])?),
+            user_id: UserId(val_uuid(&f[1])?),
+            book_id: BookId(val_uuid(&f[2])?),
+            title: val_string(&f[3])?,
+            note: val_opt_string(&f[4])?,
+            location,
+            created_at: val_timestamp(&f[6])?,
+        })
     }
 
-    fn shelf_to_domain(m: BookShelfModel) -> Shelf {
-        Shelf {
-            id: ShelfId(m.id),
-            user_id: UserId(m.user_id),
-            name: m.name,
-            is_favorite: m.is_favorite,
-            book_ids: m.book_ids.0.into_iter().map(BookId).collect(),
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+    fn row_to_shelf(row: &SqlValue) -> DomainResult<Shelf> {
+        let f = row_fields(row)?;
+        if f.len() < 7 {
+            return Err(DomainError::Persistence("short book_shelves row".into()));
         }
+        let raw_ids: Vec<Uuid> = val_json(&f[4])?;
+        Ok(Shelf {
+            id: ShelfId(val_uuid(&f[0])?),
+            user_id: UserId(val_uuid(&f[1])?),
+            name: val_string(&f[2])?,
+            is_favorite: val_bool(&f[3])?,
+            book_ids: raw_ids.into_iter().map(BookId).collect(),
+            created_at: val_timestamp(&f[5])?,
+            updated_at: val_timestamp(&f[6])?,
+        })
     }
 
     async fn save_progress(&self, progress: &ReadingProgress) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let key = Self::pair_key(progress.user_id, progress.book_id);
-        let existing = BookReadingProgressModel::filter_by_progress_key(&key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_key = probe.bind_str(&key);
+        let exists = probe
+            .exec_optional_row(
+                format!(
+                    "SELECT 1 FROM book_reading_progresses WHERE progress_key = {p_key} LIMIT 1"
+                ),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        if let Some(mut record) = existing {
-            record
-                .update()
-                .location(toasty::Json(progress.location.clone()))
-                .last_read_at(progress.last_read_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_loc = b.bind_json(&progress.location)?;
+            let p_last = b.bind_timestamp(progress.last_read_at);
+            let p_key = b.bind_str(key);
+            b.exec_stmt(
+                format!(
+                    "UPDATE book_reading_progresses SET location = {p_loc}, \
+                     last_read_at = {p_last} WHERE progress_key = {p_key}"
+                ),
+                &self.db,
+            )
+            .await?;
         } else {
-            toasty::create!(BookReadingProgressModel {
-                progress_key: key,
-                user_id: progress.user_id.0,
-                book_id: progress.book_id.0,
-                location: toasty::Json(progress.location.clone()),
-                last_read_at: progress.last_read_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_key = b.bind_str(key);
+            let p_uid = b.bind_uuid(progress.user_id.0);
+            let p_bid = b.bind_uuid(progress.book_id.0);
+            let p_loc = b.bind_json(&progress.location)?;
+            let p_last = b.bind_timestamp(progress.last_read_at);
+            b.exec_stmt(
+                format!(
+                    "INSERT INTO book_reading_progresses ({PROGRESS_COLS}) VALUES \
+                     ({p_key}, {p_uid}, {p_bid}, {p_loc}, {p_last})"
+                ),
+                &self.db,
+            )
+            .await?;
         }
         Ok(())
     }
 
     async fn save_bookmark(&self, bookmark: &Bookmark) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        toasty::create!(BookBookmarkModel {
-            id: bookmark.id.0,
-            user_id: bookmark.user_id.0,
-            book_id: bookmark.book_id.0,
-            title: bookmark.title.clone(),
-            note: bookmark.note.clone(),
-            location: toasty::Json(bookmark.location.clone()),
-            created_at: bookmark.created_at,
-        })
-        .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(bookmark.id.0);
+        let p_uid = b.bind_uuid(bookmark.user_id.0);
+        let p_bid = b.bind_uuid(bookmark.book_id.0);
+        let p_title = b.bind_str(&bookmark.title);
+        let p_note = b.bind_opt_str(bookmark.note.as_deref());
+        let p_loc = b.bind_json(&bookmark.location)?;
+        let p_created = b.bind_timestamp(bookmark.created_at);
+        b.exec_stmt(
+            format!(
+                "INSERT INTO book_bookmarks ({BOOKMARK_COLS}) VALUES \
+                 ({p_id}, {p_uid}, {p_bid}, {p_title}, {p_note}, {p_loc}, {p_created})"
+            ),
+            &self.db,
+        )
         .await
-        .map_err(db_err)?;
-        Ok(())
     }
 
     async fn set_favorite(
@@ -119,28 +156,41 @@ impl ToastyBookReadingRepository {
         book_id: BookId,
         favorite: bool,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let key = Self::pair_key(user_id, book_id);
-        let existing = BookFavoriteModel::filter_by_fav_key(&key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_key = probe.bind_str(&key);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM book_favorites WHERE fav_key = {p_key} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        match (favorite, existing) {
-            (true, None) => {
-                toasty::create!(BookFavoriteModel {
-                    fav_key: key,
-                    user_id: user_id.0,
-                    book_id: book_id.0,
-                    created_at: Timestamp::now(),
-                })
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        match (favorite, exists) {
+            (true, false) => {
+                let mut b = SqlBuilder::new(&self.db);
+                let p_key = b.bind_str(key);
+                let p_uid = b.bind_uuid(user_id.0);
+                let p_bid = b.bind_uuid(book_id.0);
+                let p_created = b.bind_timestamp(Timestamp::now());
+                b.exec_stmt(
+                    format!(
+                        "INSERT INTO book_favorites ({FAVORITE_COLS}) VALUES \
+                         ({p_key}, {p_uid}, {p_bid}, {p_created})"
+                    ),
+                    &self.db,
+                )
+                .await?;
             }
-            (false, Some(record)) => {
-                record.delete().exec(&mut db).await.map_err(db_err)?;
+            (false, true) => {
+                let mut b = SqlBuilder::new(&self.db);
+                let p_key = b.bind_str(key);
+                b.exec_stmt(
+                    format!("DELETE FROM book_favorites WHERE fav_key = {p_key}"),
+                    &self.db,
+                )
+                .await?;
             }
             _ => {}
         }
@@ -148,37 +198,48 @@ impl ToastyBookReadingRepository {
     }
 
     async fn save_shelf(&self, shelf: &Shelf) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let raw_ids: Vec<Uuid> = shelf.book_ids.iter().map(|id| id.0).collect();
-        let existing = BookShelfModel::filter_by_id(shelf.id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_id = probe.bind_uuid(shelf.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM book_shelves WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        if let Some(mut record) = existing {
-            record
-                .update()
-                .name(shelf.name.clone())
-                .is_favorite(shelf.is_favorite)
-                .book_ids(toasty::Json(raw_ids))
-                .updated_at(shelf.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_name = b.bind_str(&shelf.name);
+            let p_fav = b.bind_bool(shelf.is_favorite);
+            let p_ids = b.bind_json(&raw_ids)?;
+            let p_updated = b.bind_timestamp(shelf.updated_at);
+            let p_id = b.bind_uuid(shelf.id.0);
+            b.exec_stmt(
+                format!(
+                    "UPDATE book_shelves SET name = {p_name}, is_favorite = {p_fav}, \
+                     book_ids = {p_ids}, updated_at = {p_updated} WHERE id = {p_id}"
+                ),
+                &self.db,
+            )
+            .await?;
         } else {
-            toasty::create!(BookShelfModel {
-                id: shelf.id.0,
-                user_id: shelf.user_id.0,
-                name: shelf.name.clone(),
-                is_favorite: shelf.is_favorite,
-                book_ids: toasty::Json(raw_ids),
-                created_at: shelf.created_at,
-                updated_at: shelf.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_id = b.bind_uuid(shelf.id.0);
+            let p_uid = b.bind_uuid(shelf.user_id.0);
+            let p_name = b.bind_str(&shelf.name);
+            let p_fav = b.bind_bool(shelf.is_favorite);
+            let p_ids = b.bind_json(&raw_ids)?;
+            let p_created = b.bind_timestamp(shelf.created_at);
+            let p_updated = b.bind_timestamp(shelf.updated_at);
+            b.exec_stmt(
+                format!(
+                    "INSERT INTO book_shelves ({SHELF_COLS}) VALUES \
+                     ({p_id}, {p_uid}, {p_name}, {p_fav}, {p_ids}, {p_created}, {p_updated})"
+                ),
+                &self.db,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -187,96 +248,75 @@ impl ToastyBookReadingRepository {
         if book_ids.is_empty() {
             return Ok(());
         }
-        let mut db = self.db.clone();
         let mut raw_ids: Vec<Uuid> = book_ids.iter().map(|b| b.0).collect();
         raw_ids.sort_unstable();
         raw_ids.dedup();
-        let remove_set: HashSet<Uuid> = raw_ids.iter().copied().collect();
 
-        if raw_ids.len() == 1 {
-            let bid = raw_ids[0];
-            BookReadingProgressModel::filter_by_book_id(bid)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            BookBookmarkModel::filter_by_book_id(bid)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            BookFavoriteModel::filter_by_book_id(bid)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-        } else {
-            BookReadingProgressModel::filter(
-                BookReadingProgressModel::fields()
-                    .book_id()
-                    .in_list(raw_ids.clone()),
-            )
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-            BookBookmarkModel::filter(
-                BookBookmarkModel::fields()
-                    .book_id()
-                    .in_list(raw_ids.clone()),
-            )
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-            BookFavoriteModel::filter(BookFavoriteModel::fields().book_id().in_list(raw_ids))
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        for table in [
+            "book_reading_progresses",
+            "book_bookmarks",
+            "book_favorites",
+        ] {
+            let mut b = SqlBuilder::new(&self.db);
+            let cond = if raw_ids.len() == 1 {
+                let p = b.bind_uuid(raw_ids[0]);
+                format!("book_id = {p}")
+            } else {
+                b.bind_uuid_set("book_id", raw_ids.iter().copied(), raw_ids.len())
+            };
+            b.exec_stmt(format!("DELETE FROM {table} WHERE {cond}"), &self.db)
+                .await?;
         }
 
-        let remove_vec: Vec<Uuid> = remove_set.into_iter().collect();
-        xmedia_core::infra::persistence::sql::prune_json_uuid_shelf_column(
-            &mut db,
-            "book_shelves",
-            "book_ids",
-            &remove_vec,
-        )
-        .await?;
+        prune_json_uuid_shelf_column(&self.db, "book_shelves", "book_ids", &raw_ids).await?;
         Ok(())
     }
 }
 
 #[async_trait]
-impl BookReadingRepository for ToastyBookReadingRepository {
+impl BookReadingRepository for SqlxBookReadingRepository {
     async fn query_progress(
         &self,
         user_id: UserId,
         scope: ProgressScope,
     ) -> DomainResult<Vec<ReadingProgress>> {
-        let mut db = self.db.clone();
+        let mut b = SqlBuilder::new(&self.db);
         match scope {
             ProgressScope::Book(book_id) => {
                 let key = Self::pair_key(user_id, book_id);
-                let row = BookReadingProgressModel::filter_by_progress_key(&key)
-                    .first()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                Ok(row.map(Self::progress_to_domain).into_iter().collect())
+                let p_key = b.bind_str(key);
+                let opt = b
+                    .exec_optional_row(
+                        format!(
+                            "SELECT {PROGRESS_COLS} FROM book_reading_progresses \
+                             WHERE progress_key = {p_key} LIMIT 1"
+                        ),
+                        &self.db,
+                    )
+                    .await?;
+                opt.as_ref()
+                    .map(Self::row_to_progress)
+                    .transpose()
+                    .map(|p| p.into_iter().collect())
             }
             ProgressScope::Recent(limit) => {
-                let mut rows = BookReadingProgressModel::filter_by_user_id(user_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                rows.sort_by_key(|a| std::cmp::Reverse(a.last_read_at));
-                Ok(rows
-                    .into_iter()
-                    .take(limit as usize)
-                    .map(Self::progress_to_domain)
-                    .collect())
+                let p_uid = b.bind_uuid(user_id.0);
+                let rows = b
+                    .exec_rows(
+                        format!(
+                            "SELECT {PROGRESS_COLS} FROM book_reading_progresses \
+                             WHERE user_id = {p_uid}"
+                        ),
+                        &self.db,
+                    )
+                    .await?;
+                let mut items: Vec<ReadingProgress> = rows
+                    .iter()
+                    .map(Self::row_to_progress)
+                    .collect::<DomainResult<Vec<_>>>()?;
+                items.sort_by_key(|a| std::cmp::Reverse(a.last_read_at));
+                items.truncate(limit as usize);
+                Ok(items)
             }
         }
     }
@@ -286,24 +326,45 @@ impl BookReadingRepository for ToastyBookReadingRepository {
         user_id: UserId,
         book_id: Option<BookId>,
     ) -> DomainResult<Vec<Bookmark>> {
-        let mut db = self.db.clone();
-        let mut builder = BookBookmarkModel::filter_by_user_id(user_id.0);
-        if let Some(bid) = book_id {
-            builder = builder.filter(BookBookmarkModel::fields().book_id().eq(bid.0));
-        }
-        let mut rows = builder.exec(&mut db).await.map_err(db_err)?;
-        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at));
-        Ok(rows.into_iter().map(Self::bookmark_to_domain).collect())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_uid = b.bind_uuid(user_id.0);
+        let sql = if let Some(bid) = book_id {
+            let p_bid = b.bind_uuid(bid.0);
+            format!(
+                "SELECT {BOOKMARK_COLS} FROM book_bookmarks \
+                 WHERE user_id = {p_uid} AND book_id = {p_bid}"
+            )
+        } else {
+            format!("SELECT {BOOKMARK_COLS} FROM book_bookmarks WHERE user_id = {p_uid}")
+        };
+        let rows = b.exec_rows(sql, &self.db).await?;
+        let mut items: Vec<Bookmark> = rows
+            .iter()
+            .map(Self::row_to_bookmark)
+            .collect::<DomainResult<Vec<_>>>()?;
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        Ok(items)
     }
 
     async fn list_favorite_book_ids(&self, user_id: UserId) -> DomainResult<Vec<BookId>> {
-        let mut db = self.db.clone();
-        let mut rows = BookFavoriteModel::filter_by_user_id(user_id.0)
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at));
-        Ok(rows.into_iter().map(|r| BookId(r.book_id)).collect())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_uid = b.bind_uuid(user_id.0);
+        let rows = b
+            .exec_rows(
+                format!("SELECT book_id, created_at FROM book_favorites WHERE user_id = {p_uid}"),
+                &self.db,
+            )
+            .await?;
+        let mut pairs: Vec<(BookId, Timestamp)> = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let f = row_fields(row)?;
+            if f.len() < 2 {
+                return Err(DomainError::Persistence("short book_favorites row".into()));
+            }
+            pairs.push((BookId(val_uuid(&f[0])?), val_timestamp(&f[1])?));
+        }
+        pairs.sort_by_key(|a| std::cmp::Reverse(a.1));
+        Ok(pairs.into_iter().map(|(id, _)| id).collect())
     }
 
     async fn query_shelves(
@@ -311,27 +372,39 @@ impl BookReadingRepository for ToastyBookReadingRepository {
         user_id: UserId,
         shelf_id: Option<ShelfId>,
     ) -> DomainResult<Vec<Shelf>> {
-        let mut db = self.db.clone();
+        let mut b = SqlBuilder::new(&self.db);
         match shelf_id {
             Some(sid) => {
-                let row = BookShelfModel::filter_by_id(sid.0)
-                    .first()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                Ok(row
-                    .filter(|r| r.user_id == user_id.0)
-                    .map(Self::shelf_to_domain)
-                    .into_iter()
-                    .collect())
+                let p_sid = b.bind_uuid(sid.0);
+                let p_uid = b.bind_uuid(user_id.0);
+                let opt = b
+                    .exec_optional_row(
+                        format!(
+                            "SELECT {SHELF_COLS} FROM book_shelves \
+                             WHERE id = {p_sid} AND user_id = {p_uid} LIMIT 1"
+                        ),
+                        &self.db,
+                    )
+                    .await?;
+                opt.as_ref()
+                    .map(Self::row_to_shelf)
+                    .transpose()
+                    .map(|s| s.into_iter().collect())
             }
             None => {
-                let mut rows = BookShelfModel::filter_by_user_id(user_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                rows.sort_by_key(|a| a.created_at);
-                Ok(rows.into_iter().map(Self::shelf_to_domain).collect())
+                let p_uid = b.bind_uuid(user_id.0);
+                let rows = b
+                    .exec_rows(
+                        format!("SELECT {SHELF_COLS} FROM book_shelves WHERE user_id = {p_uid}"),
+                        &self.db,
+                    )
+                    .await?;
+                let mut items: Vec<Shelf> = rows
+                    .iter()
+                    .map(Self::row_to_shelf)
+                    .collect::<DomainResult<Vec<_>>>()?;
+                items.sort_by_key(|a| a.created_at);
+                Ok(items)
             }
         }
     }
@@ -355,106 +428,95 @@ impl BookReadingRepository for ToastyBookReadingRepository {
                 user_id,
                 bookmark_id,
             } => {
-                let mut db = self.db.clone();
-                if let Some(record) = BookBookmarkModel::filter_by_id(bookmark_id.0)
-                    .first()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                    && record.user_id == user_id.0
-                {
-                    record.delete().exec(&mut db).await.map_err(db_err)?;
-                }
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(bookmark_id.0);
+                let p_uid = b.bind_uuid(user_id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM book_bookmarks WHERE id = {p_id} AND user_id = {p_uid}"),
+                    &self.db,
+                )
+                .await?;
                 Ok(())
             }
             ReadingDeleteScope::Shelf { user_id, shelf_id } => {
-                let mut db = self.db.clone();
-                if let Some(record) = BookShelfModel::filter_by_id(shelf_id.0)
-                    .first()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                    && record.user_id == user_id.0
-                {
-                    record.delete().exec(&mut db).await.map_err(db_err)?;
-                }
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(shelf_id.0);
+                let p_uid = b.bind_uuid(user_id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM book_shelves WHERE id = {p_id} AND user_id = {p_uid}"),
+                    &self.db,
+                )
+                .await?;
                 Ok(())
             }
             ReadingDeleteScope::Book(book_id) => self.delete_books_batch(&[book_id]).await,
             ReadingDeleteScope::Books(book_ids) => self.delete_books_batch(&book_ids).await,
             ReadingDeleteScope::User(user_id) => {
-                let mut db = self.db.clone();
-                BookReadingProgressModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                BookBookmarkModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                BookFavoriteModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                BookShelfModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
+                for table in [
+                    "book_reading_progresses",
+                    "book_bookmarks",
+                    "book_favorites",
+                    "book_shelves",
+                ] {
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_uid = b.bind_uuid(user_id.0);
+                    b.exec_stmt(
+                        format!("DELETE FROM {table} WHERE user_id = {p_uid}"),
+                        &self.db,
+                    )
+                    .await?;
+                }
                 Ok(())
             }
             ReadingDeleteScope::UserBook { user_id, book_id } => {
-                let mut db = self.db.clone();
-                for row in BookReadingProgressModel::filter_by_book_id(book_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                {
-                    if row.user_id == user_id.0 {
-                        row.delete().exec(&mut db).await.map_err(db_err)?;
-                    }
+                for table in [
+                    "book_reading_progresses",
+                    "book_bookmarks",
+                    "book_favorites",
+                ] {
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_uid = b.bind_uuid(user_id.0);
+                    let p_bid = b.bind_uuid(book_id.0);
+                    b.exec_stmt(
+                        format!(
+                            "DELETE FROM {table} WHERE user_id = {p_uid} AND book_id = {p_bid}"
+                        ),
+                        &self.db,
+                    )
+                    .await?;
                 }
-                for row in BookBookmarkModel::filter_by_book_id(book_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                {
-                    if row.user_id == user_id.0 {
-                        row.delete().exec(&mut db).await.map_err(db_err)?;
+
+                let mut qb = SqlBuilder::new(&self.db);
+                let p_uid = qb.bind_uuid(user_id.0);
+                let rows = qb
+                    .exec_rows(
+                        format!("SELECT id, book_ids FROM book_shelves WHERE user_id = {p_uid}"),
+                        &self.db,
+                    )
+                    .await?;
+                let now = Timestamp::now();
+                for row in &rows {
+                    let f = row_fields(row)?;
+                    if f.len() < 2 {
+                        continue;
                     }
-                }
-                for row in BookFavoriteModel::filter_by_book_id(book_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                {
-                    if row.user_id == user_id.0 {
-                        row.delete().exec(&mut db).await.map_err(db_err)?;
-                    }
-                }
-                for mut shelf in BookShelfModel::filter_by_user_id(user_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-                {
-                    if shelf.book_ids.0.contains(&book_id.0) {
-                        let filtered: Vec<Uuid> = shelf
-                            .book_ids
-                            .0
-                            .iter()
-                            .copied()
-                            .filter(|&id| id != book_id.0)
-                            .collect();
-                        shelf
-                            .update()
-                            .book_ids(toasty::Json(filtered))
-                            .updated_at(Timestamp::now())
-                            .exec(&mut db)
-                            .await
-                            .map_err(db_err)?;
+                    let shelf_id = val_uuid(&f[0])?;
+                    let ids: Vec<Uuid> = val_json(&f[1])?;
+                    if ids.contains(&book_id.0) {
+                        let filtered: Vec<Uuid> =
+                            ids.into_iter().filter(|&id| id != book_id.0).collect();
+                        let mut ub = SqlBuilder::new(&self.db);
+                        let p_ids = ub.bind_json(&filtered)?;
+                        let p_ts = ub.bind_timestamp(now);
+                        let p_sid = ub.bind_uuid(shelf_id);
+                        ub.exec_stmt(
+                            format!(
+                                "UPDATE book_shelves SET book_ids = {p_ids}, \
+                                 updated_at = {p_ts} WHERE id = {p_sid}"
+                            ),
+                            &self.db,
+                        )
+                        .await?;
                     }
                 }
                 Ok(())

@@ -9,21 +9,18 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use image::{ImageBuffer, ImageFormat, Rgba};
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::bindings::BindMediaItemsInput;
 use xmedia_core::application::dto::{CreateLibraryInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::library::MediaKind;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -31,7 +28,7 @@ use crate::application::dto::{SeriesQueryFilter, UpdateProgressInput, UploadArch
 use crate::domain::chapter::ChapterMetadataPatch;
 use crate::http::state::ComicHttpState;
 use crate::http::{opds_router, rest_router};
-use crate::{ensure_comic_schema, init_comic_module, register_comic_models};
+use crate::{ensure_comic_schema, init_comic_module};
 
 fn sample_cbz(series_name: &str, number: &str) -> Vec<u8> {
     let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
@@ -72,15 +69,12 @@ async fn comic_etag_pse_and_scan_roundtrip() {
     let db_path = tmp.path().join("xmedia_comic_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_comic_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_comic_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_comic_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("comic-secret"));
     let tokens = Arc::new(JwtTokenService::new("comic-secret", 3600));
@@ -484,15 +478,12 @@ async fn update_chapter_metadata_preserves_user_reading_progress() {
     let db_path = tmp.path().join("xmedia_comic_progress_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_comic_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_comic_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_comic_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("comic-secret"));
     let tokens = Arc::new(JwtTokenService::new("comic-secret", 3600));
@@ -638,15 +629,12 @@ async fn opds_v12_and_v20_routes_render_consistent_feeds() {
     let db_path = tmp.path().join("xmedia_comic_opds_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_comic_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_comic_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_comic_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("comic-secret"));
     let tokens = Arc::new(JwtTokenService::new("comic-secret", 3600));

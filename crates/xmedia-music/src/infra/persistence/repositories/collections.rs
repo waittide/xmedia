@@ -4,12 +4,15 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use jiff::Timestamp;
-use toasty::Db;
 use uuid::Uuid;
-use xmedia_core::domain::error::DomainResult;
+use xmedia_core::Db;
+use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::UserId;
+use xmedia_core::infra::persistence::sql::{
+    SqlBuilder, SqlValue, prune_json_uuid_shelf_column, row_fields, val_bool, val_i64, val_json,
+    val_opt_string, val_opt_uuid, val_string, val_timestamp, val_uuid,
+};
 
-use super::db_err;
 use crate::domain::catalog::{AlbumId, ArtistId, TrackId};
 use crate::domain::collection::{
     AudioBookmark, PlayQueue, Playlist, PlaylistId, ScrobbleEntry, StarTargetKind,
@@ -18,106 +21,119 @@ use crate::domain::collection::{
 use crate::domain::repository::{
     CollectionMutation, CollectionPurgeScope, MusicCollectionRepository, PlaylistQuery,
 };
-use crate::infra::persistence::models::{
-    MusicBookmarkModel, MusicPlayQueueModel, MusicPlayStatModel, MusicPlaylistModel,
-    MusicRatingModel, MusicScrobbleModel, MusicStarredModel,
-};
+
+const PLAYLIST_SELECT_COLUMNS: &str = "id, owner_id, owner_username, name, comment, is_public, \
+    track_ids, created_at, updated_at";
 
 #[derive(Clone)]
-pub struct ToastyMusicCollectionRepository {
+pub struct SqlxMusicCollectionRepository {
     pub(super) db: Db,
 }
 
-impl ToastyMusicCollectionRepository {
+impl SqlxMusicCollectionRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    fn playlist_to_domain(m: MusicPlaylistModel) -> Playlist {
-        Playlist {
-            id: PlaylistId(m.id),
-            owner_id: UserId(m.owner_id),
-            owner_username: m.owner_username,
-            name: m.name,
-            comment: m.comment,
-            is_public: m.is_public,
-            track_ids: m.track_ids.0,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+    fn row_to_playlist(row: &SqlValue) -> DomainResult<Playlist> {
+        let f = row_fields(row)?;
+        if f.len() < 9 {
+            return Err(DomainError::Persistence(format!(
+                "expected 9 music_playlists columns, got {}",
+                f.len()
+            )));
         }
+        Ok(Playlist {
+            id: PlaylistId(val_uuid(&f[0])?),
+            owner_id: UserId(val_uuid(&f[1])?),
+            owner_username: val_string(&f[2])?,
+            name: val_string(&f[3])?,
+            comment: val_opt_string(&f[4])?,
+            is_public: val_bool(&f[5])?,
+            track_ids: val_json(&f[6])?,
+            created_at: val_timestamp(&f[7])?,
+            updated_at: val_timestamp(&f[8])?,
+        })
     }
 
     async fn find_playlist_by_id_impl(&self, id: PlaylistId) -> DomainResult<Option<Playlist>> {
-        let mut db = self.db.clone();
-        let row = MusicPlaylistModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::playlist_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        let sql = format!(
+            "SELECT {PLAYLIST_SELECT_COLUMNS} FROM music_playlists WHERE id = {p_id} LIMIT 1"
+        );
+        let row = b.exec_optional_row(sql, &self.db).await?;
+        row.as_ref().map(Self::row_to_playlist).transpose()
     }
 
     async fn list_visible_playlists_impl(&self, user_id: UserId) -> DomainResult<Vec<Playlist>> {
-        let mut db = self.db.clone();
-        let rows = MusicPlaylistModel::all()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        let mut out: Vec<Playlist> = rows
-            .into_iter()
-            .filter(|m| m.owner_id == user_id.0 || m.is_public)
-            .map(Self::playlist_to_domain)
-            .collect();
-        out.sort_by_key(|p| std::cmp::Reverse(p.updated_at));
-        Ok(out)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_uid = b.bind_uuid(user_id.0);
+        let p_pub = b.bind_bool(true);
+        let sql = format!(
+            "SELECT {PLAYLIST_SELECT_COLUMNS} FROM music_playlists \
+             WHERE owner_id = {p_uid} OR is_public = {p_pub} ORDER BY updated_at DESC"
+        );
+        let rows = b.exec_rows(sql, &self.db).await?;
+        rows.iter().map(Self::row_to_playlist).collect()
     }
 
     async fn save_playlist_impl(&self, playlist: &Playlist) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let existing = MusicPlaylistModel::filter_by_id(playlist.id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_probe = probe.bind_uuid(playlist.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM music_playlists WHERE id = {p_probe} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        if let Some(mut rec) = existing {
-            rec.update()
-                .owner_username(playlist.owner_username.clone())
-                .name(playlist.name.clone())
-                .comment(playlist.comment.clone())
-                .is_public(playlist.is_public)
-                .track_ids(toasty::Json(playlist.track_ids.clone()))
-                .updated_at(playlist.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_owner_name = b.bind_str(&playlist.owner_username);
+            let p_name = b.bind_str(&playlist.name);
+            let p_comment = b.bind_opt_str(playlist.comment.as_deref());
+            let p_pub = b.bind_bool(playlist.is_public);
+            let p_tracks = b.bind_json(&playlist.track_ids)?;
+            let p_upd = b.bind_timestamp(playlist.updated_at);
+            let p_id = b.bind_uuid(playlist.id.0);
+            let sql = format!(
+                "UPDATE music_playlists SET owner_username = {p_owner_name}, name = {p_name}, \
+                 comment = {p_comment}, is_public = {p_pub}, track_ids = {p_tracks}, \
+                 updated_at = {p_upd} WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         } else {
-            toasty::create!(MusicPlaylistModel {
-                id: playlist.id.0,
-                owner_id: playlist.owner_id.0,
-                owner_username: playlist.owner_username.clone(),
-                name: playlist.name.clone(),
-                comment: playlist.comment.clone(),
-                is_public: playlist.is_public,
-                track_ids: toasty::Json(playlist.track_ids.clone()),
-                created_at: playlist.created_at,
-                updated_at: playlist.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_id = b.bind_uuid(playlist.id.0);
+            let p_owner = b.bind_uuid(playlist.owner_id.0);
+            let p_owner_name = b.bind_str(&playlist.owner_username);
+            let p_name = b.bind_str(&playlist.name);
+            let p_comment = b.bind_opt_str(playlist.comment.as_deref());
+            let p_pub = b.bind_bool(playlist.is_public);
+            let p_tracks = b.bind_json(&playlist.track_ids)?;
+            let p_cre = b.bind_timestamp(playlist.created_at);
+            let p_upd = b.bind_timestamp(playlist.updated_at);
+            let sql = format!(
+                "INSERT INTO music_playlists \
+                 (id, owner_id, owner_username, name, comment, is_public, track_ids, \
+                  created_at, updated_at) \
+                 VALUES ({p_id}, {p_owner}, {p_owner_name}, {p_name}, {p_comment}, {p_pub}, \
+                         {p_tracks}, {p_cre}, {p_upd})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
 
     async fn delete_playlist_impl(&self, id: PlaylistId) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        MusicPlaylistModel::filter_by_id(id.0)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        b.exec_stmt(
+            format!("DELETE FROM music_playlists WHERE id = {p_id}"),
+            &self.db,
+        )
+        .await
     }
 
     async fn delete_tracks_references_impl(
@@ -130,168 +146,101 @@ impl ToastyMusicCollectionRepository {
             return Ok(());
         }
 
-        let mut db = self.db.clone();
         let track_id_set: HashSet<TrackId> = track_ids.iter().copied().collect();
+        let raw_track_ids: Vec<Uuid> = track_ids.iter().map(|id| id.0).collect();
 
         if !track_id_set.is_empty() {
-            for mut pl in MusicPlaylistModel::all()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-            {
-                if pl.track_ids.0.iter().any(|id| track_id_set.contains(id)) {
-                    let filtered: Vec<TrackId> = pl
-                        .track_ids
-                        .0
-                        .iter()
-                        .copied()
-                        .filter(|id| !track_id_set.contains(id))
-                        .collect();
-                    pl.update()
-                        .track_ids(toasty::Json(filtered))
-                        .updated_at(Timestamp::now())
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
-                }
-            }
+            prune_json_uuid_shelf_column(&self.db, "music_playlists", "track_ids", &raw_track_ids)
+                .await?;
 
-            for mut q in MusicPlayQueueModel::all()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-            {
-                let has_in_list = q.track_ids.0.iter().any(|id| track_id_set.contains(id));
-                let is_current = q
-                    .current_track_id
-                    .is_some_and(|cid| track_id_set.contains(&TrackId(cid)));
+            let queue_rows = SqlBuilder::new(&self.db)
+                .exec_rows(
+                    "SELECT user_id, track_ids, current_track_id, position_ms FROM music_play_queues"
+                        .to_string(),
+                    &self.db,
+                )
+                .await?;
+            let now = Timestamp::now();
+            for row in &queue_rows {
+                let f = row_fields(row)?;
+                if f.len() < 4 {
+                    continue;
+                }
+                let q_user_id = val_uuid(&f[0])?;
+                let q_track_ids: Vec<TrackId> = val_json(&f[1])?;
+                let q_current = val_opt_uuid(&f[2])?;
+                let q_pos = val_i64(&f[3])?;
+                let has_in_list = q_track_ids.iter().any(|id| track_id_set.contains(id));
+                let is_current = q_current.is_some_and(|cid| track_id_set.contains(&TrackId(cid)));
                 if has_in_list || is_current {
-                    let filtered: Vec<TrackId> = q
-                        .track_ids
-                        .0
-                        .iter()
-                        .copied()
+                    let filtered: Vec<TrackId> = q_track_ids
+                        .into_iter()
                         .filter(|id| !track_id_set.contains(id))
                         .collect();
                     let next_current = if is_current {
                         filtered.first().map(|id| id.0)
                     } else {
-                        q.current_track_id
+                        q_current
                     };
-                    let next_position = if is_current { 0 } else { q.position_ms };
-                    q.update()
-                        .track_ids(toasty::Json(filtered))
-                        .current_track_id(next_current)
-                        .position_ms(next_position)
-                        .updated_at(Timestamp::now())
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
+                    let next_position = if is_current { 0 } else { q_pos };
+                    let mut ub = SqlBuilder::new(&self.db);
+                    let p_tracks = ub.bind_json(&filtered)?;
+                    let p_cur = ub.bind_opt_uuid(next_current);
+                    let p_pos = ub.bind_i64(next_position);
+                    let p_upd = ub.bind_timestamp(now);
+                    let p_uid = ub.bind_uuid(q_user_id);
+                    let sql = format!(
+                        "UPDATE music_play_queues SET track_ids = {p_tracks}, \
+                         current_track_id = {p_cur}, position_ms = {p_pos}, updated_at = {p_upd} \
+                         WHERE user_id = {p_uid}"
+                    );
+                    ub.exec_stmt(sql, &self.db).await?;
                 }
             }
 
-            for chunk in track_ids.chunks(500) {
-                let raw_ids: Vec<Uuid> = chunk.iter().map(|id| id.0).collect();
-                for row in MusicBookmarkModel::filter(
-                    MusicBookmarkModel::fields()
-                        .track_id()
-                        .in_list(raw_ids.clone()),
-                )
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
-                }
-                for row in MusicPlayStatModel::filter(
-                    MusicPlayStatModel::fields()
-                        .track_id()
-                        .in_list(raw_ids.clone()),
-                )
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
-                }
-                for row in MusicScrobbleModel::filter(
-                    MusicScrobbleModel::fields().track_id().in_list(raw_ids),
-                )
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
+            for chunk in raw_track_ids.chunks(500) {
+                for table in ["music_bookmarks", "music_play_stats", "music_scrobbles"] {
+                    let mut b = SqlBuilder::new(&self.db);
+                    let cond = b.bind_uuid_set("track_id", chunk.iter().copied(), chunk.len());
+                    b.exec_stmt(format!("DELETE FROM {table} WHERE {cond}"), &self.db)
+                        .await?;
                 }
             }
         }
 
-        if !deleted_album_ids.is_empty() {
-            for chunk in deleted_album_ids.chunks(500) {
-                let raw_album_ids: Vec<Uuid> = chunk.iter().map(|id| id.0).collect();
-                for row in MusicPlayStatModel::filter(
-                    MusicPlayStatModel::fields()
-                        .album_id()
-                        .in_list(raw_album_ids),
+        let raw_album_ids: Vec<Uuid> = deleted_album_ids.iter().map(|id| id.0).collect();
+        if !raw_album_ids.is_empty() {
+            for chunk in raw_album_ids.chunks(500) {
+                let mut b = SqlBuilder::new(&self.db);
+                let cond = b.bind_uuid_set("album_id", chunk.iter().copied(), chunk.len());
+                b.exec_stmt(
+                    format!("DELETE FROM music_play_stats WHERE {cond}"),
+                    &self.db,
                 )
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
-                }
+                .await?;
             }
         }
 
-        let mut target_keys: HashSet<(StarTargetKind, Uuid)> = HashSet::new();
-        let mut unique_uuids: Vec<Uuid> = Vec::new();
-        let mut seen_uuids: HashSet<Uuid> = HashSet::new();
-        for &tid in track_ids {
-            target_keys.insert((StarTargetKind::Track, tid.0));
-            if seen_uuids.insert(tid.0) {
-                unique_uuids.push(tid.0);
+        let raw_artist_ids: Vec<Uuid> = deleted_artist_ids.iter().map(|id| id.0).collect();
+        for (kind, ids) in [
+            (StarTargetKind::Track, raw_track_ids.as_slice()),
+            (StarTargetKind::Album, raw_album_ids.as_slice()),
+            (StarTargetKind::Artist, raw_artist_ids.as_slice()),
+        ] {
+            if ids.is_empty() {
+                continue;
             }
-        }
-        for &aid in deleted_album_ids {
-            target_keys.insert((StarTargetKind::Album, aid.0));
-            if seen_uuids.insert(aid.0) {
-                unique_uuids.push(aid.0);
-            }
-        }
-        for &arid in deleted_artist_ids {
-            target_keys.insert((StarTargetKind::Artist, arid.0));
-            if seen_uuids.insert(arid.0) {
-                unique_uuids.push(arid.0);
-            }
-        }
-
-        for chunk in unique_uuids.chunks(500) {
-            let chunk_vec = chunk.to_vec();
-            for row in MusicStarredModel::filter(
-                MusicStarredModel::fields()
-                    .target_id()
-                    .in_list(chunk_vec.clone()),
-            )
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?
-            {
-                if let Ok(kind) = row.kind.parse::<StarTargetKind>()
-                    && target_keys.contains(&(kind, row.target_id))
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
-                }
-            }
-            for row in
-                MusicRatingModel::filter(MusicRatingModel::fields().target_id().in_list(chunk_vec))
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?
-            {
-                if let Ok(kind) = row.kind.parse::<StarTargetKind>()
-                    && target_keys.contains(&(kind, row.target_id))
-                {
-                    row.delete().exec(&mut db).await.map_err(db_err)?;
+            let kind_str = kind.to_string();
+            for chunk in ids.chunks(500) {
+                for table in ["music_starred_items", "music_ratings"] {
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_kind = b.bind_str(&kind_str);
+                    let cond = b.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
+                    b.exec_stmt(
+                        format!("DELETE FROM {table} WHERE kind = {p_kind} AND {cond}"),
+                        &self.db,
+                    )
+                    .await?;
                 }
             }
         }
@@ -300,7 +249,7 @@ impl ToastyMusicCollectionRepository {
 }
 
 #[async_trait]
-impl MusicCollectionRepository for ToastyMusicCollectionRepository {
+impl MusicCollectionRepository for SqlxMusicCollectionRepository {
     async fn query_playlists(&self, scope: PlaylistQuery) -> DomainResult<Vec<Playlist>> {
         match scope {
             PlaylistQuery::Id(id) => Ok(self

@@ -1,35 +1,37 @@
 use std::collections::HashMap;
 
-use uuid::Uuid;
 use xmedia_core::domain::error::DomainResult;
+use xmedia_core::domain::library::LibraryId;
 
-use super::ToastyMusicCatalogRepository;
+use super::SqlxMusicCatalogRepository;
+use super::sql::{
+    ALBUM_SELECT_COLUMNS, ARTIST_SELECT_COLUMNS, SqlBuilder, TRACK_SELECT_COLUMNS,
+    row_to_projected_album, row_to_projected_artist, row_to_track,
+};
 use crate::domain::catalog::{Album, AlbumId, Artist, ArtistId, Track};
-use crate::infra::persistence::models::{MusicAlbumModel, MusicArtistModel, MusicTrackModel};
-use crate::infra::persistence::repositories::db_err;
 
-impl ToastyMusicCatalogRepository {
+impl SqlxMusicCatalogRepository {
     pub(super) async fn find_album_by_id_impl(&self, id: AlbumId) -> DomainResult<Option<Album>> {
-        let mut db = self.db.clone();
-        let row = MusicAlbumModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::album_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        let sql = format!(
+            "SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a WHERE a.id = {p_id} LIMIT 1"
+        );
+        let row = b.exec_optional_row(sql, &self.db).await?;
+        row.as_ref().map(row_to_projected_album).transpose()
     }
 
     pub(super) async fn find_album_by_key_impl(
         &self,
         album_key: &str,
     ) -> DomainResult<Option<Album>> {
-        let mut db = self.db.clone();
-        let row = MusicAlbumModel::filter_by_album_key(album_key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::album_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_key = b.bind_str(album_key);
+        let sql = format!(
+            "SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a WHERE a.album_key = {p_key} LIMIT 1"
+        );
+        let row = b.exec_optional_row(sql, &self.db).await?;
+        row.as_ref().map(row_to_projected_album).transpose()
     }
 
     pub(super) async fn find_albums_by_ids_impl(
@@ -39,29 +41,30 @@ impl ToastyMusicCatalogRepository {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
         let mut out = Vec::with_capacity(ids.len());
         for chunk in ids.chunks(500) {
-            let raw_ids: Vec<Uuid> = chunk.iter().map(|i| i.0).collect();
-            let rows = MusicAlbumModel::filter(MusicAlbumModel::fields().id().in_list(raw_ids))
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            out.extend(rows.into_iter().map(Self::album_to_domain));
+            let mut b = SqlBuilder::new(&self.db);
+            let scope = b.bind_uuid_set("a.id", chunk.iter().map(|i| i.0), chunk.len());
+            let sql = format!("SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a WHERE {scope}");
+            let rows = b.exec_rows(sql, &self.db).await?;
+            for row in &rows {
+                out.push(row_to_projected_album(row)?);
+            }
         }
         Ok(out)
     }
 
     pub(super) async fn find_albums_by_library_impl(
         &self,
-        library_id: xmedia_core::domain::library::LibraryId,
+        library_id: LibraryId,
     ) -> DomainResult<Vec<Album>> {
-        let mut db = self.db.clone();
-        let rows = MusicAlbumModel::filter_by_library_id(library_id.0)
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(rows.into_iter().map(Self::album_to_domain).collect())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_lid = b.bind_uuid(library_id.0);
+        let sql = format!(
+            "SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a WHERE a.library_id = {p_lid}"
+        );
+        let rows = b.exec_rows(sql, &self.db).await?;
+        rows.iter().map(row_to_projected_album).collect()
     }
 
     pub(super) async fn find_albums_by_cover_key_impl(
@@ -72,62 +75,77 @@ impl ToastyMusicCatalogRepository {
         if clean.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
-        let rows = MusicAlbumModel::filter_by_cover_key(clean.to_string())
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(rows.into_iter().map(Self::album_to_domain).collect())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_key = b.bind_str(clean);
+        let sql = format!(
+            "SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a WHERE a.cover_key = {p_key}"
+        );
+        let rows = b.exec_rows(sql, &self.db).await?;
+        rows.iter().map(row_to_projected_album).collect()
     }
 
     pub(super) async fn save_album_impl(&self, album: &Album) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let existing = MusicAlbumModel::filter_by_id(album.id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        let year = album.year.map(i64::from);
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_probe = probe.bind_uuid(album.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM music_albums WHERE id = {p_probe} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        if let Some(mut rec) = existing {
-            rec.update()
-                .library_id(album.library_id.0)
-                .album_key(album.album_key.clone())
-                .title(album.title.clone())
-                .album_artist_id(album.album_artist_id.0)
-                .album_artist_name(album.album_artist_name.clone())
-                .year(year)
-                .genre(album.genre.clone())
-                .disc_count(i64::from(album.disc_count))
-                .track_count(i64::from(album.track_count))
-                .duration_secs(i64::from(album.duration_secs))
-                .is_compilation(album.is_compilation)
-                .cover_key(album.cover_key.clone())
-                .updated_at(album.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let year = album.year.map(i64::from);
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_lib = b.bind_uuid(album.library_id.0);
+            let p_key = b.bind_str(&album.album_key);
+            let p_title = b.bind_str(&album.title);
+            let p_aa_id = b.bind_uuid(album.album_artist_id.0);
+            let p_aa_name = b.bind_str(&album.album_artist_name);
+            let p_year = b.bind_opt_i64(year);
+            let p_genre = b.bind_opt_str(album.genre.as_deref());
+            let p_disc = b.bind_i64(i64::from(album.disc_count));
+            let p_tracks = b.bind_i64(i64::from(album.track_count));
+            let p_dur = b.bind_i64(i64::from(album.duration_secs));
+            let p_comp = b.bind_bool(album.is_compilation);
+            let p_cover = b.bind_opt_str(album.cover_key.as_deref());
+            let p_updated = b.bind_timestamp(album.updated_at);
+            let p_id = b.bind_uuid(album.id.0);
+            let sql = format!(
+                "UPDATE music_albums SET library_id = {p_lib}, album_key = {p_key}, title = {p_title}, \
+                 album_artist_id = {p_aa_id}, album_artist_name = {p_aa_name}, year = {p_year}, \
+                 genre = {p_genre}, disc_count = {p_disc}, track_count = {p_tracks}, \
+                 duration_secs = {p_dur}, is_compilation = {p_comp}, cover_key = {p_cover}, \
+                 updated_at = {p_updated} WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         } else {
-            toasty::create!(MusicAlbumModel {
-                id: album.id.0,
-                library_id: album.library_id.0,
-                album_key: album.album_key.clone(),
-                title: album.title.clone(),
-                album_artist_id: album.album_artist_id.0,
-                album_artist_name: album.album_artist_name.clone(),
-                year: year,
-                genre: album.genre.clone(),
-                disc_count: i64::from(album.disc_count),
-                track_count: i64::from(album.track_count),
-                duration_secs: i64::from(album.duration_secs),
-                is_compilation: album.is_compilation,
-                cover_key: album.cover_key.clone(),
-                created_at: album.created_at,
-                updated_at: album.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_id = b.bind_uuid(album.id.0);
+            let p_lib = b.bind_uuid(album.library_id.0);
+            let p_key = b.bind_str(&album.album_key);
+            let p_title = b.bind_str(&album.title);
+            let p_aa_id = b.bind_uuid(album.album_artist_id.0);
+            let p_aa_name = b.bind_str(&album.album_artist_name);
+            let p_year = b.bind_opt_i64(year);
+            let p_genre = b.bind_opt_str(album.genre.as_deref());
+            let p_disc = b.bind_i64(i64::from(album.disc_count));
+            let p_tracks = b.bind_i64(i64::from(album.track_count));
+            let p_dur = b.bind_i64(i64::from(album.duration_secs));
+            let p_comp = b.bind_bool(album.is_compilation);
+            let p_cover = b.bind_opt_str(album.cover_key.as_deref());
+            let p_created = b.bind_timestamp(album.created_at);
+            let p_updated = b.bind_timestamp(album.updated_at);
+            let sql = format!(
+                "INSERT INTO music_albums \
+                 (id, library_id, album_key, title, album_artist_id, album_artist_name, year, \
+                  genre, disc_count, track_count, duration_secs, is_compilation, cover_key, \
+                  created_at, updated_at) \
+                 VALUES ({p_id}, {p_lib}, {p_key}, {p_title}, {p_aa_id}, {p_aa_name}, {p_year}, \
+                         {p_genre}, {p_disc}, {p_tracks}, {p_dur}, {p_comp}, {p_cover}, \
+                         {p_created}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
@@ -136,27 +154,27 @@ impl ToastyMusicCatalogRepository {
         &self,
         id: ArtistId,
     ) -> DomainResult<Option<Artist>> {
-        let mut db = self.db.clone();
-        let row = MusicArtistModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::artist_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        let sql = format!(
+            "SELECT {ARTIST_SELECT_COLUMNS} FROM music_artists ar WHERE ar.id = {p_id} LIMIT 1"
+        );
+        let row = b.exec_optional_row(sql, &self.db).await?;
+        row.as_ref().map(row_to_projected_artist).transpose()
     }
 
     pub(super) async fn find_artist_by_name_impl(
         &self,
         name: &str,
     ) -> DomainResult<Option<Artist>> {
-        let mut db = self.db.clone();
         let lower = name.trim().to_lowercase();
-        let row = MusicArtistModel::filter_by_name_lower(&lower)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::artist_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_lower = b.bind_str(lower);
+        let sql = format!(
+            "SELECT {ARTIST_SELECT_COLUMNS} FROM music_artists ar WHERE ar.name_lower = {p_lower} LIMIT 1"
+        );
+        let row = b.exec_optional_row(sql, &self.db).await?;
+        row.as_ref().map(row_to_projected_artist).transpose()
     }
 
     pub(super) async fn find_artists_by_ids_impl(
@@ -166,70 +184,83 @@ impl ToastyMusicCatalogRepository {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
         let mut out = Vec::with_capacity(ids.len());
         for chunk in ids.chunks(500) {
-            let raw_ids: Vec<Uuid> = chunk.iter().map(|i| i.0).collect();
-            let rows = MusicArtistModel::filter(MusicArtistModel::fields().id().in_list(raw_ids))
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            out.extend(rows.into_iter().map(Self::artist_to_domain));
+            let mut b = SqlBuilder::new(&self.db);
+            let scope = b.bind_uuid_set("ar.id", chunk.iter().map(|i| i.0), chunk.len());
+            let sql = format!("SELECT {ARTIST_SELECT_COLUMNS} FROM music_artists ar WHERE {scope}");
+            let rows = b.exec_rows(sql, &self.db).await?;
+            for row in &rows {
+                out.push(row_to_projected_artist(row)?);
+            }
         }
         Ok(out)
     }
 
     pub(super) async fn save_artist_impl(&self, artist: &Artist) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let existing = MusicArtistModel::filter_by_id(artist.id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        let lower = artist.name.trim().to_lowercase();
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_probe = probe.bind_uuid(artist.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM music_artists WHERE id = {p_probe} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
-        if let Some(mut rec) = existing {
-            rec.update()
-                .name(artist.name.clone())
-                .name_lower(lower)
-                .is_album_artist(artist.is_album_artist)
-                .is_track_artist(artist.is_track_artist)
-                .album_count(i64::from(artist.album_count))
-                .track_count(i64::from(artist.track_count))
-                .cover_key(artist.cover_key.clone())
-                .updated_at(artist.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let lower = artist.name.trim().to_lowercase();
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_name = b.bind_str(&artist.name);
+            let p_lower = b.bind_str(lower);
+            let p_is_aa = b.bind_bool(artist.is_album_artist);
+            let p_is_tr = b.bind_bool(artist.is_track_artist);
+            let p_alb_cnt = b.bind_i64(i64::from(artist.album_count));
+            let p_tr_cnt = b.bind_i64(i64::from(artist.track_count));
+            let p_cover = b.bind_opt_str(artist.cover_key.as_deref());
+            let p_updated = b.bind_timestamp(artist.updated_at);
+            let p_id = b.bind_uuid(artist.id.0);
+            let sql = format!(
+                "UPDATE music_artists SET name = {p_name}, name_lower = {p_lower}, \
+                 is_album_artist = {p_is_aa}, is_track_artist = {p_is_tr}, \
+                 album_count = {p_alb_cnt}, track_count = {p_tr_cnt}, \
+                 cover_key = {p_cover}, updated_at = {p_updated} WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         } else {
-            toasty::create!(MusicArtistModel {
-                id: artist.id.0,
-                name: artist.name.clone(),
-                name_lower: lower,
-                is_album_artist: artist.is_album_artist,
-                is_track_artist: artist.is_track_artist,
-                album_count: i64::from(artist.album_count),
-                track_count: i64::from(artist.track_count),
-                cover_key: artist.cover_key.clone(),
-                created_at: artist.created_at,
-                updated_at: artist.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_id = b.bind_uuid(artist.id.0);
+            let p_name = b.bind_str(&artist.name);
+            let p_lower = b.bind_str(lower);
+            let p_is_aa = b.bind_bool(artist.is_album_artist);
+            let p_is_tr = b.bind_bool(artist.is_track_artist);
+            let p_alb_cnt = b.bind_i64(i64::from(artist.album_count));
+            let p_tr_cnt = b.bind_i64(i64::from(artist.track_count));
+            let p_cover = b.bind_opt_str(artist.cover_key.as_deref());
+            let p_created = b.bind_timestamp(artist.created_at);
+            let p_updated = b.bind_timestamp(artist.updated_at);
+            let sql = format!(
+                "INSERT INTO music_artists \
+                 (id, name, name_lower, is_album_artist, is_track_artist, album_count, \
+                  track_count, cover_key, created_at, updated_at) \
+                 VALUES ({p_id}, {p_name}, {p_lower}, {p_is_aa}, {p_is_tr}, {p_alb_cnt}, \
+                         {p_tr_cnt}, {p_cover}, {p_created}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
 
     pub(super) async fn recompute_catalog_aggregates_impl(&self) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let active_tracks: Vec<Track> = MusicTrackModel::filter_by_is_missing(false)
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?
-            .into_iter()
-            .map(Self::track_to_domain)
-            .collect();
+        let active_tracks: Vec<Track> = {
+            let mut b = SqlBuilder::new(&self.db);
+            let not_missing = b.not_missing("t.is_missing");
+            let sql =
+                format!("SELECT {TRACK_SELECT_COLUMNS} FROM music_tracks t WHERE {not_missing}");
+            let rows = b.exec_rows(sql, &self.db).await?;
+            rows.iter()
+                .map(row_to_track)
+                .collect::<DomainResult<Vec<_>>>()?
+        };
 
         #[derive(Default)]
         struct AlbumAcc {
@@ -258,20 +289,30 @@ impl ToastyMusicCatalogRepository {
             }
         }
 
-        let all_albums = MusicAlbumModel::all().exec(&mut db).await.map_err(db_err)?;
+        let all_albums: Vec<Album> = {
+            let b = SqlBuilder::new(&self.db);
+            let rows = b
+                .exec_rows(
+                    format!("SELECT {ALBUM_SELECT_COLUMNS} FROM music_albums a"),
+                    &self.db,
+                )
+                .await?;
+            rows.iter()
+                .map(row_to_projected_album)
+                .collect::<DomainResult<Vec<_>>>()?
+        };
         let mut active_albums_by_artist: HashMap<ArtistId, u32> = HashMap::new();
 
-        for mut rec in all_albums {
-            let album_id = AlbumId(rec.id);
-            if let Some(acc) = album_acc.get(&album_id) {
-                let new_track_count = i64::from(acc.track_count);
-                let new_duration_secs = i64::from(acc.duration_secs);
-                let new_disc_count = i64::from(acc.max_disc.max(1));
-                let new_year = rec.year.or_else(|| acc.year.map(i64::from));
+        for rec in all_albums {
+            if let Some(acc) = album_acc.get(&rec.id) {
+                let new_track_count = acc.track_count;
+                let new_duration_secs = acc.duration_secs;
+                let new_disc_count = acc.max_disc.max(1);
+                let new_year = rec.year.or(acc.year);
                 let new_genre = rec.genre.clone().or_else(|| acc.genre.clone());
                 let new_cover_key = rec.cover_key.clone().or_else(|| acc.cover_key.clone());
                 *active_albums_by_artist
-                    .entry(ArtistId(rec.album_artist_id))
+                    .entry(rec.album_artist_id)
                     .or_default() += 1;
 
                 let changed = rec.track_count != new_track_count
@@ -281,19 +322,29 @@ impl ToastyMusicCatalogRepository {
                     || rec.genre != new_genre
                     || rec.cover_key != new_cover_key;
                 if changed {
-                    rec.update()
-                        .track_count(new_track_count)
-                        .duration_secs(new_duration_secs)
-                        .disc_count(new_disc_count)
-                        .year(new_year)
-                        .genre(new_genre)
-                        .cover_key(new_cover_key)
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_tc = b.bind_i64(i64::from(new_track_count));
+                    let p_dur = b.bind_i64(i64::from(new_duration_secs));
+                    let p_disc = b.bind_i64(i64::from(new_disc_count));
+                    let p_year = b.bind_opt_i64(new_year.map(i64::from));
+                    let p_genre = b.bind_opt_str(new_genre.as_deref());
+                    let p_cover = b.bind_opt_str(new_cover_key.as_deref());
+                    let p_id = b.bind_uuid(rec.id.0);
+                    let sql = format!(
+                        "UPDATE music_albums SET track_count = {p_tc}, duration_secs = {p_dur}, \
+                         disc_count = {p_disc}, year = {p_year}, genre = {p_genre}, \
+                         cover_key = {p_cover} WHERE id = {p_id}"
+                    );
+                    b.exec_stmt(sql, &self.db).await?;
                 }
             } else {
-                rec.delete().exec(&mut db).await.map_err(db_err)?;
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(rec.id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM music_albums WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await?;
             }
         }
 
@@ -327,16 +378,23 @@ impl ToastyMusicCatalogRepository {
             }
         }
 
-        let all_artists = MusicArtistModel::all()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        for mut rec in all_artists {
-            let ar_id = ArtistId(rec.id);
-            let album_cnt = active_albums_by_artist.get(&ar_id).copied().unwrap_or(0);
-            if let Some(acc) = artist_acc.get(&ar_id) {
-                let new_album_count = i64::from(album_cnt);
-                let new_track_count = i64::from(acc.track_count);
+        let all_artists: Vec<Artist> = {
+            let b = SqlBuilder::new(&self.db);
+            let rows = b
+                .exec_rows(
+                    format!("SELECT {ARTIST_SELECT_COLUMNS} FROM music_artists ar"),
+                    &self.db,
+                )
+                .await?;
+            rows.iter()
+                .map(row_to_projected_artist)
+                .collect::<DomainResult<Vec<_>>>()?
+        };
+        for rec in all_artists {
+            let album_cnt = active_albums_by_artist.get(&rec.id).copied().unwrap_or(0);
+            if let Some(acc) = artist_acc.get(&rec.id) {
+                let new_album_count = album_cnt;
+                let new_track_count = acc.track_count;
                 let new_is_album_artist = acc.is_album_artist || album_cnt > 0;
                 let new_is_track_artist = acc.is_track_artist;
                 let new_cover_key = rec.cover_key.clone().or_else(|| acc.cover_key.clone());
@@ -347,18 +405,28 @@ impl ToastyMusicCatalogRepository {
                     || rec.is_track_artist != new_is_track_artist
                     || rec.cover_key != new_cover_key;
                 if changed {
-                    rec.update()
-                        .album_count(new_album_count)
-                        .track_count(new_track_count)
-                        .is_album_artist(new_is_album_artist)
-                        .is_track_artist(new_is_track_artist)
-                        .cover_key(new_cover_key)
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_ac = b.bind_i64(i64::from(new_album_count));
+                    let p_tc = b.bind_i64(i64::from(new_track_count));
+                    let p_iaa = b.bind_bool(new_is_album_artist);
+                    let p_itr = b.bind_bool(new_is_track_artist);
+                    let p_cover = b.bind_opt_str(new_cover_key.as_deref());
+                    let p_id = b.bind_uuid(rec.id.0);
+                    let sql = format!(
+                        "UPDATE music_artists SET album_count = {p_ac}, track_count = {p_tc}, \
+                         is_album_artist = {p_iaa}, is_track_artist = {p_itr}, \
+                         cover_key = {p_cover} WHERE id = {p_id}"
+                    );
+                    b.exec_stmt(sql, &self.db).await?;
                 }
             } else {
-                rec.delete().exec(&mut db).await.map_err(db_err)?;
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(rec.id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM music_artists WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await?;
             }
         }
 

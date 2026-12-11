@@ -7,19 +7,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::library::LibraryService;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
-use crate::{ensure_music_schema, init_music_module, register_music_models};
+use crate::{ensure_music_schema, init_music_module};
 
 pub(super) fn make_wav(samples: u32) -> Vec<u8> {
     let sample_rate: u32 = 8000;
@@ -61,15 +58,12 @@ pub(super) async fn setup_test_env(db_name: &str) -> TestEnv {
     let db_path = tmp.path().join(db_name);
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_music_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_music_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_music_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("music-unit-secret"));

@@ -14,27 +14,21 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::Response;
 use bytes::Bytes;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateUserInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::user::UserRole;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use crate::http::rest_router;
 use crate::http::state::MusicHttpState;
-use crate::{
-    ensure_music_schema, init_music_module, init_music_module_with_allow_private_ips,
-    register_music_models,
-};
+use crate::{ensure_music_schema, init_music_module, init_music_module_with_allow_private_ips};
 
 pub(super) const PNG_1X1: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R',
@@ -56,15 +50,12 @@ pub(super) async fn setup_online_test_harness(allow_private_ips: bool) -> Online
     let db_path = tmp.path().join("xmedia_music_online.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_music_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_music_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_music_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("music-online-secret"));

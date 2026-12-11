@@ -2,143 +2,173 @@ mod interaction;
 mod scrape_store;
 mod user_data;
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use jiff::Timestamp;
-use toasty::Db;
 
 use crate::domain::error::{DomainError, DomainResult};
-use crate::domain::library::{Library, LibraryId, MediaKind};
+use crate::domain::library::{
+    Library, LibraryId, LibraryKind, LibrarySettings, MediaKind, ScanStatus,
+};
 use crate::domain::repository::{
     LibraryMutation, LibraryRepository, UserLookup, UserMutation, UserRepository,
 };
-use crate::domain::user::{User, UserId, UserRole};
+use crate::domain::user::{User, UserId, UserPreferences, UserRole};
 
-use super::models::{LibraryModel, UserModel};
-
-pub use interaction::ToastyInteractionRepository;
-pub use scrape_store::ToastyScrapeStoreRepository;
-pub use user_data::{
-    ToastyOnlineLibraryItemRepository, ToastySyncRecordRepository, ToastyUserActivityRepository,
-    ToastyUserMediaBindingRepository, ToastyUserPluginRepository,
+use super::sql::{
+    Db, SqlBuilder, SqlValue, row_fields, val_bool, val_json, val_opt_json, val_opt_timestamp,
+    val_string, val_timestamp, val_uuid,
 };
+
+pub use interaction::SqlxInteractionRepository;
+pub use scrape_store::SqlxScrapeStoreRepository;
+pub use user_data::{
+    SqlxOnlineLibraryItemRepository, SqlxSyncRecordRepository, SqlxUserActivityRepository,
+    SqlxUserMediaBindingRepository, SqlxUserPluginRepository,
+};
+
+const USER_COLS: &str = "id, username, display_name, password_hash, subsonic_secret_enc, \
+    api_key, role, is_active, preferences, created_at, updated_at";
+
+const LIBRARY_COLS: &str = "id, name, localized_names, media_kind, is_managed, kind, \
+    settings, scan_status, last_scanned_at, created_at, updated_at";
 
 fn db_err(action: &str, err: impl std::fmt::Display) -> DomainError {
     DomainError::Persistence(format!("{action} failed: {err}"))
 }
 
 #[derive(Clone)]
-pub struct ToastyUserRepository {
+pub struct SqlxUserRepository {
     db: Db,
 }
 
-impl ToastyUserRepository {
+impl SqlxUserRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    fn model_to_domain(m: UserModel) -> DomainResult<User> {
+    fn row_to_domain(row: &SqlValue) -> DomainResult<User> {
+        let f = row_fields(row)?;
+        if f.len() < 11 {
+            return Err(DomainError::Persistence("short users row".into()));
+        }
+        let prefs: UserPreferences = val_json(&f[8])?;
         Ok(User {
-            id: UserId(m.id),
-            username: m.username,
-            display_name: m.display_name,
-            password_hash: m.password_hash,
-            subsonic_secret_enc: m.subsonic_secret_enc,
-            api_key: m.api_key,
-            role: UserRole::parse(&m.role)?,
-            is_active: m.is_active,
-            preferences: m.preferences.0.normalized(),
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+            id: UserId(val_uuid(&f[0])?),
+            username: val_string(&f[1])?,
+            display_name: val_string(&f[2])?,
+            password_hash: val_string(&f[3])?,
+            subsonic_secret_enc: val_string(&f[4])?,
+            api_key: val_string(&f[5])?,
+            role: UserRole::parse(&val_string(&f[6])?)?,
+            is_active: val_bool(&f[7])?,
+            preferences: prefs.normalized(),
+            created_at: val_timestamp(&f[9])?,
+            updated_at: val_timestamp(&f[10])?,
         })
     }
 }
 
 #[async_trait]
-impl UserRepository for ToastyUserRepository {
+impl UserRepository for SqlxUserRepository {
     async fn count(&self) -> DomainResult<u64> {
-        let mut db = self.db.clone();
-        let rows = UserModel::all()
-            .exec(&mut db)
+        let b = SqlBuilder::new(&self.db);
+        let n = b
+            .query_scalar_i64("SELECT COUNT(*) FROM users".into(), &self.db)
             .await
             .map_err(|e| db_err("count users", e))?;
-        Ok(rows.len() as u64)
+        Ok(u64::try_from(n.max(0)).unwrap_or(0))
     }
 
     async fn find(&self, key: UserLookup<'_>) -> DomainResult<Option<User>> {
-        let mut db = self.db.clone();
-        let opt = match key {
-            UserLookup::Id(id) => UserModel::filter_by_id(id.0)
-                .first()
-                .exec(&mut db)
-                .await
-                .map_err(|e| db_err("find user by id", e))?,
-            UserLookup::Username(username) => UserModel::filter_by_username(username.to_string())
-                .first()
-                .exec(&mut db)
-                .await
-                .map_err(|e| db_err("find user by username", e))?,
-            UserLookup::ApiKey(api_key) => UserModel::filter_by_api_key(api_key.to_string())
-                .first()
-                .exec(&mut db)
-                .await
-                .map_err(|e| db_err("find user by api_key", e))?,
+        let mut b = SqlBuilder::new(&self.db);
+        let (cond, action) = match key {
+            UserLookup::Id(id) => (format!("id = {}", b.bind_uuid(id.0)), "find user by id"),
+            UserLookup::Username(username) => (
+                format!("username = {}", b.bind_str(username)),
+                "find user by username",
+            ),
+            UserLookup::ApiKey(api_key) => (
+                format!("api_key = {}", b.bind_str(api_key)),
+                "find user by api_key",
+            ),
         };
-        opt.map(Self::model_to_domain).transpose()
+        let sql = format!("SELECT {USER_COLS} FROM users WHERE {cond} LIMIT 1");
+        let opt = b
+            .exec_optional_row(sql, &self.db)
+            .await
+            .map_err(|e| db_err(action, e))?;
+        opt.as_ref().map(Self::row_to_domain).transpose()
     }
 
     async fn list_all(&self) -> DomainResult<Vec<User>> {
-        let mut db = self.db.clone();
-        let rows = UserModel::all()
-            .exec(&mut db)
+        let b = SqlBuilder::new(&self.db);
+        let rows = b
+            .exec_rows(format!("SELECT {USER_COLS} FROM users"), &self.db)
             .await
             .map_err(|e| db_err("list users", e))?;
         let mut users: Vec<User> = rows
-            .into_iter()
-            .map(Self::model_to_domain)
+            .iter()
+            .map(Self::row_to_domain)
             .collect::<DomainResult<_>>()?;
         users.sort_by_key(|a| a.created_at);
         Ok(users)
     }
 
     async fn save(&self, user: &User) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let exists = UserModel::filter_by_id(user.id.0)
-            .first()
-            .exec(&mut db)
+        let mut probe = SqlBuilder::new(&self.db);
+        let pid = probe.bind_uuid(user.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM users WHERE id = {pid} LIMIT 1"),
+                &self.db,
+            )
             .await
-            .map_err(|e| db_err("probe user", e))?;
+            .map_err(|e| db_err("probe user", e))?
+            .is_some();
 
-        if let Some(mut m) = exists {
-            m.update()
-                .username(user.username.clone())
-                .display_name(user.display_name.clone())
-                .password_hash(user.password_hash.clone())
-                .subsonic_secret_enc(user.subsonic_secret_enc.clone())
-                .api_key(user.api_key.clone())
-                .role(user.role.as_str().to_string())
-                .is_active(user.is_active)
-                .preferences(toasty::Json(user.preferences.clone()))
-                .updated_at(user.updated_at)
-                .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_username = b.bind_str(&user.username);
+            let p_display = b.bind_str(&user.display_name);
+            let p_pw = b.bind_str(&user.password_hash);
+            let p_sub = b.bind_str(&user.subsonic_secret_enc);
+            let p_key = b.bind_str(&user.api_key);
+            let p_role = b.bind_str(user.role.as_str());
+            let p_active = b.bind_bool(user.is_active);
+            let p_prefs = b.bind_json(&user.preferences)?;
+            let p_updated = b.bind_timestamp(user.updated_at);
+            let p_id = b.bind_uuid(user.id.0);
+            let sql = format!(
+                "UPDATE users SET username = {p_username}, display_name = {p_display}, \
+                 password_hash = {p_pw}, subsonic_secret_enc = {p_sub}, api_key = {p_key}, \
+                 role = {p_role}, is_active = {p_active}, preferences = {p_prefs}, \
+                 updated_at = {p_updated} WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db)
                 .await
                 .map_err(|e| db_err("update user", e))?;
         } else {
-            toasty::create!(UserModel {
-                id: user.id.0,
-                username: user.username.clone(),
-                display_name: user.display_name.clone(),
-                password_hash: user.password_hash.clone(),
-                subsonic_secret_enc: user.subsonic_secret_enc.clone(),
-                api_key: user.api_key.clone(),
-                role: user.role.as_str().to_string(),
-                is_active: user.is_active,
-                preferences: toasty::Json(user.preferences.clone()),
-                created_at: user.created_at,
-                updated_at: user.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(|e| db_err("insert user", e))?;
+            let p_id = b.bind_uuid(user.id.0);
+            let p_username = b.bind_str(&user.username);
+            let p_display = b.bind_str(&user.display_name);
+            let p_pw = b.bind_str(&user.password_hash);
+            let p_sub = b.bind_str(&user.subsonic_secret_enc);
+            let p_key = b.bind_str(&user.api_key);
+            let p_role = b.bind_str(user.role.as_str());
+            let p_active = b.bind_bool(user.is_active);
+            let p_prefs = b.bind_json(&user.preferences)?;
+            let p_created = b.bind_timestamp(user.created_at);
+            let p_updated = b.bind_timestamp(user.updated_at);
+            let sql = format!(
+                "INSERT INTO users ({USER_COLS}) VALUES \
+                 ({p_id}, {p_username}, {p_display}, {p_pw}, {p_sub}, {p_key}, \
+                  {p_role}, {p_active}, {p_prefs}, {p_created}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db)
+                .await
+                .map_err(|e| db_err("insert user", e))?;
         }
         Ok(())
     }
@@ -149,21 +179,30 @@ impl UserRepository for ToastyUserRepository {
         patch: UserMutation<'_>,
         updated_at: Timestamp,
     ) -> DomainResult<bool> {
-        let mut db = self.db.clone();
-        let Some(mut m) = UserModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
+        let mut probe = SqlBuilder::new(&self.db);
+        let pid = probe.bind_uuid(id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM users WHERE id = {pid} LIMIT 1"),
+                &self.db,
+            )
             .await
             .map_err(|e| db_err("probe user", e))?
-        else {
+            .is_some();
+        if !exists {
             return Ok(false);
-        };
+        }
+
+        let mut b = SqlBuilder::new(&self.db);
         match patch {
             UserMutation::Preferences(preferences) => {
-                m.update()
-                    .preferences(toasty::Json(preferences.clone()))
-                    .updated_at(updated_at)
-                    .exec(&mut db)
+                let p_prefs = b.bind_json(preferences)?;
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                let sql = format!(
+                    "UPDATE users SET preferences = {p_prefs}, updated_at = {p_ts} WHERE id = {p_id}"
+                );
+                b.exec_stmt(sql, &self.db)
                     .await
                     .map_err(|e| db_err("update user preferences", e))?;
             }
@@ -171,19 +210,26 @@ impl UserRepository for ToastyUserRepository {
                 password_hash,
                 subsonic_secret_enc,
             } => {
-                m.update()
-                    .password_hash(password_hash.to_string())
-                    .subsonic_secret_enc(subsonic_secret_enc.to_string())
-                    .updated_at(updated_at)
-                    .exec(&mut db)
+                let p_pw = b.bind_str(password_hash);
+                let p_sub = b.bind_str(subsonic_secret_enc);
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                let sql = format!(
+                    "UPDATE users SET password_hash = {p_pw}, subsonic_secret_enc = {p_sub}, \
+                     updated_at = {p_ts} WHERE id = {p_id}"
+                );
+                b.exec_stmt(sql, &self.db)
                     .await
                     .map_err(|e| db_err("update user credentials", e))?;
             }
             UserMutation::ApiKey(api_key) => {
-                m.update()
-                    .api_key(api_key.to_string())
-                    .updated_at(updated_at)
-                    .exec(&mut db)
+                let p_key = b.bind_str(api_key);
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                let sql = format!(
+                    "UPDATE users SET api_key = {p_key}, updated_at = {p_ts} WHERE id = {p_id}"
+                );
+                b.exec_stmt(sql, &self.db)
                     .await
                     .map_err(|e| db_err("update user api_key", e))?;
             }
@@ -192,10 +238,9 @@ impl UserRepository for ToastyUserRepository {
     }
 
     async fn delete(&self, id: UserId) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        UserModel::filter_by_id(id.0)
-            .delete()
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        b.exec_stmt(format!("DELETE FROM users WHERE id = {p_id}"), &self.db)
             .await
             .map_err(|e| db_err("delete user", e))?;
         Ok(())
@@ -203,34 +248,44 @@ impl UserRepository for ToastyUserRepository {
 }
 
 #[derive(Clone)]
-pub struct ToastyLibraryRepository {
+pub struct SqlxLibraryRepository {
     db: Db,
 }
 
-impl ToastyLibraryRepository {
+impl SqlxLibraryRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    fn model_to_domain(m: LibraryModel) -> DomainResult<Library> {
+    fn row_to_domain(row: &SqlValue) -> DomainResult<Library> {
+        let f = row_fields(row)?;
+        if f.len() < 11 {
+            return Err(DomainError::Persistence("short libraries row".into()));
+        }
+        let localized_names: BTreeMap<String, String> = val_opt_json(&f[2])?.unwrap_or_default();
+        let kind: LibraryKind = val_json(&f[5])?;
+        let settings: LibrarySettings = val_opt_json::<LibrarySettings>(&f[6])?
+            .map(LibrarySettings::normalized)
+            .unwrap_or_default();
+        let scan_status: ScanStatus = val_json(&f[7])?;
         Ok(Library {
-            id: LibraryId(m.id),
-            name: m.name,
-            localized_names: m.localized_names.map(|n| n.0).unwrap_or_default(),
-            media_kind: MediaKind::parse(&m.media_kind)?,
-            kind: m.kind.0,
-            settings: m.settings.map(|s| s.0.normalized()).unwrap_or_default(),
-            scan_status: m.scan_status.0,
-            last_scanned_at: m.last_scanned_at,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+            id: LibraryId(val_uuid(&f[0])?),
+            name: val_string(&f[1])?,
+            localized_names,
+            media_kind: MediaKind::parse(&val_string(&f[3])?)?,
+            kind,
+            settings,
+            scan_status,
+            last_scanned_at: val_opt_timestamp(&f[8])?,
+            created_at: val_timestamp(&f[9])?,
+            updated_at: val_timestamp(&f[10])?,
         })
     }
 
-    fn map_sorted(rows: Vec<LibraryModel>) -> DomainResult<Vec<Library>> {
+    fn map_sorted(rows: Vec<SqlValue>) -> DomainResult<Vec<Library>> {
         let mut libs: Vec<Library> = rows
-            .into_iter()
-            .map(Self::model_to_domain)
+            .iter()
+            .map(Self::row_to_domain)
             .collect::<DomainResult<_>>()?;
         libs.sort_by_key(|a| a.created_at);
         Ok(libs)
@@ -238,38 +293,50 @@ impl ToastyLibraryRepository {
 }
 
 #[async_trait]
-impl LibraryRepository for ToastyLibraryRepository {
+impl LibraryRepository for SqlxLibraryRepository {
     async fn find_by_id(&self, id: LibraryId) -> DomainResult<Option<Library>> {
-        let mut db = self.db.clone();
-        let opt = LibraryModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        let opt = b
+            .exec_optional_row(
+                format!("SELECT {LIBRARY_COLS} FROM libraries WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
             .await
             .map_err(|e| db_err("find library", e))?;
-        opt.map(Self::model_to_domain).transpose()
+        opt.as_ref().map(Self::row_to_domain).transpose()
     }
 
     async fn find_managed_by_media(&self, media_kind: MediaKind) -> DomainResult<Option<Library>> {
-        let mut db = self.db.clone();
-        let rows = LibraryModel::filter_by_media_kind(media_kind.as_str().to_string())
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_kind = b.bind_str(media_kind.as_str());
+        let p_managed = b.bind_bool(true);
+        let opt = b
+            .exec_optional_row(
+                format!(
+                    "SELECT {LIBRARY_COLS} FROM libraries WHERE media_kind = {p_kind} AND is_managed = {p_managed} LIMIT 1"
+                ),
+                &self.db,
+            )
             .await
             .map_err(|e| db_err("query managed library", e))?;
-        rows.into_iter()
-            .find(|m| m.is_managed)
-            .map(Self::model_to_domain)
-            .transpose()
+        opt.as_ref().map(Self::row_to_domain).transpose()
     }
 
     async fn list(&self, media_kind: Option<MediaKind>) -> DomainResult<Vec<Library>> {
-        let mut db = self.db.clone();
+        let mut b = SqlBuilder::new(&self.db);
         let rows = match media_kind {
-            Some(kind) => LibraryModel::filter_by_media_kind(kind.as_str().to_string())
-                .exec(&mut db)
+            Some(kind) => {
+                let p_kind = b.bind_str(kind.as_str());
+                b.exec_rows(
+                    format!("SELECT {LIBRARY_COLS} FROM libraries WHERE media_kind = {p_kind}"),
+                    &self.db,
+                )
                 .await
-                .map_err(|e| db_err("list media libraries", e))?,
-            None => LibraryModel::all()
-                .exec(&mut db)
+                .map_err(|e| db_err("list media libraries", e))?
+            }
+            None => b
+                .exec_rows(format!("SELECT {LIBRARY_COLS} FROM libraries"), &self.db)
                 .await
                 .map_err(|e| db_err("list libraries", e))?,
         };
@@ -277,48 +344,60 @@ impl LibraryRepository for ToastyLibraryRepository {
     }
 
     async fn save(&self, library: &Library) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let exists = LibraryModel::filter_by_id(library.id.0)
-            .first()
-            .exec(&mut db)
+        let mut probe = SqlBuilder::new(&self.db);
+        let pid = probe.bind_uuid(library.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM libraries WHERE id = {pid} LIMIT 1"),
+                &self.db,
+            )
             .await
-            .map_err(|e| db_err("probe library", e))?;
+            .map_err(|e| db_err("probe library", e))?
+            .is_some();
 
-        if let Some(mut m) = exists {
-            m.update()
-                .name(library.name.clone())
-                .localized_names(
-                    (!library.localized_names.is_empty())
-                        .then(|| toasty::Json(library.localized_names.clone())),
-                )
-                .media_kind(library.media_kind.as_str().to_string())
-                .is_managed(library.kind.is_managed())
-                .kind(toasty::Json(library.kind.clone()))
-                .settings(Some(toasty::Json(library.settings.clone())))
-                .scan_status(toasty::Json(library.scan_status.clone()))
-                .last_scanned_at(library.last_scanned_at)
-                .updated_at(library.updated_at)
-                .exec(&mut db)
+        let localized_opt =
+            (!library.localized_names.is_empty()).then_some(&library.localized_names);
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_name = b.bind_str(&library.name);
+            let p_loc = b.bind_opt_json(localized_opt)?;
+            let p_media = b.bind_str(library.media_kind.as_str());
+            let p_managed = b.bind_bool(library.kind.is_managed());
+            let p_kind = b.bind_json(&library.kind)?;
+            let p_settings = b.bind_json(&library.settings)?;
+            let p_scan = b.bind_json(&library.scan_status)?;
+            let p_last = b.bind_opt_timestamp(library.last_scanned_at);
+            let p_updated = b.bind_timestamp(library.updated_at);
+            let p_id = b.bind_uuid(library.id.0);
+            let sql = format!(
+                "UPDATE libraries SET name = {p_name}, localized_names = {p_loc}, \
+                 media_kind = {p_media}, is_managed = {p_managed}, kind = {p_kind}, \
+                 settings = {p_settings}, scan_status = {p_scan}, last_scanned_at = {p_last}, \
+                 updated_at = {p_updated} WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db)
                 .await
                 .map_err(|e| db_err("update library", e))?;
         } else {
-            toasty::create!(LibraryModel {
-                id: library.id.0,
-                name: library.name.clone(),
-                localized_names: (!library.localized_names.is_empty())
-                    .then(|| toasty::Json(library.localized_names.clone())),
-                media_kind: library.media_kind.as_str().to_string(),
-                is_managed: library.kind.is_managed(),
-                kind: toasty::Json(library.kind.clone()),
-                settings: Some(toasty::Json(library.settings.clone())),
-                scan_status: toasty::Json(library.scan_status.clone()),
-                last_scanned_at: library.last_scanned_at,
-                created_at: library.created_at,
-                updated_at: library.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(|e| db_err("insert library", e))?;
+            let p_id = b.bind_uuid(library.id.0);
+            let p_name = b.bind_str(&library.name);
+            let p_loc = b.bind_opt_json(localized_opt)?;
+            let p_media = b.bind_str(library.media_kind.as_str());
+            let p_managed = b.bind_bool(library.kind.is_managed());
+            let p_kind = b.bind_json(&library.kind)?;
+            let p_settings = b.bind_json(&library.settings)?;
+            let p_scan = b.bind_json(&library.scan_status)?;
+            let p_last = b.bind_opt_timestamp(library.last_scanned_at);
+            let p_created = b.bind_timestamp(library.created_at);
+            let p_updated = b.bind_timestamp(library.updated_at);
+            let sql = format!(
+                "INSERT INTO libraries ({LIBRARY_COLS}) VALUES \
+                 ({p_id}, {p_name}, {p_loc}, {p_media}, {p_managed}, {p_kind}, \
+                  {p_settings}, {p_scan}, {p_last}, {p_created}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db)
+                .await
+                .map_err(|e| db_err("insert library", e))?;
         }
         Ok(())
     }
@@ -329,64 +408,82 @@ impl LibraryRepository for ToastyLibraryRepository {
         patch: LibraryMutation<'_>,
         updated_at: Timestamp,
     ) -> DomainResult<bool> {
-        let mut db = self.db.clone();
-        let Some(mut m) = LibraryModel::filter_by_id(id.0)
-            .first()
-            .exec(&mut db)
+        let mut probe = SqlBuilder::new(&self.db);
+        let pid = probe.bind_uuid(id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM libraries WHERE id = {pid} LIMIT 1"),
+                &self.db,
+            )
             .await
             .map_err(|e| db_err("probe library", e))?
-        else {
+            .is_some();
+        if !exists {
             return Ok(false);
-        };
+        }
+
+        let mut b = SqlBuilder::new(&self.db);
         match patch {
             LibraryMutation::Name(name) => {
-                m.update()
-                    .name(name.to_string())
-                    .updated_at(updated_at)
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| db_err("update library name", e))?;
+                let p_name = b.bind_str(name);
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                b.exec_stmt(
+                    format!("UPDATE libraries SET name = {p_name}, updated_at = {p_ts} WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await
+                .map_err(|e| db_err("update library name", e))?;
             }
             LibraryMutation::LocalizedNames(localized_names) => {
-                m.update()
-                    .localized_names(
-                        (!localized_names.is_empty())
-                            .then(|| toasty::Json(localized_names.clone())),
-                    )
-                    .updated_at(updated_at)
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| db_err("update library localized names", e))?;
+                let localized_opt = (!localized_names.is_empty()).then_some(localized_names);
+                let p_loc = b.bind_opt_json(localized_opt)?;
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                b.exec_stmt(
+                    format!("UPDATE libraries SET localized_names = {p_loc}, updated_at = {p_ts} WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await
+                .map_err(|e| db_err("update library localized names", e))?;
             }
             LibraryMutation::Settings(settings) => {
-                m.update()
-                    .settings(Some(toasty::Json(settings.clone())))
-                    .updated_at(updated_at)
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| db_err("update library settings", e))?;
+                let p_settings = b.bind_json(settings)?;
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                b.exec_stmt(
+                    format!("UPDATE libraries SET settings = {p_settings}, updated_at = {p_ts} WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await
+                .map_err(|e| db_err("update library settings", e))?;
             }
             LibraryMutation::ScanState {
                 status,
                 last_scanned_at,
             } => {
-                m.update()
-                    .scan_status(toasty::Json(status.clone()))
-                    .last_scanned_at(last_scanned_at)
-                    .updated_at(updated_at)
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| db_err("update library scan state", e))?;
+                let p_status = b.bind_json(status)?;
+                let p_last = b.bind_opt_timestamp(last_scanned_at);
+                let p_ts = b.bind_timestamp(updated_at);
+                let p_id = b.bind_uuid(id.0);
+                b.exec_stmt(
+                    format!(
+                        "UPDATE libraries SET scan_status = {p_status}, last_scanned_at = {p_last}, \
+                         updated_at = {p_ts} WHERE id = {p_id}"
+                    ),
+                    &self.db,
+                )
+                .await
+                .map_err(|e| db_err("update library scan state", e))?;
             }
         }
         Ok(true)
     }
 
     async fn delete(&self, id: LibraryId) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        LibraryModel::filter_by_id(id.0)
-            .delete()
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id.0);
+        b.exec_stmt(format!("DELETE FROM libraries WHERE id = {p_id}"), &self.db)
             .await
             .map_err(|e| db_err("delete library", e))?;
         Ok(())

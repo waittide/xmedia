@@ -8,24 +8,21 @@ use axum::http::{Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateLibraryInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::library::MediaKind;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use super::sample_epub_bytes;
 use crate::http::state::BookHttpState;
 use crate::http::{opds_router, rest_router};
-use crate::{ensure_book_schema, init_book_module, register_book_models};
+use crate::{ensure_book_schema, init_book_module};
 
 #[tokio::test]
 async fn book_upload_scan_range_and_opds_roundtrip() {
@@ -33,15 +30,12 @@ async fn book_upload_scan_range_and_opds_roundtrip() {
     let db_path = tmp.path().join("xmedia_book_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-secret", 3600));
@@ -557,9 +551,7 @@ async fn replace_cover_saves_new_before_deleting_old_and_preserves_old_on_failur
     use crate::application::ports::{BookStoragePort, CoverPayload, StoredManagedBook};
     use crate::domain::book::{Book, BookFormat, BookId};
     use crate::infra::parser::CompositeBookParser;
-    use crate::infra::persistence::repositories::{
-        ToastyBookReadingRepository, ToastyBookRepository,
-    };
+    use crate::infra::persistence::repositories::{SqlxBookReadingRepository, SqlxBookRepository};
     use crate::infra::storage::LocalBookStorage;
 
     struct RecordingStorage {
@@ -619,15 +611,12 @@ async fn replace_cover_saves_new_before_deleting_old_and_preserves_old_on_failur
     let db_path = tmp.path().join("replace_cover_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("cover-secret"));
     let tokens = Arc::new(JwtTokenService::new("cover-secret", 3600));
@@ -653,18 +642,20 @@ async fn replace_cover_saves_new_before_deleting_old_and_preserves_old_on_failur
         fail_save: AtomicBool::new(false),
         ops: Mutex::new(Vec::new()),
     });
-    let bindings = Arc::new(xmedia_core::application::bindings::MediaBindingService::new(
-        Arc::new(
-            xmedia_core::infra::persistence::repositories::ToastyUserMediaBindingRepository::new(
-                db.clone(),
+    let bindings = Arc::new(
+        xmedia_core::application::bindings::MediaBindingService::new(
+            Arc::new(
+                xmedia_core::infra::persistence::repositories::SqlxUserMediaBindingRepository::new(
+                    db.clone(),
+                ),
             ),
+            None,
         ),
-        None,
-    ));
+    );
     let catalog = BookCatalogService::new(
-        Arc::new(ToastyBookRepository::new(db.clone())),
+        Arc::new(SqlxBookRepository::new(db.clone())),
         libs_repo,
-        Arc::new(ToastyBookReadingRepository::new(db)),
+        Arc::new(SqlxBookReadingRepository::new(db)),
         bindings,
         Arc::new(CompositeBookParser),
         storage.clone(),
@@ -745,13 +736,11 @@ async fn concurrent_ensure_managed_library_creates_single_library() {
 
     use crate::application::catalog::BookCatalogService;
     use crate::infra::parser::CompositeBookParser;
-    use crate::infra::persistence::repositories::{
-        ToastyBookReadingRepository, ToastyBookRepository,
-    };
+    use crate::infra::persistence::repositories::{SqlxBookReadingRepository, SqlxBookRepository};
     use crate::infra::storage::LocalBookStorage;
 
     struct SlowFindLibraryRepo {
-        inner: ToastyLibraryRepository,
+        inner: SqlxLibraryRepository,
     }
 
     #[async_trait]
@@ -789,28 +778,27 @@ async fn concurrent_ensure_managed_library_creates_single_library() {
     let db_path = tmp.path().join("managed_lib_mutex.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
     let libs_repo = Arc::new(SlowFindLibraryRepo {
-        inner: ToastyLibraryRepository::new(db.clone()),
+        inner: SqlxLibraryRepository::new(db.clone()),
     });
-    let bindings = Arc::new(xmedia_core::application::bindings::MediaBindingService::new(
-        Arc::new(
-            xmedia_core::infra::persistence::repositories::ToastyUserMediaBindingRepository::new(
-                db.clone(),
+    let bindings = Arc::new(
+        xmedia_core::application::bindings::MediaBindingService::new(
+            Arc::new(
+                xmedia_core::infra::persistence::repositories::SqlxUserMediaBindingRepository::new(
+                    db.clone(),
+                ),
             ),
+            None,
         ),
-        None,
-    ));
+    );
     let catalog = Arc::new(BookCatalogService::new(
-        Arc::new(ToastyBookRepository::new(db.clone())),
+        Arc::new(SqlxBookRepository::new(db.clone())),
         libs_repo.clone(),
-        Arc::new(ToastyBookReadingRepository::new(db)),
+        Arc::new(SqlxBookReadingRepository::new(db)),
         bindings,
         Arc::new(CompositeBookParser),
         Arc::new(LocalBookStorage::new(tmp.path()).unwrap()),

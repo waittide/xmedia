@@ -1,19 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
-use uuid::Uuid;
 use xmedia_core::domain::error::DomainResult;
 
-use super::ToastyMusicCatalogRepository;
-use super::sql::{SqlBuilder, row_fields, val_i64, val_string};
+use super::SqlxMusicCatalogRepository;
+use super::sql::{SqlBuilder, row_fields, val_i64, val_string, val_uuid};
 use crate::domain::catalog::{MusicTagStat, TrackId};
-use crate::infra::persistence::models::MusicTrackTagModel;
-use crate::infra::persistence::repositories::db_err;
 
-impl ToastyMusicCatalogRepository {
+impl SqlxMusicCatalogRepository {
     pub(super) async fn list_tags_impl(&self) -> DomainResult<Vec<MusicTagStat>> {
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let sql = format!(
             "SELECT MIN(tt.tag), COUNT(*) \
@@ -22,7 +18,7 @@ impl ToastyMusicCatalogRepository {
              GROUP BY tt.tag_lower \
              ORDER BY COUNT(*) DESC, tt.tag_lower ASC"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
             let f = row_fields(row)?;
@@ -43,18 +39,19 @@ impl ToastyMusicCatalogRepository {
         if track_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut db = self.db.clone();
         let mut map: HashMap<TrackId, Vec<String>> = HashMap::new();
         for chunk in track_ids.chunks(500) {
-            let raw_ids: Vec<Uuid> = chunk.iter().map(|i| i.0).collect();
-            let rows = MusicTrackTagModel::filter(
-                MusicTrackTagModel::fields().track_id().in_list(raw_ids),
-            )
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-            for row in rows {
-                map.entry(TrackId(row.track_id)).or_default().push(row.tag);
+            let mut b = SqlBuilder::new(&self.db);
+            let scope = b.bind_uuid_set("track_id", chunk.iter().map(|i| i.0), chunk.len());
+            let sql = format!("SELECT track_id, tag FROM music_track_tags WHERE {scope}");
+            let rows = b.exec_rows(sql, &self.db).await?;
+            for row in &rows {
+                let f = row_fields(row)?;
+                if f.len() >= 2 {
+                    let tid = TrackId(val_uuid(&f[0])?);
+                    let tag = val_string(&f[1])?;
+                    map.entry(tid).or_default().push(tag);
+                }
             }
         }
         for list in map.values_mut() {
@@ -68,12 +65,13 @@ impl ToastyMusicCatalogRepository {
         track_id: TrackId,
         tags: Vec<String>,
     ) -> DomainResult<Vec<String>> {
-        let mut db = self.db.clone();
-        MusicTrackTagModel::filter_by_track_id(track_id.0)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut del = SqlBuilder::new(&self.db);
+        let p_tid = del.bind_uuid(track_id.0);
+        del.exec_stmt(
+            format!("DELETE FROM music_track_tags WHERE track_id = {p_tid}"),
+            &self.db,
+        )
+        .await?;
 
         let now = Timestamp::now();
         let mut seen = HashSet::new();
@@ -88,16 +86,17 @@ impl ToastyMusicCatalogRepository {
                 continue;
             }
             let key = format!("{}:{}", track_id.0, lower);
-            toasty::create!(MusicTrackTagModel {
-                composite_key: key,
-                track_id: track_id.0,
-                tag_lower: lower,
-                tag: clean.to_string(),
-                created_at: now,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let mut b = SqlBuilder::new(&self.db);
+            let p_key = b.bind_str(key);
+            let p_track = b.bind_uuid(track_id.0);
+            let p_lower = b.bind_str(lower);
+            let p_tag = b.bind_str(clean);
+            let p_ts = b.bind_timestamp(now);
+            let sql = format!(
+                "INSERT INTO music_track_tags (composite_key, track_id, tag_lower, tag, created_at) \
+                 VALUES ({p_key}, {p_track}, {p_lower}, {p_tag}, {p_ts})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
             saved.push(clean.to_string());
         }
         saved.sort_by_key(|t| t.to_lowercase());

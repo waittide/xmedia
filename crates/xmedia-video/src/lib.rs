@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::online_items::OnlineLibraryService;
@@ -20,7 +20,7 @@ use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::repository::LibraryRepository;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyOnlineLibraryItemRepository, ToastyUserMediaBindingRepository,
+    SqlxOnlineLibraryItemRepository, SqlxUserMediaBindingRepository,
 };
 use xmedia_source::crud::SourceCrudService;
 use xmedia_source::http::HttpClientConfig;
@@ -29,12 +29,12 @@ use application::{VideoAppDeps, VideoServices, build_video_services};
 use domain::online::VideoSourceSpec;
 use infra::media_engine::FfmpegVideoEngine;
 use infra::persistence::repositories::{
-    ToastyVideoCatalogRepository, ToastyVideoSourceRepository, ToastyVideoWatchRepository,
+    SqlxVideoCatalogRepository, SqlxVideoSourceRepository, SqlxVideoWatchRepository,
 };
 use infra::source::{HttpVideoStreamTransport, VideoSourceEngine};
 use infra::storage::{LocalVideoScanner, LocalVideoStorage};
 
-pub use infra::persistence::{ensure_video_indexes, ensure_video_schema, register_video_models};
+pub use infra::persistence::{ensure_video_indexes, ensure_video_schema};
 
 pub fn init_video_module(
     db: Db,
@@ -64,7 +64,7 @@ pub fn init_video_module_with_allow_private_ips(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<VideoServices> {
-    let binding_repo = Arc::new(ToastyUserMediaBindingRepository::new(db.clone()));
+    let binding_repo = Arc::new(SqlxUserMediaBindingRepository::new(db.clone()));
     let bindings = Arc::new(MediaBindingService::new(binding_repo, Some(events.clone())));
     init_video_module_with_bindings(
         db,
@@ -114,10 +114,10 @@ pub fn init_video_module_with_media_root(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<VideoServices> {
-    let catalog_repo = Arc::new(ToastyVideoCatalogRepository::new(db.clone()));
-    let watch_repo = Arc::new(ToastyVideoWatchRepository::new(db.clone()));
-    let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
-    let source_repo = Arc::new(ToastyVideoSourceRepository::new(db));
+    let catalog_repo = Arc::new(SqlxVideoCatalogRepository::new(db.clone()));
+    let watch_repo = Arc::new(SqlxVideoWatchRepository::new(db.clone()));
+    let online_items_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(db.clone()));
+    let source_repo = Arc::new(SqlxVideoSourceRepository::new(db));
 
     let storage = Arc::new(LocalVideoStorage::with_media_root(data_dir, media_root)?);
     let scanner = Arc::new(LocalVideoScanner);

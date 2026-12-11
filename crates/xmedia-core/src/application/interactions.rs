@@ -720,11 +720,9 @@ impl InteractionService {
 mod tests {
     use super::*;
     use crate::domain::user::{UserId, UserPreferences, UserRole};
-    use crate::infra::persistence::repositories::ToastyInteractionRepository;
-    use crate::infra::persistence::{ensure_core_schema, register_core_models};
+    use crate::infra::persistence::repositories::SqlxInteractionRepository;
+    use crate::infra::persistence::{Db, ensure_core_schema};
     use tempfile::TempDir;
-    use toasty::Db;
-    use toasty::schema::ModelSet;
 
     fn make_user(name: &str, role: UserRole) -> User {
         let now = Timestamp::now();
@@ -747,12 +745,10 @@ mod tests {
     async fn comments_replies_anchor_counts_rbac_batch_and_danmaku_roundtrip() {
         let dir = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", dir.path().join("interactions.db").display());
-        let mut set = ModelSet::new();
-        register_core_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
-        ensure_core_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        ensure_core_schema(&db).await.unwrap();
 
-        let repo = Arc::new(ToastyInteractionRepository::new(db));
+        let repo = Arc::new(SqlxInteractionRepository::new(db));
         let svc = InteractionService::new(repo.clone());
 
         let alice = make_user("Alice", UserRole::Member);
@@ -937,20 +933,18 @@ mod tests {
     async fn local_binding_auth_rate_limit_and_binding_purge_cleanup() {
         use crate::domain::library::MediaKind;
         use crate::domain::repository::BindingDeleteScope;
-        use crate::infra::persistence::repositories::ToastyUserMediaBindingRepository;
+        use crate::infra::persistence::repositories::SqlxUserMediaBindingRepository;
 
         let dir = TempDir::new().unwrap();
         let db_url = format!(
             "sqlite:{}",
             dir.path().join("interactions_sec.db").display()
         );
-        let mut set = ModelSet::new();
-        register_core_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
-        ensure_core_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        ensure_core_schema(&db).await.unwrap();
 
-        let repo = Arc::new(ToastyInteractionRepository::new(db.clone()));
-        let binding_repo = Arc::new(ToastyUserMediaBindingRepository::new(db));
+        let repo = Arc::new(SqlxInteractionRepository::new(db.clone()));
+        let binding_repo = Arc::new(SqlxUserMediaBindingRepository::new(db));
         let bindings = Arc::new(
             MediaBindingService::new(binding_repo, None).with_interactions_cleanup(repo.clone()),
         );

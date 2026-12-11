@@ -1572,7 +1572,7 @@ mod gateway_integration_tests {
         let (check_db, _) = crate::connect_and_migrate_db(&cfg.database_url)
             .await
             .unwrap();
-        let plugins_repo = crate::ToastyUserPluginRepository::new(check_db);
+        let plugins_repo = crate::SqlxUserPluginRepository::new(check_db);
         assert!(
             plugins_repo
                 .find_by_id(alice_plugin_id)

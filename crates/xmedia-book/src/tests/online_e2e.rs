@@ -7,20 +7,17 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateUserInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::user::UserRole;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use crate::application::online::{
     BookOnlineService, DownloadJobStatus, OnlineDownloadFormat, StartDownloadInput,
@@ -32,7 +29,7 @@ use crate::http::state::BookHttpState;
 use crate::http::{plugins_router, rest_router};
 use crate::infra::source::BookSourceEngine;
 use crate::infra::source::http::HttpClientConfig;
-use crate::{ensure_book_schema, init_book_module, register_book_models};
+use crate::{ensure_book_schema, init_book_module};
 
 #[tokio::test]
 async fn online_book_source_shelf_cache_download_epub_and_import_roundtrip() {
@@ -78,19 +75,12 @@ async fn online_book_source_shelf_cache_download_epub_and_import_roundtrip() {
     let db_path = tmp.path().join("online_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut model_set = ModelSet::new();
-    register_core_models(&mut model_set);
-    register_book_models(&mut model_set);
-    let mut db = Db::builder()
-        .models(model_set)
-        .connect(&db_url)
-        .await
-        .unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-secret", 3600));
@@ -355,15 +345,12 @@ async fn deleting_user_cleans_up_online_items_entries() {
     let db_path = tmp.path().join("user_cascade_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("cascade-secret"));
     let tokens = Arc::new(JwtTokenService::new("cascade-secret", 3600));
@@ -513,15 +500,12 @@ async fn http_variable_endpoint_sync_epub_authz_svg_cover_reject_and_library_del
     let db_path = tmp.path().join("http_security_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("sec-test-secret"));
     let tokens = Arc::new(JwtTokenService::new("sec-test-secret", 3600));
@@ -914,19 +898,12 @@ async fn book_import_patch_and_test_concurrent_with_plugin_auth_preserve_runtime
     let db_path = tmp.path().join("book_conc_e2e.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut model_set = ModelSet::new();
-    register_core_models(&mut model_set);
-    register_book_models(&mut model_set);
-    let mut db = Db::builder()
-        .models(model_set)
-        .connect(&db_url)
-        .await
-        .unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-conc-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-conc-secret", 3600));
@@ -951,7 +928,7 @@ async fn book_import_patch_and_test_concurrent_with_plugin_auth_preserve_runtime
         lifecycles,
     ));
     let sources_repo: Arc<dyn xmedia_source::crud::SourceRepository> = Arc::new(
-        crate::infra::persistence::repositories::ToastyBookSourceRepository::new(db.clone()),
+        crate::infra::persistence::repositories::SqlxBookSourceRepository::new(db.clone()),
     );
     let book_services = crate::init_book_module_with_allow_private_ips(
         db,
@@ -1188,15 +1165,12 @@ async fn caller_supplied_book_urls_reject_legado_options_and_data_urls_with_400(
     let db_path = tmp.path().join("book_url_guard_test.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-url-guard-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-url-guard-secret", 3600));
@@ -1439,15 +1413,12 @@ async fn book_online_search_enforces_cancel_on_future_drop() {
     let db_path = tmp.path().join("book_drop_search.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-drop-search-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-drop-search-secret", 3600));
@@ -1653,15 +1624,12 @@ async fn book_online_non_search_and_test_enforce_cancel_on_future_drop() {
     let db_path = tmp.path().join("book_drop_non_search.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-drop-non-search-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-drop-non-search-secret", 3600));
@@ -1862,15 +1830,12 @@ async fn book_online_non_search_enforces_timeout_on_stalled_upstream() {
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("book_timeout.db");
     let db_url = format!("sqlite:{}", db_path.display());
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_book_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_book_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_book_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libs_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libs_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("book-timeout-secret"));
     let tokens = Arc::new(JwtTokenService::new("book-timeout-secret", 3600));

@@ -14,7 +14,7 @@ use crate::domain::repository::{
     MusicCatalogRepository, MusicCollectionRepository, PlaylistQuery, TrackScope,
 };
 use crate::infra::persistence::repositories::{
-    ToastyMusicCatalogRepository, ToastyMusicCollectionRepository,
+    SqlxMusicCatalogRepository, SqlxMusicCollectionRepository,
 };
 
 #[tokio::test]
@@ -169,8 +169,8 @@ async fn delete_library_cascades_all_collection_references() {
         .await
         .unwrap();
 
-    let catalog_repo = ToastyMusicCatalogRepository::new(env.db.clone());
-    let collections_repo = ToastyMusicCollectionRepository::new(env.db.clone());
+    let catalog_repo = SqlxMusicCatalogRepository::new(env.db.clone());
+    let collections_repo = SqlxMusicCollectionRepository::new(env.db.clone());
     let now = jiff::Timestamp::now();
 
     let shared_artist = Artist {

@@ -2,82 +2,72 @@ use super::*;
 
 #[tokio::test]
 async fn ensure_comic_schema_preserves_existing_series_and_initializes_user_plugins() {
+    use xmedia_core::domain::library::LibraryId;
+
+    use crate::domain::id::SeriesId;
+    use crate::domain::repository::{SeriesQuery, SeriesRepository};
+    use crate::domain::series::{ReadingDirection, Series, SeriesSource, SeriesStatus};
+    use crate::infra::persistence::repositories::{
+        SqlxComicSourceRepository, SqlxSeriesRepository,
+    };
+
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("legacy_migrate.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
     // 1. Initialize comic schema and insert a series row
     {
-        let mut legacy_models = ModelSet::new();
-        register_core_models(&mut legacy_models);
-        <ComicSeriesModel as Model>::register(&mut legacy_models);
-        <ComicChapterModel as Model>::register(&mut legacy_models);
-        <ComicChapterProgressModel as Model>::register(&mut legacy_models);
-        <ComicSeriesReaderPrefModel as Model>::register(&mut legacy_models);
-        <ComicFavoriteSeriesModel as Model>::register(&mut legacy_models);
-        <ComicShelfModel as Model>::register(&mut legacy_models);
-        <ComicBookmarkModel as Model>::register(&mut legacy_models);
-        let mut legacy_db = Db::builder()
-            .models(legacy_models)
-            .connect(&db_url)
-            .await
-            .unwrap();
-        legacy_db.push_schema().await.unwrap();
+        let legacy_db = Db::connect(&db_url).await.unwrap();
+        ensure_core_schema(&legacy_db).await.unwrap();
+        ensure_comic_schema(&legacy_db).await.unwrap();
 
         let now = jiff::Timestamp::now();
-        toasty::create!(ComicSeriesModel {
-            id: Uuid::now_v7(),
-            library_id: Uuid::now_v7(),
-            title: "Existing Series",
-            sort_title: "Existing Series",
-            alt_titles: toasty::Json(vec![]),
-            summary: "Preserved",
-            writers: toasty::Json(vec![]),
-            pencillers: toasty::Json(vec![]),
-            publisher: None,
-            status: "ongoing",
-            reading_direction: "rtl",
-            age_rating: None,
-            genres: toasty::Json(vec![]),
-            tags: toasty::Json(vec![]),
-            language: None,
-            year: None,
-            cover_path: None,
-            cover_is_custom: false,
-            chapter_count: 1,
-            source_kind: "local",
-            source_dir: "/legacy",
-            online_source_id: None,
-            online_comic_url: None,
-            online_meta: None,
-            metadata_locked: false,
-            created_at: now,
-            updated_at: now,
-        })
-        .exec(&mut legacy_db)
-        .await
-        .unwrap();
+        let series_repo = SqlxSeriesRepository::new(legacy_db);
+        series_repo
+            .save(&Series {
+                id: SeriesId(Uuid::now_v7()),
+                library_id: LibraryId(Uuid::now_v7()),
+                title: "Existing Series".into(),
+                sort_title: "Existing Series".into(),
+                alt_titles: vec![],
+                summary: "Preserved".into(),
+                writers: vec![],
+                pencillers: vec![],
+                publisher: None,
+                status: SeriesStatus::Ongoing,
+                reading_direction: ReadingDirection::Rtl,
+                age_rating: None,
+                genres: vec![],
+                tags: vec![],
+                language: None,
+                year: None,
+                cover_path: None,
+                cover_is_custom: false,
+                chapter_count: 1,
+                source: SeriesSource::Local {
+                    source_dir: "/legacy".into(),
+                },
+                metadata_locked: false,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+            .unwrap();
     }
 
-    // 2. Re-open with full comic models and run ensure_comic_schema
-    let mut full_models = ModelSet::new();
-    register_core_models(&mut full_models);
-    register_comic_models(&mut full_models);
-    let mut db = Db::builder()
-        .models(full_models)
-        .connect(&db_url)
-        .await
-        .unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_comic_schema(&mut db, &db_url).await.unwrap();
+    // 2. Re-open and run ensure_core_schema / ensure_comic_schema again
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_comic_schema(&db).await.unwrap();
 
-    // Verify existing ComicSeriesModel row was preserved
-    let series_rows = ComicSeriesModel::all().exec(&mut db).await.unwrap();
+    // Verify existing comic_series row was preserved
+    let series_repo = SqlxSeriesRepository::new(db.clone());
+    let series_rows = series_repo.query(SeriesQuery::All).await.unwrap();
     assert_eq!(series_rows.len(), 1);
     assert_eq!(series_rows[0].title, "Existing Series");
 
     // Verify user_plugins-backed comic source repository is usable
-    let repo = crate::infra::persistence::repositories::ToastyComicSourceRepository::new(db);
+    let repo = SqlxComicSourceRepository::new(db);
     assert!(
         xmedia_source::crud::SourceRepository::list_all(&repo)
             .await
@@ -1425,15 +1415,12 @@ async fn image_proxy_ssrf_svg_html_and_16mib_cap_and_search_error_isolation() {
         let tmp = TempDir::new().unwrap();
         let db_path = tmp.path().join("ssrf.db");
         let db_url = format!("sqlite:{}", db_path.display());
-        let mut models = ModelSet::new();
-        register_core_models(&mut models);
-        register_comic_models(&mut models);
-        let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-        ensure_core_schema(&mut db, &db_url).await.unwrap();
-        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        ensure_core_schema(&db).await.unwrap();
+        ensure_comic_schema(&db).await.unwrap();
 
-        let users = Arc::new(ToastyUserRepository::new(db.clone()));
-        let libraries = Arc::new(ToastyLibraryRepository::new(db.clone()));
+        let users = Arc::new(SqlxUserRepository::new(db.clone()));
+        let libraries = Arc::new(SqlxLibraryRepository::new(db.clone()));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let auth = Arc::new(AuthService::new(
             users,

@@ -2,11 +2,14 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use jiff::Timestamp;
-use toasty::Db;
 use uuid::Uuid;
-use xmedia_core::domain::error::DomainResult;
+use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::user::UserId;
-use xmedia_core::infra::persistence::sql::{SqlBuilder, prune_json_uuid_shelf_column};
+use xmedia_core::infra::persistence::Db;
+use xmedia_core::infra::persistence::sql::{
+    SqlBuilder, SqlValue, prune_json_uuid_shelf_column, row_fields, val_bool, val_i64, val_json,
+    val_opt_i64, val_opt_string, val_string, val_timestamp, val_uuid,
+};
 
 use crate::domain::id::{ShowId, VideoId, VideoShelfId};
 use crate::domain::repository::{
@@ -14,42 +17,69 @@ use crate::domain::repository::{
 };
 use crate::domain::watch::{VideoFavoriteEntry, VideoFavoriteKind, VideoShelf, WatchProgress};
 
-use super::super::models::{VideoFavoriteModel, VideoProgressModel, VideoShelfModel};
-use super::db_err;
+const PROGRESS_COLS: &str = "user_id, video_id, position_ms, duration_secs, completed, \
+    selected_audio_stream, selected_subtitle, updated_at";
+
+const FAVORITE_COLS: &str = "user_id, kind, target_id, created_at";
+
+const SHELF_COLS: &str = "id, user_id, name, description, video_ids, created_at, updated_at";
 
 #[derive(Clone)]
-pub struct ToastyVideoWatchRepository {
+pub struct SqlxVideoWatchRepository {
     db: Db,
 }
 
-impl ToastyVideoWatchRepository {
+impl SqlxVideoWatchRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    fn progress_to_domain(m: VideoProgressModel) -> WatchProgress {
-        WatchProgress {
-            user_id: UserId(m.user_id),
-            video_id: VideoId(m.video_id),
-            position_secs: (m.position_ms.max(0) as f64) / 1000.0,
-            duration_secs: u32::try_from(m.duration_secs.max(0)).unwrap_or(0),
-            completed: m.completed,
-            selected_audio_stream: m.selected_audio_stream.and_then(|v| u32::try_from(v).ok()),
-            selected_subtitle: m.selected_subtitle,
-            updated_at: m.updated_at,
+    fn progress_row_to_domain(row: &SqlValue) -> DomainResult<WatchProgress> {
+        let f = row_fields(row)?;
+        if f.len() < 8 {
+            return Err(DomainError::Persistence(
+                "short video_watch_progress row".into(),
+            ));
         }
+        Ok(WatchProgress {
+            user_id: UserId(val_uuid(&f[0])?),
+            video_id: VideoId(val_uuid(&f[1])?),
+            position_secs: (val_i64(&f[2])?.max(0) as f64) / 1000.0,
+            duration_secs: u32::try_from(val_i64(&f[3])?.max(0)).unwrap_or(0),
+            completed: val_bool(&f[4])?,
+            selected_audio_stream: val_opt_i64(&f[5])?.and_then(|v| u32::try_from(v).ok()),
+            selected_subtitle: val_opt_string(&f[6])?,
+            updated_at: val_timestamp(&f[7])?,
+        })
     }
 
-    fn shelf_to_domain(r: VideoShelfModel) -> VideoShelf {
-        VideoShelf {
-            id: VideoShelfId(r.id),
-            user_id: UserId(r.user_id),
-            name: r.name,
-            description: r.description,
-            video_ids: r.video_ids.0,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
+    fn favorite_row_to_domain(row: &SqlValue) -> DomainResult<VideoFavoriteEntry> {
+        let f = row_fields(row)?;
+        if f.len() < 4 {
+            return Err(DomainError::Persistence("short video_favorites row".into()));
         }
+        Ok(VideoFavoriteEntry {
+            user_id: UserId(val_uuid(&f[0])?),
+            kind: val_string(&f[1])?.parse::<VideoFavoriteKind>()?,
+            target_id: val_uuid(&f[2])?,
+            created_at: val_timestamp(&f[3])?,
+        })
+    }
+
+    fn shelf_row_to_domain(row: &SqlValue) -> DomainResult<VideoShelf> {
+        let f = row_fields(row)?;
+        if f.len() < 7 {
+            return Err(DomainError::Persistence("short video_shelves row".into()));
+        }
+        Ok(VideoShelf {
+            id: VideoShelfId(val_uuid(&f[0])?),
+            user_id: UserId(val_uuid(&f[1])?),
+            name: val_string(&f[2])?,
+            description: val_string(&f[3])?,
+            video_ids: val_json(&f[4])?,
+            created_at: val_timestamp(&f[5])?,
+            updated_at: val_timestamp(&f[6])?,
+        })
     }
 
     async fn get_progress_impl(
@@ -57,64 +87,79 @@ impl ToastyVideoWatchRepository {
         user_id: UserId,
         video_id: VideoId,
     ) -> DomainResult<Option<WatchProgress>> {
-        let mut db = self.db.clone();
         let key = format!("{}:{}", user_id.0, video_id.0);
-        let row = VideoProgressModel::filter_by_progress_key(&key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(row.map(Self::progress_to_domain))
+        let mut b = SqlBuilder::new(&self.db);
+        let p_key = b.bind_str(key);
+        let row = b
+            .exec_optional_row(
+                format!(
+                    "SELECT {PROGRESS_COLS} FROM video_watch_progress WHERE progress_key = {p_key} LIMIT 1"
+                ),
+                &self.db,
+            )
+            .await?;
+        row.as_ref().map(Self::progress_row_to_domain).transpose()
     }
 
     async fn list_user_progress_impl(&self, user_id: UserId) -> DomainResult<Vec<WatchProgress>> {
-        let mut db = self.db.clone();
-        let rows = VideoProgressModel::filter_by_user_id(user_id.0)
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(rows.into_iter().map(Self::progress_to_domain).collect())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_uid = b.bind_uuid(user_id.0);
+        let rows = b
+            .exec_rows(
+                format!("SELECT {PROGRESS_COLS} FROM video_watch_progress WHERE user_id = {p_uid}"),
+                &self.db,
+            )
+            .await?;
+        rows.iter().map(Self::progress_row_to_domain).collect()
     }
 
     async fn save_progress_impl(&self, p: &WatchProgress) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let key = format!("{}:{}", p.user_id.0, p.video_id.0);
-        let existing = VideoProgressModel::filter_by_progress_key(&key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let pk = probe.bind_str(&key);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM video_watch_progress WHERE progress_key = {pk} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
 
         let pos_ms = (p.position_secs.max(0.0) * 1000.0).round() as i64;
         let dur = i64::from(p.duration_secs);
         let audio = p.selected_audio_stream.map(i64::from);
 
-        if let Some(mut rec) = existing {
-            rec.update()
-                .position_ms(pos_ms)
-                .duration_secs(dur)
-                .completed(p.completed)
-                .selected_audio_stream(audio)
-                .selected_subtitle(p.selected_subtitle.clone())
-                .updated_at(p.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_pos = b.bind_i64(pos_ms);
+            let p_dur = b.bind_i64(dur);
+            let p_comp = b.bind_bool(p.completed);
+            let p_audio = b.bind_opt_i64(audio);
+            let p_sub = b.bind_opt_str(p.selected_subtitle.as_deref());
+            let p_updated = b.bind_timestamp(p.updated_at);
+            let p_key = b.bind_str(&key);
+            let sql = format!(
+                "UPDATE video_watch_progress SET \
+                 position_ms = {p_pos}, duration_secs = {p_dur}, completed = {p_comp}, \
+                 selected_audio_stream = {p_audio}, selected_subtitle = {p_sub}, updated_at = {p_updated} \
+                 WHERE progress_key = {p_key}"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         } else {
-            toasty::create!(VideoProgressModel {
-                progress_key: key,
-                user_id: p.user_id.0,
-                video_id: p.video_id.0,
-                position_ms: pos_ms,
-                duration_secs: dur,
-                completed: p.completed,
-                selected_audio_stream: audio,
-                selected_subtitle: p.selected_subtitle.clone(),
-                updated_at: p.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_key = b.bind_str(&key);
+            let p_uid = b.bind_uuid(p.user_id.0);
+            let p_vid = b.bind_uuid(p.video_id.0);
+            let p_pos = b.bind_i64(pos_ms);
+            let p_dur = b.bind_i64(dur);
+            let p_comp = b.bind_bool(p.completed);
+            let p_audio = b.bind_opt_i64(audio);
+            let p_sub = b.bind_opt_str(p.selected_subtitle.as_deref());
+            let p_updated = b.bind_timestamp(p.updated_at);
+            let sql = format!(
+                "INSERT INTO video_watch_progress (progress_key, {PROGRESS_COLS}) VALUES (\
+                 {p_key}, {p_uid}, {p_vid}, {p_pos}, {p_dur}, {p_comp}, {p_audio}, {p_sub}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
@@ -125,24 +170,28 @@ impl ToastyVideoWatchRepository {
         kind: VideoFavoriteKind,
         target_id: Uuid,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let key = format!("{}:{kind}:{target_id}", user_id.0);
-        let existing = VideoFavoriteModel::filter_by_fav_key(&key)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        if existing.is_none() {
-            toasty::create!(VideoFavoriteModel {
-                fav_key: key,
-                user_id: user_id.0,
-                kind: kind.to_string(),
-                target_id,
-                created_at: Timestamp::now(),
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let pk = probe.bind_str(&key);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM video_favorites WHERE fav_key = {pk} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
+        if !exists {
+            let mut b = SqlBuilder::new(&self.db);
+            let p_key = b.bind_str(&key);
+            let p_uid = b.bind_uuid(user_id.0);
+            let p_kind = b.bind_str(kind.to_string());
+            let p_tid = b.bind_uuid(target_id);
+            let p_created = b.bind_timestamp(Timestamp::now());
+            let sql = format!(
+                "INSERT INTO video_favorites (fav_key, {FAVORITE_COLS}) VALUES (\
+                 {p_key}, {p_uid}, {p_kind}, {p_tid}, {p_created})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
@@ -153,45 +202,53 @@ impl ToastyVideoWatchRepository {
         kind: VideoFavoriteKind,
         target_id: Uuid,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let key = format!("{}:{kind}:{target_id}", user_id.0);
-        VideoFavoriteModel::filter_by_fav_key(&key)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        Ok(())
+        let mut b = SqlBuilder::new(&self.db);
+        let p_key = b.bind_str(key);
+        b.exec_stmt(
+            format!("DELETE FROM video_favorites WHERE fav_key = {p_key}"),
+            &self.db,
+        )
+        .await
     }
 
     async fn save_shelf_impl(&self, s: &VideoShelf) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let existing = VideoShelfModel::filter_by_id(s.id.0)
-            .first()
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        if let Some(mut rec) = existing {
-            rec.update()
-                .name(&s.name)
-                .description(&s.description)
-                .video_ids(toasty::Json(s.video_ids.clone()))
-                .updated_at(s.updated_at)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        let mut probe = SqlBuilder::new(&self.db);
+        let pid = probe.bind_uuid(s.id.0);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM video_shelves WHERE id = {pid} LIMIT 1"),
+                &self.db,
+            )
+            .await?
+            .is_some();
+
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_name = b.bind_str(&s.name);
+            let p_desc = b.bind_str(&s.description);
+            let p_vids = b.bind_json(&s.video_ids)?;
+            let p_updated = b.bind_timestamp(s.updated_at);
+            let p_id = b.bind_uuid(s.id.0);
+            let sql = format!(
+                "UPDATE video_shelves SET \
+                 name = {p_name}, description = {p_desc}, video_ids = {p_vids}, updated_at = {p_updated} \
+                 WHERE id = {p_id}"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         } else {
-            toasty::create!(VideoShelfModel {
-                id: s.id.0,
-                user_id: s.user_id.0,
-                name: s.name.clone(),
-                description: s.description.clone(),
-                video_ids: toasty::Json(s.video_ids.clone()),
-                created_at: s.created_at,
-                updated_at: s.updated_at,
-            })
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
+            let p_id = b.bind_uuid(s.id.0);
+            let p_uid = b.bind_uuid(s.user_id.0);
+            let p_name = b.bind_str(&s.name);
+            let p_desc = b.bind_str(&s.description);
+            let p_vids = b.bind_json(&s.video_ids)?;
+            let p_created = b.bind_timestamp(s.created_at);
+            let p_updated = b.bind_timestamp(s.updated_at);
+            let sql = format!(
+                "INSERT INTO video_shelves ({SHELF_COLS}) VALUES (\
+                 {p_id}, {p_uid}, {p_name}, {p_desc}, {p_vids}, {p_created}, {p_updated})"
+            );
+            b.exec_stmt(sql, &self.db).await?;
         }
         Ok(())
     }
@@ -201,12 +258,11 @@ impl ToastyVideoWatchRepository {
         video_id: VideoId,
         deleted_show_id: Option<ShowId>,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        let mut fb = SqlBuilder::new(&db);
-        let p_vkind = fb.bind_val("video".to_string());
+        let mut fb = SqlBuilder::new(&self.db);
+        let p_vkind = fb.bind_str("video");
         let p_vid = fb.bind_uuid(video_id.0);
         let fav_sql = if let Some(sid) = deleted_show_id {
-            let p_skind = fb.bind_val("show".to_string());
+            let p_skind = fb.bind_str("show");
             let p_sid = fb.bind_uuid(sid.0);
             format!(
                 "DELETE FROM video_favorites WHERE (kind = {p_vkind} AND target_id = {p_vid}) OR (kind = {p_skind} AND target_id = {p_sid})"
@@ -214,9 +270,9 @@ impl ToastyVideoWatchRepository {
         } else {
             format!("DELETE FROM video_favorites WHERE kind = {p_vkind} AND target_id = {p_vid}")
         };
-        fb.exec_stmt(fav_sql, &mut db).await?;
+        fb.exec_stmt(fav_sql, &self.db).await?;
 
-        prune_json_uuid_shelf_column(&mut db, "video_shelves", "video_ids", &[video_id.0]).await?;
+        prune_json_uuid_shelf_column(&self.db, "video_shelves", "video_ids", &[video_id.0]).await?;
         Ok(())
     }
 
@@ -228,41 +284,41 @@ impl ToastyVideoWatchRepository {
         if video_ids.is_empty() && show_ids.is_empty() {
             return Ok(());
         }
-        let mut db = self.db.clone();
         let raw_video_ids: Vec<Uuid> = video_ids.iter().map(|id| id.0).collect();
         let raw_show_ids: Vec<Uuid> = show_ids.iter().map(|id| id.0).collect();
 
         for chunk in raw_video_ids.chunks(200) {
-            let mut pb = SqlBuilder::new(&db);
+            let mut pb = SqlBuilder::new(&self.db);
             let in_vids = pb.bind_uuid_set("video_id", chunk.iter().copied(), chunk.len());
             pb.exec_stmt(
                 format!("DELETE FROM video_watch_progress WHERE {in_vids}"),
-                &mut db,
+                &self.db,
             )
             .await?;
 
-            let mut fb = SqlBuilder::new(&db);
-            let p_kind = fb.bind_val("video".to_string());
+            let mut fb = SqlBuilder::new(&self.db);
+            let p_kind = fb.bind_str("video");
             let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
             fb.exec_stmt(
                 format!("DELETE FROM video_favorites WHERE kind = {p_kind} AND {in_targets}"),
-                &mut db,
+                &self.db,
             )
             .await?;
         }
 
         for chunk in raw_show_ids.chunks(200) {
-            let mut fb = SqlBuilder::new(&db);
-            let p_kind = fb.bind_val("show".to_string());
+            let mut fb = SqlBuilder::new(&self.db);
+            let p_kind = fb.bind_str("show");
             let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
             fb.exec_stmt(
                 format!("DELETE FROM video_favorites WHERE kind = {p_kind} AND {in_targets}"),
-                &mut db,
+                &self.db,
             )
             .await?;
         }
 
-        prune_json_uuid_shelf_column(&mut db, "video_shelves", "video_ids", &raw_video_ids).await?;
+        prune_json_uuid_shelf_column(&self.db, "video_shelves", "video_ids", &raw_video_ids)
+            .await?;
         Ok(())
     }
 
@@ -272,54 +328,76 @@ impl ToastyVideoWatchRepository {
         video_ids: &[VideoId],
         show_id: Option<ShowId>,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let video_set: HashSet<VideoId> = video_ids.iter().copied().collect();
+        let raw_video_ids: Vec<Uuid> = video_ids.iter().map(|id| id.0).collect();
 
-        for &vid in video_ids {
-            let p_key = format!("{}:{}", user_id.0, vid.0);
-            VideoProgressModel::filter_by_progress_key(&p_key)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
-            let f_key = format!("{}:{}:{}", user_id.0, VideoFavoriteKind::Video, vid.0);
-            VideoFavoriteModel::filter_by_fav_key(&f_key)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+        for chunk in raw_video_ids.chunks(200) {
+            let mut pb = SqlBuilder::new(&self.db);
+            let p_uid = pb.bind_uuid(user_id.0);
+            let in_vids = pb.bind_uuid_set("video_id", chunk.iter().copied(), chunk.len());
+            pb.exec_stmt(
+                format!("DELETE FROM video_watch_progress WHERE user_id = {p_uid} AND {in_vids}"),
+                &self.db,
+            )
+            .await?;
+
+            let mut fb = SqlBuilder::new(&self.db);
+            let p_uid = fb.bind_uuid(user_id.0);
+            let p_kind = fb.bind_str(VideoFavoriteKind::Video.to_string());
+            let in_targets = fb.bind_uuid_set("target_id", chunk.iter().copied(), chunk.len());
+            fb.exec_stmt(
+                format!(
+                    "DELETE FROM video_favorites WHERE user_id = {p_uid} AND kind = {p_kind} AND {in_targets}"
+                ),
+                &self.db,
+            )
+            .await?;
         }
 
         if let Some(sid) = show_id {
             let f_key = format!("{}:{}:{}", user_id.0, VideoFavoriteKind::Show, sid.0);
-            VideoFavoriteModel::filter_by_fav_key(&f_key)
-                .delete()
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?;
+            let mut fb = SqlBuilder::new(&self.db);
+            let p_key = fb.bind_str(f_key);
+            fb.exec_stmt(
+                format!("DELETE FROM video_favorites WHERE fav_key = {p_key}"),
+                &self.db,
+            )
+            .await?;
         }
 
         if !video_set.is_empty() {
-            for mut shelf in VideoShelfModel::filter_by_user_id(user_id.0)
-                .exec(&mut db)
-                .await
-                .map_err(db_err)?
-            {
-                if shelf.video_ids.0.iter().any(|id| video_set.contains(id)) {
-                    let filtered: Vec<VideoId> = shelf
-                        .video_ids
-                        .0
-                        .iter()
-                        .copied()
+            let mut sb = SqlBuilder::new(&self.db);
+            let p_uid = sb.bind_uuid(user_id.0);
+            let rows = sb
+                .exec_rows(
+                    format!("SELECT id, video_ids FROM video_shelves WHERE user_id = {p_uid}"),
+                    &self.db,
+                )
+                .await?;
+            let now = Timestamp::now();
+            for row in rows {
+                let f = row_fields(&row)?;
+                if f.len() < 2 {
+                    continue;
+                }
+                let shelf_id = val_uuid(&f[0])?;
+                let shelf_video_ids: Vec<VideoId> = val_json(&f[1])?;
+                if shelf_video_ids.iter().any(|id| video_set.contains(id)) {
+                    let filtered: Vec<VideoId> = shelf_video_ids
+                        .into_iter()
                         .filter(|id| !video_set.contains(id))
                         .collect();
-                    shelf
-                        .update()
-                        .video_ids(toasty::Json(filtered))
-                        .updated_at(Timestamp::now())
-                        .exec(&mut db)
-                        .await
-                        .map_err(db_err)?;
+                    let mut ub = SqlBuilder::new(&self.db);
+                    let p_vids = ub.bind_json(&filtered)?;
+                    let p_ts = ub.bind_timestamp(now);
+                    let p_id = ub.bind_uuid(shelf_id);
+                    ub.exec_stmt(
+                        format!(
+                            "UPDATE video_shelves SET video_ids = {p_vids}, updated_at = {p_ts} WHERE id = {p_id}"
+                        ),
+                        &self.db,
+                    )
+                    .await?;
                 }
             }
         }
@@ -328,7 +406,7 @@ impl ToastyVideoWatchRepository {
 }
 
 #[async_trait]
-impl VideoWatchRepository for ToastyVideoWatchRepository {
+impl VideoWatchRepository for SqlxVideoWatchRepository {
     async fn query_progress(&self, scope: ProgressScope) -> DomainResult<Vec<WatchProgress>> {
         match scope {
             ProgressScope::One { user_id, video_id } => Ok(self
@@ -345,45 +423,56 @@ impl VideoWatchRepository for ToastyVideoWatchRepository {
         user_id: UserId,
         kind: Option<VideoFavoriteKind>,
     ) -> DomainResult<Vec<VideoFavoriteEntry>> {
-        let mut db = self.db.clone();
-        let rows = VideoFavoriteModel::filter_by_user_id(user_id.0)
-            .exec(&mut db)
-            .await
-            .map_err(db_err)?;
-        let mut out = Vec::new();
-        for r in rows {
-            let parsed = r.kind.parse::<VideoFavoriteKind>()?;
-            if kind.is_none_or(|k| k == parsed) {
-                out.push(VideoFavoriteEntry {
-                    user_id: UserId(r.user_id),
-                    kind: parsed,
-                    target_id: r.target_id,
-                    created_at: r.created_at,
-                });
-            }
-        }
+        let mut b = SqlBuilder::new(&self.db);
+        let p_uid = b.bind_uuid(user_id.0);
+        let sql = if let Some(k) = kind {
+            let p_kind = b.bind_str(k.to_string());
+            format!(
+                "SELECT {FAVORITE_COLS} FROM video_favorites WHERE user_id = {p_uid} AND kind = {p_kind}"
+            )
+        } else {
+            format!("SELECT {FAVORITE_COLS} FROM video_favorites WHERE user_id = {p_uid}")
+        };
+        let rows = b.exec_rows(sql, &self.db).await?;
+        let mut out: Vec<VideoFavoriteEntry> = rows
+            .iter()
+            .map(Self::favorite_row_to_domain)
+            .collect::<DomainResult<_>>()?;
         out.sort_by_key(|e| std::cmp::Reverse(e.created_at));
         Ok(out)
     }
 
     async fn query_shelves(&self, scope: VideoShelfScope) -> DomainResult<Vec<VideoShelf>> {
-        let mut db = self.db.clone();
         match scope {
             VideoShelfScope::Id(id) => {
-                let row = VideoShelfModel::filter_by_id(id.0)
-                    .first()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                Ok(row.map(Self::shelf_to_domain).into_iter().collect())
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(id.0);
+                let row = b
+                    .exec_optional_row(
+                        format!("SELECT {SHELF_COLS} FROM video_shelves WHERE id = {p_id} LIMIT 1"),
+                        &self.db,
+                    )
+                    .await?;
+                Ok(row
+                    .as_ref()
+                    .map(Self::shelf_row_to_domain)
+                    .transpose()?
+                    .into_iter()
+                    .collect())
             }
             VideoShelfScope::User(user_id) => {
-                let rows = VideoShelfModel::filter_by_user_id(user_id.0)
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                let mut out: Vec<VideoShelf> =
-                    rows.into_iter().map(Self::shelf_to_domain).collect();
+                let mut b = SqlBuilder::new(&self.db);
+                let p_uid = b.bind_uuid(user_id.0);
+                let rows = b
+                    .exec_rows(
+                        format!("SELECT {SHELF_COLS} FROM video_shelves WHERE user_id = {p_uid}"),
+                        &self.db,
+                    )
+                    .await?;
+                let mut out: Vec<VideoShelf> = rows
+                    .iter()
+                    .map(Self::shelf_row_to_domain)
+                    .collect::<DomainResult<_>>()?;
                 out.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
                 Ok(out)
             }
@@ -410,13 +499,13 @@ impl VideoWatchRepository for ToastyVideoWatchRepository {
     async fn purge(&self, scope: VideoWatchPurge<'_>) -> DomainResult<()> {
         match scope {
             VideoWatchPurge::VideoProgress(video_id) => {
-                let mut db = self.db.clone();
-                VideoProgressModel::filter_by_video_id(video_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                Ok(())
+                let mut b = SqlBuilder::new(&self.db);
+                let p_vid = b.bind_uuid(video_id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM video_watch_progress WHERE video_id = {p_vid}"),
+                    &self.db,
+                )
+                .await
             }
             VideoWatchPurge::VideoReferences {
                 video_id,
@@ -433,31 +522,24 @@ impl VideoWatchRepository for ToastyVideoWatchRepository {
                     .await
             }
             VideoWatchPurge::Shelf(id) => {
-                let mut db = self.db.clone();
-                VideoShelfModel::filter_by_id(id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                Ok(())
+                let mut b = SqlBuilder::new(&self.db);
+                let p_id = b.bind_uuid(id.0);
+                b.exec_stmt(
+                    format!("DELETE FROM video_shelves WHERE id = {p_id}"),
+                    &self.db,
+                )
+                .await
             }
             VideoWatchPurge::User(user_id) => {
-                let mut db = self.db.clone();
-                VideoProgressModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                VideoFavoriteModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
-                VideoShelfModel::filter_by_user_id(user_id.0)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(db_err)?;
+                for table in ["video_watch_progress", "video_favorites", "video_shelves"] {
+                    let mut b = SqlBuilder::new(&self.db);
+                    let p_uid = b.bind_uuid(user_id.0);
+                    b.exec_stmt(
+                        format!("DELETE FROM {table} WHERE user_id = {p_uid}"),
+                        &self.db,
+                    )
+                    .await?;
+                }
                 Ok(())
             }
             VideoWatchPurge::UserTargets {

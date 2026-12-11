@@ -5,9 +5,8 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::bindings::BindMediaItemsInput;
 use xmedia_core::application::dto::{CreateLibraryInput, CreateUserInput, SetupAdminInput};
@@ -15,13 +14,11 @@ use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::ports::SystemEvent;
 use xmedia_core::domain::library::{MediaKind, ScanStatus};
 use xmedia_core::domain::user::UserRole;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use super::{fake_mp4_bytes, stage_upload_files};
 use crate::application::dto::{SaveWatchProgressInput, UpsertVideoShelfInput};
@@ -30,8 +27,8 @@ use crate::domain::video::ShowMetadataPatch;
 use crate::domain::watch::VideoFavoriteKind;
 use crate::http::state::VideoHttpState;
 use crate::http::{jellyfin_router, rest_router};
-use crate::infra::persistence::repositories::ToastyVideoWatchRepository;
-use crate::{ensure_video_schema, init_video_module, register_video_models};
+use crate::infra::persistence::repositories::SqlxVideoWatchRepository;
+use crate::{ensure_video_schema, init_video_module};
 
 #[tokio::test]
 async fn delete_video_emits_media_changed_and_subtitles_list_endpoint_works() {
@@ -39,15 +36,12 @@ async fn delete_video_emits_media_changed_and_subtitles_list_endpoint_works() {
     let db_path = tmp.path().join("xmedia_video_ev.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_video_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_video_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_video_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("video-test-secret"));
@@ -169,15 +163,12 @@ async fn delete_library_cascades_progress_favorites_and_shelf_items() {
     let db_path = tmp.path().join("xmedia_video_cascade.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_video_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_video_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_video_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("video-test-secret"));
@@ -371,7 +362,7 @@ async fn delete_library_cascades_progress_favorites_and_shelf_items() {
             .is_empty()
     );
 
-    let watch_repo = ToastyVideoWatchRepository::new(db);
+    let watch_repo = SqlxVideoWatchRepository::new(db);
 
     // Progress for deleted episode must be gone; survivor progress must remain
     assert!(
@@ -423,15 +414,12 @@ async fn taxonomy_counts_show_genres_tags_and_jellyfin_enforces_user_scope_and_b
     let db_path = tmp.path().join("xmedia_video_jf_scope.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_video_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_video_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_video_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("video-test-secret"));

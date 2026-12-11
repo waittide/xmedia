@@ -9,14 +9,13 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::get;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::SetupAdminInput;
 use xmedia_core::domain::error::DomainError;
-use xmedia_core::infra::persistence::repositories::ToastyUserRepository;
+use xmedia_core::ensure_core_schema;
+use xmedia_core::infra::persistence::repositories::SqlxUserRepository;
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 use xmedia_source::crud::SourceSpecAdapter;
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::model::SourceRuntimeState;
@@ -25,9 +24,9 @@ use super::{music_delayed_chunked_response, send_json, setup_online_test_harness
 use crate::application::online::MusicOnlineService;
 use crate::application::ports::MusicSourceEnginePort;
 use crate::domain::online::{MusicSourceSpec, MusicTrackContext, url_encode_component};
-use crate::infra::persistence::repositories::ToastyMusicSourceRepository;
+use crate::ensure_music_schema;
+use crate::infra::persistence::repositories::SqlxMusicSourceRepository;
 use crate::infra::source::MusicSourceEngine;
-use crate::{ensure_music_schema, register_music_models};
 
 #[tokio::test]
 async fn ssrf_hardened_default_rejects_loopback_and_metadata_urls() {
@@ -907,14 +906,11 @@ async fn music_online_browse_enforces_timeout_on_stalled_upstream() {
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("xmedia_music_timeout.db");
     let db_url = format!("sqlite:{}", db_path.display());
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_music_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_music_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_music_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let security = Arc::new(SecurityManager::new("music-timeout-secret"));
     let tokens = Arc::new(JwtTokenService::new("music-timeout-secret", 3600));
@@ -936,7 +932,7 @@ async fn music_online_browse_enforces_timeout_on_stalled_upstream() {
         .unwrap();
 
     let sources_repo: Arc<dyn xmedia_source::crud::SourceRepository> =
-        Arc::new(ToastyMusicSourceRepository::new(db));
+        Arc::new(SqlxMusicSourceRepository::new(db));
     let sources_crud =
         Arc::new(xmedia_source::crud::SourceCrudService::<MusicSourceSpec>::new(sources_repo));
     let engine = Arc::new(MusicSourceEngine::new(

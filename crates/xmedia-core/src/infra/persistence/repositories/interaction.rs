@@ -1,10 +1,9 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
-use toasty::Db;
 use uuid::Uuid;
 
 use crate::domain::error::{DomainError, DomainResult};
-use std::collections::HashMap;
-
 use crate::domain::interaction::{
     BatchAnchorCountsQuery, CommentAnchorType, CommentTargetQuery, DanmakuMode, DanmakuTargetQuery,
     InteractionRepository, InteractionTargetScope, MediaComment, MediaDanmaku, compute_item_hash,
@@ -13,97 +12,126 @@ use crate::domain::interaction::{
 use crate::domain::library::MediaKind;
 use crate::domain::user::UserId;
 
-use super::super::models::{MediaCommentModel, MediaDanmakuModel};
+use super::super::sql::{
+    Db, SqlBuilder, SqlValue, row_fields, val_i64, val_opt_i64, val_opt_string, val_opt_uuid,
+    val_string, val_timestamp, val_uuid,
+};
+
+const COMMENT_COLS: &str = "id, media_kind, target_scope, item_hash, target_hash, target_key, \
+    sub_key, anchor_type, anchor_value, parent_id, reply_to_user_name, user_id, author_name, \
+    content, created_at, updated_at";
+
+const DANMAKU_COLS: &str = "id, media_kind, target_scope, item_hash, target_hash, target_key, \
+    sub_key, anchor_ms, page_index, paragraph_index, mode, color, text, user_id, author_name, \
+    created_at";
 
 fn interaction_err(action: &str, e: impl std::fmt::Display) -> DomainError {
     DomainError::Persistence(format!("{action} media interaction failed: {e}"))
 }
 
 #[derive(Clone)]
-pub struct ToastyInteractionRepository {
+pub struct SqlxInteractionRepository {
     db: Db,
 }
 
-impl ToastyInteractionRepository {
+impl SqlxInteractionRepository {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    fn comment_to_domain(m: MediaCommentModel) -> DomainResult<MediaComment> {
+    fn comment_from_row(row: &SqlValue) -> DomainResult<MediaComment> {
+        let f = row_fields(row)?;
+        if f.len() < 16 {
+            return Err(DomainError::Persistence("short media_comments row".into()));
+        }
         Ok(MediaComment {
-            id: m.id,
-            media_kind: MediaKind::parse(&m.media_kind)?,
-            target_scope: InteractionTargetScope::parse(&m.target_scope)?,
-            target_key: m.target_key,
-            sub_key: m.sub_key,
-            anchor_type: CommentAnchorType::parse(&m.anchor_type)?,
-            anchor_value: m.anchor_value,
-            parent_id: m.parent_id,
-            reply_to_user_name: m.reply_to_user_name,
-            user_id: UserId(m.user_id),
-            author_name: m.author_name,
-            content: m.content,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+            id: val_uuid(&f[0])?,
+            media_kind: MediaKind::parse(&val_string(&f[1])?)?,
+            target_scope: InteractionTargetScope::parse(&val_string(&f[2])?)?,
+            target_key: val_string(&f[5])?,
+            sub_key: val_string(&f[6])?,
+            anchor_type: CommentAnchorType::parse(&val_string(&f[7])?)?,
+            anchor_value: val_string(&f[8])?,
+            parent_id: val_opt_uuid(&f[9])?,
+            reply_to_user_name: val_opt_string(&f[10])?,
+            user_id: UserId(val_uuid(&f[11])?),
+            author_name: val_string(&f[12])?,
+            content: val_string(&f[13])?,
+            created_at: val_timestamp(&f[14])?,
+            updated_at: val_timestamp(&f[15])?,
         })
     }
 
-    fn danmaku_to_domain(m: MediaDanmakuModel) -> DomainResult<MediaDanmaku> {
+    fn danmaku_from_row(row: &SqlValue) -> DomainResult<MediaDanmaku> {
+        let f = row_fields(row)?;
+        if f.len() < 16 {
+            return Err(DomainError::Persistence("short media_danmaku row".into()));
+        }
         Ok(MediaDanmaku {
-            id: m.id,
-            media_kind: MediaKind::parse(&m.media_kind)?,
-            target_scope: InteractionTargetScope::parse(&m.target_scope)?,
-            target_key: m.target_key,
-            sub_key: m.sub_key,
-            anchor_ms: m.anchor_ms,
-            page_index: m.page_index,
-            paragraph_index: m.paragraph_index,
-            mode: DanmakuMode::parse(&m.mode)?,
-            color: m.color,
-            text: m.text,
-            user_id: UserId(m.user_id),
-            author_name: m.author_name,
-            created_at: m.created_at,
+            id: val_uuid(&f[0])?,
+            media_kind: MediaKind::parse(&val_string(&f[1])?)?,
+            target_scope: InteractionTargetScope::parse(&val_string(&f[2])?)?,
+            target_key: val_string(&f[5])?,
+            sub_key: val_string(&f[6])?,
+            anchor_ms: val_i64(&f[7])?,
+            page_index: val_opt_i64(&f[8])?,
+            paragraph_index: val_opt_i64(&f[9])?,
+            mode: DanmakuMode::parse(&val_string(&f[10])?)?,
+            color: val_string(&f[11])?,
+            text: val_string(&f[12])?,
+            user_id: UserId(val_uuid(&f[13])?),
+            author_name: val_string(&f[14])?,
+            created_at: val_timestamp(&f[15])?,
         })
     }
 }
 
 #[async_trait]
-impl InteractionRepository for ToastyInteractionRepository {
+impl InteractionRepository for SqlxInteractionRepository {
     async fn list_comments(&self, query: &CommentTargetQuery) -> DomainResult<Vec<MediaComment>> {
-        let mut db = self.db.clone();
+        let mut b = SqlBuilder::new(&self.db);
         let rows = if let Some(sub) = query.sub_key.as_deref() {
             let hash =
                 compute_target_hash(query.media_kind, query.target_scope, &query.target_key, sub);
-            MediaCommentModel::filter_by_target_hash(hash)
-                .exec(&mut db)
-                .await
-                .map_err(|e| interaction_err("list comments by target", e))?
+            let p_hash = b.bind_str(hash);
+            let p_kind = b.bind_str(query.media_kind.as_str());
+            let p_scope = b.bind_str(query.target_scope.as_str());
+            let p_tkey = b.bind_str(&query.target_key);
+            let p_sub = b.bind_str(sub);
+            b.exec_rows(
+                format!(
+                    "SELECT {COMMENT_COLS} FROM media_comments \
+                     WHERE target_hash = {p_hash} AND media_kind = {p_kind} \
+                     AND target_scope = {p_scope} AND target_key = {p_tkey} AND sub_key = {p_sub}"
+                ),
+                &self.db,
+            )
+            .await
+            .map_err(|e| interaction_err("list comments by target", e))?
         } else {
             let hash = compute_item_hash(query.media_kind, query.target_scope, &query.target_key);
-            MediaCommentModel::filter_by_item_hash(hash)
-                .exec(&mut db)
-                .await
-                .map_err(|e| interaction_err("list comments by item", e))?
+            let p_hash = b.bind_str(hash);
+            let p_kind = b.bind_str(query.media_kind.as_str());
+            let p_scope = b.bind_str(query.target_scope.as_str());
+            let p_tkey = b.bind_str(&query.target_key);
+            b.exec_rows(
+                format!(
+                    "SELECT {COMMENT_COLS} FROM media_comments \
+                     WHERE item_hash = {p_hash} AND media_kind = {p_kind} \
+                     AND target_scope = {p_scope} AND target_key = {p_tkey}"
+                ),
+                &self.db,
+            )
+            .await
+            .map_err(|e| interaction_err("list comments by item", e))?
         };
-        let wanted_kind = query.media_kind.as_str();
-        let wanted_scope = query.target_scope.as_str();
-        rows.into_iter()
-            .filter(|m| {
-                m.media_kind == wanted_kind
-                    && m.target_scope == wanted_scope
-                    && m.target_key == query.target_key
-                    && query.sub_key.as_deref().is_none_or(|sub| m.sub_key == sub)
-            })
-            .map(Self::comment_to_domain)
-            .collect()
+        rows.iter().map(Self::comment_from_row).collect()
     }
 
     async fn batch_anchor_counts(
         &self,
         query: &BatchAnchorCountsQuery,
     ) -> DomainResult<HashMap<String, HashMap<String, usize>>> {
-        let mut db = self.db.clone();
         let wanted_kind = query.media_kind.as_str();
         let wanted_scope = query.target_scope.as_str();
         let wanted_anchor = query.anchor_type.as_str();
@@ -111,20 +139,33 @@ impl InteractionRepository for ToastyInteractionRepository {
         for sub in &query.sub_keys {
             let hash =
                 compute_target_hash(query.media_kind, query.target_scope, &query.target_key, sub);
-            let rows = MediaCommentModel::filter_by_target_hash(hash)
-                .exec(&mut db)
+            let mut b = SqlBuilder::new(&self.db);
+            let p_hash = b.bind_str(hash);
+            let p_kind = b.bind_str(wanted_kind);
+            let p_scope = b.bind_str(wanted_scope);
+            let p_tkey = b.bind_str(&query.target_key);
+            let p_sub = b.bind_str(sub);
+            let p_anchor = b.bind_str(wanted_anchor);
+            let rows = b
+                .exec_rows(
+                    format!(
+                        "SELECT anchor_value FROM media_comments \
+                         WHERE target_hash = {p_hash} AND media_kind = {p_kind} \
+                         AND target_scope = {p_scope} AND target_key = {p_tkey} \
+                         AND sub_key = {p_sub} AND anchor_type = {p_anchor}"
+                    ),
+                    &self.db,
+                )
                 .await
                 .map_err(|e| interaction_err("batch anchor counts", e))?;
             let mut counts: HashMap<String, usize> = HashMap::new();
-            for m in rows {
-                if m.media_kind == wanted_kind
-                    && m.target_scope == wanted_scope
-                    && m.target_key == query.target_key
-                    && m.sub_key == *sub
-                    && m.anchor_type == wanted_anchor
-                    && !m.anchor_value.is_empty()
-                {
-                    *counts.entry(m.anchor_value).or_insert(0) += 1;
+            for row in &rows {
+                let f = row_fields(row)?;
+                if let Some(first) = f.first() {
+                    let av = val_string(first)?;
+                    if !av.is_empty() {
+                        *counts.entry(av).or_insert(0) += 1;
+                    }
                 }
             }
             if !counts.is_empty() {
@@ -135,17 +176,19 @@ impl InteractionRepository for ToastyInteractionRepository {
     }
 
     async fn find_comment_by_id(&self, id: Uuid) -> DomainResult<Option<MediaComment>> {
-        let mut db = self.db.clone();
-        let row = MediaCommentModel::filter_by_id(id)
-            .first()
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id);
+        let opt = b
+            .exec_optional_row(
+                format!("SELECT {COMMENT_COLS} FROM media_comments WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
             .await
             .map_err(|e| interaction_err("find comment", e))?;
-        row.map(Self::comment_to_domain).transpose()
+        opt.as_ref().map(Self::comment_from_row).transpose()
     }
 
     async fn create_comment(&self, comment: &MediaComment) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let item_hash = compute_item_hash(
             comment.media_kind,
             comment.target_scope,
@@ -157,110 +200,135 @@ impl InteractionRepository for ToastyInteractionRepository {
             &comment.target_key,
             &comment.sub_key,
         );
-        toasty::create!(MediaCommentModel {
-            id: comment.id,
-            media_kind: comment.media_kind.as_str().to_string(),
-            target_scope: comment.target_scope.as_str().to_string(),
-            item_hash,
-            target_hash,
-            target_key: comment.target_key.clone(),
-            sub_key: comment.sub_key.clone(),
-            anchor_type: comment.anchor_type.as_str().to_string(),
-            anchor_value: comment.anchor_value.clone(),
-            parent_id: comment.parent_id,
-            reply_to_user_name: comment.reply_to_user_name.clone(),
-            user_id: comment.user_id.0,
-            author_name: comment.author_name.clone(),
-            content: comment.content.clone(),
-            created_at: comment.created_at,
-            updated_at: comment.updated_at,
-        })
-        .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(comment.id);
+        let p_mk = b.bind_str(comment.media_kind.as_str());
+        let p_scope = b.bind_str(comment.target_scope.as_str());
+        let p_ih = b.bind_str(item_hash);
+        let p_th = b.bind_str(target_hash);
+        let p_tkey = b.bind_str(&comment.target_key);
+        let p_sub = b.bind_str(&comment.sub_key);
+        let p_at = b.bind_str(comment.anchor_type.as_str());
+        let p_av = b.bind_str(&comment.anchor_value);
+        let p_pid = b.bind_opt_uuid(comment.parent_id);
+        let p_rto = b.bind_opt_str(comment.reply_to_user_name.as_deref());
+        let p_uid = b.bind_uuid(comment.user_id.0);
+        let p_author = b.bind_str(&comment.author_name);
+        let p_content = b.bind_str(&comment.content);
+        let p_cre = b.bind_timestamp(comment.created_at);
+        let p_upd = b.bind_timestamp(comment.updated_at);
+        b.exec_stmt(
+            format!(
+                "INSERT INTO media_comments ({COMMENT_COLS}) VALUES \
+                 ({p_id}, {p_mk}, {p_scope}, {p_ih}, {p_th}, {p_tkey}, {p_sub}, {p_at}, {p_av}, \
+                  {p_pid}, {p_rto}, {p_uid}, {p_author}, {p_content}, {p_cre}, {p_upd})"
+            ),
+            &self.db,
+        )
         .await
         .map_err(|e| interaction_err("create comment", e))?;
         Ok(())
     }
 
     async fn delete_comment_and_replies(&self, id: Uuid) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        MediaCommentModel::filter_by_parent_id(Some(id))
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("delete child replies", e))?;
-        MediaCommentModel::filter_by_id(id)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("delete comment", e))?;
+        let mut b1 = SqlBuilder::new(&self.db);
+        let p_pid = b1.bind_uuid(id);
+        b1.exec_stmt(
+            format!("DELETE FROM media_comments WHERE parent_id = {p_pid}"),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete child replies", e))?;
+
+        let mut b2 = SqlBuilder::new(&self.db);
+        let p_id = b2.bind_uuid(id);
+        b2.exec_stmt(
+            format!("DELETE FROM media_comments WHERE id = {p_id}"),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete comment", e))?;
         Ok(())
     }
 
     async fn list_danmaku(&self, query: &DanmakuTargetQuery) -> DomainResult<Vec<MediaDanmaku>> {
-        let mut db = self.db.clone();
         let hash = compute_target_hash(
             query.media_kind,
             query.target_scope,
             &query.target_key,
             &query.sub_key,
         );
-        let rows = MediaDanmakuModel::filter_by_target_hash(hash)
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_hash = b.bind_str(hash);
+        let p_kind = b.bind_str(query.media_kind.as_str());
+        let p_scope = b.bind_str(query.target_scope.as_str());
+        let p_tkey = b.bind_str(&query.target_key);
+        let p_sub = b.bind_str(&query.sub_key);
+        let sql = if let Some(page) = query.page_index {
+            let p_page = b.bind_i64(page);
+            format!(
+                "SELECT {DANMAKU_COLS} FROM media_danmaku \
+                 WHERE target_hash = {p_hash} AND media_kind = {p_kind} \
+                 AND target_scope = {p_scope} AND target_key = {p_tkey} \
+                 AND sub_key = {p_sub} AND page_index = {p_page}"
+            )
+        } else {
+            format!(
+                "SELECT {DANMAKU_COLS} FROM media_danmaku \
+                 WHERE target_hash = {p_hash} AND media_kind = {p_kind} \
+                 AND target_scope = {p_scope} AND target_key = {p_tkey} \
+                 AND sub_key = {p_sub}"
+            )
+        };
+        let rows = b
+            .exec_rows(sql, &self.db)
             .await
             .map_err(|e| interaction_err("list danmaku", e))?;
-        let wanted_kind = query.media_kind.as_str();
-        let wanted_scope = query.target_scope.as_str();
-        rows.into_iter()
-            .filter(|m| {
-                m.media_kind == wanted_kind
-                    && m.target_scope == wanted_scope
-                    && m.target_key == query.target_key
-                    && m.sub_key == query.sub_key
-                    && query
-                        .page_index
-                        .is_none_or(|wanted_page| m.page_index == Some(wanted_page))
-            })
-            .map(Self::danmaku_to_domain)
-            .collect()
+        rows.iter().map(Self::danmaku_from_row).collect()
     }
 
     async fn count_danmaku(&self, query: &DanmakuTargetQuery) -> DomainResult<usize> {
-        let mut db = self.db.clone();
         let hash = compute_target_hash(
             query.media_kind,
             query.target_scope,
             &query.target_key,
             &query.sub_key,
         );
-        let rows = MediaDanmakuModel::filter_by_target_hash(hash)
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_hash = b.bind_str(hash);
+        let p_kind = b.bind_str(query.media_kind.as_str());
+        let p_scope = b.bind_str(query.target_scope.as_str());
+        let p_tkey = b.bind_str(&query.target_key);
+        let p_sub = b.bind_str(&query.sub_key);
+        let n = b
+            .query_scalar_i64(
+                format!(
+                    "SELECT COUNT(*) FROM media_danmaku \
+                     WHERE target_hash = {p_hash} AND media_kind = {p_kind} \
+                     AND target_scope = {p_scope} AND target_key = {p_tkey} \
+                     AND sub_key = {p_sub}"
+                ),
+                &self.db,
+            )
             .await
             .map_err(|e| interaction_err("count danmaku", e))?;
-        let wanted_kind = query.media_kind.as_str();
-        let wanted_scope = query.target_scope.as_str();
-        Ok(rows
-            .into_iter()
-            .filter(|m| {
-                m.media_kind == wanted_kind
-                    && m.target_scope == wanted_scope
-                    && m.target_key == query.target_key
-                    && m.sub_key == query.sub_key
-            })
-            .count())
+        Ok(usize::try_from(n.max(0)).unwrap_or(0))
     }
 
     async fn find_danmaku_by_id(&self, id: Uuid) -> DomainResult<Option<MediaDanmaku>> {
-        let mut db = self.db.clone();
-        let row = MediaDanmakuModel::filter_by_id(id)
-            .first()
-            .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id);
+        let opt = b
+            .exec_optional_row(
+                format!("SELECT {DANMAKU_COLS} FROM media_danmaku WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
             .await
             .map_err(|e| interaction_err("find danmaku", e))?;
-        row.map(Self::danmaku_to_domain).transpose()
+        opt.as_ref().map(Self::danmaku_from_row).transpose()
     }
 
     async fn create_danmaku(&self, item: &MediaDanmaku) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let item_hash = compute_item_hash(item.media_kind, item.target_scope, &item.target_key);
         let target_hash = compute_target_hash(
             item.media_kind,
@@ -268,67 +336,94 @@ impl InteractionRepository for ToastyInteractionRepository {
             &item.target_key,
             &item.sub_key,
         );
-        toasty::create!(MediaDanmakuModel {
-            id: item.id,
-            media_kind: item.media_kind.as_str().to_string(),
-            target_scope: item.target_scope.as_str().to_string(),
-            item_hash,
-            target_hash,
-            target_key: item.target_key.clone(),
-            sub_key: item.sub_key.clone(),
-            anchor_ms: item.anchor_ms,
-            page_index: item.page_index,
-            paragraph_index: item.paragraph_index,
-            mode: item.mode.as_str().to_string(),
-            color: item.color.clone(),
-            text: item.text.clone(),
-            user_id: item.user_id.0,
-            author_name: item.author_name.clone(),
-            created_at: item.created_at,
-        })
-        .exec(&mut db)
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(item.id);
+        let p_mk = b.bind_str(item.media_kind.as_str());
+        let p_scope = b.bind_str(item.target_scope.as_str());
+        let p_ih = b.bind_str(item_hash);
+        let p_th = b.bind_str(target_hash);
+        let p_tkey = b.bind_str(&item.target_key);
+        let p_sub = b.bind_str(&item.sub_key);
+        let p_ms = b.bind_i64(item.anchor_ms);
+        let p_page = b.bind_opt_i64(item.page_index);
+        let p_para = b.bind_opt_i64(item.paragraph_index);
+        let p_mode = b.bind_str(item.mode.as_str());
+        let p_color = b.bind_str(&item.color);
+        let p_text = b.bind_str(&item.text);
+        let p_uid = b.bind_uuid(item.user_id.0);
+        let p_author = b.bind_str(&item.author_name);
+        let p_cre = b.bind_timestamp(item.created_at);
+        b.exec_stmt(
+            format!(
+                "INSERT INTO media_danmaku ({DANMAKU_COLS}) VALUES \
+                 ({p_id}, {p_mk}, {p_scope}, {p_ih}, {p_th}, {p_tkey}, {p_sub}, {p_ms}, \
+                  {p_page}, {p_para}, {p_mode}, {p_color}, {p_text}, {p_uid}, {p_author}, {p_cre})"
+            ),
+            &self.db,
+        )
         .await
         .map_err(|e| interaction_err("create danmaku", e))?;
         Ok(())
     }
 
     async fn delete_danmaku(&self, id: Uuid) -> DomainResult<()> {
-        let mut db = self.db.clone();
-        MediaDanmakuModel::filter_by_id(id)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("delete danmaku", e))?;
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_uuid(id);
+        b.exec_stmt(
+            format!("DELETE FROM media_danmaku WHERE id = {p_id}"),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete danmaku", e))?;
         Ok(())
     }
 
     async fn delete_all_by_user(&self, user_id: UserId) -> DomainResult<()> {
-        let mut db = self.db.clone();
         // Clean up child replies pointing to any root comments authored by the deleted user
         // so no orphaned reply rows remain.
-        let authored = MediaCommentModel::filter_by_user_id(user_id.0)
-            .exec(&mut db)
+        let mut qb = SqlBuilder::new(&self.db);
+        let p_uid = qb.bind_uuid(user_id.0);
+        let roots = qb
+            .exec_rows(
+                format!(
+                    "SELECT id FROM media_comments WHERE user_id = {p_uid} AND parent_id IS NULL"
+                ),
+                &self.db,
+            )
             .await
             .map_err(|e| interaction_err("list user comments for purge", e))?;
-        for row in authored {
-            if row.parent_id.is_none() {
-                MediaCommentModel::filter_by_parent_id(Some(row.id))
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| interaction_err("delete replies to purged user", e))?;
+        let mut root_ids = Vec::with_capacity(roots.len());
+        for row in &roots {
+            let f = row_fields(row)?;
+            if let Some(first) = f.first() {
+                root_ids.push(val_uuid(first)?);
             }
         }
-        MediaCommentModel::filter_by_user_id(user_id.0)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("delete user comments", e))?;
-        MediaDanmakuModel::filter_by_user_id(user_id.0)
-            .delete()
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("delete user danmaku", e))?;
+        if !root_ids.is_empty() {
+            let mut db_b = SqlBuilder::new(&self.db);
+            let cond = db_b.bind_uuid_set("parent_id", root_ids.iter().copied(), root_ids.len());
+            db_b.exec_stmt(format!("DELETE FROM media_comments WHERE {cond}"), &self.db)
+                .await
+                .map_err(|e| interaction_err("delete replies to purged user", e))?;
+        }
+
+        let mut b1 = SqlBuilder::new(&self.db);
+        let p_uid = b1.bind_uuid(user_id.0);
+        b1.exec_stmt(
+            format!("DELETE FROM media_comments WHERE user_id = {p_uid}"),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete user comments", e))?;
+
+        let mut b2 = SqlBuilder::new(&self.db);
+        let p_uid = b2.bind_uuid(user_id.0);
+        b2.exec_stmt(
+            format!("DELETE FROM media_danmaku WHERE user_id = {p_uid}"),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete user danmaku", e))?;
         Ok(())
     }
 
@@ -338,42 +433,41 @@ impl InteractionRepository for ToastyInteractionRepository {
         target_scope: InteractionTargetScope,
         target_key: &str,
     ) -> DomainResult<()> {
-        let mut db = self.db.clone();
         let hash = compute_item_hash(media_kind, target_scope, target_key);
         let wanted_kind = media_kind.as_str();
         let wanted_scope = target_scope.as_str();
-        let comments = MediaCommentModel::filter_by_item_hash(hash.clone())
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("list item comments for purge", e))?;
-        for c in comments {
-            if c.media_kind == wanted_kind
-                && c.target_scope == wanted_scope
-                && c.target_key == target_key
-            {
-                MediaCommentModel::filter_by_id(c.id)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| interaction_err("delete item comment", e))?;
-            }
-        }
-        let danmaku = MediaDanmakuModel::filter_by_item_hash(hash)
-            .exec(&mut db)
-            .await
-            .map_err(|e| interaction_err("list item danmaku for purge", e))?;
-        for d in danmaku {
-            if d.media_kind == wanted_kind
-                && d.target_scope == wanted_scope
-                && d.target_key == target_key
-            {
-                MediaDanmakuModel::filter_by_id(d.id)
-                    .delete()
-                    .exec(&mut db)
-                    .await
-                    .map_err(|e| interaction_err("delete item danmaku", e))?;
-            }
-        }
+
+        let mut b1 = SqlBuilder::new(&self.db);
+        let p_hash = b1.bind_str(&hash);
+        let p_kind = b1.bind_str(wanted_kind);
+        let p_scope = b1.bind_str(wanted_scope);
+        let p_tkey = b1.bind_str(target_key);
+        b1.exec_stmt(
+            format!(
+                "DELETE FROM media_comments \
+                 WHERE item_hash = {p_hash} AND media_kind = {p_kind} \
+                 AND target_scope = {p_scope} AND target_key = {p_tkey}"
+            ),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete item comments", e))?;
+
+        let mut b2 = SqlBuilder::new(&self.db);
+        let p_hash = b2.bind_str(&hash);
+        let p_kind = b2.bind_str(wanted_kind);
+        let p_scope = b2.bind_str(wanted_scope);
+        let p_tkey = b2.bind_str(target_key);
+        b2.exec_stmt(
+            format!(
+                "DELETE FROM media_danmaku \
+                 WHERE item_hash = {p_hash} AND media_kind = {p_kind} \
+                 AND target_scope = {p_scope} AND target_key = {p_tkey}"
+            ),
+            &self.db,
+        )
+        .await
+        .map_err(|e| interaction_err("delete item danmaku", e))?;
         Ok(())
     }
 }

@@ -1,26 +1,28 @@
-pub(crate) mod models;
 pub mod repositories;
 mod source_repository;
 
-use toasty::Db;
-use toasty::schema::{Model, ModelSet};
 use tracing::info;
+use xmedia_core::Db;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::infra::persistence::{
-    SqlColumnSpec, ensure_sql_columns, ensure_sql_index, push_model_set, sql_table_exists,
+    SqlColType, SqlColumnSpec, SqlTableCol, ensure_sql_columns, ensure_sql_index, ensure_sql_table,
+    sql_table_exists,
 };
 
-use models::{
-    ComicBookmarkModel, ComicChapterModel, ComicChapterProgressModel, ComicFavoriteSeriesModel,
-    ComicSeriesModel, ComicSeriesReaderPrefModel, ComicShelfModel,
-};
-
-pub async fn ensure_comic_indexes(db: &mut Db) -> DomainResult<()> {
+pub async fn ensure_comic_indexes(db: &Db) -> DomainResult<()> {
     for (idx, spec) in [
         ("idx_comic_series_cover_path", "comic_series (cover_path)"),
         (
             "idx_comic_chapters_cover_path",
             "comic_chapters (cover_path)",
+        ),
+        (
+            "idx_comic_series_online_source_id",
+            "comic_series (online_source_id)",
+        ),
+        (
+            "idx_comic_chapters_online_source_id",
+            "comic_chapters (online_source_id)",
         ),
         (
             "idx_comic_series_online_lookup",
@@ -40,20 +42,10 @@ pub async fn ensure_comic_indexes(db: &mut Db) -> DomainResult<()> {
     Ok(())
 }
 
-pub fn register_comic_models(set: &mut ModelSet) {
-    <ComicSeriesModel as Model>::register(set);
-    <ComicChapterModel as Model>::register(set);
-    <ComicChapterProgressModel as Model>::register(set);
-    <ComicSeriesReaderPrefModel as Model>::register(set);
-    <ComicFavoriteSeriesModel as Model>::register(set);
-    <ComicShelfModel as Model>::register(set);
-    <ComicBookmarkModel as Model>::register(set);
-}
-
 const COMIC_SERIES_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
     SqlColumnSpec::new(
         "cover_is_custom",
-        "BOOLEAN NOT NULL DEFAULT 0",
+        "INTEGER NOT NULL DEFAULT 0",
         "BOOLEAN NOT NULL DEFAULT FALSE",
         "TINYINT(1) NOT NULL DEFAULT 0",
     ),
@@ -64,7 +56,7 @@ const COMIC_SERIES_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
         "VARCHAR(64) NOT NULL DEFAULT 'local'",
     ),
     SqlColumnSpec::uuid_nullable("online_source_id"),
-    SqlColumnSpec::text_nullable("online_comic_url"),
+    SqlColumnSpec::varchar_nullable("online_comic_url"),
     SqlColumnSpec::text_nullable("online_meta"),
 ];
 
@@ -76,58 +68,187 @@ const COMIC_CHAPTERS_LEGACY_COLUMNS: &[SqlColumnSpec] = &[
         "VARCHAR(64) NOT NULL DEFAULT 'local'",
     ),
     SqlColumnSpec::uuid_nullable("online_source_id"),
-    SqlColumnSpec::text_nullable("online_chapter_url"),
+    SqlColumnSpec::varchar_nullable("online_chapter_url"),
     SqlColumnSpec::text_nullable("cached_archive_path"),
     SqlColumnSpec::text_nullable("online_meta"),
 ];
 
-pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResult<()> {
-    if !sql_table_exists(db, "comic_series").await {
-        info!("initializing comic database schema via toasty");
-        let mut set = ModelSet::new();
-        register_comic_models(&mut set);
-        push_model_set(database_url, "comic database", set).await?;
-        if sql_table_exists(db, "comic_series").await {
-            ensure_comic_indexes(db).await?;
-        }
-        return Ok(());
+pub async fn ensure_comic_schema(db: &Db) -> DomainResult<()> {
+    let series_existed = sql_table_exists(db, "comic_series").await;
+    let chapters_existed = sql_table_exists(db, "comic_chapters").await;
+    if !series_existed {
+        info!("initializing comic database schema");
     }
 
-    ensure_sql_columns(db, "comic_series", COMIC_SERIES_LEGACY_COLUMNS).await?;
+    ensure_sql_table(
+        db,
+        "comic_series",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("library_id", SqlColType::Uuid),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("sort_title", SqlColType::VarChar),
+            SqlTableCol::not_null("alt_titles", SqlColType::Text),
+            SqlTableCol::not_null("summary", SqlColType::Text),
+            SqlTableCol::not_null("writers", SqlColType::Text),
+            SqlTableCol::not_null("pencillers", SqlColType::Text),
+            SqlTableCol::nullable("publisher", SqlColType::Text),
+            SqlTableCol::not_null("status", SqlColType::VarChar),
+            SqlTableCol::not_null("reading_direction", SqlColType::VarChar),
+            SqlTableCol::nullable("age_rating", SqlColType::VarChar),
+            SqlTableCol::not_null("genres", SqlColType::Text),
+            SqlTableCol::not_null("tags", SqlColType::Text),
+            SqlTableCol::nullable("language", SqlColType::VarChar),
+            SqlTableCol::nullable("year", SqlColType::BigInt),
+            SqlTableCol::nullable("cover_path", SqlColType::VarChar),
+            SqlTableCol::not_null("cover_is_custom", SqlColType::Bool),
+            SqlTableCol::not_null("chapter_count", SqlColType::BigInt),
+            SqlTableCol::not_null("source_kind", SqlColType::VarChar),
+            SqlTableCol::not_null("source_dir", SqlColType::Text),
+            SqlTableCol::nullable("online_source_id", SqlColType::Uuid),
+            SqlTableCol::nullable("online_comic_url", SqlColType::VarChar),
+            SqlTableCol::nullable("online_meta", SqlColType::Text),
+            SqlTableCol::not_null("metadata_locked", SqlColType::Bool),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[("idx_comic_series_library_id", "library_id")],
+    )
+    .await?;
 
-    let mut missing = ModelSet::new();
-    let mut labels = Vec::new();
-    if !sql_table_exists(db, "comic_chapters").await {
-        <ComicChapterModel as Model>::register(&mut missing);
-        labels.push("comic_chapters");
-    } else {
+    ensure_sql_table(
+        db,
+        "comic_chapters",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("series_id", SqlColType::Uuid),
+            SqlTableCol::not_null("library_id", SqlColType::Uuid),
+            SqlTableCol::not_null("kind", SqlColType::VarChar),
+            SqlTableCol::not_null("number", SqlColType::Double),
+            SqlTableCol::nullable("volume_number", SqlColType::Double),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("sort_key", SqlColType::VarChar),
+            SqlTableCol::not_null("page_count", SqlColType::BigInt),
+            SqlTableCol::not_null("source_kind", SqlColType::VarChar),
+            SqlTableCol::not_null("source_path", SqlColType::Text),
+            SqlTableCol::nullable("online_source_id", SqlColType::Uuid),
+            SqlTableCol::nullable("online_chapter_url", SqlColType::VarChar),
+            SqlTableCol::nullable("cached_archive_path", SqlColType::Text),
+            SqlTableCol::nullable("online_meta", SqlColType::Text),
+            SqlTableCol::not_null("file_size", SqlColType::BigInt),
+            SqlTableCol::not_null("file_hash", SqlColType::VarChar),
+            SqlTableCol::nullable("cover_path", SqlColType::VarChar),
+            SqlTableCol::not_null("summary", SqlColType::Text),
+            SqlTableCol::not_null("writers", SqlColType::Text),
+            SqlTableCol::not_null("pencillers", SqlColType::Text),
+            SqlTableCol::not_null("is_missing", SqlColType::Bool),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_comic_chapters_series_id", "series_id"),
+            ("idx_comic_chapters_library_id", "library_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "comic_chapter_progresses",
+        &[
+            SqlTableCol::pk("composite_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("series_id", SqlColType::Uuid),
+            SqlTableCol::not_null("chapter_id", SqlColType::Uuid),
+            SqlTableCol::not_null("current_page", SqlColType::BigInt),
+            SqlTableCol::not_null("total_pages", SqlColType::BigInt),
+            SqlTableCol::not_null("is_completed", SqlColType::Bool),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_comic_chapter_progresses_user_id", "user_id"),
+            ("idx_comic_chapter_progresses_series_id", "series_id"),
+            ("idx_comic_chapter_progresses_chapter_id", "chapter_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "comic_series_reader_prefs",
+        &[
+            SqlTableCol::pk("composite_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("series_id", SqlColType::Uuid),
+            SqlTableCol::not_null("pref", SqlColType::Text),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_comic_series_reader_prefs_user_id", "user_id"),
+            ("idx_comic_series_reader_prefs_series_id", "series_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "comic_favorite_series",
+        &[
+            SqlTableCol::pk("composite_key", SqlColType::VarChar),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("series_id", SqlColType::Uuid),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_comic_favorite_series_user_id", "user_id"),
+            ("idx_comic_favorite_series_series_id", "series_id"),
+        ],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "comic_shelves",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("name", SqlColType::Text),
+            SqlTableCol::not_null("description", SqlColType::Text),
+            SqlTableCol::not_null("series_ids", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[("idx_comic_shelves_user_id", "user_id")],
+    )
+    .await?;
+
+    ensure_sql_table(
+        db,
+        "comic_bookmarks",
+        &[
+            SqlTableCol::pk("id", SqlColType::Uuid),
+            SqlTableCol::not_null("user_id", SqlColType::Uuid),
+            SqlTableCol::not_null("series_id", SqlColType::Uuid),
+            SqlTableCol::not_null("chapter_id", SqlColType::Uuid),
+            SqlTableCol::not_null("page_number", SqlColType::BigInt),
+            SqlTableCol::not_null("title", SqlColType::Text),
+            SqlTableCol::not_null("created_at", SqlColType::Timestamp),
+        ],
+        &[
+            ("idx_comic_bookmarks_user_id", "user_id"),
+            ("idx_comic_bookmarks_series_id", "series_id"),
+            ("idx_comic_bookmarks_chapter_id", "chapter_id"),
+        ],
+    )
+    .await?;
+
+    if series_existed {
+        ensure_sql_columns(db, "comic_series", COMIC_SERIES_LEGACY_COLUMNS).await?;
+    }
+    if chapters_existed {
         ensure_sql_columns(db, "comic_chapters", COMIC_CHAPTERS_LEGACY_COLUMNS).await?;
     }
-    if !sql_table_exists(db, "comic_chapter_progresses").await {
-        <ComicChapterProgressModel as Model>::register(&mut missing);
-        labels.push("comic_chapter_progresses");
-    }
-    if !sql_table_exists(db, "comic_series_reader_prefs").await {
-        <ComicSeriesReaderPrefModel as Model>::register(&mut missing);
-        labels.push("comic_series_reader_prefs");
-    }
-    if !sql_table_exists(db, "comic_favorite_series").await {
-        <ComicFavoriteSeriesModel as Model>::register(&mut missing);
-        labels.push("comic_favorite_series");
-    }
-    if !sql_table_exists(db, "comic_shelves").await {
-        <ComicShelfModel as Model>::register(&mut missing);
-        labels.push("comic_shelves");
-    }
-    if !sql_table_exists(db, "comic_bookmarks").await {
-        <ComicBookmarkModel as Model>::register(&mut missing);
-        labels.push("comic_bookmarks");
-    }
-    if !labels.is_empty() {
-        let joined = labels.join(", ");
-        info!("migrating comic tables ({joined}) via toasty");
-        push_model_set(database_url, &joined, missing).await?;
-    }
+
     ensure_comic_indexes(db).await?;
     Ok(())
 }
@@ -136,72 +257,70 @@ pub async fn ensure_comic_schema(db: &mut Db, database_url: &str) -> DomainResul
 mod tests {
     use tempfile::TempDir;
     use uuid::Uuid;
+    use xmedia_core::domain::library::LibraryId;
 
     use super::*;
+    use crate::domain::id::SeriesId;
     use crate::domain::repository::{
         ChapterQuery, ChapterRepository, SeriesQuery, SeriesRepository,
     };
-    use crate::infra::persistence::repositories::{
-        ToastyChapterRepository, ToastySeriesRepository,
-    };
+    use crate::domain::series::{ReadingDirection, Series, SeriesSource, SeriesStatus};
+    use crate::infra::persistence::repositories::{SqlxChapterRepository, SqlxSeriesRepository};
 
     #[tokio::test]
     async fn ensure_comic_schema_creates_cover_indexes_and_lookup_queries_work() {
         let tmp = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", tmp.path().join("comic_idx.db").display());
-        let mut set = ModelSet::new();
-        register_comic_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
-        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        ensure_comic_schema(&db).await.unwrap();
         // Idempotent second run on existing schema
-        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+        ensure_comic_schema(&db).await.unwrap();
 
-        let rows = toasty::sql::query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_comic_series_cover_path', 'idx_comic_chapters_cover_path')",
-        )
-        .exec(&mut db)
-        .await
-        .unwrap();
+        let rows = db
+            .exec_raw_query(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_comic_series_cover_path', 'idx_comic_chapters_cover_path')",
+            )
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 2);
 
         let now = jiff::Timestamp::now();
         let sid = Uuid::now_v7();
         let lib_id = Uuid::now_v7();
-        toasty::create!(ComicSeriesModel {
-            id: sid,
-            library_id: lib_id,
-            title: "Indexed Comic",
-            sort_title: "Indexed Comic",
-            alt_titles: toasty::Json(vec![]),
-            summary: "",
-            writers: toasty::Json(vec![]),
-            pencillers: toasty::Json(vec![]),
-            publisher: None,
-            status: "ongoing",
-            reading_direction: "rtl",
-            age_rating: None,
-            genres: toasty::Json(vec![]),
-            tags: toasty::Json(vec![]),
-            language: None,
-            year: None,
-            cover_path: Some("cov_abc.webp".into()),
-            cover_is_custom: false,
-            chapter_count: 1,
-            source_kind: "local",
-            source_dir: "/comics/indexed",
-            online_source_id: None,
-            online_comic_url: None,
-            online_meta: None,
-            metadata_locked: false,
-            created_at: now,
-            updated_at: now,
-        })
-        .exec(&mut db)
-        .await
-        .unwrap();
+        let s_repo = SqlxSeriesRepository::new(db.clone());
+        let c_repo = SqlxChapterRepository::new(db);
 
-        let s_repo = ToastySeriesRepository::new(db.clone());
-        let c_repo = ToastyChapterRepository::new(db);
+        s_repo
+            .save(&Series {
+                id: SeriesId(sid),
+                library_id: LibraryId(lib_id),
+                title: "Indexed Comic".into(),
+                sort_title: "Indexed Comic".into(),
+                alt_titles: vec![],
+                summary: String::new(),
+                writers: vec![],
+                pencillers: vec![],
+                publisher: None,
+                status: SeriesStatus::Ongoing,
+                reading_direction: ReadingDirection::Rtl,
+                age_rating: None,
+                genres: vec![],
+                tags: vec![],
+                language: None,
+                year: None,
+                cover_path: Some("cov_abc.webp".into()),
+                cover_is_custom: false,
+                chapter_count: 1,
+                source: SeriesSource::Local {
+                    source_dir: "/comics/indexed".into(),
+                },
+                metadata_locked: false,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+            .unwrap();
+
         let found = s_repo
             .query(SeriesQuery::CoverKey("cov_abc.webp".into()))
             .await
@@ -228,11 +347,9 @@ mod tests {
     async fn ensure_comic_schema_migrates_legacy_series_and_chapters_missing_columns() {
         let tmp = TempDir::new().unwrap();
         let db_url = format!("sqlite:{}", tmp.path().join("legacy_comic.db").display());
-        let mut set = ModelSet::new();
-        register_comic_models(&mut set);
-        let mut db = Db::builder().models(set).connect(&db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
 
-        toasty::sql::statement(
+        db.exec_raw_stmt(
             r#"CREATE TABLE "comic_series" (
                 "id" BLOB NOT NULL PRIMARY KEY,
                 "library_id" BLOB NOT NULL,
@@ -258,11 +375,10 @@ mod tests {
                 "updated_at" TEXT NOT NULL
             )"#,
         )
-        .exec(&mut db)
         .await
         .unwrap();
 
-        toasty::sql::statement(
+        db.exec_raw_stmt(
             r#"CREATE TABLE "comic_chapters" (
                 "id" BLOB NOT NULL PRIMARY KEY,
                 "series_id" BLOB NOT NULL,
@@ -285,18 +401,18 @@ mod tests {
                 "updated_at" TEXT NOT NULL
             )"#,
         )
-        .exec(&mut db)
         .await
         .unwrap();
 
-        ensure_comic_schema(&mut db, &db_url).await.unwrap();
-        ensure_comic_schema(&mut db, &db_url).await.unwrap();
+        ensure_comic_schema(&db).await.unwrap();
+        ensure_comic_schema(&db).await.unwrap();
 
-        assert!(ComicSeriesModel::all().limit(1).exec(&mut db).await.is_ok());
+        let s_repo = SqlxSeriesRepository::new(db.clone());
+        let c_repo = SqlxChapterRepository::new(db);
+        assert!(s_repo.query(SeriesQuery::All).await.is_ok());
         assert!(
-            ComicChapterModel::all()
-                .limit(1)
-                .exec(&mut db)
+            c_repo
+                .query(ChapterQuery::Library(LibraryId(Uuid::now_v7())))
                 .await
                 .is_ok()
         );

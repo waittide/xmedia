@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use toasty::Db;
+use xmedia_core::Db;
 use xmedia_core::application::bindings::MediaBindingService;
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::application::online_items::OnlineLibraryService;
@@ -20,7 +20,7 @@ use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::repository::LibraryRepository;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
 use xmedia_core::infra::persistence::repositories::{
-    ToastyOnlineLibraryItemRepository, ToastyUserMediaBindingRepository,
+    SqlxOnlineLibraryItemRepository, SqlxUserMediaBindingRepository,
 };
 use xmedia_source::crud::{SourceCrudService, SourceRepository};
 use xmedia_source::http::HttpClientConfig;
@@ -39,13 +39,13 @@ use domain::online::MusicSourceSpec;
 use infra::audio_probe::LoftyAudioProbe;
 use infra::lyrics::HybridLyricsResolver;
 use infra::persistence::repositories::{
-    ToastyMusicCatalogRepository, ToastyMusicCollectionRepository, ToastyMusicSourceRepository,
+    SqlxMusicCatalogRepository, SqlxMusicCollectionRepository, SqlxMusicSourceRepository,
 };
 use infra::source::{HttpMusicMediaProxy, MusicSourceEngine};
 use infra::storage::{LocalMusicScanner, LocalMusicStorage};
 use infra::transcoder::FfmpegAudioTranscoder;
 
-pub use infra::persistence::{ensure_music_indexes, ensure_music_schema, register_music_models};
+pub use infra::persistence::{ensure_music_indexes, ensure_music_schema};
 
 pub fn init_music_module(
     db: Db,
@@ -75,7 +75,7 @@ pub fn init_music_module_with_allow_private_ips(
     events: Arc<dyn RealtimeEventPort>,
     allow_private_ips: bool,
 ) -> DomainResult<MusicServices> {
-    let bindings_repo = Arc::new(ToastyUserMediaBindingRepository::new(db.clone()));
+    let bindings_repo = Arc::new(SqlxUserMediaBindingRepository::new(db.clone()));
     let bindings = Arc::new(MediaBindingService::new(
         bindings_repo,
         Some(events.clone()),
@@ -128,10 +128,10 @@ pub fn init_music_module_with_media_root(
     bindings: Arc<MediaBindingService>,
     allow_private_ips: bool,
 ) -> DomainResult<MusicServices> {
-    let catalog_repo = Arc::new(ToastyMusicCatalogRepository::new(db.clone()));
-    let collections_repo = Arc::new(ToastyMusicCollectionRepository::new(db.clone()));
-    let online_items_repo = Arc::new(ToastyOnlineLibraryItemRepository::new(db.clone()));
-    let sources_repo: Arc<dyn SourceRepository> = Arc::new(ToastyMusicSourceRepository::new(db));
+    let catalog_repo = Arc::new(SqlxMusicCatalogRepository::new(db.clone()));
+    let collections_repo = Arc::new(SqlxMusicCollectionRepository::new(db.clone()));
+    let online_items_repo = Arc::new(SqlxOnlineLibraryItemRepository::new(db.clone()));
+    let sources_repo: Arc<dyn SourceRepository> = Arc::new(SqlxMusicSourceRepository::new(db));
     let sources_crud = Arc::new(SourceCrudService::<MusicSourceSpec>::new(sources_repo));
 
     let storage = Arc::new(LocalMusicStorage::with_media_root(data_dir, media_root)?);

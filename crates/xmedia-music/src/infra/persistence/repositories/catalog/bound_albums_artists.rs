@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::LibraryId;
 
-use super::ToastyMusicCatalogRepository;
+use super::SqlxMusicCatalogRepository;
 use super::sql::{
     PROJECTED_ALBUM_SELECT_COLUMNS, SqlBuilder, SqlBuilderTrackExt, row_fields,
     row_to_projected_album, row_to_projected_artist, val_i64, val_uuid,
@@ -15,7 +15,7 @@ use crate::domain::catalog::{
 };
 use crate::domain::collection::{StarTargetKind, StarredEntry, TrackPlayStat};
 
-impl ToastyMusicCatalogRepository {
+impl SqlxMusicCatalogRepository {
     pub(super) async fn query_bound_albums_impl(
         &self,
         allowed_track_ids: &HashSet<TrackId>,
@@ -86,9 +86,8 @@ impl ToastyMusicCatalogRepository {
                     .await
             }
             _ => {
-                let mut db = self.db.clone();
                 let total = {
-                    let mut b = SqlBuilder::new(&db);
+                    let mut b = SqlBuilder::new(&self.db);
                     let mut conds = Vec::new();
                     append_album_query_conditions(&mut b, &mut conds, allowed_track_ids, query);
                     let where_sql = conds.join(" AND ");
@@ -96,7 +95,7 @@ impl ToastyMusicCatalogRepository {
                         "SELECT COUNT(DISTINCT a.id) FROM music_albums a \
                          INNER JOIN music_tracks t ON t.album_id = a.id WHERE {where_sql}"
                     );
-                    let rows = b.exec_rows(sql, &mut db).await?;
+                    let rows = b.exec_rows(sql, &self.db).await?;
                     rows.first()
                         .and_then(|r| row_fields(r).ok())
                         .and_then(|f| f.first())
@@ -113,7 +112,7 @@ impl ToastyMusicCatalogRepository {
                     });
                 }
 
-                let mut b = SqlBuilder::new(&db);
+                let mut b = SqlBuilder::new(&self.db);
                 let order_sql = album_order_by_sql(&b, query);
                 let mut conds = Vec::new();
                 append_album_query_conditions(&mut b, &mut conds, allowed_track_ids, query);
@@ -126,7 +125,7 @@ impl ToastyMusicCatalogRepository {
                      WHERE {where_sql} GROUP BY a.id \
                      ORDER BY {order_sql} LIMIT {p_limit} OFFSET {p_offset}"
                 );
-                let rows = b.exec_rows(sql, &mut db).await?;
+                let rows = b.exec_rows(sql, &self.db).await?;
                 let items = rows
                     .iter()
                     .map(row_to_projected_album)
@@ -154,12 +153,11 @@ impl ToastyMusicCatalogRepository {
         if candidate_ids.is_empty() {
             return Ok(HashSet::new());
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", &candidate_ids);
         let sql = format!("SELECT t.id FROM music_tracks t WHERE {not_missing} AND {scope}");
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut out = HashSet::with_capacity(rows.len());
         for row in &rows {
             let f = row_fields(row)?;
@@ -187,8 +185,7 @@ impl ToastyMusicCatalogRepository {
             });
         }
         let unique_album_ids: HashSet<AlbumId> = ordered_ids.iter().copied().collect();
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let mut conds = Vec::new();
         append_album_query_conditions(&mut b, &mut conds, allowed_track_ids, query);
         conds.push(b.bind_uuid_set(
@@ -202,7 +199,7 @@ impl ToastyMusicCatalogRepository {
              INNER JOIN music_tracks t ON t.album_id = a.id \
              WHERE {where_sql} GROUP BY a.id"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut lookup: HashMap<AlbumId, Album> = HashMap::with_capacity(rows.len());
         for row in &rows {
             let alb = row_to_projected_album(row)?;
@@ -241,8 +238,7 @@ impl ToastyMusicCatalogRepository {
             return Ok(Vec::new());
         }
         let unique_ids: HashSet<AlbumId> = album_ids.iter().copied().collect();
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let mut conds = vec![
             b.not_missing("t.is_missing"),
             b.bind_track_scope("t.id", allowed_track_ids),
@@ -258,7 +254,7 @@ impl ToastyMusicCatalogRepository {
              INNER JOIN music_tracks t ON t.album_id = a.id \
              WHERE {where_sql} GROUP BY a.id"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut lookup: HashMap<AlbumId, Album> = HashMap::with_capacity(rows.len());
         for row in &rows {
             let alb = row_to_projected_album(row)?;
@@ -284,8 +280,7 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let p_artist = b.bind_uuid(artist_id.0);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
@@ -296,7 +291,7 @@ impl ToastyMusicCatalogRepository {
              GROUP BY a.id \
              ORDER BY a.year DESC, LOWER(a.title) ASC"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         rows.iter().map(row_to_projected_album).collect()
     }
 
@@ -315,17 +310,16 @@ impl ToastyMusicCatalogRepository {
                 page_size: size,
             });
         }
-        let mut db = self.db.clone();
 
         let total = {
-            let mut b = SqlBuilder::new(&db);
+            let mut b = SqlBuilder::new(&self.db);
             let cte = build_artist_agg_cte(&mut b, allowed_track_ids, query.library_id);
             let where_sql = build_artist_filter_where(&mut b, query);
             let sql = format!(
                 "{cte} SELECT COUNT(*) FROM music_artists ar \
                  INNER JOIN artist_agg agg ON agg.aid = ar.id {where_sql}"
             );
-            let rows = b.exec_rows(sql, &mut db).await?;
+            let rows = b.exec_rows(sql, &self.db).await?;
             rows.first()
                 .and_then(|r| row_fields(r).ok())
                 .and_then(|f| f.first())
@@ -342,7 +336,7 @@ impl ToastyMusicCatalogRepository {
             });
         }
 
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let cte = build_artist_agg_cte(&mut b, allowed_track_ids, query.library_id);
         let where_sql = build_artist_filter_where(&mut b, query);
         let p_limit = b.bind_val(i64::from(size));
@@ -353,7 +347,7 @@ impl ToastyMusicCatalogRepository {
              FROM music_artists ar INNER JOIN artist_agg agg ON agg.aid = ar.id \
              {where_sql} ORDER BY LOWER(ar.name) ASC LIMIT {p_limit} OFFSET {p_offset}"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let items = rows
             .iter()
             .map(row_to_projected_artist)
@@ -376,8 +370,7 @@ impl ToastyMusicCatalogRepository {
             return Ok(Vec::new());
         }
         let unique_ids: HashSet<ArtistId> = artist_ids.iter().copied().collect();
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let mut track_conds = vec![
             b.not_missing("t.is_missing"),
             b.bind_track_scope("t.id", allowed_track_ids),
@@ -420,7 +413,7 @@ impl ToastyMusicCatalogRepository {
              FROM music_artists ar INNER JOIN artist_agg agg ON agg.aid = ar.id \
              WHERE {ar_id_scope}"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut lookup: HashMap<ArtistId, Artist> = HashMap::with_capacity(rows.len());
         for row in &rows {
             let ar = row_to_projected_artist(row)?;

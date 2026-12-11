@@ -1,10 +1,9 @@
 use std::collections::HashSet;
 
-use toasty::stmt::Value;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::LibraryId;
 pub(super) use xmedia_core::infra::persistence::sql::{
-    SqlBuilder, row_fields, val_bool, val_i64, val_opt_i64, val_opt_string, val_string,
+    SqlBuilder, SqlValue, row_fields, val_bool, val_i64, val_opt_i64, val_opt_string, val_string,
     val_timestamp, val_uuid,
 };
 
@@ -20,10 +19,18 @@ pub(super) const TRACK_SELECT_COLUMNS: &str = "t.id, t.library_id, t.album_id, t
     t.replay_gain, t.has_embedded_lyrics, t.has_sidecar_lyrics, t.is_compilation, \
     t.cover_key, t.source, t.is_missing, t.created_at, t.updated_at";
 
+pub(super) const ALBUM_SELECT_COLUMNS: &str = "a.id, a.library_id, a.album_key, \
+    a.title, a.album_artist_id, a.album_artist_name, a.year, a.genre, \
+    a.disc_count, a.track_count, a.duration_secs, \
+    a.is_compilation, a.cover_key, a.created_at, a.updated_at";
+
 pub(super) const PROJECTED_ALBUM_SELECT_COLUMNS: &str = "a.id, a.library_id, a.album_key, \
     a.title, a.album_artist_id, a.album_artist_name, a.year, a.genre, \
     MAX(COALESCE(t.disc_number, 1)), COUNT(t.id), COALESCE(SUM(t.duration_secs), 0), \
     a.is_compilation, a.cover_key, a.created_at, a.updated_at";
+
+pub(super) const ARTIST_SELECT_COLUMNS: &str = "ar.id, ar.name, ar.is_album_artist, \
+    ar.is_track_artist, ar.album_count, ar.track_count, ar.cover_key, ar.created_at, ar.updated_at";
 
 pub(super) trait SqlBuilderTrackExt {
     fn bind_track_scope(&mut self, col: &str, allowed: &HashSet<TrackId>) -> String;
@@ -130,7 +137,7 @@ pub(super) fn track_order_by_sql(sort_by: TrackSortField, sort_order: SortOrder)
     }
 }
 
-pub(super) fn row_to_track(row: &Value) -> DomainResult<Track> {
+pub(super) fn row_to_track(row: &SqlValue) -> DomainResult<Track> {
     let f = row_fields(row)?;
     if f.len() < 30 {
         return Err(DomainError::Persistence(format!(
@@ -182,11 +189,11 @@ pub(super) fn row_to_track(row: &Value) -> DomainResult<Track> {
     })
 }
 
-pub(super) fn row_to_projected_album(row: &Value) -> DomainResult<Album> {
+pub(super) fn row_to_projected_album(row: &SqlValue) -> DomainResult<Album> {
     let f = row_fields(row)?;
     if f.len() < 15 {
         return Err(DomainError::Persistence(format!(
-            "expected 15 projected music_albums columns, got {}",
+            "expected 15 music_albums columns, got {}",
             f.len()
         )));
     }
@@ -209,11 +216,11 @@ pub(super) fn row_to_projected_album(row: &Value) -> DomainResult<Album> {
     })
 }
 
-pub(super) fn row_to_projected_artist(row: &Value) -> DomainResult<Artist> {
+pub(super) fn row_to_projected_artist(row: &SqlValue) -> DomainResult<Artist> {
     let f = row_fields(row)?;
     if f.len() < 9 {
         return Err(DomainError::Persistence(format!(
-            "expected 9 projected music_artists columns, got {}",
+            "expected 9 music_artists columns, got {}",
             f.len()
         )));
     }

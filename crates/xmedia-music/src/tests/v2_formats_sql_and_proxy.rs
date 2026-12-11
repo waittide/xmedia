@@ -9,11 +9,10 @@ use axum::http::{Request, StatusCode, header};
 use bytes::Bytes;
 use jiff::Timestamp;
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
 use uuid::Uuid;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateUserInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
@@ -21,14 +20,12 @@ use xmedia_core::application::ports::BinaryPayload;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::MediaKind;
 use xmedia_core::domain::user::UserRole;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
 use xmedia_core::infra::stream::MpscByteStream;
-use xmedia_core::{ensure_core_schema, register_core_models};
 use xmedia_source::crud::{SourceCrudService, SourceRepository};
 
 use super::setup_test_env;
@@ -49,11 +46,11 @@ use crate::http::state::MusicHttpState;
 use crate::http::{rest_router, subsonic_router};
 use crate::infra::audio_probe::LoftyAudioProbe;
 use crate::infra::persistence::repositories::{
-    ToastyMusicCatalogRepository, ToastyMusicSourceRepository,
+    SqlxMusicCatalogRepository, SqlxMusicSourceRepository,
 };
 use crate::infra::source::MusicSourceEngine;
 use crate::infra::storage::{LocalMusicScanner, LocalMusicStorage};
-use crate::{ensure_music_schema, init_music_module_with_allow_private_ips, register_music_models};
+use crate::{ensure_music_schema, init_music_module_with_allow_private_ips};
 
 const TINY_PNG: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R',
@@ -221,7 +218,7 @@ async fn expanded_audio_formats_probe_scan_stream_and_subsonic_prefixes() {
         )
         .await
         .unwrap();
-    let repo = ToastyMusicCatalogRepository::new(env.db.clone());
+    let repo = SqlxMusicCatalogRepository::new(env.db.clone());
     let mut alb = repo
         .query_albums(AlbumScope::Id(dto.album_id))
         .await
@@ -347,7 +344,7 @@ async fn sql_catalog_pushdown_scales_beyond_500_bound_tracks_and_isolates_users(
         .ensure_managed_library(MediaKind::Music)
         .await
         .unwrap();
-    let repo = ToastyMusicCatalogRepository::new(env.db.clone());
+    let repo = SqlxMusicCatalogRepository::new(env.db.clone());
     let now = Timestamp::now();
 
     let artist_main = Artist::reconcile(None, " Main Artist ", true, true, None, now).0;
@@ -746,15 +743,12 @@ async fn audio_proxy_requires_enabled_source_and_enforces_2gib_content_length_an
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("proxy_bounds.db");
     let db_url = format!("sqlite:{}", db_path.display());
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_music_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_music_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_music_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("proxy-bounds-secret"));
@@ -972,7 +966,7 @@ async fn audio_proxy_requires_enabled_source_and_enforces_2gib_content_length_an
 
     // 6. Unbounded stream without Content-Length exceeding 2 GiB (129 * 16 MiB = 2064 MiB)
     //    is terminated at chunk #129 by StreamByteLimiter inside stream_audio_proxy!
-    let sources_repo: Arc<dyn SourceRepository> = Arc::new(ToastyMusicSourceRepository::new(db));
+    let sources_repo: Arc<dyn SourceRepository> = Arc::new(SqlxMusicSourceRepository::new(db));
     let sources_crud = Arc::new(SourceCrudService::<MusicSourceSpec>::new(sources_repo));
     let mock_proxy = Arc::new(OversizedMockMediaProxy {
         chunk_size: 16 * 1024 * 1024,

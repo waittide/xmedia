@@ -8,28 +8,25 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::bindings::BindMediaItemsInput;
 use xmedia_core::application::dto::{CreateLibraryInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::library::{MediaKind, ScanStatus};
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use crate::application::dto::{SaveWatchProgressInput, UpsertVideoShelfInput, VideoUploadPathItem};
 use crate::domain::video::{ShowMetadataPatch, ShowQueryFilter};
 use crate::domain::watch::VideoFavoriteKind;
 use crate::http::rest_router;
 use crate::http::state::VideoHttpState;
-use crate::{ensure_video_schema, init_video_module, register_video_models};
+use crate::{ensure_video_schema, init_video_module};
 
 pub(super) fn fake_mp4_bytes(size: usize) -> Vec<u8> {
     let mut buf = vec![0u8; size.max(64)];
@@ -63,15 +60,12 @@ async fn video_upload_subtitles_range_show_scan_and_watch_progress_e2e() {
     let db_path = tmp.path().join("xmedia_video.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_video_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_video_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_video_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("video-test-secret"));

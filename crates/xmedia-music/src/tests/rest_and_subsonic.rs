@@ -7,22 +7,19 @@ use axum::http::{Request, StatusCode, header};
 use encoding_rs::GB18030;
 use md5::{Digest, Md5};
 use tempfile::TempDir;
-use toasty::Db;
-use toasty::schema::ModelSet;
 use tower::ServiceExt;
+use xmedia_core::Db;
 use xmedia_core::application::auth::AuthService;
 use xmedia_core::application::dto::{CreateLibraryInput, CreateUserInput, SetupAdminInput};
 use xmedia_core::application::library::LibraryService;
 use xmedia_core::domain::error::DomainError;
 use xmedia_core::domain::library::{LibraryId, MediaKind, ScanStatus};
 use xmedia_core::domain::user::UserRole;
+use xmedia_core::ensure_core_schema;
 use xmedia_core::infra::events::BroadcastEventHub;
 use xmedia_core::infra::ffmpeg::FfmpegToolkit;
-use xmedia_core::infra::persistence::repositories::{
-    ToastyLibraryRepository, ToastyUserRepository,
-};
+use xmedia_core::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
 use xmedia_core::infra::security::{JwtTokenService, SecurityManager};
-use xmedia_core::{ensure_core_schema, register_core_models};
 
 use super::{make_wav, setup_test_env};
 use crate::application::dto::{BindMusicItemsInput, UploadFilePathItem};
@@ -33,8 +30,8 @@ use crate::domain::catalog::{
 use crate::domain::repository::{CatalogMutation, MusicCatalogRepository};
 use crate::http::state::MusicHttpState;
 use crate::http::{rest_router, subsonic_router};
-use crate::infra::persistence::repositories::ToastyMusicCatalogRepository;
-use crate::{ensure_music_schema, init_music_module, register_music_models};
+use crate::infra::persistence::repositories::SqlxMusicCatalogRepository;
+use crate::{ensure_music_schema, init_music_module};
 
 #[tokio::test]
 async fn music_rest_opensubsonic_and_incremental_scan_e2e() {
@@ -42,15 +39,12 @@ async fn music_rest_opensubsonic_and_incremental_scan_e2e() {
     let db_path = tmp.path().join("xmedia_music.db");
     let db_url = format!("sqlite:{}", db_path.display());
 
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    register_music_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
-    ensure_music_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    ensure_music_schema(&db).await.unwrap();
 
-    let users_repo = Arc::new(ToastyUserRepository::new(db.clone()));
-    let libraries_repo = Arc::new(ToastyLibraryRepository::new(db.clone()));
+    let users_repo = Arc::new(SqlxUserRepository::new(db.clone()));
+    let libraries_repo = Arc::new(SqlxLibraryRepository::new(db.clone()));
     let lifecycles = Arc::new(RwLock::new(HashMap::new()));
     let events = Arc::new(BroadcastEventHub::default());
     let security = Arc::new(SecurityManager::new("music-test-secret"));
@@ -424,7 +418,7 @@ async fn subsonic_album_list_by_year_supports_descending_from_greater_than_to() 
         .await
         .unwrap();
 
-    let catalog_repo = Arc::new(ToastyMusicCatalogRepository::new(env.db.clone()));
+    let catalog_repo = Arc::new(SqlxMusicCatalogRepository::new(env.db.clone()));
     let lib_id = LibraryId::new();
     let artist_id = ArtistId::new();
     let now = jiff::Timestamp::now();

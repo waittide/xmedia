@@ -173,28 +173,23 @@ async fn csrf_check_guards_cookie_mutations_while_preserving_bearer_api_key_basi
     use std::collections::HashMap;
     use std::sync::{Arc, RwLock};
 
+    use crate::application::auth::AuthService;
+    use crate::application::dto::SetupAdminInput;
+    use crate::infra::persistence::repositories::SqlxUserRepository;
+    use crate::infra::security::{JwtTokenService, SecurityManager};
+    use crate::{Db, ensure_core_schema};
     use axum::http::Request;
     use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-    use toasty::Db;
-    use toasty::schema::ModelSet;
-
-    use crate::application::auth::AuthService;
-    use crate::application::dto::SetupAdminInput;
-    use crate::infra::persistence::repositories::ToastyUserRepository;
-    use crate::infra::security::{JwtTokenService, SecurityManager};
-    use crate::{ensure_core_schema, register_core_models};
 
     let dir = tempfile::TempDir::new().unwrap();
     let db_url = format!("sqlite:{}", dir.path().join("csrf.db").display());
-    let mut models = ModelSet::new();
-    register_core_models(&mut models);
-    let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-    ensure_core_schema(&mut db, &db_url).await.unwrap();
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
 
     let auth = AuthService::new(
-        Arc::new(ToastyUserRepository::new(db)),
+        Arc::new(SqlxUserRepository::new(db)),
         Arc::new(SecurityManager::new("csrf-test-secret")),
         Arc::new(JwtTokenService::new("csrf-test-secret", 3600)),
         Arc::new(RwLock::new(HashMap::new())),

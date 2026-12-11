@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
-use toasty::Db;
 use tokio::sync::Mutex;
 
 use crate::domain::error::{DomainError, DomainResult};
+use crate::infra::persistence::Db;
 
 static HOT_BACKUP_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -265,9 +265,8 @@ pub async fn create_sqlite_hot_backup(
         ));
     }
     let escaped_tmp = tmp_str.replace('\'', "''");
-    let mut db_conn = db.clone();
-    if let Err(err) = toasty::sql::statement(format!("VACUUM INTO '{escaped_tmp}'"))
-        .exec(&mut db_conn)
+    if let Err(err) = db
+        .exec_raw_stmt(&format!("VACUUM INTO '{escaped_tmp}'"))
         .await
     {
         let _ = tokio::fs::remove_file(&tmp_path).await;
@@ -560,8 +559,7 @@ pub fn apply_staged_sqlite_restore_on_startup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ensure_core_schema, register_core_models};
-    use toasty::schema::ModelSet;
+    use crate::ensure_core_schema;
 
     #[test]
     fn data_dir_lock_blocks_second_holder_until_first_drops() {
@@ -598,17 +596,11 @@ mod tests {
         let backups_dir = tmp.path().join("backups");
         let db_url = format!("sqlite:{}", db_path.display());
 
-        let mut models = ModelSet::new();
-        register_core_models(&mut models);
-        let mut db = Db::builder()
-            .models(models)
-            .connect(&db_url)
-            .await
-            .expect("connect sqlite");
-        crate::configure_sqlite_pragmas(&mut db, &db_url)
+        let db = Db::connect(&db_url).await.expect("connect sqlite");
+        crate::configure_sqlite_pragmas(&db, &db_url)
             .await
             .expect("configure sqlite pragmas should succeed");
-        ensure_core_schema(&mut db, &db_url).await.unwrap();
+        ensure_core_schema(&db).await.unwrap();
 
         let (snap_a, snap_b) = tokio::join!(
             create_sqlite_hot_backup(&db, &db_url, &backups_dir),
@@ -628,6 +620,7 @@ mod tests {
             Some(snap.filename.as_str())
         );
 
+        db.close().await;
         drop(db);
 
         let swapped = apply_staged_sqlite_restore_on_startup(&db_url, &backups_dir)

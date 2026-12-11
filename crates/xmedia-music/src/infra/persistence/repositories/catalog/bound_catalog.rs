@@ -3,13 +3,13 @@ use std::collections::{HashMap, HashSet};
 use xmedia_core::domain::error::DomainResult;
 use xmedia_core::domain::library::LibraryId;
 
-use super::ToastyMusicCatalogRepository;
+use super::SqlxMusicCatalogRepository;
 use super::sql::{SqlBuilder, SqlBuilderTrackExt, row_fields, val_i64, val_string, val_uuid};
 use crate::domain::catalog::{
     AlbumId, ArtistId, BoundCatalogCounts, GenreStat, MusicTagStat, TrackId,
 };
 
-impl ToastyMusicCatalogRepository {
+impl SqlxMusicCatalogRepository {
     pub(super) async fn count_bound_tracks_by_library_impl(
         &self,
         allowed_track_ids: &HashSet<TrackId>,
@@ -17,15 +17,14 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
         let sql = format!(
             "SELECT t.library_id, COUNT(*) FROM music_tracks t \
              WHERE {not_missing} AND {scope} GROUP BY t.library_id"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut out = HashMap::with_capacity(rows.len());
         for row in &rows {
             let f = row_fields(row)?;
@@ -45,16 +44,15 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(BoundCatalogCounts::default());
         }
-        let mut db = self.db.clone();
 
         let id_rows = {
-            let mut b = SqlBuilder::new(&db);
+            let mut b = SqlBuilder::new(&self.db);
             let not_missing = b.not_missing("t.is_missing");
             let scope = b.bind_track_scope("t.id", allowed_track_ids);
             let sql = format!(
                 "SELECT t.id, t.album_id FROM music_tracks t WHERE {not_missing} AND {scope}"
             );
-            b.exec_rows(sql, &mut db).await?
+            b.exec_rows(sql, &self.db).await?
         };
         if id_rows.is_empty() {
             return Ok(BoundCatalogCounts::default());
@@ -71,7 +69,7 @@ impl ToastyMusicCatalogRepository {
         }
 
         let agg_rows = {
-            let mut b = SqlBuilder::new(&db);
+            let mut b = SqlBuilder::new(&self.db);
             let not_missing = b.not_missing("t.is_missing");
             let scope = b.bind_track_scope("t.id", &active_track_ids);
             let sql = format!(
@@ -90,7 +88,7 @@ impl ToastyMusicCatalogRepository {
                     (SELECT COUNT(DISTINCT library_id) FROM bt), \
                     (SELECT COUNT(DISTINCT tt.tag_lower) FROM music_track_tags tt INNER JOIN bt ON bt.id = tt.track_id)"
             );
-            b.exec_rows(sql, &mut db).await?
+            b.exec_rows(sql, &self.db).await?
         };
 
         let (total_artists, genres_count, libraries_count, tags_count) =
@@ -128,8 +126,7 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
         let sql = format!(
@@ -139,7 +136,7 @@ impl ToastyMusicCatalogRepository {
              GROUP BY LOWER(TRIM(t.genre)) \
              ORDER BY COUNT(*) DESC, LOWER(MIN(TRIM(t.genre))) ASC"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
             let f = row_fields(row)?;
@@ -161,8 +158,7 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
         let sql = format!(
@@ -172,7 +168,7 @@ impl ToastyMusicCatalogRepository {
              GROUP BY tt.tag_lower \
              ORDER BY COUNT(*) DESC, tt.tag_lower ASC"
         );
-        let rows = b.exec_rows(sql, &mut db).await?;
+        let rows = b.exec_rows(sql, &self.db).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
             let f = row_fields(row)?;
@@ -194,13 +190,12 @@ impl ToastyMusicCatalogRepository {
         if !allowed_track_ids.contains(&track_id) {
             return Ok(false);
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let p_id = b.bind_uuid(track_id.0);
         let not_missing = b.not_missing("t.is_missing");
         let sql =
             format!("SELECT 1 FROM music_tracks t WHERE t.id = {p_id} AND {not_missing} LIMIT 1");
-        Ok(!b.exec_rows(sql, &mut db).await?.is_empty())
+        Ok(!b.exec_rows(sql, &self.db).await?.is_empty())
     }
 
     pub(super) async fn has_bound_active_album_impl(
@@ -211,8 +206,7 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(false);
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let p_alb = b.bind_uuid(album_id.0);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
@@ -220,7 +214,7 @@ impl ToastyMusicCatalogRepository {
             "SELECT 1 FROM music_tracks t \
              WHERE t.album_id = {p_alb} AND {not_missing} AND {scope} LIMIT 1"
         );
-        Ok(!b.exec_rows(sql, &mut db).await?.is_empty())
+        Ok(!b.exec_rows(sql, &self.db).await?.is_empty())
     }
 
     pub(super) async fn has_bound_active_artist_impl(
@@ -231,8 +225,7 @@ impl ToastyMusicCatalogRepository {
         if allowed_track_ids.is_empty() {
             return Ok(false);
         }
-        let mut db = self.db.clone();
-        let mut b = SqlBuilder::new(&db);
+        let mut b = SqlBuilder::new(&self.db);
         let not_missing = b.not_missing("t.is_missing");
         let p_ar1 = b.bind_uuid(artist_id.0);
         let p_ar2 = b.bind_uuid(artist_id.0);
@@ -242,6 +235,6 @@ impl ToastyMusicCatalogRepository {
              WHERE {not_missing} AND (t.artist_id = {p_ar1} OR t.album_artist_id = {p_ar2}) \
              AND {scope} LIMIT 1"
         );
-        Ok(!b.exec_rows(sql, &mut db).await?.is_empty())
+        Ok(!b.exec_rows(sql, &self.db).await?.is_empty())
     }
 }

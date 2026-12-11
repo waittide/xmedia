@@ -6,8 +6,8 @@ mod server_tests {
     use async_trait::async_trait;
     use md5::{Digest, Md5};
     use tempfile::TempDir;
-    use toasty::Db;
-    use toasty::schema::ModelSet;
+
+    use crate::Db;
 
     use crate::application::auth::AuthService;
     use crate::application::dto::{
@@ -21,7 +21,7 @@ mod server_tests {
     use crate::domain::repository::{BindingDeleteScope, LibraryRepository};
     use crate::domain::user::{UserId, UserRole};
     use crate::infra::events::BroadcastEventHub;
-    use crate::infra::persistence::repositories::{ToastyLibraryRepository, ToastyUserRepository};
+    use crate::infra::persistence::repositories::{SqlxLibraryRepository, SqlxUserRepository};
     use crate::infra::security::{JwtTokenService, SecurityManager};
 
     struct DummyLifecycle(MediaKind);
@@ -51,13 +51,11 @@ mod server_tests {
         let db_path = dir.path().join("test.db");
         let db_url = format!("sqlite:{}", db_path.display());
 
-        let mut models = ModelSet::new();
-        crate::register_core_models(&mut models);
-        let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-        crate::ensure_core_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        crate::ensure_core_schema(&db).await.unwrap();
 
-        let users = Arc::new(ToastyUserRepository::new(db.clone()));
-        let libraries = Arc::new(ToastyLibraryRepository::new(db));
+        let users = Arc::new(SqlxUserRepository::new(db.clone()));
+        let libraries = Arc::new(SqlxLibraryRepository::new(db));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let security = Arc::new(SecurityManager::new("test-secret-key"));
         let tokens = Arc::new(JwtTokenService::new("test-secret-key", 3600));
@@ -156,13 +154,11 @@ mod server_tests {
         let db_path = data_dir.join("test.db");
         let db_url = format!("sqlite:{}", db_path.display());
 
-        let mut models = ModelSet::new();
-        crate::register_core_models(&mut models);
-        let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-        crate::ensure_core_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        crate::ensure_core_schema(&db).await.unwrap();
 
-        let users = Arc::new(ToastyUserRepository::new(db.clone()));
-        let libraries_repo = Arc::new(ToastyLibraryRepository::new(db));
+        let users = Arc::new(SqlxUserRepository::new(db.clone()));
+        let libraries_repo = Arc::new(SqlxLibraryRepository::new(db));
         let lifecycles = Arc::new(RwLock::new(HashMap::new()));
         let security = Arc::new(SecurityManager::new("test-secret-key"));
         let tokens = Arc::new(JwtTokenService::new("test-secret-key", 1800));
@@ -486,13 +482,11 @@ mod server_tests {
         let db_path = dir.path().join("bindings.db");
         let db_url = format!("sqlite:{}", db_path.display());
 
-        let mut models = ModelSet::new();
-        crate::register_core_models(&mut models);
-        let mut db = Db::builder().models(models).connect(&db_url).await.unwrap();
-        crate::ensure_core_schema(&mut db, &db_url).await.unwrap();
+        let db = Db::connect(&db_url).await.unwrap();
+        crate::ensure_core_schema(&db).await.unwrap();
 
         let repo = Arc::new(
-            crate::infra::persistence::repositories::ToastyUserMediaBindingRepository::new(db),
+            crate::infra::persistence::repositories::SqlxUserMediaBindingRepository::new(db),
         );
         let events = Arc::new(BroadcastEventHub::default());
         let svc = crate::application::bindings::MediaBindingService::new(repo, Some(events));
