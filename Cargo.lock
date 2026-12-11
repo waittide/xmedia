@@ -4389,14 +4389,8 @@ name = "xmedia-scraper"
 version = "0.1.24"
 dependencies = [
  "async-trait",
- "base64 0.23.1",
- "encoding_rs",
- "flate2",
- "form_urlencoded",
  "hex",
  "jiff",
- "md-5",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -4404,7 +4398,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "url",
  "uuid",
  "xmedia-core",
  "xmedia-source",

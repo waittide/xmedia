@@ -1,23 +1,14 @@
-mod acgn;
 pub mod artwork_downloader;
-mod book;
-mod html_util;
 pub mod http_client;
-mod music;
-mod webnovel;
 
 use std::sync::Arc;
 
+use crate::builtin::build_builtin_js_providers;
 use crate::ports::ScraperProviderPort;
 
-/// Builds the default registry of pluggable `ScraperProviderPort` implementations.
+/// Builds the default registry of QuickJS-backed `ScraperProviderPort` implementations.
 pub fn build_default_scraper_providers() -> Vec<Arc<dyn ScraperProviderPort>> {
-    let mut out = Vec::with_capacity(28);
-    out.extend(book::providers());
-    out.extend(webnovel::providers());
-    out.extend(music::providers());
-    out.extend(acgn::providers());
-    out
+    build_builtin_js_providers()
 }
 
 #[cfg(test)]

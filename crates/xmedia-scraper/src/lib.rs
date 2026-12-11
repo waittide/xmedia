@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod builtin;
 pub mod cache;
 pub mod config;
 pub mod engine;
@@ -11,6 +12,9 @@ pub use audit::{
     DomainScrapeApplyInput, FillPolicy, ScrapeApplyReport, ScrapeAuditItemDto,
     ScrapeCompletenessDto, ScrapeEntityKind, SeasonEpisodeMetadata, SidecarWriteOutcome,
     image_ext_for_mime, run_sidecar_write_blocking, write_file_atomic, write_file_atomic_mode,
+};
+pub use builtin::{
+    BUILTIN_SCRAPERS, BuiltinScraperSpec, build_builtin_js_providers, find_builtin_scraper,
 };
 pub use cache::ScrapeMetadataCache;
 pub use config::{
