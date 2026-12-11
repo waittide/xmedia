@@ -25,8 +25,8 @@ pub use config::{
 };
 pub use engine::{ScraperEngine, interleave_provider_candidates, select_best_provider_candidate};
 pub use js_plugin::{
-    JsScraperManifest, JsScraperProvider, compute_script_sha256, inspect_js_scraper_manifest,
-    validate_scraper_id,
+    JsScraperManifest, JsScraperProvider, MAX_SCRAPER_SCRIPT_BYTES, compute_script_sha256,
+    inspect_js_scraper_manifest, validate_scraper_id,
 };
 pub use ports::{
     ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,

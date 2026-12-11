@@ -1,4 +1,5 @@
 pub mod http;
+mod plugins;
 mod service;
 #[cfg(all(
     test,
@@ -8,6 +9,12 @@ mod service;
     feature = "video"
 ))]
 mod tests;
+
+pub use plugins::{
+    InstallMarketScraperPluginInput, ScraperMarketCatalogDto, ScraperMarketEntryDto,
+    ScraperPluginDeleteOutcomeDto, ScraperPluginDetailDto, ScraperPluginSummaryDto,
+    UpsertScraperPluginInput,
+};
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -435,6 +442,7 @@ pub struct ServerScraperService {
     security: Arc<SecurityManager>,
     settings: RwLock<ScraperSettings>,
     settings_write_lock: Mutex<()>,
+    plugin_reload_lock: Mutex<()>,
     scrape_store: Arc<dyn ScrapeStoreRepository>,
     jobs: RwLock<VecDeque<ScrapeJobDto>>,
     job_cancels: StdMutex<HashMap<String, watch::Sender<bool>>>,
@@ -495,6 +503,7 @@ impl ServerScraperService {
             security: deps.security,
             settings: RwLock::new(loaded_settings),
             settings_write_lock: Mutex::new(()),
+            plugin_reload_lock: Mutex::new(()),
             scrape_store: deps.scrape_store,
             jobs: RwLock::new(VecDeque::with_capacity(16)),
             job_cancels: StdMutex::new(HashMap::new()),

@@ -17,7 +17,7 @@ use crate::types::{
     ProviderDescriptor, ScrapeCandidate, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
 };
 
-const MAX_SCRAPER_SCRIPT_BYTES: usize = 512 * 1024;
+pub const MAX_SCRAPER_SCRIPT_BYTES: usize = 512 * 1024;
 const MANIFEST_EVAL_TIMEOUT_SECS: u64 = 2;
 const DEFAULT_SCRAPER_TIMEOUT_SECS: u64 = 20;
 
@@ -74,16 +74,7 @@ pub fn validate_scraper_id(id: &str) -> DomainResult<()> {
 }
 
 fn parse_target_kind(raw: &str) -> Option<ScrapeTargetKind> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "book" => Some(ScrapeTargetKind::Book),
-        "comic" => Some(ScrapeTargetKind::Comic),
-        "music_track" | "musictrack" | "track" => Some(ScrapeTargetKind::MusicTrack),
-        "music_album" | "musicalbum" | "album" => Some(ScrapeTargetKind::MusicAlbum),
-        "lyrics" => Some(ScrapeTargetKind::Lyrics),
-        "movie" => Some(ScrapeTargetKind::Movie),
-        "tv_show" | "tvshow" | "tv" | "show" => Some(ScrapeTargetKind::TvShow),
-        _ => None,
-    }
+    ScrapeTargetKind::parse(raw)
 }
 
 fn credentials_to_js_json(creds: &ProviderCredentials) -> serde_json::Value {

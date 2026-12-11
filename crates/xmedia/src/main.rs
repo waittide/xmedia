@@ -282,5 +282,60 @@ mod tests {
         let plugin = Cli::try_parse_from(["xmedia", "plugin", "check", "/tmp/demo.js"])
             .expect("xmedia plugin check should parse");
         assert!(matches!(plugin.command, Some(Command::Plugin { .. })));
+
+        let scraper_check =
+            Cli::try_parse_from(["xmedia", "plugin", "scraper-check", "/tmp/douban.js"])
+                .expect("xmedia plugin scraper-check should parse");
+        assert!(matches!(
+            scraper_check.command,
+            Some(Command::Plugin {
+                action: PluginCommand::ScraperCheck { .. }
+            })
+        ));
+
+        let scraper_search = Cli::try_parse_from([
+            "xmedia",
+            "plugin",
+            "scraper-search",
+            "/tmp/douban.js",
+            "Dune",
+            "--target",
+            "book",
+            "--artist-or-author",
+            "Frank Herbert",
+            "--isbn",
+            "9780441172719",
+            "--year",
+            "1965",
+            "--locale",
+            "zh-CN",
+            "--allow-private-ips",
+        ])
+        .expect("xmedia plugin scraper-search should parse");
+        assert!(matches!(
+            scraper_search.command,
+            Some(Command::Plugin {
+                action: PluginCommand::ScraperSearch { .. }
+            })
+        ));
+
+        let scraper_detail = Cli::try_parse_from([
+            "xmedia",
+            "plugin",
+            "scraper-detail",
+            "/tmp/douban.js",
+            "12345",
+            "--target",
+            "book",
+            "--locale",
+            "en-US",
+        ])
+        .expect("xmedia plugin scraper-detail should parse");
+        assert!(matches!(
+            scraper_detail.command,
+            Some(Command::Plugin {
+                action: PluginCommand::ScraperDetail { .. }
+            })
+        ));
     }
 }

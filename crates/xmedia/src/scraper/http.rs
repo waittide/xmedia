@@ -23,9 +23,11 @@ use xmedia_scraper::{
 
 use super::{
     ApproveReviewInput, BatchScrapeInput, DetailFetchInput, EntityScrapeQueryDto,
-    EntityScrapeStateDto, ScrapeAuditQuery, ScrapeAuditResponseDto, ScrapeJobDto,
-    ScrapeReviewItemDto, ScrapeShowEpisodesInput, ScrapeShowEpisodesReportDto,
-    ServerApplyScrapeInput, ServerScraperService, UpdateEntityScrapeStateInput,
+    EntityScrapeStateDto, InstallMarketScraperPluginInput, ScrapeAuditQuery,
+    ScrapeAuditResponseDto, ScrapeJobDto, ScrapeReviewItemDto, ScrapeShowEpisodesInput,
+    ScrapeShowEpisodesReportDto, ScraperMarketCatalogDto, ScraperPluginDeleteOutcomeDto,
+    ScraperPluginDetailDto, ScraperPluginSummaryDto, ServerApplyScrapeInput, ServerScraperService,
+    UpdateEntityScrapeStateInput, UpsertScraperPluginInput,
 };
 
 #[derive(Clone)]
@@ -61,6 +63,13 @@ pub fn scraper_router(auth: Arc<AuthService>, scraper: Arc<ServerScraperService>
     Router::new()
         .route("/settings", get(get_settings).put(update_settings))
         .route("/providers", get(list_providers))
+        .route("/plugins", get(list_plugins).post(upsert_plugin))
+        .route("/plugins/market", get(fetch_market_catalog))
+        .route("/plugins/market/install", post(install_market_plugin))
+        .route(
+            "/plugins/{id}",
+            get(get_plugin_detail).delete(delete_or_reset_plugin),
+        )
         .route(
             "/providers/{id}/cache",
             get(get_provider_cache).delete(clear_provider_cache),
@@ -104,6 +113,12 @@ struct ImageProxyQuery {
 struct EntityQueryParams {
     entity_kind: ScrapeEntityKind,
     entity_id: Uuid,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct MarketCatalogQuery {
+    repo_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -354,4 +369,61 @@ async fn dismiss_review_item(
 ) -> ApiResult<Json<BoolOutcomeDto>> {
     let removed = state.scraper.dismiss_review_item(id).await?;
     Ok(Json(BoolOutcomeDto { removed }))
+}
+
+async fn list_plugins(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+) -> ApiResult<Json<Vec<ScraperPluginSummaryDto>>> {
+    Ok(Json(state.scraper.list_plugins().await?))
+}
+
+async fn upsert_plugin(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Json(input): Json<UpsertScraperPluginInput>,
+) -> ApiResult<Json<ScraperPluginSummaryDto>> {
+    Ok(Json(
+        state
+            .scraper
+            .upsert_plugin(input.script, input.source_repo)
+            .await?,
+    ))
+}
+
+async fn fetch_market_catalog(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Query(q): Query<MarketCatalogQuery>,
+) -> ApiResult<Json<ScraperMarketCatalogDto>> {
+    Ok(Json(state.scraper.fetch_market_catalog(q.repo_url).await?))
+}
+
+async fn install_market_plugin(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Json(input): Json<InstallMarketScraperPluginInput>,
+) -> ApiResult<Json<ScraperPluginSummaryDto>> {
+    Ok(Json(
+        state
+            .scraper
+            .install_market_plugin(input.download_url, input.sha256, input.source_repo)
+            .await?,
+    ))
+}
+
+async fn get_plugin_detail(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ScraperPluginDetailDto>> {
+    Ok(Json(state.scraper.get_plugin_detail(&id).await?))
+}
+
+async fn delete_or_reset_plugin(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ScraperPluginDeleteOutcomeDto>> {
+    Ok(Json(state.scraper.delete_or_reset_plugin(&id).await?))
 }

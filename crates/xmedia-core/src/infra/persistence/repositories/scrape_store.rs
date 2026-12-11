@@ -7,7 +7,8 @@ use uuid::Uuid;
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::library::{LibraryId, MediaKind};
 use crate::domain::scrape_state::{
-    MediaScrapeState, ScrapeReviewRecord, ScrapeStoreRepository, media_scrape_entity_key,
+    MediaScrapeState, ScrapeReviewRecord, ScrapeStoreRepository, ScraperPluginRecord,
+    media_scrape_entity_key,
 };
 
 use super::super::sql::{
@@ -21,6 +22,8 @@ const REVIEW_COLS: &str = "id, media_kind, entity_key, entity_kind, entity_id, l
 
 const STATE_COLS: &str = "entity_key, media_kind, entity_kind, entity_id, library_id, \
     external_ids, locked_fields, last_scraped_at, updated_at";
+
+const PLUGIN_COLS: &str = "id, script, version, source_repo, sha256, updated_at";
 
 fn db_err(action: &str, err: impl std::fmt::Display) -> DomainError {
     DomainError::Persistence(format!("{action} failed: {err}"))
@@ -81,6 +84,21 @@ impl SqlxScrapeStoreRepository {
             locked_fields: val_json(&f[6])?,
             last_scraped_at: val_opt_timestamp(&f[7])?,
             updated_at: val_timestamp(&f[8])?,
+        })
+    }
+
+    fn plugin_from_row(row: &SqlValue) -> DomainResult<ScraperPluginRecord> {
+        let f = row_fields(row)?;
+        if f.len() < 6 {
+            return Err(DomainError::Persistence("short scraper_plugins row".into()));
+        }
+        Ok(ScraperPluginRecord {
+            id: val_string(&f[0])?,
+            script: val_string(&f[1])?,
+            version: val_string(&f[2])?,
+            source_repo: val_opt_string(&f[3])?,
+            sha256: val_string(&f[4])?,
+            updated_at: val_timestamp(&f[5])?,
         })
     }
 }
@@ -337,5 +355,166 @@ impl ScrapeStoreRepository for SqlxScrapeStoreRepository {
             .await
             .map_err(|e| db_err("delete media scrape state by library", e))?;
         Ok(affected as usize)
+    }
+
+    async fn list_scraper_plugins(&self) -> DomainResult<Vec<ScraperPluginRecord>> {
+        let b = SqlBuilder::new(&self.db);
+        let rows = b
+            .exec_rows(
+                format!("SELECT {PLUGIN_COLS} FROM scraper_plugins"),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("list scraper plugins", e))?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            out.push(Self::plugin_from_row(row)?);
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    async fn get_scraper_plugin(&self, id: &str) -> DomainResult<Option<ScraperPluginRecord>> {
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_str(id);
+        let opt = b
+            .exec_optional_row(
+                format!("SELECT {PLUGIN_COLS} FROM scraper_plugins WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("get scraper plugin", e))?;
+        opt.as_ref().map(Self::plugin_from_row).transpose()
+    }
+
+    async fn upsert_scraper_plugin(&self, record: &ScraperPluginRecord) -> DomainResult<()> {
+        let mut probe = SqlBuilder::new(&self.db);
+        let p_id = probe.bind_str(&record.id);
+        let exists = probe
+            .exec_optional_row(
+                format!("SELECT 1 FROM scraper_plugins WHERE id = {p_id} LIMIT 1"),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("check existing scraper plugin", e))?
+            .is_some();
+
+        let mut b = SqlBuilder::new(&self.db);
+        if exists {
+            let p_script = b.bind_str(&record.script);
+            let p_ver = b.bind_str(&record.version);
+            let p_repo = b.bind_opt_str(record.source_repo.as_deref());
+            let p_sha = b.bind_str(&record.sha256);
+            let p_upd = b.bind_timestamp(record.updated_at);
+            let p_id = b.bind_str(&record.id);
+            b.exec_stmt(
+                format!(
+                    "UPDATE scraper_plugins SET script = {p_script}, version = {p_ver}, \
+                     source_repo = {p_repo}, sha256 = {p_sha}, updated_at = {p_upd} \
+                     WHERE id = {p_id}"
+                ),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("update scraper plugin", e))?;
+        } else {
+            let p_id = b.bind_str(&record.id);
+            let p_script = b.bind_str(&record.script);
+            let p_ver = b.bind_str(&record.version);
+            let p_repo = b.bind_opt_str(record.source_repo.as_deref());
+            let p_sha = b.bind_str(&record.sha256);
+            let p_upd = b.bind_timestamp(record.updated_at);
+            b.exec_stmt(
+                format!(
+                    "INSERT INTO scraper_plugins ({PLUGIN_COLS}) VALUES \
+                     ({p_id}, {p_script}, {p_ver}, {p_repo}, {p_sha}, {p_upd})"
+                ),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("insert scraper plugin", e))?;
+        }
+        Ok(())
+    }
+
+    async fn delete_scraper_plugin(&self, id: &str) -> DomainResult<bool> {
+        let mut b = SqlBuilder::new(&self.db);
+        let p_id = b.bind_str(id);
+        let affected = b
+            .exec_affected(
+                format!("DELETE FROM scraper_plugins WHERE id = {p_id}"),
+                &self.db,
+            )
+            .await
+            .map_err(|e| db_err("delete scraper plugin", e))?;
+        Ok(affected > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::Timestamp;
+
+    use super::*;
+    use crate::infra::persistence::ensure_core_schema;
+
+    #[tokio::test]
+    async fn scraper_plugins_crud_roundtrip() {
+        let db = Db::connect("sqlite::memory:").await.unwrap();
+        ensure_core_schema(&db).await.unwrap();
+        let repo = SqlxScrapeStoreRepository::new(db);
+
+        assert!(repo.list_scraper_plugins().await.unwrap().is_empty());
+        assert!(repo.get_scraper_plugin("custom_a").await.unwrap().is_none());
+        assert!(!repo.delete_scraper_plugin("custom_a").await.unwrap());
+
+        let t1 = Timestamp::now();
+        let rec1 = ScraperPluginRecord {
+            id: "custom_b".into(),
+            script: "export default defineScraper({ id: 'custom_b' });".into(),
+            version: "1.0.0".into(),
+            source_repo: Some("https://example.test/index.min.json".into()),
+            sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+            updated_at: t1,
+        };
+        let rec2 = ScraperPluginRecord {
+            id: "custom_a".into(),
+            script: "export default defineScraper({ id: 'custom_a' });".into(),
+            version: "0.9.0".into(),
+            source_repo: None,
+            sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+            updated_at: t1,
+        };
+        repo.upsert_scraper_plugin(&rec1).await.unwrap();
+        repo.upsert_scraper_plugin(&rec2).await.unwrap();
+
+        let listed = repo.list_scraper_plugins().await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, "custom_a");
+        assert_eq!(listed[1].id, "custom_b");
+        assert_eq!(listed[0].source_repo, None);
+        assert_eq!(
+            listed[1].source_repo.as_deref(),
+            Some("https://example.test/index.min.json")
+        );
+
+        let updated = ScraperPluginRecord {
+            id: "custom_b".into(),
+            script: "export default defineScraper({ id: 'custom_b', version: '1.1.0' });".into(),
+            version: "1.1.0".into(),
+            source_repo: None,
+            sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into(),
+            updated_at: Timestamp::now(),
+        };
+        repo.upsert_scraper_plugin(&updated).await.unwrap();
+        let fetched = repo.get_scraper_plugin("custom_b").await.unwrap().unwrap();
+        assert_eq!(fetched.version, "1.1.0");
+        assert_eq!(fetched.source_repo, None);
+        assert_eq!(fetched.sha256, updated.sha256);
+
+        assert!(repo.delete_scraper_plugin("custom_b").await.unwrap());
+        assert!(!repo.delete_scraper_plugin("custom_b").await.unwrap());
+        assert!(repo.get_scraper_plugin("custom_b").await.unwrap().is_none());
+        assert_eq!(repo.list_scraper_plugins().await.unwrap().len(), 1);
     }
 }

@@ -546,6 +546,21 @@ pub async fn ensure_core_schema(db: &Db) -> DomainResult<CoreSchemaMigrationRepo
     )
     .await?;
 
+    ensure_sql_table(
+        db,
+        "scraper_plugins",
+        &[
+            SqlTableCol::pk("id", SqlColType::VarChar),
+            SqlTableCol::not_null("script", SqlColType::Text),
+            SqlTableCol::not_null("version", SqlColType::VarChar),
+            SqlTableCol::nullable("source_repo", SqlColType::Text),
+            SqlTableCol::not_null("sha256", SqlColType::VarChar),
+            SqlTableCol::not_null("updated_at", SqlColType::Timestamp),
+        ],
+        &[],
+    )
+    .await?;
+
     if was_initialized {
         ensure_sql_columns(
             db,

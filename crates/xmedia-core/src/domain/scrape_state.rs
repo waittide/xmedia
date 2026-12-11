@@ -50,7 +50,18 @@ pub struct MediaScrapeState {
     pub updated_at: Timestamp,
 }
 
-/// Cross-DB repository port for persistent review queue items and per-entity scrape state.
+/// Persistent DB record for a user-installed or overridden QuickJS scraper plugin.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScraperPluginRecord {
+    pub id: String,
+    pub script: String,
+    pub version: String,
+    pub source_repo: Option<String>,
+    pub sha256: String,
+    pub updated_at: Timestamp,
+}
+
+/// Cross-DB repository port for persistent review queue items, per-entity scrape state, and scraper plugins.
 #[async_trait]
 pub trait ScrapeStoreRepository: Send + Sync {
     async fn list_reviews(&self, limit: usize) -> DomainResult<Vec<ScrapeReviewRecord>>;
@@ -75,4 +86,9 @@ pub trait ScrapeStoreRepository: Send + Sync {
     async fn upsert_state(&self, state: &MediaScrapeState) -> DomainResult<()>;
     async fn delete_state(&self, entity_kind: &str, entity_id: Uuid) -> DomainResult<()>;
     async fn delete_states_by_library(&self, library_id: LibraryId) -> DomainResult<usize>;
+
+    async fn list_scraper_plugins(&self) -> DomainResult<Vec<ScraperPluginRecord>>;
+    async fn get_scraper_plugin(&self, id: &str) -> DomainResult<Option<ScraperPluginRecord>>;
+    async fn upsert_scraper_plugin(&self, record: &ScraperPluginRecord) -> DomainResult<()>;
+    async fn delete_scraper_plugin(&self, id: &str) -> DomainResult<bool>;
 }

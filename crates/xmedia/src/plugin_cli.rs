@@ -5,6 +5,10 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
+use xmedia_scraper::{
+    JsScraperProvider, ProviderCredentials, ScrapeQuery, ScrapeTargetKind, ScraperProviderPort,
+    inspect_js_scraper_manifest,
+};
 use xmedia_source::http::HttpClientConfig;
 use xmedia_source::model::{ExecutionDiagnostics, SourceRuntimeState};
 use xmedia_source::plugin_v2::{
@@ -207,6 +211,50 @@ pub enum PluginCommand {
         #[arg(long, value_name = "FILE")]
         state: PathBuf,
     },
+    /// Validate a QuickJS metadata scraper plugin (`defineScraper`) offline and print its manifest
+    ScraperCheck {
+        /// Path to the scraper plugin file (.js or .mjs)
+        file: PathBuf,
+    },
+    /// Execute `search(ctx, query)` on a QuickJS metadata scraper plugin
+    ScraperSearch {
+        /// Path to the scraper plugin file (.js or .mjs)
+        file: PathBuf,
+        /// Search keyword (book/comic/album/track/movie/TV title)
+        keyword: String,
+        /// Optional scrape target (`book`, `comic`, `music_track`, `music_album`, `lyrics`, `movie`, `tv_show`)
+        #[arg(long)]
+        target: Option<String>,
+        /// Optional author or artist hint
+        #[arg(long)]
+        artist_or_author: Option<String>,
+        /// Optional ISBN hint for book scrapers
+        #[arg(long)]
+        isbn: Option<String>,
+        /// Optional release/publication year hint
+        #[arg(long)]
+        year: Option<i32>,
+        /// Optional preferred metadata locale (e.g. `zh-CN`, `en-US`)
+        #[arg(long)]
+        locale: Option<String>,
+        #[command(flatten)]
+        flags: PluginExecFlags,
+    },
+    /// Execute `fetchDetail(ctx, req)` on a QuickJS metadata scraper plugin
+    ScraperDetail {
+        /// Path to the scraper plugin file (.js or .mjs)
+        file: PathBuf,
+        /// Provider-specific external ID returned by `scraper-search`
+        external_id: String,
+        /// Scrape target (`book`, `comic`, `music_track`, `music_album`, `lyrics`, `movie`, `tv_show`)
+        #[arg(long)]
+        target: String,
+        /// Preferred metadata locale
+        #[arg(long, default_value = "zh-CN")]
+        locale: String,
+        #[command(flatten)]
+        flags: PluginExecFlags,
+    },
 }
 
 fn load_state_file(path: Option<&Path>) -> anyhow::Result<SourceRuntimeState> {
@@ -278,6 +326,101 @@ pub fn check_plugin_file(path: &Path) -> anyhow::Result<serde_json::Value> {
         "domain": manifest.domain.as_str(),
         "manifest": manifest,
     }))
+}
+
+fn load_scraper_file(path: &Path) -> anyhow::Result<String> {
+    std::fs::read_to_string(path)
+        .with_context(|| format!("failed reading scraper plugin file {}", path.display()))
+}
+
+pub fn check_scraper_file(path: &Path) -> anyhow::Result<serde_json::Value> {
+    let raw = load_scraper_file(path)?;
+    let manifest = inspect_js_scraper_manifest(&raw).map_err(|e| anyhow::anyhow!(e))?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "format": "scraper_js_module",
+        "id": manifest.id,
+        "name": manifest.name,
+        "description": manifest.description,
+        "website": manifest.website,
+        "version": manifest.version,
+        "supportedTargets": manifest.supported_targets,
+        "requiresApiKey": manifest.requires_api_key,
+        "adult": manifest.adult,
+        "webnovelSerialOnly": manifest.webnovel_serial_only,
+        "hasIsConfigured": manifest.has_is_configured,
+        "hasFetchSeasonEpisodes": manifest.has_fetch_season_episodes,
+        "sha256": manifest.sha256,
+    }))
+}
+
+fn parse_cli_target_kind(raw: &str) -> anyhow::Result<ScrapeTargetKind> {
+    ScrapeTargetKind::parse(raw).ok_or_else(|| {
+        anyhow::anyhow!(
+            "unknown scrape target '{raw}' (expected one of: book, comic, music_track, music_album, lyrics, movie, tv_show)"
+        )
+    })
+}
+
+fn read_nonempty_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn read_bool_env(name: &str) -> bool {
+    std::env::var(name).ok().is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+fn build_scraper_cli_credentials(flags: &PluginExecFlags) -> ProviderCredentials {
+    ProviderCredentials {
+        tmdb_api_key: read_nonempty_env("TMDB_API_KEY"),
+        bangumi_access_token: read_nonempty_env("BANGUMI_ACCESS_TOKEN"),
+        http_proxy: flags
+            .proxy
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        user_agent: None,
+        timeout_secs: Some(flags.timeout_secs.clamp(5, 120)),
+        enable_adult_scrapers: read_bool_env("XMEDIA_ENABLE_ADULT_SCRAPERS"),
+        extra: Default::default(),
+    }
+}
+
+fn block_on_cli_async<F, T>(fut: F) -> anyhow::Result<T>
+where
+    F: std::future::Future<Output = T> + Send,
+    T: Send,
+{
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread {
+            return Ok(tokio::task::block_in_place(|| handle.block_on(fut)));
+        }
+        return std::thread::scope(|s| {
+            s.spawn(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("failed to initialize tokio runtime for scraper CLI")?;
+                Ok::<T, anyhow::Error>(rt.block_on(fut))
+            })
+            .join()
+            .map_err(|_| anyhow::anyhow!("scraper CLI async worker panicked"))?
+        });
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("failed to initialize tokio runtime for scraper CLI")?;
+    Ok(rt.block_on(fut))
 }
 
 pub fn run_plugin_cli(cmd: PluginCommand) -> anyhow::Result<()> {
@@ -721,6 +864,78 @@ pub fn execute_plugin_command(cmd: PluginCommand) -> anyhow::Result<serde_json::
                 "refreshed_scopes": out.data.refreshed_scopes,
             }))
         }
+        PluginCommand::ScraperCheck { file } => check_scraper_file(&file),
+        PluginCommand::ScraperSearch {
+            file,
+            keyword,
+            target,
+            artist_or_author,
+            isbn,
+            year,
+            locale,
+            flags,
+        } => {
+            let raw = load_scraper_file(&file)?;
+            let provider = JsScraperProvider::new_with_private_ips(raw, flags.allow_private_ips)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            let target_kind = match target.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(t) => Some(parse_cli_target_kind(t)?),
+                None => provider.manifest().supported_targets.first().copied(),
+            };
+            let creds = build_scraper_cli_credentials(&flags);
+            if !provider.is_configured(&creds) {
+                eprintln!(
+                    "[scraper:warn] plugin '{}' reports isConfigured=false (check TMDB_API_KEY / BANGUMI_ACCESS_TOKEN / XMEDIA_ENABLE_ADULT_SCRAPERS)",
+                    provider.manifest().id
+                );
+            }
+            let query = ScrapeQuery {
+                target: target_kind,
+                providers: vec![provider.manifest().id.clone()],
+                keyword,
+                artist_or_author,
+                album_or_series: None,
+                year,
+                season: None,
+                episode: None,
+                duration_secs: None,
+                isbn,
+                locale: locale
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .or_else(|| Some("zh-CN".to_string())),
+            };
+            let candidates = block_on_cli_async(provider.search(&query, &creds))?
+                .map_err(|e| anyhow::anyhow!(e))?;
+            Ok(serde_json::to_value(candidates)?)
+        }
+        PluginCommand::ScraperDetail {
+            file,
+            external_id,
+            target,
+            locale,
+            flags,
+        } => {
+            let raw = load_scraper_file(&file)?;
+            let provider = JsScraperProvider::new_with_private_ips(raw, flags.allow_private_ips)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            let target_kind = parse_cli_target_kind(&target)?;
+            let creds = build_scraper_cli_credentials(&flags);
+            if !provider.is_configured(&creds) {
+                eprintln!(
+                    "[scraper:warn] plugin '{}' reports isConfigured=false (check TMDB_API_KEY / BANGUMI_ACCESS_TOKEN / XMEDIA_ENABLE_ADULT_SCRAPERS)",
+                    provider.manifest().id
+                );
+            }
+            let detail = block_on_cli_async(provider.fetch_detail(
+                &external_id,
+                target_kind,
+                &locale,
+                &creds,
+            ))?
+            .map_err(|e| anyhow::anyhow!(e))?;
+            Ok(serde_json::to_value(detail)?)
+        }
     }
 }
 
@@ -821,5 +1036,109 @@ export default definePlugin({
         .unwrap();
         let err = execute_plugin_command(PluginCommand::Check { file: json_path }).unwrap_err();
         assert!(err.to_string().contains("definePlugin"));
+    }
+
+    #[test]
+    fn scraper_cli_check_search_and_detail_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let scraper_path = dir.path().join("demo_scraper.js");
+        std::fs::write(
+            &scraper_path,
+            r#"
+export default defineScraper({
+  id: "cli_demo_scraper",
+  name: "CLI Demo Scraper",
+  description: "Offline demo scraper for CLI verification",
+  website: "https://example.test",
+  version: "1.2.3",
+  supportedTargets: ["book", "movie"],
+  requiresApiKey: false,
+  adult: false,
+  webnovelSerialOnly: true,
+  search(ctx, query) {
+    return [{
+      externalId: "ext-" + query.keyword,
+      target: query.target || "book",
+      title: query.keyword + " (" + (query.artistOrAuthor || "Unknown") + ")",
+      year: query.year || 2024,
+      summary: "ISBN=" + (query.isbn || "none") + ", locale=" + (query.locale || "")
+    }];
+  },
+  fetchDetail(ctx, req) {
+    return {
+      externalId: req.externalId,
+      target: req.target,
+      title: "Detail " + req.externalId,
+      creators: ["Demo Author"],
+      language: req.locale,
+      summary: "Fetched detail offline"
+    };
+  }
+});
+"#,
+        )
+        .unwrap();
+
+        let check_out = execute_plugin_command(PluginCommand::ScraperCheck {
+            file: scraper_path.clone(),
+        })
+        .unwrap();
+        assert_eq!(check_out["ok"], true);
+        assert_eq!(check_out["id"], "cli_demo_scraper");
+        assert_eq!(check_out["name"], "CLI Demo Scraper");
+        assert_eq!(check_out["version"], "1.2.3");
+        assert_eq!(
+            check_out["supportedTargets"],
+            serde_json::json!(["book", "movie"])
+        );
+        assert_eq!(check_out["requiresApiKey"], false);
+        assert_eq!(check_out["adult"], false);
+        assert_eq!(check_out["webnovelSerialOnly"], true);
+        assert_eq!(check_out["sha256"].as_str().unwrap().len(), 64);
+
+        let flags = PluginExecFlags {
+            state: None,
+            allow_private_ips: false,
+            proxy: None,
+            timeout_secs: 10,
+        };
+        let search_out = execute_plugin_command(PluginCommand::ScraperSearch {
+            file: scraper_path.clone(),
+            keyword: "Dune".into(),
+            target: Some("book".into()),
+            artist_or_author: Some("Frank Herbert".into()),
+            isbn: Some("9780441172719".into()),
+            year: Some(1965),
+            locale: Some("en-US".into()),
+            flags: flags.clone(),
+        })
+        .unwrap();
+        let arr = search_out.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["external_id"], "ext-Dune");
+        assert_eq!(arr[0]["title"], "Dune (Frank Herbert)");
+        assert_eq!(arr[0]["year"], 1965);
+        assert_eq!(arr[0]["summary"], "ISBN=9780441172719, locale=en-US");
+
+        let detail_out = execute_plugin_command(PluginCommand::ScraperDetail {
+            file: scraper_path,
+            external_id: "ext-Dune".into(),
+            target: "book".into(),
+            locale: "zh-CN".into(),
+            flags,
+        })
+        .unwrap();
+        assert_eq!(detail_out["external_id"], "ext-Dune");
+        assert_eq!(detail_out["title"], "Detail ext-Dune");
+        assert_eq!(detail_out["language"], "zh-CN");
+
+        // Invalid scraper script must fail check cleanly
+        let broken_path = dir.path().join("broken_scraper.js");
+        std::fs::write(
+            &broken_path,
+            "export default defineScraper({ id: 'BAD ID!' });",
+        )
+        .unwrap();
+        assert!(execute_plugin_command(PluginCommand::ScraperCheck { file: broken_path }).is_err());
     }
 }

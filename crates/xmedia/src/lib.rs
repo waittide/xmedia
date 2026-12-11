@@ -507,6 +507,11 @@ impl XMediaApp {
             video_ingest: video_ingest.clone(),
         }));
         scraper.migrate_legacy_review_queue().await;
+        if opts.scraper_providers.is_none()
+            && let Err(err) = scraper.reload_plugins().await
+        {
+            tracing::warn!(error = %err, "failed to load persisted scraper plugins on startup");
+        }
         api_v1 = api_v1.nest("/scraper", scraper_router(auth.clone(), scraper.clone()));
 
         if bindings_table_created {

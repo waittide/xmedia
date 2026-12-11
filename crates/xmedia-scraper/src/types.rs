@@ -19,6 +19,19 @@ pub enum ScrapeTargetKind {
 }
 
 impl ScrapeTargetKind {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "book" => Some(Self::Book),
+            "comic" => Some(Self::Comic),
+            "music_track" | "musictrack" | "track" => Some(Self::MusicTrack),
+            "music_album" | "musicalbum" | "album" => Some(Self::MusicAlbum),
+            "lyrics" => Some(Self::Lyrics),
+            "movie" => Some(Self::Movie),
+            "tv_show" | "tvshow" | "tv" | "show" => Some(Self::TvShow),
+            _ => None,
+        }
+    }
+
     pub fn media_kind(self) -> MediaKind {
         match self {
             Self::Book => MediaKind::Book,

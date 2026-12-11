@@ -1329,3 +1329,642 @@ async fn provider_cache_endpoints_list_delete_and_clear_per_provider() {
             .unwrap();
     assert_eq!(after_json["entries"].as_array().unwrap().len(), 0);
 }
+
+async fn setup_real_js_scraper_app(tmp: &TempDir) -> (XMediaApp, String, String) {
+    let db_path = tmp.path().join("xmedia_plugins.db");
+    let app = XMediaApp::init_with_options(
+        XMediaConfig {
+            data_dir: tmp.path().join("data_plugins"),
+            database_url: format!("sqlite:{}", db_path.display()),
+            secret: "scraper-plugins-test-secret".into(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "__missing_ffmpeg__".into(),
+            external_web_dir: None,
+        },
+        XMediaInitOptions {
+            allow_private_ips: true,
+            scraper_providers: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let setup_res = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/setup")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"username":"admin","display_name":"Admin","password":"password123"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(setup_res.status(), StatusCode::CREATED);
+    let setup_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(setup_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    let admin_token = setup_json["token"].as_str().unwrap().to_string();
+
+    let create_member_res = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/users")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"username":"member","display_name":"Member","password":"password123","role":"member"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_member_res.status(), StatusCode::CREATED);
+
+    let login_member_res = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"username":"member","password":"password123"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let login_json: serde_json::Value = serde_json::from_slice(
+        &to_bytes(login_member_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let member_token = login_json["token"].as_str().unwrap().to_string();
+
+    (app, admin_token, member_token)
+}
+
+#[tokio::test]
+async fn scraper_plugins_http_lifecycle_hot_reload_override_reset_and_market() {
+    let tmp = TempDir::new().unwrap();
+    let (app, admin_token, member_token) = setup_real_js_scraper_app(&tmp).await;
+    let router = app.router.clone();
+
+    // 1. Member is forbidden from all /api/v1/scraper/plugins* routes
+    for (method, uri, body) in [
+        ("GET", "/api/v1/scraper/plugins", None),
+        ("GET", "/api/v1/scraper/plugins/douban", None),
+        ("GET", "/api/v1/scraper/plugins/market", None),
+        ("POST", "/api/v1/scraper/plugins", Some(r#"{"script":""}"#)),
+        (
+            "POST",
+            "/api/v1/scraper/plugins/market/install",
+            Some(r#"{"download_url":"https://example.test/p.js"}"#),
+        ),
+        ("DELETE", "/api/v1/scraper/plugins/douban", None),
+    ] {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {member_token}"));
+        let req_body = if let Some(b) = body {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(b)
+        } else {
+            Body::empty()
+        };
+        let res = router
+            .clone()
+            .oneshot(builder.body(req_body).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "member must be denied on {method} {uri}"
+        );
+    }
+
+    // 2. Initial GET /plugins returns all built-in scrapers with builtin=true, overridden=false
+    let list_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/plugins")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let initial_plugins: serde_json::Value =
+        serde_json::from_slice(&to_bytes(list_res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let initial_arr = initial_plugins.as_array().unwrap();
+    assert_eq!(initial_arr.len(), xmedia_scraper::BUILTIN_SCRAPERS.len());
+    let douban_initial = initial_arr
+        .iter()
+        .find(|p| p["id"] == "douban")
+        .expect("builtin douban should be listed");
+    assert_eq!(douban_initial["builtin"], true);
+    assert_eq!(douban_initial["overridden"], false);
+    assert!(douban_initial["updated_at"].is_null());
+
+    // 3. Upload a custom plugin via POST /plugins and verify hot-reload in live search
+    let custom_script = r#"
+export default defineScraper({
+  id: "custom_hot_book",
+  name: "Custom Hot Book",
+  description: "Hot-reloaded custom scraper",
+  website: "https://custom.example.test",
+  version: "1.0.0",
+  supportedTargets: ["book"],
+  requiresApiKey: false,
+  search(ctx, query) {
+    return [{
+      externalId: "hot-1",
+      target: "book",
+      title: "HotReload:" + query.keyword,
+      year: 2025
+    }];
+  },
+  fetchDetail(ctx, req) {
+    return {
+      externalId: req.externalId,
+      target: "book",
+      title: "HotReload Detail"
+    };
+  }
+});
+"#;
+    let upsert_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/plugins")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "script": custom_script }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(upsert_res.status(), StatusCode::OK);
+    let created: serde_json::Value =
+        serde_json::from_slice(&to_bytes(upsert_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(created["id"], "custom_hot_book");
+    assert_eq!(created["builtin"], false);
+    assert_eq!(created["overridden"], false);
+    assert!(created["updated_at"].is_string());
+
+    // Verify GET /plugins/{id} returns script + metadata
+    let detail_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/plugins/custom_hot_book")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_res.status(), StatusCode::OK);
+    let detail_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(detail_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(detail_json["id"], "custom_hot_book");
+    assert!(
+        detail_json["script"]
+            .as_str()
+            .unwrap()
+            .contains("HotReload:")
+    );
+
+    // Search targeting the newly hot-reloaded custom provider works immediately
+    let search_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/search")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "target": "book",
+                        "providers": ["custom_hot_book"],
+                        "keyword": "Hyperion"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(search_res.status(), StatusCode::OK);
+    let candidates: serde_json::Value =
+        serde_json::from_slice(&to_bytes(search_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(candidates[0]["title"], "HotReload:Hyperion");
+
+    // 4. Override built-in `douban`, verify overridden=true + live behavior, then reset to built-in
+    let douban_override_script = r#"
+export default defineScraper({
+  id: "douban",
+  name: "Douban Overridden",
+  description: "Overridden douban for test",
+  website: "https://book.douban.com",
+  version: "9.9.9",
+  supportedTargets: ["book"],
+  requiresApiKey: false,
+  search(ctx, query) {
+    return [{
+      externalId: "ov-1",
+      target: "book",
+      title: "OverriddenDouban:" + query.keyword
+    }];
+  },
+  fetchDetail(ctx, req) {
+    return { externalId: req.externalId, target: "book", title: "OverriddenDouban" };
+  }
+});
+"#;
+    let ov_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/plugins")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "script": douban_override_script }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ov_res.status(), StatusCode::OK);
+    let ov_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(ov_res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(ov_json["builtin"], true);
+    assert_eq!(ov_json["overridden"], true);
+    assert_eq!(ov_json["version"], "9.9.9");
+
+    let ov_search = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/search")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "target": "book",
+                        "providers": ["douban"],
+                        "keyword": "ThreeBody"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ov_cands: serde_json::Value =
+        serde_json::from_slice(&to_bytes(ov_search.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(ov_cands[0]["title"], "OverriddenDouban:ThreeBody");
+
+    // Reset built-in `douban` via DELETE /plugins/douban
+    let reset_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/scraper/plugins/douban")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_res.status(), StatusCode::OK);
+    let reset_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(reset_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(reset_json["removed"], true);
+    assert_eq!(reset_json["restored_builtin"], true);
+
+    let douban_after = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/scraper/plugins/douban")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let douban_after_json: serde_json::Value = serde_json::from_slice(
+        &to_bytes(douban_after.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(douban_after_json["builtin"], true);
+    assert_eq!(douban_after_json["overridden"], false);
+    assert_eq!(douban_after_json["sha256"], douban_initial["sha256"]);
+
+    // Delete custom plugin via DELETE /plugins/custom_hot_book
+    let del_custom = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/scraper/plugins/custom_hot_book")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let del_custom_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(del_custom.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(del_custom_json["removed"], true);
+    assert_eq!(del_custom_json["restored_builtin"], false);
+
+    // 5. Mock Market HTTP server: verify GET /plugins/market & POST /plugins/market/install + SHA-256
+    let market_plugin_js = r#"
+export default defineScraper({
+  id: "market_book_demo",
+  name: "Market Book Demo",
+  description: "Installed from mock market",
+  website: "https://market.example.test",
+  version: "2.0.0",
+  supportedTargets: ["book"],
+  requiresApiKey: false,
+  search(ctx, query) {
+    return [{ externalId: "mkt-1", target: "book", title: "Market:" + query.keyword }];
+  },
+  fetchDetail(ctx, req) {
+    return { externalId: req.externalId, target: "book", title: "Market Detail" };
+  }
+});
+"#;
+    let market_sha256 = xmedia_scraper::compute_script_sha256(market_plugin_js);
+    let douban_sha_v2 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+    let index_json = json!({
+        "name": "Mock Official Market",
+        "scrapers": [
+            {
+                "id": "market_book_demo",
+                "name": "Market Book Demo",
+                "version": "2.0.0",
+                "description": "Installed from mock market",
+                "website": "https://market.example.test",
+                "category": "book",
+                "supportedTargets": ["book"],
+                "path": "scrapers/market_book_demo.js",
+                "sha256": market_sha256
+            },
+            {
+                "id": "douban",
+                "name": "Douban",
+                "version": "2.5.0",
+                "description": "Newer douban from market",
+                "website": "https://book.douban.com",
+                "supportedTargets": ["book"],
+                "path": "scrapers/douban.js",
+                "sha256": douban_sha_v2
+            }
+        ]
+    })
+    .to_string();
+
+    let market_router = axum::Router::new()
+        .route(
+            "/index.min.json",
+            get({
+                let idx = index_json.clone();
+                move || {
+                    let idx = idx.clone();
+                    async move { ([(header::CONTENT_TYPE, "application/json")], idx) }
+                }
+            }),
+        )
+        .route(
+            "/scrapers/market_book_demo.js",
+            get(move || async move {
+                (
+                    [(header::CONTENT_TYPE, "application/javascript")],
+                    market_plugin_js,
+                )
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let market_addr = listener.local_addr().unwrap();
+    let _market_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, market_router).await;
+    });
+    let repo_url = format!("http://{market_addr}/index.min.json");
+
+    // GET /plugins/market must route cleanly (no conflict with /plugins/{id})
+    let mkt_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/scraper/plugins/market?repo_url={}",
+                    xmedia_source::http::url_encode_component(&repo_url)
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mkt_res.status(), StatusCode::OK);
+    let mkt_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(mkt_res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(mkt_json["repo_name"], "Mock Official Market");
+    let mkt_items = mkt_json["scrapers"].as_array().unwrap();
+    assert_eq!(mkt_items.len(), 2);
+    let mkt_new = mkt_items
+        .iter()
+        .find(|e| e["id"] == "market_book_demo")
+        .unwrap();
+    assert_eq!(mkt_new["installed"], false);
+    assert_eq!(mkt_new["has_update"], false);
+    let mkt_douban = mkt_items.iter().find(|e| e["id"] == "douban").unwrap();
+    assert_eq!(mkt_douban["installed"], true);
+    assert_eq!(mkt_douban["overridden"], false);
+    assert_eq!(mkt_douban["has_update"], true);
+
+    let download_url = mkt_new["download_url"].as_str().unwrap().to_string();
+
+    // Wrong SHA-256 must fail with 400 BAD_REQUEST
+    let bad_sha_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/plugins/market/install")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "download_url": download_url,
+                        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "source_repo": repo_url
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_sha_res.status(), StatusCode::BAD_REQUEST);
+
+    // Valid SHA-256 installs and hot-reloads cleanly
+    let ok_install_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/scraper/plugins/market/install")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "download_url": download_url,
+                        "sha256": market_sha256,
+                        "source_repo": repo_url
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_install_res.status(), StatusCode::OK);
+    let installed_dto: serde_json::Value = serde_json::from_slice(
+        &to_bytes(ok_install_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(installed_dto["id"], "market_book_demo");
+    assert_eq!(installed_dto["version"], "2.0.0");
+    assert_eq!(installed_dto["source_repo"], repo_url);
+
+    // Re-querying market now shows market_book_demo installed=true, has_update=false
+    let mkt_after_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/scraper/plugins/market?repo_url={}",
+                    xmedia_source::http::url_encode_component(&repo_url)
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mkt_after: serde_json::Value = serde_json::from_slice(
+        &to_bytes(mkt_after_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let mkt_new_after = mkt_after["scrapers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "market_book_demo")
+        .unwrap();
+    assert_eq!(mkt_new_after["installed"], true);
+    assert_eq!(mkt_new_after["has_update"], false);
+}
+
+#[tokio::test]
+async fn corrupted_persisted_scraper_plugins_do_not_block_startup() {
+    use xmedia_core::domain::scrape_state::{ScrapeStoreRepository, ScraperPluginRecord};
+    use xmedia_core::infra::persistence::repositories::SqlxScrapeStoreRepository;
+    use xmedia_core::infra::persistence::{Db, ensure_core_schema};
+
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("corrupt_plugins.db");
+    let db_url = format!("sqlite:{}", db_path.display());
+
+    // Pre-seed corrupted rows directly into SQLite before booting XMediaApp
+    let db = Db::connect(&db_url).await.unwrap();
+    ensure_core_schema(&db).await.unwrap();
+    let store = SqlxScrapeStoreRepository::new(db);
+    store
+        .upsert_scraper_plugin(&ScraperPluginRecord {
+            id: "douban".into(),
+            script: "export default defineScraper({ broken syntax !!!".into(),
+            version: "9.9.9".into(),
+            source_repo: None,
+            sha256: "deadbeef".into(),
+            updated_at: jiff::Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_scraper_plugin(&ScraperPluginRecord {
+            id: "broken_custom".into(),
+            script: "not valid javascript at all {{{".into(),
+            version: "1.0.0".into(),
+            source_repo: None,
+            sha256: "badcafe".into(),
+            updated_at: jiff::Timestamp::now(),
+        })
+        .await
+        .unwrap();
+
+    // App startup must succeed cleanly, falling back to built-in `douban` and skipping `broken_custom`
+    let app = XMediaApp::init_with_options(
+        XMediaConfig {
+            data_dir: tmp.path().join("data_corrupt"),
+            database_url: db_url,
+            secret: "corrupt-plugin-test-secret".into(),
+            jwt_ttl_secs: 3600,
+            ffmpeg_bin: "__missing_ffmpeg__".into(),
+            external_web_dir: None,
+        },
+        XMediaInitOptions {
+            allow_private_ips: true,
+            scraper_providers: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("corrupted scraper plugins must not block startup");
+
+    let listed = app.scraper.list_plugins().await.unwrap();
+    assert_eq!(listed.len(), xmedia_scraper::BUILTIN_SCRAPERS.len());
+    let douban = listed.iter().find(|p| p.id == "douban").unwrap();
+    assert!(douban.builtin);
+    assert!(!douban.overridden);
+    assert!(listed.iter().all(|p| p.id != "broken_custom"));
+}
