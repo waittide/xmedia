@@ -138,6 +138,7 @@ globalThis.definePlugin = function(def) {
     globalThis.__x_v2_plugin = def;
     return def;
 };
+globalThis.defineScraper = globalThis.definePlugin;
 (function() {
     var __srcUrl = String(globalThis.__x_v2_init_src_url || '');
     var settingsObj = Object.freeze(JSON.parse(String(globalThis.__x_v2_init_settings_json || '{}')));
@@ -217,7 +218,8 @@ globalThis.definePlugin = function(def) {
             }
             var reqSpec = { method: method, headers: headers };
             if (bodyStr !== undefined) reqSpec.body = bodyStr;
-            var combined = (method === 'GET' && bodyStr === undefined && Object.keys(headers).length === 0)
+            if (opts.charset) reqSpec.charset = String(opts.charset);
+            var combined = (method === 'GET' && bodyStr === undefined && !reqSpec.charset && Object.keys(headers).length === 0)
                 ? rawUrl
                 : (rawUrl + ',' + JSON.stringify(reqSpec));
             var resp = JSON.parse(__x_connect(combined));
@@ -274,7 +276,17 @@ globalThis.definePlugin = function(def) {
         hexEncode: function(s) { return __x_hex_enc(String(s == null ? '' : s)); },
         hexDecode: function(s) { return __x_hex_dec(String(s == null ? '' : s)); },
         inflateRaw: function(data, inEnc, outEnc) { return __x_crypto_decompress('deflate-raw', String(data == null ? '' : data), inEnc, outEnc); },
+        inflateZlib: function(data, inEnc, outEnc) { return __x_crypto_decompress('zlib', String(data == null ? '' : data), inEnc, outEnc); },
+        inflate: function(data, inEnc, outEnc) { return __x_crypto_decompress('deflate', String(data == null ? '' : data), inEnc, outEnc); },
         gunzip: function(data, inEnc, outEnc) { return __x_crypto_decompress('gzip', String(data == null ? '' : data), inEnc, outEnc); }
+    };
+    var encodingApi = {
+        decode: function(base64Data, charset) {
+            return __x_encoding_decode(String(base64Data == null ? '' : base64Data), charset ? String(charset) : 'utf-8');
+        },
+        percentEncode: function(text, charset) {
+            return __x_encoding_percent_encode(String(text == null ? '' : text), charset ? String(charset) : 'utf-8');
+        }
     };
     var cookiesApi = {
         get: function(url, name) {
@@ -333,6 +345,7 @@ globalThis.definePlugin = function(def) {
     globalThis.__x_v2_ctx = Object.freeze({
         http: Object.freeze(httpApi),
         crypto: Object.freeze(cryptoApi),
+        encoding: Object.freeze(encodingApi),
         cookies: Object.freeze(cookiesApi),
         storage: Object.freeze(storageApi),
         settings: settingsObj,

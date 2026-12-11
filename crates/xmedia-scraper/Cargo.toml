@@ -23,6 +23,7 @@ tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
 xmedia-core = { workspace = true, default-features = false }
+xmedia-source.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

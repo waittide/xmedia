@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
@@ -10,7 +10,7 @@ use xmedia_core::domain::library::MediaKind;
 
 use crate::audit::SeasonEpisodeMetadata;
 use crate::cache::ScrapeMetadataCache;
-use crate::config::{ScraperPriorities, ScraperSettings, is_webnovel_serial_only_provider};
+use crate::config::{ScraperPriorities, ScraperSettings};
 use crate::ports::{
     ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
     ScraperTransportPort,
@@ -264,7 +264,7 @@ impl<'a> LookupCopy<'a> for ScrapeCacheLookup<'a> {
 /// Domain-neutral scraping engine for `xmedia`.
 #[derive(Clone)]
 pub struct ScraperEngine {
-    providers: Arc<Vec<Arc<dyn ScraperProviderPort>>>,
+    providers: Arc<RwLock<Vec<Arc<dyn ScraperProviderPort>>>>,
     cache: Arc<dyn ScrapeCachePort>,
     transport: Arc<dyn ScraperTransportPort>,
     singleflight: Arc<SingleflightTable>,
@@ -278,7 +278,7 @@ impl ScraperEngine {
         transport: Arc<dyn ScraperTransportPort>,
     ) -> Self {
         Self {
-            providers: Arc::new(providers),
+            providers: Arc::new(RwLock::new(providers)),
             cache,
             transport,
             singleflight: Arc::new(SingleflightTable::default()),
@@ -286,8 +286,33 @@ impl ScraperEngine {
         }
     }
 
-    pub fn providers(&self) -> &[Arc<dyn ScraperProviderPort>] {
-        &self.providers
+    pub fn providers_snapshot(&self) -> Vec<Arc<dyn ScraperProviderPort>> {
+        self.providers
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn replace_providers(&self, providers: Vec<Arc<dyn ScraperProviderPort>>) {
+        let mut guard = self.providers.write().unwrap_or_else(|e| e.into_inner());
+        *guard = providers;
+    }
+
+    pub fn upsert_provider(&self, provider: Arc<dyn ScraperProviderPort>) {
+        let id = provider.descriptor().id;
+        let mut guard = self.providers.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = guard.iter_mut().find(|p| p.descriptor().id == id) {
+            *slot = provider;
+        } else {
+            guard.push(provider);
+        }
+    }
+
+    pub fn remove_provider(&self, provider_id: &str) -> bool {
+        let mut guard = self.providers.write().unwrap_or_else(|e| e.into_inner());
+        let before = guard.len();
+        guard.retain(|p| p.descriptor().id != provider_id);
+        guard.len() != before
     }
 
     pub fn cache_stats(&self, ttl_ms: u64) -> ScrapeCacheStatsDto {
@@ -396,7 +421,7 @@ impl ScraperEngine {
         explicit_order: &[String],
     ) -> Vec<Arc<dyn ScraperProviderPort>> {
         let mut list: Vec<(usize, Arc<dyn ScraperProviderPort>)> =
-            self.providers.iter().cloned().enumerate().collect();
+            self.providers_snapshot().into_iter().enumerate().collect();
 
         let ref_order: &[String] = if !explicit_order.is_empty() {
             explicit_order
@@ -477,10 +502,7 @@ impl ScraperEngine {
                 {
                     return false;
                 }
-                if has_isbn_hint
-                    && is_webnovel_serial_only_provider(&desc.id)
-                    && query.providers.is_empty()
-                {
+                if has_isbn_hint && p.is_webnovel_serial_only() && query.providers.is_empty() {
                     return false;
                 }
                 if !query.providers.is_empty() && !query.providers.iter().any(|id| id == &desc.id) {
@@ -847,8 +869,8 @@ impl ScraperEngine {
         let effective_locale = settings.locale_for_provider(provider_id, base_locale);
 
         let provider = self
-            .providers
-            .iter()
+            .providers_snapshot()
+            .into_iter()
             .find(|p| p.descriptor().id == provider_id)
             .ok_or_else(|| {
                 DomainError::NotFound(format!("scraper provider '{provider_id}' not registered"))
@@ -945,8 +967,8 @@ impl ScraperEngine {
         let effective_locale = settings.locale_for_provider(provider_id, base_locale);
 
         let provider = self
-            .providers
-            .iter()
+            .providers_snapshot()
+            .into_iter()
             .find(|p| p.descriptor().id == provider_id)
             .ok_or_else(|| {
                 DomainError::NotFound(format!("scraper provider '{provider_id}' not registered"))

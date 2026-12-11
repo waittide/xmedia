@@ -302,6 +302,68 @@ pub(super) fn install_native_bridges(
             .map_err(|e| e.to_string())?;
     }
 
+    {
+        let f = Function::new(
+            ctx.clone(),
+            |ctx_js: Ctx<'_>,
+             b64_data: String,
+             charset: Option<String>|
+             -> rquickjs::Result<String> {
+                let cleaned: String = b64_data.chars().filter(|c| !c.is_whitespace()).collect();
+                let bytes = BASE64_STD
+                    .decode(&cleaned)
+                    .or_else(|_| BASE64_NO_PAD.decode(cleaned.trim_end_matches('=')))
+                    .map_err(|e| {
+                        Exception::throw_message(&ctx_js, &format!("Base64 解码失败: {e}"))
+                    })?;
+                let label = charset
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("utf-8");
+                let enc = encoding_rs::Encoding::for_label(label.as_bytes()).ok_or_else(|| {
+                    Exception::throw_message(&ctx_js, &format!("不支持的字符编码: '{label}'"))
+                })?;
+                let (cow, _, _) = enc.decode(&bytes);
+                Ok(cow.into_owned())
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        globals
+            .set("__x_encoding_decode", f)
+            .map_err(|e| e.to_string())?;
+    }
+
+    {
+        let f = Function::new(
+            ctx.clone(),
+            |ctx_js: Ctx<'_>, text: String, charset: Option<String>| -> rquickjs::Result<String> {
+                let label = charset
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("utf-8");
+                let enc = encoding_rs::Encoding::for_label(label.as_bytes()).ok_or_else(|| {
+                    Exception::throw_message(&ctx_js, &format!("不支持的字符编码: '{label}'"))
+                })?;
+                let (encoded, _, _) = enc.encode(&text);
+                let mut out = String::with_capacity(encoded.len() * 3);
+                for &b in encoded.as_ref() {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                        out.push(b as char);
+                    } else {
+                        out.push_str(&format!("%{b:02X}"));
+                    }
+                }
+                Ok(out)
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        globals
+            .set("__x_encoding_percent_encode", f)
+            .map_err(|e| e.to_string())?;
+    }
+
     // 3. Diagnostics (`ctx.log`, `ctx.toast`)
     {
         let diag = b.diagnostics.clone();

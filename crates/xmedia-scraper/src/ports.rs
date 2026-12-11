@@ -91,6 +91,18 @@ pub trait ScraperTransportPort: Send + Sync {
 pub trait ScraperProviderPort: Send + Sync {
     fn descriptor(&self) -> ProviderDescriptor;
 
+    fn version(&self) -> &str {
+        "1.0.0"
+    }
+
+    fn is_adult(&self) -> bool {
+        crate::config::is_adult_provider_id(&self.descriptor().id)
+    }
+
+    fn is_webnovel_serial_only(&self) -> bool {
+        crate::config::is_webnovel_serial_only_provider(&self.descriptor().id)
+    }
+
     fn is_configured(&self, creds: &ProviderCredentials) -> bool {
         let _ = creds;
         !self.descriptor().requires_api_key
