@@ -325,6 +325,71 @@ export interface ScrapeReviewItemDto {
   created_at: string
 }
 
+export interface ScraperPluginSummaryDto {
+  id: string
+  name: string
+  description: string
+  website: string
+  version: string
+  supported_targets: ScrapeTargetKind[]
+  requires_api_key: boolean
+  adult: boolean
+  webnovel_serial_only: boolean
+  builtin: boolean
+  overridden: boolean
+  sha256: string
+  source_repo: string | null
+  updated_at: string | null
+}
+
+export interface ScraperPluginDetailDto extends ScraperPluginSummaryDto {
+  script: string
+}
+
+export interface ScraperPluginDeleteOutcomeDto {
+  removed: boolean
+  restored_builtin: boolean
+}
+
+export interface UpsertScraperPluginInput {
+  script: string
+  source_repo?: string | null
+}
+
+export interface ScraperMarketEntryDto {
+  id: string
+  name: string
+  version: string
+  description: string
+  website: string
+  category: string | null
+  supported_targets: ScrapeTargetKind[]
+  requires_api_key: boolean
+  adult: boolean
+  webnovel_serial_only: boolean
+  path: string
+  download_url: string
+  sha256: string | null
+  builtin: boolean
+  installed: boolean
+  overridden: boolean
+  installed_version: string | null
+  installed_sha256: string | null
+  has_update: boolean
+}
+
+export interface ScraperMarketCatalogDto {
+  repo_url: string
+  repo_name: string | null
+  scrapers: ScraperMarketEntryDto[]
+}
+
+export interface InstallMarketScraperPluginInput {
+  download_url: string
+  sha256?: string | null
+  source_repo?: string | null
+}
+
 const PROXY_HOSTS = [
   '.doubanio.com',
   'xinhuashudian.com',
@@ -511,5 +576,27 @@ export const scraperApi = {
   dismissReview: (id: string) =>
     requestJson<{ removed: boolean }>(`/scraper/review-queue/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  listPlugins: () => requestJson<ScraperPluginSummaryDto[]>('/scraper/plugins'),
+  getPluginDetail: (id: string) =>
+    requestJson<ScraperPluginDetailDto>(`/scraper/plugins/${encodeURIComponent(id)}`),
+  upsertPlugin: (payload: UpsertScraperPluginInput) =>
+    requestJson<ScraperPluginSummaryDto>('/scraper/plugins', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteOrResetPlugin: (id: string) =>
+    requestJson<ScraperPluginDeleteOutcomeDto>(`/scraper/plugins/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  fetchPluginMarket: (repoUrl?: string | null) => {
+    const trimmed = repoUrl?.trim() ?? ''
+    const suffix = trimmed ? `?repo_url=${encodeURIComponent(trimmed)}` : ''
+    return requestJson<ScraperMarketCatalogDto>(`/scraper/plugins/market${suffix}`)
+  },
+  installMarketPlugin: (payload: InstallMarketScraperPluginInput) =>
+    requestJson<ScraperPluginSummaryDto>('/scraper/plugins/market/install', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 }

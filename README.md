@@ -80,6 +80,7 @@
 | **视频 (`video`)** | 基于 FFprobe 探测多音轨、内封字幕与章节信息；支持直通流式播放与 fMP4 智能重封装或按需转码；自动将 SRT / ASS 字幕转换为 WebVTT；兼容 Jellyfin 客户端协议。 |
 | **多用户与权限** | 共享资源池（Pool）与个人媒体库绑定隔离；各用户阅读进度、播放记录、收藏书架、热力图统计与界面偏好完全独立；支持 Cookie、Bearer JWT、HTTP Basic、API Key 与 Subsonic 令牌认证。 |
 | **在线插件引擎 (`source`)** | 内置标准 ES2023 模块插件引擎（`definePlugin` QuickJS 沙箱、HTML/CSS 选择器、加密哈希、契约化登录认证与声明式配置），具备并发限流与私有地址 SSRF 防护。 |
+| **元数据刮削 (`scraper`)** | 统一四域元数据刮削引擎与 28 个内置 QuickJS 刮削源（`defineScraper`），支持在线编辑覆写、导入自定义脚本、刮削插件市场一键更新与热重载，以及置信度复核与标准旁车写回。 |
 | **个性化与多端体验** | 基于 shadcn-vue 与 Tailwind CSS v4 构建的自适应主题系统；支持自定义主题强调色、界面字体（跟随系统原生字体、本机已安装字体枚举、自定义字体上传）及导航文字标签开关。 |
 
 ---
@@ -98,7 +99,7 @@ xmedia/
 │   ├── xmedia-comic/   # 漫画域：系列扫描器、页面流缓存、阅读进度追踪、REST API 与 OPDS PSE 1.1
 │   ├── xmedia-music/   # 音乐域：无损音频元数据、混合歌词解析器、FFmpeg 音频管道与 OpenSubsonic 1.16.1
 │   ├── xmedia-video/   # 视频域：FFprobe 多流探测、fMP4 智能重封装/转码、字幕转换与 Jellyfin 兼容层
-│   ├── xmedia-scraper/ # 统一四域元数据刮削引擎、多源聚合、置信度评估与缓存层
+│   ├── xmedia-scraper/ # 统一四域元数据刮削引擎、内置 QuickJS 刮削插件运行时、多源聚合、置信度评估与缓存层
 │   └── xmedia/         # 统一 HTTP 网关、特性开关装配、rust-embed 前端资源托管与 xmedia CLI (serve/plugin) 入口
 ├── apps/
 │   └── xmedia-app/     # Tauri v2 跨平台桌面与 Android 客户端（内嵌离线媒体引擎、远程协议网关与原生字体桥接）
@@ -152,8 +153,11 @@ cargo build --release
 # 本地开发模式直接编译并启动
 cargo run
 
-# 离线调试 Plugin v2 (.js) 插件（无需启动数据库或 Web 服务）
+# 离线调试 Plugin v2 (.js) 在线源插件或 QuickJS 刮削源插件（无需启动数据库或 Web 服务）
 ./target/release/xmedia plugin check /path/to/plugin.js
+./target/release/xmedia plugin scraper-check /path/to/scraper.js
+./target/release/xmedia plugin scraper-search /path/to/scraper.js "关键词" --target book
+./target/release/xmedia plugin scraper-detail /path/to/scraper.js "<external_id>" --target book
 ```
 
 首次访问 `http://127.0.0.1:8090` 时，系统会自动进入三步初始化向导，完成管理员账号创建、首个媒体目录挂载与后台扫描。

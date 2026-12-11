@@ -36,6 +36,7 @@ import {
   type ScraperPrioritiesDto,
 } from '@/api/scraper'
 import MediaScrapeModal from '@/components/scraper/MediaScrapeModal.vue'
+import SettingsScraperPluginsPanel from '@/components/settings/SettingsScraperPluginsPanel.vue'
 import {
   Badge,
   Button,
@@ -64,13 +65,14 @@ const authStore = useAuthStore()
 const eventsStore = useEventsStore()
 const snackbar = useSnackbarStore()
 
-type ScraperTab = 'audit' | 'review' | 'settings'
-function resolveInitialTab(): ScraperTab {
-  const raw = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
-  if (raw === 'settings' || raw === 'review' || raw === 'audit') return raw
+type ScraperTab = 'audit' | 'review' | 'settings' | 'plugins'
+function resolveTabFromQuery(raw: unknown): ScraperTab {
+  const val = typeof raw === 'string' ? raw.trim() : ''
+  if (val === 'settings' || val === 'review' || val === 'audit' || val === 'plugins') return val
   return 'audit'
 }
-const activeTab = ref<ScraperTab>(resolveInitialTab())
+const activeTab = ref<ScraperTab>(resolveTabFromQuery(route.query.tab))
+const pluginsPanelRef = ref<InstanceType<typeof SettingsScraperPluginsPanel> | null>(null)
 
 // Audit state + pagination + debounced search
 const filterDomain = ref<'all' | MediaKind>('all')
@@ -127,6 +129,7 @@ const tabItems = computed<TabItem<ScraperTab>[]>(() => [
     badge: reviewItems.value.length > 0 ? reviewItems.value.length : undefined,
   },
   { value: 'settings', label: t('scraper.tabSettings') },
+  { value: 'plugins', label: t('scraper.tabPlugins') },
 ])
 
 const domainOptions = computed(() => [
@@ -293,7 +296,13 @@ async function refreshAll(): Promise<void> {
   await Promise.all([loadAudit(), loadReviewQueue()])
   if (activeTab.value === 'settings') {
     await loadSettingsAndProviders()
+  } else if (activeTab.value === 'plugins') {
+    await pluginsPanelRef.value?.refresh()
   }
+}
+
+async function handlePluginsChanged(): Promise<void> {
+  await loadSettingsAndProviders()
 }
 
 function openScrapeModalForAudit(item: ScrapeAuditItemDto): void {
@@ -513,7 +522,21 @@ watch(searchText, () => {
   }, 300)
 })
 
+watch(
+  () => route.query.tab,
+  (next) => {
+    const resolved = resolveTabFromQuery(next)
+    if (resolved !== activeTab.value) {
+      activeTab.value = resolved
+    }
+  },
+)
+
 watch(activeTab, (tab) => {
+  const currentQueryTab = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
+  if (currentQueryTab !== tab) {
+    void router.replace({ query: { ...route.query, tab } })
+  }
   if (tab === 'settings' && !settingsDto.value) {
     void loadSettingsAndProviders()
   } else if (tab === 'review') {
@@ -909,6 +932,13 @@ onBeforeUnmount(() => {
         </ul>
       </Card>
     </template>
+
+    <!-- Tab 4: QuickJS Scraper Plugins & Market -->
+    <SettingsScraperPluginsPanel
+      v-else-if="activeTab === 'plugins'"
+      ref="pluginsPanelRef"
+      @changed="handlePluginsChanged"
+    />
 
     <!-- Tab 3: Providers & Credentials -->
     <template v-else>
