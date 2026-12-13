@@ -575,7 +575,7 @@ watch(activityFlushRevision, () => {
             :aria-label="group.label"
           >
             <!-- Opaque sticky date heading (internal pb-4 eliminates gap on date handoff) -->
-            <div class="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-background px-2 py-2">
+            <div class="sticky top-0 z-10 flex items-center justify-between gap-2 bg-background px-1 py-2">
               <div class="flex items-center gap-2">
                 <span
                   class="h-1.5 w-1.5 rounded-full"

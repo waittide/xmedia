@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  Button,
   type SelectOption,
   SimpleSelect,
 } from '@/components/ui'
@@ -53,9 +52,12 @@ const tagOptions = computed<SelectOption[]>(() => [
     <div class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ globalT('domainUi.browseViewLabel') }}
-      </span><div class="flex flex-wrap gap-1.5">
-        <Button size="xs" :variant="(activeView === opt.value) ? 'default' : 'outline'" v-for="opt in viewOptions" :key="opt.value" @click="emit('changeView', opt.value)" class="h-7 rounded-md text-xs"><span>{{ opt.label }}</span></Button>
-      </div>
+      </span>
+      <SimpleSelect
+        :aria-label="globalT('domainUi.browseViewLabel')"
+        :model-value="activeView" :options="viewOptions" class="h-10"
+        @change="emit('changeView', $event as VideoLibraryView)"
+      />
     </div><template v-if="activeView !== 'genres' && activeView !== 'tags'">
     <div class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">

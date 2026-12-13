@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
-  LuArrowLeft,
   LuBookOpen,
   LuCheck,
   LuChevronDown,
@@ -26,6 +25,7 @@ import {
 import { api as coreApi, withAuthToken } from '@/api/client'
 import type { OnlineSourceSummaryDto } from '@/components/online-sources/types'
 import { Button, Input, MediaCoverImage, Skeleton } from '@/components/ui'
+import ScrollStrip from '@/components/ui/ScrollStrip.vue'
 import { getSwr, invalidateSwr, setSwr } from '@/composables/useSwrCache'
 import { api as bookApi } from '@/domains/book/api'
 import { onlineBookApi } from '@/domains/book/onlineApi'
@@ -723,14 +723,6 @@ function handleClear(): void {
   void nextTick(() => searchInputRef.value?.focus())
 }
 
-function handleBack(): void {
-  if (window.history.length > 1) {
-    router.back()
-  } else {
-    void router.push(`/${domain.value}/library`)
-  }
-}
-
 function openCard(item: UnifiedCardItem): void {
   if (item.onClick) {
     item.onClick()
@@ -784,20 +776,10 @@ onBeforeUnmount(() => {
     <div class="mx-auto w-full max-w-6xl space-y-4">
       <!-- 1. Unified Search Header Bar -->
       <div class="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="size-9 shrink-0 rounded-full"
-          :aria-label="t('common.back')"
-          @click="handleBack"
-        >
-          <LuArrowLeft class="size-4.5" aria-hidden="true" />
-        </Button>
-
         <form class="relative flex min-w-0 flex-1 items-center gap-2" @submit.prevent="handleSubmit">
           <div class="relative min-w-0 flex-1">
             <LuSearch
-              class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+              class="pointer-events-none absolute top-1/2 left-3.5 hidden size-4 -translate-y-1/2 text-muted-foreground sm:block"
               aria-hidden="true"
             />
             <Input
@@ -805,12 +787,14 @@ onBeforeUnmount(() => {
               v-model="searchInput"
               type="search"
               :placeholder="t('unifiedSearch.placeholder')"
-              class="h-10 rounded-full bg-card pl-10 pr-9 text-sm ring-1 ring-border/60 focus-visible:ring-primary/60"
+              enterkeyhint="search"
+              :aria-label="t('unifiedSearch.title')"
+              class="h-11 rounded-xl bg-card pr-10 text-base sm:h-10 sm:rounded-full sm:pl-10 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
             />
             <button
               v-if="searchInput"
               type="button"
-              class="absolute top-1/2 right-2.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              class="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
               :aria-label="t('common.clear')"
               @click="handleClear"
             >
@@ -820,26 +804,29 @@ onBeforeUnmount(() => {
           <Button
             type="submit"
             size="sm"
-            class="h-10 shrink-0 rounded-full px-4 text-sm"
+            class="size-11 shrink-0 rounded-xl px-0 text-sm sm:h-10 sm:w-auto sm:rounded-full sm:px-4"
+            :aria-label="t('unifiedSearch.searchBtn')"
             :disabled="!searchInput.trim() || activeScopeCount === 0"
           >
-            {{ t('unifiedSearch.searchBtn') }}
+            <LuSearch class="size-5 sm:hidden" aria-hidden="true" />
+            <span class="hidden sm:inline">{{ t('unifiedSearch.searchBtn') }}</span>
           </Button>
         </form>
       </div>
 
       <!-- 2. Interactive Source Filter Chips (ALL Checked by Default!) -->
       <div class="space-y-2">
-        <div class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <ScrollStrip class="items-center gap-1.5 py-0.5">
           <!-- Local Personal Library -->
           <button
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               prefs.local
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
             "
+            :aria-pressed="prefs.local"
             @click="toggleScope('local')"
           >
             <LuCheck v-if="prefs.local" class="size-3.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
@@ -854,12 +841,13 @@ onBeforeUnmount(() => {
           <button
             v-if="hasPoolSources"
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               prefs.pool
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
             "
+            :aria-pressed="prefs.pool"
             @click="toggleScope('pool')"
           >
             <LuCheck v-if="prefs.pool" class="size-3.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
@@ -874,12 +862,13 @@ onBeforeUnmount(() => {
           <button
             v-if="hasRemoteRepositories"
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               prefs.remote
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
             "
+            :aria-pressed="prefs.remote"
             @click="toggleScope('remote')"
           >
             <LuCheck v-if="prefs.remote" class="size-3.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
@@ -891,12 +880,13 @@ onBeforeUnmount(() => {
           <button
             v-if="hasOnlineSources"
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               prefs.online
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
             "
+            :aria-pressed="prefs.online"
             @click="toggleScope('online')"
           >
             <LuCheck v-if="prefs.online" class="size-3.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
@@ -911,7 +901,8 @@ onBeforeUnmount(() => {
           <button
             v-if="localRepositories.length > 1"
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:text-foreground"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:text-foreground"
+            :aria-expanded="showLibraryPicker"
             @click="showLibraryPicker = !showLibraryPicker"
           >
             <span>{{ t('unifiedSearch.filterLibrariesToggle') }}</span>
@@ -925,7 +916,8 @@ onBeforeUnmount(() => {
           <button
             v-if="enabledOnlineSources.length > 1"
             type="button"
-            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:text-foreground"
+            class="inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border/60 transition-colors hover:text-foreground"
+            :aria-expanded="showPluginPicker"
             @click="showPluginPicker = !showPluginPicker"
           >
             <span>{{ t('unifiedSearch.filterPluginsToggle') }}</span>
@@ -935,7 +927,7 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
           </button>
-        </div>
+        </ScrollStrip>
 
         <!-- Expandable Per-Library Filter Pills -->
         <div
@@ -944,7 +936,7 @@ onBeforeUnmount(() => {
         >
           <button
             type="button"
-            class="h-7 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-colors"
+            class="filter-option"
             :class="
               prefs.poolLibraryIds.length === 0
                 ? 'bg-primary/15 text-primary'
@@ -958,7 +950,7 @@ onBeforeUnmount(() => {
             v-for="lib in localRepositories"
             :key="lib.id"
             type="button"
-            class="h-7 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-colors"
+            class="filter-option"
             :class="
               isPoolLibrarySelected(lib.id)
                 ? 'bg-primary/15 text-primary'
@@ -977,7 +969,7 @@ onBeforeUnmount(() => {
         >
           <button
             type="button"
-            class="h-7 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-colors"
+            class="filter-option"
             :class="
               prefs.onlineSourceIds.length === 0
                 ? 'bg-primary/15 text-primary'
@@ -991,7 +983,7 @@ onBeforeUnmount(() => {
             v-for="src in enabledOnlineSources"
             :key="src.id"
             type="button"
-            class="h-7 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-colors"
+            class="filter-option"
             :class="
               isOnlinePluginSelected(src.id)
                 ? 'bg-primary/15 text-primary'

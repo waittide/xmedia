@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { LuArrowDown, LuArrowUp, LuLayoutGrid, LuList } from 'vue-icons-plus/lu'
 import {
   SegmentedControl,
+  SimpleSelect,
   Sheet,
   SheetContent,
   SheetHeader,
@@ -37,11 +38,11 @@ const layoutOptions = computed<SegmentedOption<VideoLayoutMode>[]>(() => [
   { value: 'grid', label: t('catalog.layoutPosterGrid'), icon: LuLayoutGrid },
 ])
 
-const gridColOptions = computed<Array<{ value: VideoGridCols; label: string }>>(() => [
+const gridColOptions = computed(() => [
   { value: 'auto', label: t('catalog.gridColsAuto') },
-  { value: 3, label: t('catalog.gridColsN', { n: 3 }) },
-  { value: 4, label: t('catalog.gridColsN', { n: 4 }) },
-  { value: 5, label: t('catalog.gridColsN', { n: 5 }) },
+  { value: '3', label: t('catalog.gridColsN', { n: 3 }) },
+  { value: '4', label: t('catalog.gridColsN', { n: 4 }) },
+  { value: '5', label: t('catalog.gridColsN', { n: 5 }) },
 ])
 
 const sortFields = computed<Array<{ value: VideoSortBy; label: string }>>(() => [
@@ -76,63 +77,38 @@ function selectOrder(order: 'asc' | 'desc'): void {
 
       <div class="space-y-5 overflow-y-auto px-5 py-4">
         <section class="space-y-2">
-          <p class="text-xs font-semibold text-muted-foreground">
-            {{ t('catalog.layoutLabel') }}
-          </p>
+          <p class="text-sm font-medium">{{ t('catalog.layoutLabel') }}</p>
           <SegmentedControl
             :model-value="props.layoutMode"
             :options="layoutOptions"
-            block
+            :aria-label="t('catalog.layoutLabel')"
+            full-width
             @update:model-value="emit('update:layoutMode', $event)"
           />
         </section>
-
-        <section v-if="props.layoutMode === 'grid'" class="space-y-2">
-          <p class="text-xs font-semibold text-muted-foreground">
-            {{ t('catalog.gridColumns') }}
-          </p>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              v-for="opt in gridColOptions"
-              :key="String(opt.value)"
-              type="button"
-              class="flex h-9 cursor-pointer items-center justify-center rounded-lg px-3 text-xs font-medium transition-colors"
-              :class="
-                props.gridCols === opt.value
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'bg-muted/70 text-foreground hover:bg-muted'
-              "
-              @click="emit('update:gridCols', opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-        </section>
-
-        <section class="space-y-2.5">
-          <p class="text-xs font-semibold text-muted-foreground">
+        <label v-if="props.layoutMode === 'grid'" class="flex items-center justify-between gap-3 text-sm">
+          {{ t('catalog.gridColumns') }}
+          <SimpleSelect
+            class="h-10 w-44 max-w-[60%]"
+            :model-value="String(props.gridCols)"
+            :options="gridColOptions"
+            @change="emit('update:gridCols', $event === 'auto' ? 'auto' : Number($event) as VideoGridCols)"
+          />
+        </label>
+        <section class="space-y-3 border-t pt-4">
+          <label class="flex items-center justify-between gap-3 text-sm">
             {{ t('catalog.sortLabel') }}
-          </p>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              v-for="sf in sortFields"
-              :key="sf.value"
-              type="button"
-              class="flex h-9 cursor-pointer items-center justify-center rounded-lg px-3 text-xs font-medium transition-colors"
-              :class="
-                props.sortBy === sf.value
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'bg-muted/70 text-foreground hover:bg-muted'
-              "
-              @click="selectField(sf.value)"
-            >
-              {{ sf.label }}
-            </button>
-          </div>
+            <SimpleSelect
+              class="h-10 w-44 max-w-[60%]"
+              :model-value="props.sortBy"
+              :options="sortFields"
+              @change="selectField($event as VideoSortBy)"
+            />
+          </label>
           <SegmentedControl
             :model-value="props.sortOrder"
             :options="sortOrderOptions"
-            block
+            full-width
             @update:model-value="selectOrder($event)"
           />
         </section>

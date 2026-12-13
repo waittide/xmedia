@@ -32,6 +32,7 @@ import {
   SheetTitle,
   Skeleton,
 } from '@/components/ui'
+import ScrollStrip from '@/components/ui/ScrollStrip.vue'
 import { usePullToRefresh } from '@/composables/usePullToRefresh'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { WORKSPACE_TOP_BAR_ACTIONS_ID, WORKSPACE_TOP_BAR_HOST_KEY } from '@/layouts/topBarHost'
@@ -68,6 +69,7 @@ const props = withDefaults(
     canUpload?: boolean
     /** Show the built-in local-scope upload button. Defaults to `true`. */
     showUpload?: boolean
+    offerUploadWhenEmpty?: boolean
     /** Show refresh action inside the unified actions menu. */
     showRefresh?: boolean
     refreshing?: boolean
@@ -580,12 +582,9 @@ defineExpose({
     </div>
 
     <!-- Active Filter Chips -->
-    <div
-      v-if="$slots['toolbar-chips']"
-      class="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden empty:hidden"
-    >
+    <ScrollStrip v-if="$slots['toolbar-chips']" class="items-center gap-1.5 empty:hidden">
       <slot name="toolbar-chips" />
-    </div>
+    </ScrollStrip>
 
     <!-- On-Demand Collapsible Search Bar for Personal Scope -->
     <form
@@ -599,14 +598,15 @@ defineExpose({
           ref="searchFieldRef"
           :model-value="searchQuery"
           type="search"
-          class="h-8 pr-8"
+          enterkeyhint="search"
+          class="h-11 pr-10 text-base sm:h-9 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
           :placeholder="resolvedSearchPlaceholder"
           @update:model-value="emit('update:searchQuery', $event)"
         />
         <button
           v-if="searchQuery"
           type="button"
-          class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+          class="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
           :aria-label="t('common.clear')"
           @click="handleSearchClear"
         >
@@ -667,7 +667,11 @@ defineExpose({
       :title="resolvedEmptyTitle"
       :description="emptyDescription"
     >
-      <template v-if="$slots['empty-actions']" #action>
+      <template v-if="$slots['empty-actions'] || (offerUploadWhenEmpty && showLocalUploadBtn)" #action>
+        <Button v-if="offerUploadWhenEmpty && showLocalUploadBtn" @click="triggerUpload">
+          <LuUpload class="size-4" aria-hidden="true" />
+          {{ t('common.upload') }}
+        </Button>
         <slot name="empty-actions" />
       </template>
     </EmptyState>

@@ -653,7 +653,7 @@ onMounted(() => {
             <!-- Desktop (>=600px) Inline Search Capsule -->
             <form
               v-if="supportsTopSearch"
-              class="hidden sm:block sm:w-64 md:w-72 lg:w-80"
+              class="hidden max-w-[48%] sm:block sm:w-64 md:w-72 lg:w-80"
               @submit.prevent="handleSearchSubmit"
             >
               <div class="relative">
@@ -690,14 +690,15 @@ onMounted(() => {
                   ref="searchFieldRef"
                   :model-value="searchInput"
                   type="search"
-                  class="h-8 pr-8"
+                  enterkeyhint="search"
+                  class="h-11 pr-10 text-base [&::-webkit-search-cancel-button]:hidden"
                   :placeholder="searchPlaceholder"
                   @update:model-value="searchInput = $event"
                 />
                 <button
                   v-if="searchInput"
                   type="button"
-                  class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                  class="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
                   :aria-label="t('common.clear')"
                   @click="handleSearchClear"
                 >

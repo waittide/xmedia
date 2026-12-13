@@ -24,6 +24,7 @@ import {
   MediaCoverImage,
   Progress,
   Skeleton,
+  TabBar,
   type TabItem,
 } from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
@@ -163,9 +164,9 @@ const aspectStyle = computed(() => aspectStyleFor(props.aspect))
 
 const coverSizeClass = computed(() => {
   if (parsedAspect.value.bucket === 'landscape') {
-    return 'w-full sm:w-72 md:w-80'
+    return 'w-full @min-[36rem]/detail:w-72 @min-[48rem]/detail:w-80'
   }
-  return 'w-28 sm:w-44 md:w-52'
+  return 'w-28 @min-[36rem]/detail:w-44 @min-[48rem]/detail:w-52'
 })
 
 const coverEffectClass = computed(() => {
@@ -198,16 +199,16 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 </script>
 
 <template>
-  <div class="mx-auto flex w-full flex-col gap-6" :class="maxWidthClass">
+  <div class="@container/detail mx-auto flex w-full flex-col gap-6" :class="maxWidthClass">
     <div v-if="showBack" class="flex items-center">
       <Button
         variant="ghost"
         size="sm"
-        class="-ml-2 text-muted-foreground hover:text-foreground"
+        class="-ml-2 max-w-full text-muted-foreground hover:text-foreground"
         @click="backTo ? router.push(backTo) : emit('back')"
       >
         <LuArrowLeft class="size-4" />
-        <span>{{ resolvedBackLabel }}</span>
+        <span class="truncate">{{ resolvedBackLabel }}</span>
       </Button>
     </div>
 
@@ -219,7 +220,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
     />
 
     <div v-else-if="loading" class="flex flex-col gap-6" aria-busy="true">
-      <div v-if="showSkeleton" class="flex flex-col gap-5 sm:flex-row sm:items-start">
+      <div v-if="showSkeleton" class="flex flex-col gap-5 @min-[36rem]/detail:flex-row @min-[36rem]/detail:items-start">
         <Skeleton
           class="shrink-0 self-start rounded-lg"
           :class="[coverSizeClass, aspectClass]"
@@ -252,9 +253,9 @@ const showSkeleton = useDelayedLoading(() => props.loading)
         </div>
       </Alert>
 
-      <section class="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
+      <section class="flex flex-col gap-4 wrap-anywhere @min-[36rem]/detail:flex-row @min-[36rem]/detail:items-start @min-[36rem]/detail:gap-6">
         <div
-          class="flex gap-4 sm:contents"
+          class="flex gap-4 @min-[36rem]/detail:contents"
           :class="isLandscape ? 'flex-col' : 'flex-row items-start'"
         >
           <div
@@ -273,7 +274,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
             />
           </div>
 
-          <div class="min-w-0 flex-1 space-y-1 sm:hidden">
+          <div class="min-w-0 flex-1 space-y-1 @min-[36rem]/detail:hidden">
             <h1 class="line-clamp-3 text-lg font-semibold tracking-tight text-foreground">
               {{ title }}
             </h1>
@@ -286,7 +287,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 
         <div class="flex min-w-0 flex-1 flex-col justify-between gap-4">
           <div class="flex flex-col gap-3">
-            <div class="hidden space-y-1 sm:block">
+            <div class="hidden space-y-1 @min-[36rem]/detail:block">
               <h1 class="text-2xl font-semibold tracking-tight text-foreground">
                 {{ title }}
               </h1>
@@ -401,38 +402,12 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 
       <slot name="after-hero" />
 
-      <div
+      <TabBar
         v-if="tabs.length > 1"
-        role="tablist"
-        class="no-scrollbar flex items-stretch overflow-x-auto border-b border-border"
-      >
-        <button
-          v-for="tab in tabs"
-          :key="tab.value"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.value"
-          :disabled="tab.disabled"
-          class="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-4 text-sm whitespace-nowrap transition-colors"
-          :class="
-            activeTab === tab.value
-              ? 'font-medium text-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          "
-          @click="emit('update:activeTab', tab.value)"
-        >
-          <component :is="tab.icon" v-if="tab.icon" class="size-4" />
-          <span>{{ tab.label }}</span>
-          <Badge v-if="tab.badge !== undefined" variant="secondary" class="px-1.5 py-0 text-[10px]">
-            {{ tab.badge }}
-          </Badge>
-          <span
-            v-if="activeTab === tab.value"
-            aria-hidden="true"
-            class="pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 bg-primary"
-          />
-        </button>
-      </div>
+        :tabs="tabs"
+        :model-value="activeTab"
+        @update:model-value="emit('update:activeTab', $event)"
+      />
 
       <div v-if="$slots.default" class="flex flex-col gap-4">
         <slot />
@@ -453,7 +428,7 @@ const showSkeleton = useDelayedLoading(() => props.loading)
 
         <dl
           v-if="specsExpanded"
-          class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2"
+          class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 @min-[36rem]/detail:grid-cols-2"
         >
           <div v-for="spec in specs" :key="spec.label" class="min-w-0">
             <dt class="text-xs text-muted-foreground">{{ spec.label }}</dt>

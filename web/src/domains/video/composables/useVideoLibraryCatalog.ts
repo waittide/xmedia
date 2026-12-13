@@ -168,7 +168,13 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
   }
 
   function handleResetFilters(): void {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
+    searchInput.value = ''
     updateLibraryQuery({
+      q: null,
       view: null,
       library: null,
       genre: null,
@@ -254,6 +260,7 @@ export function useVideoLibraryCatalog(options: UseVideoLibraryCatalogOptions) {
     if (selectedLibrary.value) count += 1
     if (selectedGenre.value) count += 1
     if (selectedTag.value) count += 1
+    if (activeView.value === 'items' && kindFilter.value !== 'all') count += 1
     return count
   })
 

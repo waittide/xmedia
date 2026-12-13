@@ -177,11 +177,17 @@ export function useBookLibraryCatalog(options: UseBookLibraryCatalogOptions) {
     if (activeView.value === 'authors' || activeView.value === 'tags') {
       return t('collections.emptyResult')
     }
-    return t('catalog.emptyTitle')
+    if (activeFilterCount.value || searchInput.value.trim()) return t('catalog.emptyTitle')
+    if (catalogStore.activeSection === 'recent') return t('catalog.emptyContinueTitle')
+    if (catalogStore.activeSection === 'favorites') return t('catalog.emptyFavoritesTitle')
+    if (catalogStore.activeSection === 'all') return t('home.welcomeEmptyTitle')
+    return t('collections.emptyResult')
   })
 
   const emptyDescription = computed(() => {
-    if (activeView.value === 'items') return t('catalog.emptyHint')
+    if (activeView.value !== 'items' || activeFilterCount.value || searchInput.value.trim()) return ''
+    if (catalogStore.activeSection === 'recent') return t('catalog.emptyContinueHint')
+    if (catalogStore.activeSection === 'favorites') return t('catalog.emptyFavoritesHint')
     return ''
   })
 

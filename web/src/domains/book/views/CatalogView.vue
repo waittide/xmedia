@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  LuCheck,
   LuCompass,
   LuFolder,
   LuFolderMinus,
@@ -17,6 +16,9 @@ import {
   LuX,
 } from 'vue-icons-plus/lu'
 import { DomainLibraryTemplate, useLibraryViewMode } from '@/components/domain'
+import ScrollStrip from '@/components/ui/ScrollStrip.vue'
+import FilterChip from '@/components/domain/FilterChip.vue'
+import LibrarySelectionBar from '@/components/domain/LibrarySelectionBar.vue'
 import {
   Button,
   DropdownMenuItem,
@@ -349,7 +351,7 @@ watch(activeView, (next) => {
 <template>
   <div
     class="px-4 pt-3 sm:px-6 sm:pt-3.5 lg:px-8"
-    :class="selectionMode ? 'pb-28 sm:pb-24' : 'pb-5 sm:pb-6'"
+    :class="selectionMode ? 'flex min-h-full flex-col gap-4 pb-2' : 'pb-5 sm:pb-6'"
   >
     <DomainLibraryTemplate
       domain="book"
@@ -367,6 +369,7 @@ watch(activeView, (next) => {
       skeleton-aspect="poster"
       :error="templateError"
       :empty="templateEmpty"
+      :offer-upload-when-empty="catalogStore.activeSection === 'all' && !activeFilterCount && !searchInput.trim()"
       :empty-title="emptyTitle"
       :empty-description="emptyDescription"
       :page="isShowingBooksGrid ? catalogStore.page : 1"
@@ -383,13 +386,6 @@ watch(activeView, (next) => {
       @refresh="handleRefresh"
       @reset-filters="handleResetFilters"
     >
-      <!-- Quick Exit Pill When in Legado Bookshelf Management Mode -->
-      <template v-if="selectionMode" #toolbar-trailing>
-        <Button size="xs" variant="secondary" class="h-7 rounded-full px-3 text-xs" @click="exitManageMode">
-          <LuCheck class="size-3.5 shrink-0" aria-hidden="true" />
-          <span>{{ t('catalog.exitManageMode') }}</span>
-        </Button>
-      </template>
 
       <!-- Legado Top-Right Overflow Menu Items (书架管理 / 分组管理 / 书架布局) -->
       <template #actions-menu-extra>
@@ -408,66 +404,30 @@ watch(activeView, (next) => {
       </template>
 
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <Button
+        <FilterChip
           v-if="activeView !== 'items'"
-          size="xs"
-          variant="default"
-          class="h-7 shrink-0 rounded-md text-xs"
-        >
-          <span>{{ activeView === 'authors' ? t('catalog.viewAuthors') : t('catalog.viewTags') }}</span>
-          <span
-            role="button"
-            tabindex="0"
-            class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-            @click.stop="handleViewChange('items')"
-          >×</span>
-        </Button>
+          :label="activeView === 'authors' ? t('catalog.viewAuthors') : t('catalog.viewTags')"
+          @click="handleViewChange('items')"
+        />
         <template v-if="isShowingBooksGrid">
-          <Button
+          <FilterChip
             v-for="fmt in catalogStore.filterFormats"
             :key="`fmt-${fmt}`"
-            size="xs"
-            variant="default"
-            class="h-7 shrink-0 rounded-md text-xs"
-          >
-            <span>{{ fmt.toUpperCase() }}</span>
-            <span
-              role="button"
-              tabindex="0"
-              class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-              @click.stop="removeFormatChip(fmt)"
-            >×</span>
-          </Button>
-          <Button
+            :label="fmt.toUpperCase()"
+            @click="removeFormatChip(fmt)"
+          />
+          <FilterChip
             v-for="libId in catalogStore.filterLibraryIds"
             :key="`lib-${libId}`"
-            size="xs"
-            variant="default"
-            class="h-7 shrink-0 rounded-md text-xs"
-          >
-            <span>{{ resolveLibraryName(libId) }}</span>
-            <span
-              role="button"
-              tabindex="0"
-              class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-              @click.stop="removeLibraryChip(libId)"
-            >×</span>
-          </Button>
-          <Button
+            :label="resolveLibraryName(libId)"
+            @click="removeLibraryChip(libId)"
+          />
+          <FilterChip
             v-for="author in catalogStore.filterAuthors"
             :key="`au-${author}`"
-            size="xs"
-            variant="default"
-            class="h-7 shrink-0 rounded-md text-xs"
-          >
-            <span>{{ author }}</span>
-            <span
-              role="button"
-              tabindex="0"
-              class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-              @click.stop="removeAuthorChip(author)"
-            >×</span>
-          </Button>
+            :label="author"
+            @click="removeAuthorChip(author)"
+          />
           <Button
             v-if="catalogStore.filterTags.length > 1"
             size="xs"
@@ -484,34 +444,25 @@ watch(activeView, (next) => {
                 : t('search.tagModeAny')
             }}</span>
           </Button>
-          <Button
+          <FilterChip
             v-for="tg in catalogStore.filterTags"
             :key="`tg-${tg}`"
-            size="xs"
-            variant="default"
-            class="h-7 shrink-0 rounded-md text-xs"
-          >
-            <span>{{ `#${tg}` }}</span>
-            <span
-              role="button"
-              tabindex="0"
-              class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-              @click.stop="removeTagChip(tg)"
-            >×</span>
-          </Button>
+            :label="`#${tg}`"
+            @click="removeTagChip(tg)"
+          />
         </template>
       </template>
 
       <template v-if="isShowingBooksGrid" #subheader>
         <!-- Single-Row Bookshelf Group Tab Strip + Group Management Shortcut -->
-        <div
-          class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
-        >
+        <ScrollStrip data-library-tabs class="items-center gap-1.5">
           <button
             v-for="tab in shelfGroupTabs"
             :key="tab.key"
             type="button"
-            class="inline-flex h-7.5 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors"
+            :aria-current="isShelfTabActive(tab) ? 'true' : undefined"
+            :title="tab.label"
+            class="inline-flex h-10 max-w-[85%] shrink-0 sm:h-8 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               isShelfTabActive(tab)
                 ? 'bg-primary text-primary-foreground shadow-2xs'
@@ -519,19 +470,19 @@ watch(activeView, (next) => {
             "
             @click="selectShelfTab(tab)"
           >
-            {{ tab.label }}
+            <span class="truncate">{{ tab.label }}</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-10 sm:size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             :title="t('catalog.manageGroups')"
             :aria-label="t('catalog.manageGroups')"
             @click="openManageGroups"
           >
             <LuPlus class="size-3.5" aria-hidden="true" />
           </button>
-        </div>
+        </ScrollStrip>
       </template>
 
       <template #filter-sheet>
@@ -551,6 +502,9 @@ watch(activeView, (next) => {
         >
           {{ t('search.reset') }}
         </Button>
+        <Button v-else-if="catalogStore.activeSection !== 'all'" @click="selectShelfTab({ section: 'all', shelfId: '' })">
+          {{ t('nav.allBooks') }}
+        </Button>
         <Button v-else variant="secondary" to="/book/explore">
           <LuCompass class="size-4 shrink-0" aria-hidden="true" />
           {{ globalT('nav.explore') }}
@@ -563,7 +517,7 @@ watch(activeView, (next) => {
           :key="author.name"
           size="xs"
           variant="outline"
-          class="h-7 rounded-md text-xs"
+          class="h-auto min-h-9 max-w-full whitespace-normal wrap-anywhere"
           @click="selectDimensionAuthor(author.name)"
         >
           <LuUser class="size-3.5 shrink-0" aria-hidden="true" />
@@ -576,7 +530,7 @@ watch(activeView, (next) => {
           :key="tag.name"
           size="xs"
           variant="outline"
-          class="h-7 rounded-md text-xs"
+          class="h-auto min-h-9 max-w-full whitespace-normal wrap-anywhere"
           @click="selectDimensionTag(tag.name)"
         >
           <LuTag class="size-3.5 shrink-0" aria-hidden="true" />
@@ -606,93 +560,74 @@ watch(activeView, (next) => {
       leave-from-class="translate-y-0 opacity-100"
       leave-to-class="translate-y-4 opacity-0"
     >
-      <div
+      <LibrarySelectionBar
         v-if="selectionMode && isShowingBooksGrid"
-        class="fixed inset-x-3 bottom-[calc(var(--md-snackbar-bottom,4.75rem)+var(--safe-area-bottom))] z-40 mx-auto max-w-2xl rounded-2xl border border-border/70 bg-card/95 px-3 py-2.5 shadow-xl backdrop-blur-md"
+        :count-label="t('catalog.selectedCount', { count: selectedCount })"
+        :select-all-label="t('catalog.selectAll')"
+        :invert-label="t('catalog.invertSelection')"
+        :done-label="t('catalog.exitManageMode')"
+        @select-all="selectAllVisible"
+        @invert="invertVisibleSelection"
+        @done="exitManageMode"
       >
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-xs font-semibold tabular-nums text-foreground">
-            {{ t('catalog.selectedCount', { count: selectedCount }) }}
-          </span>
-          <div class="flex items-center gap-1">
-            <Button size="xs" variant="ghost" class="h-7 px-2 text-xs" @click="selectAllVisible">
-              {{ t('catalog.selectAll') }}
-            </Button>
-            <Button size="xs" variant="ghost" class="h-7 px-2 text-xs" @click="invertVisibleSelection">
-              {{ t('catalog.invertSelection') }}
-            </Button>
-            <Button size="xs" variant="secondary" class="h-7 px-2.5 text-xs" @click="exitManageMode">
-              {{ t('catalog.exitManageMode') }}
-            </Button>
-          </div>
-        </div>
-
-        <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-border/45 pt-2">
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="openAssignShelfForSelected"
-          >
-            <LuFolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('catalog.assignToGroup') }}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchFavorite(true)"
-          >
-            <LuHeart class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('catalog.batchStar') }}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchAddTags"
-          >
-            <LuTag class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('catalog.batchAddTagBtn') }}</span>
-          </Button>
-          <Button
-            v-if="activeCustomShelfId"
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchRemoveFromShelf"
-          >
-            <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('catalog.removeFromGroup') }}</span>
-          </Button>
-          <Button
-            v-if="showPushAction"
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
-            :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
-            @click="handleBatchPushToSync"
-          >
-            <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="destructive"
-            class="ml-auto h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchUnbind"
-          >
-            <LuX class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('catalog.batchRemoveShelf') }}</span>
-          </Button>
-        </div>
-      </div>
+        <Button
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="openAssignShelfForSelected"
+        >
+          <LuFolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('catalog.assignToGroup') }}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchFavorite(true)"
+        >
+          <LuHeart class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('catalog.batchStar') }}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchAddTags"
+        >
+          <LuTag class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('catalog.batchAddTagBtn') }}</span>
+        </Button>
+        <Button
+          v-if="activeCustomShelfId"
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchRemoveFromShelf"
+        >
+          <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('catalog.removeFromGroup') }}</span>
+        </Button>
+        <Button
+          v-if="showPushAction"
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
+          :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+          @click="handleBatchPushToSync"
+        >
+          <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="destructive"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchUnbind"
+        >
+          <LuX class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('catalog.batchRemoveShelf') }}</span>
+        </Button>
+      </LibrarySelectionBar>
     </Transition>
 
     <!-- Legado Group Management & Assign-to-Group Sheet -->

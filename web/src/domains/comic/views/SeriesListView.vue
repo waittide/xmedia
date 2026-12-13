@@ -25,6 +25,9 @@ import {
   DomainLibraryTemplate,
   useLibraryViewMode,
 } from '@/components/domain'
+import ScrollStrip from '@/components/ui/ScrollStrip.vue'
+import FilterChip from '@/components/domain/FilterChip.vue'
+import LibrarySelectionBar from '@/components/domain/LibrarySelectionBar.vue'
 import {
   Button,
   DropdownMenu,
@@ -466,7 +469,7 @@ watch(activeView, (next) => {
 <template>
   <div
     class="px-4 pt-3 sm:px-6 sm:pt-3.5 lg:px-8"
-    :class="selectionMode ? 'pb-28 sm:pb-24' : 'pb-5 sm:pb-6'"
+    :class="selectionMode ? 'flex min-h-full flex-col gap-4 pb-2' : 'pb-5 sm:pb-6'"
   >
     <DomainLibraryTemplate
       domain="comic"
@@ -486,6 +489,7 @@ watch(activeView, (next) => {
       :error="templateError"
       :empty="templateEmpty"
       :empty-title="templateEmptyTitle"
+      :offer-upload-when-empty="isLocalItemsView && !activeFilterCount && !shelfId && !favoritesOnly && !searchInput.trim()"
       :filter-sheet-open="filterSheetOpen"
       :filter-sheet-title="t('library.filterSheetTitle')"
       :active-filter-count="activeFilterCount"
@@ -498,12 +502,6 @@ watch(activeView, (next) => {
       @refresh="refreshActiveView"
     >
       <!-- Quick Exit Pill When in Batch Management Mode -->
-      <template v-if="selectionMode" #toolbar-trailing>
-        <Button size="xs" variant="secondary" class="h-7 rounded-full px-3 text-xs" @click="exitManageMode">
-          <LuCheck class="size-3.5 shrink-0" aria-hidden="true" />
-          <span>{{ t('library.exitManageMode') }}</span>
-        </Button>
-      </template>
 
       <!-- Top-Right Overflow Menu Items (书架管理 / 分组管理 / 书架布局) -->
       <template #actions-menu-extra>
@@ -522,35 +520,17 @@ watch(activeView, (next) => {
       </template>
 
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <Button
+        <FilterChip
           v-if="activeView !== 'items'"
-          size="xs"
-          variant="default"
-          class="h-7 shrink-0 rounded-md text-xs"
-        >
-          <span>{{ viewOptions.find((o) => o.value === activeView)?.label ?? activeView }}</span>
-          <span
-            role="button"
-            tabindex="0"
-            class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-            @click.stop="handleViewChange('items')"
-          >×</span>
-        </Button>
-        <Button
+          :label="viewOptions.find((o) => o.value === activeView)?.label ?? activeView"
+          @click="handleViewChange('items')"
+        />
+        <FilterChip
           v-for="chip in activeFilterChips"
           :key="chip.key"
-          size="xs"
-          variant="default"
-          class="h-7 shrink-0 rounded-md text-xs"
-        >
-          <span>{{ chip.label }}</span>
-          <span
-            role="button"
-            tabindex="0"
-            class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100"
-            @click.stop="removeFilterChip(chip.key)"
-          >×</span>
-        </Button>
+          :label="chip.label"
+          @click="removeFilterChip(chip.key)"
+        />
         <Button
           v-if="activeFilterChips.length > 0"
           variant="ghost"
@@ -564,14 +544,14 @@ watch(activeView, (next) => {
 
       <!-- Single-Row Filter + Custom Shelf Group Strip -->
       <template v-if="isLocalItemsView" #subheader>
-        <div
-          class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
-        >
+        <ScrollStrip data-library-tabs class="items-center gap-1.5">
           <button
             v-for="tab in quickFilterTabs"
             :key="tab.key"
             type="button"
-            class="inline-flex h-7.5 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors"
+            :aria-current="isQuickTabActive(tab) ? 'true' : undefined"
+            :title="tab.label"
+            class="inline-flex h-10 max-w-[85%] shrink-0 sm:h-8 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               isQuickTabActive(tab)
                 ? 'bg-primary text-primary-foreground shadow-2xs'
@@ -579,19 +559,19 @@ watch(activeView, (next) => {
             "
             @click="selectQuickTab(tab)"
           >
-            {{ tab.label }}
+            <span class="truncate">{{ tab.label }}</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="inline-flex size-10 sm:size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             :title="t('library.manageGroups')"
             :aria-label="t('library.manageGroups')"
             @click="openManageGroups"
           >
             <LuPlus class="size-3.5" aria-hidden="true" />
           </button>
-        </div>
+        </ScrollStrip>
       </template>
 
       <template #filter-sheet>
@@ -959,83 +939,65 @@ watch(activeView, (next) => {
       leave-from-class="translate-y-0 opacity-100"
       leave-to-class="translate-y-4 opacity-0"
     >
-      <div
+      <LibrarySelectionBar
         v-if="selectionMode && isLocalItemsView"
-        class="fixed inset-x-3 bottom-[calc(var(--md-snackbar-bottom,4.75rem)+var(--safe-area-bottom))] z-40 mx-auto max-w-2xl rounded-2xl border border-border/70 bg-card/95 px-3 py-2.5 shadow-xl backdrop-blur-md"
+        :count-label="t('library.selectedCount', { count: selectedCount })"
+        :select-all-label="t('library.selectAll')"
+        :invert-label="t('library.invertSelection')"
+        :done-label="t('library.exitManageMode')"
+        @select-all="selectAllVisible"
+        @invert="invertVisibleSelection"
+        @done="exitManageMode"
       >
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-xs font-semibold tabular-nums text-foreground">
-            {{ t('library.selectedCount', { count: selectedCount }) }}
-          </span>
-          <div class="flex items-center gap-1">
-            <Button size="xs" variant="ghost" class="h-7 px-2 text-xs" @click="selectAllVisible">
-              {{ t('library.selectAll') }}
-            </Button>
-            <Button size="xs" variant="ghost" class="h-7 px-2 text-xs" @click="invertVisibleSelection">
-              {{ t('library.invertSelection') }}
-            </Button>
-            <Button size="xs" variant="secondary" class="h-7 px-2.5 text-xs" @click="exitManageMode">
-              {{ t('library.exitManageMode') }}
-            </Button>
-          </div>
-        </div>
-
-        <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-border/45 pt-2">
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="openAssignShelfForSelected"
-          >
-            <LuFolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('library.assignToGroup') }}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchFavorite"
-          >
-            <LuHeart class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('library.batchFavorite') }}</span>
-          </Button>
-          <Button
-            v-if="shelfId"
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchRemoveFromShelf"
-          >
-            <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('library.removeFromGroup') }}</span>
-          </Button>
-          <Button
-            v-if="showPushAction"
-            size="xs"
-            variant="secondary"
-            class="h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
-            :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
-            @click="handleBatchPushToSync"
-          >
-            <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
-          </Button>
-          <Button
-            size="xs"
-            variant="destructive"
-            class="ml-auto h-8 shrink-0 rounded-lg px-2.5 text-xs"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchUnbind"
-          >
-            <LuX class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('library.batchRemoveShelf') }}</span>
-          </Button>
-        </div>
-      </div>
+        <Button
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="openAssignShelfForSelected"
+        >
+          <LuFolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('library.assignToGroup') }}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchFavorite"
+        >
+          <LuHeart class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('library.batchFavorite') }}</span>
+        </Button>
+        <Button
+          v-if="shelfId"
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchRemoveFromShelf"
+        >
+          <LuFolderMinus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('library.removeFromGroup') }}</span>
+        </Button>
+        <Button
+          v-if="showPushAction"
+          size="xs"
+          variant="secondary"
+          :disabled="selectedCount === 0 || batchBusy || pushingSync || !canPushMedia"
+          :title="!canPushMedia ? globalT('syncPush.adminOnlyHint') : undefined"
+          @click="handleBatchPushToSync"
+        >
+          <LuUploadCloud class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ pushingSync ? globalT('syncPush.pushingBtn') : globalT('syncPush.actionBtn') }}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="destructive"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="handleBatchUnbind"
+        >
+          <LuX class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ t('library.batchRemoveShelf') }}</span>
+        </Button>
+      </LibrarySelectionBar>
     </Transition>
 
     <!-- Comic Group Management & Assign Sheet -->

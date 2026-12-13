@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
   <nav
     v-else-if="shouldRender"
     :aria-label="navLabel"
-    class="flex flex-wrap items-center gap-3 pt-2"
+    class="@container/pager flex flex-wrap items-center gap-3 pt-2"
     :class="showSummary && !compact ? 'justify-between' : 'justify-center'"
   >
     <span
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
       {{ summaryText }}
     </span>
 
-    <div class="flex items-center gap-1">
+    <div class="flex max-w-full items-center gap-1 max-sm:[&>button]:size-10">
       <Button
         variant="outline"
         size="icon-sm"
@@ -350,13 +350,13 @@ onBeforeUnmount(() => {
       <!-- Compact / mobile numeric indicator -->
       <span
         class="text-xs font-medium px-2 tabular-nums text-muted-foreground"
-        :class="compact || pageTokens.length === 0 ? 'inline-flex' : 'inline-flex sm:hidden'"
+        :class="compact || pageTokens.length === 0 ? 'inline-flex' : 'inline-flex @min-[32rem]/pager:hidden'"
       >
         {{ computedTotalPages !== null ? `${currentPage} / ${computedTotalPages}` : currentPage }}
       </span>
 
       <!-- Desktop page number pills -->
-      <div v-if="!compact && pageTokens.length > 0" class="hidden items-center gap-1 sm:flex">
+      <div v-if="!compact && pageTokens.length > 0" class="hidden items-center gap-1 @min-[32rem]/pager:flex">
         <template v-for="token in pageTokens" :key="String(token)">
           <span
             v-if="typeof token !== 'number'"
