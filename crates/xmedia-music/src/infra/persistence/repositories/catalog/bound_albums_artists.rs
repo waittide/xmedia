@@ -6,8 +6,8 @@ use xmedia_core::domain::library::LibraryId;
 
 use super::SqlxMusicCatalogRepository;
 use super::sql::{
-    PROJECTED_ALBUM_SELECT_COLUMNS, SqlBuilder, SqlBuilderTrackExt, row_fields,
-    row_to_projected_album, row_to_projected_artist, val_i64, val_uuid,
+    SqlBuilder, SqlBuilderTrackExt, projected_album_columns, row_fields, row_to_projected_album,
+    row_to_projected_artist, val_i64, val_uuid,
 };
 use crate::domain::catalog::{
     Album, AlbumId, AlbumListQuery, AlbumListType, Artist, ArtistId, ArtistQuery, ArtistRoleFilter,
@@ -119,8 +119,9 @@ impl SqlxMusicCatalogRepository {
                 let where_sql = conds.join(" AND ");
                 let p_limit = b.bind_val(i64::from(size));
                 let p_offset = b.bind_val(i64::from(query.offset));
+                let columns = projected_album_columns(b.dialect());
                 let sql = format!(
-                    "SELECT {PROJECTED_ALBUM_SELECT_COLUMNS} FROM music_albums a \
+                    "SELECT {columns} FROM music_albums a \
                      INNER JOIN music_tracks t ON t.album_id = a.id \
                      WHERE {where_sql} GROUP BY a.id \
                      ORDER BY {order_sql} LIMIT {p_limit} OFFSET {p_offset}"
@@ -194,8 +195,9 @@ impl SqlxMusicCatalogRepository {
             unique_album_ids.len(),
         ));
         let where_sql = conds.join(" AND ");
+        let columns = projected_album_columns(b.dialect());
         let sql = format!(
-            "SELECT {PROJECTED_ALBUM_SELECT_COLUMNS} FROM music_albums a \
+            "SELECT {columns} FROM music_albums a \
              INNER JOIN music_tracks t ON t.album_id = a.id \
              WHERE {where_sql} GROUP BY a.id"
         );
@@ -249,8 +251,9 @@ impl SqlxMusicCatalogRepository {
             conds.push(format!("a.library_id = {p}"));
         }
         let where_sql = conds.join(" AND ");
+        let columns = projected_album_columns(b.dialect());
         let sql = format!(
-            "SELECT {PROJECTED_ALBUM_SELECT_COLUMNS} FROM music_albums a \
+            "SELECT {columns} FROM music_albums a \
              INNER JOIN music_tracks t ON t.album_id = a.id \
              WHERE {where_sql} GROUP BY a.id"
         );
@@ -284,8 +287,9 @@ impl SqlxMusicCatalogRepository {
         let p_artist = b.bind_uuid(artist_id.0);
         let not_missing = b.not_missing("t.is_missing");
         let scope = b.bind_track_scope("t.id", allowed_track_ids);
+        let columns = projected_album_columns(b.dialect());
         let sql = format!(
-            "SELECT {PROJECTED_ALBUM_SELECT_COLUMNS} FROM music_albums a \
+            "SELECT {columns} FROM music_albums a \
              INNER JOIN music_tracks t ON t.album_id = a.id \
              WHERE a.album_artist_id = {p_artist} AND {not_missing} AND {scope} \
              GROUP BY a.id \

@@ -229,6 +229,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
+# 在一次性测试库上运行跨数据库测试。需先设置 XMEDIA_TEST_POSTGRES_URL 和 XMEDIA_TEST_MYSQL_URL。
+# 测试会创建表并写入测试记录，请勿连接现有媒体库。
+cargo test --locked -p xmedia --all-features --test database_backends -- --include-ignored
+
 # 前端 TypeScript 类型检查与生产构建校验
 pnpm --dir web run typecheck
 pnpm --dir web run build

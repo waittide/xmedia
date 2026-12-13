@@ -65,6 +65,24 @@ jobs:
   check-rust:
     name: Clippy & Workspace Tests
     runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: xmedia
+          MYSQL_USER: xmedia
+          MYSQL_PASSWORD: test
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uxmedia -ptest"
+          --health-interval 5s --health-timeout 5s --health-retries 30
     defaults:
       run:
         shell: bash
@@ -90,6 +108,12 @@ jobs:
 
       - name: Run workspace unit & integration tests
         run: cargo test --workspace
+
+      - name: Verify persistence on SQLite, PostgreSQL and MySQL
+        env:
+          XMEDIA_TEST_POSTGRES_URL: postgres://postgres:test@postgres:5432/postgres
+          XMEDIA_TEST_MYSQL_URL: mysql://xmedia:test@mysql:3306/xmedia
+        run: cargo test --locked -p xmedia --all-features --test database_backends -- --include-ignored
 
   build-binaries-linux:
     name: Build CLI (${{ matrix.name }})

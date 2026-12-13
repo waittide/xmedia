@@ -280,9 +280,9 @@ impl ScrapeStoreRepository for SqlxScrapeStoreRepository {
         if exists {
             let p_eids = b.bind_json(&state.external_ids)?;
             let p_locked = b.bind_json(&state.locked_fields)?;
-            let p_upd = b.bind_timestamp(state.updated_at);
             if let Some(ts) = state.last_scraped_at {
                 let p_last = b.bind_timestamp(ts);
+                let p_upd = b.bind_timestamp(state.updated_at);
                 let p_key = b.bind_str(&state.entity_key);
                 b.exec_stmt(
                     format!(
@@ -295,6 +295,7 @@ impl ScrapeStoreRepository for SqlxScrapeStoreRepository {
                 .await
                 .map_err(|e| db_err("update media scrape state", e))?;
             } else {
+                let p_upd = b.bind_timestamp(state.updated_at);
                 let p_key = b.bind_str(&state.entity_key);
                 b.exec_stmt(
                     format!(

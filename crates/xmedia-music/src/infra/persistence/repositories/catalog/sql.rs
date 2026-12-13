@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use xmedia_core::domain::error::{DomainError, DomainResult};
 use xmedia_core::domain::library::LibraryId;
 pub(super) use xmedia_core::infra::persistence::sql::{
-    SqlBuilder, SqlValue, row_fields, val_bool, val_i64, val_opt_i64, val_opt_string, val_string,
-    val_timestamp, val_uuid,
+    SqlBuilder, SqlDialect, SqlValue, row_fields, val_bool, val_i64, val_opt_i64, val_opt_string,
+    val_string, val_timestamp, val_uuid,
 };
 
 use crate::domain::catalog::{
@@ -24,10 +24,21 @@ pub(super) const ALBUM_SELECT_COLUMNS: &str = "a.id, a.library_id, a.album_key, 
     a.disc_count, a.track_count, a.duration_secs, \
     a.is_compilation, a.cover_key, a.created_at, a.updated_at";
 
-pub(super) const PROJECTED_ALBUM_SELECT_COLUMNS: &str = "a.id, a.library_id, a.album_key, \
+/// PostgreSQL SUM(bigint) yields NUMERIC and MySQL yields DECIMAL.
+/// Return a signed integer on every backend, just like the stored album duration.
+pub(super) fn projected_album_columns(dialect: SqlDialect) -> String {
+    let integer = match dialect {
+        SqlDialect::Mysql => "SIGNED",
+        SqlDialect::Postgresql => "BIGINT",
+        SqlDialect::Sqlite => "INTEGER",
+    };
+    format!(
+        "a.id, a.library_id, a.album_key, \
     a.title, a.album_artist_id, a.album_artist_name, a.year, a.genre, \
-    MAX(COALESCE(t.disc_number, 1)), COUNT(t.id), COALESCE(SUM(t.duration_secs), 0), \
-    a.is_compilation, a.cover_key, a.created_at, a.updated_at";
+    MAX(COALESCE(t.disc_number, 1)), COUNT(t.id), CAST(COALESCE(SUM(t.duration_secs), 0) AS {integer}), \
+    a.is_compilation, a.cover_key, a.created_at, a.updated_at"
+    )
+}
 
 pub(super) const ARTIST_SELECT_COLUMNS: &str = "ar.id, ar.name, ar.is_album_artist, \
     ar.is_track_artist, ar.album_count, ar.track_count, ar.cover_key, ar.created_at, ar.updated_at";
