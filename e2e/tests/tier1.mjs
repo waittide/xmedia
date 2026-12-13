@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -1644,7 +1644,7 @@ function buildTier1Cases() {
       id: 'T1-F12-01',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin opens Comic Explore Plugins hub & imports JS plugin source',
+      title: 'Browser: Admin opens Comic plugin settings & imports JS plugin source',
       async run(ctx) {
         await clearDomainSources(ctx.admin, 'comic');
         const comics = buildMockComicSources(ctx.mockBaseUrl);
@@ -1652,7 +1652,7 @@ function buildTier1Cases() {
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/explore',
+          '/comic/settings/sources',
         );
         try {
           await clickButtonMatching(cdp, [/导入|import/i], { rootSelector: 'main' });
@@ -1664,7 +1664,7 @@ function buildTier1Cases() {
           });
           await cdp.waitForFn(
             `document.body.innerText.includes('Mock XKCD')`,
-            { timeoutMs: 10000, label: 'Mock XKCD source row rendered in Explore' },
+            { timeoutMs: 10000, label: 'Mock XKCD source row rendered in settings' },
           );
           cdp.assertNoErrors('T1-F12-01');
         } finally {
@@ -1708,14 +1708,14 @@ function buildTier1Cases() {
       id: 'T1-F12-03',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin edits source group_name in Edit Sheet from Explore Plugins and saves',
+      title: 'Browser: Admin edits source group_name in Edit Sheet from plugin settings and saves',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/explore',
+          '/comic/settings/sources',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
@@ -1752,14 +1752,14 @@ function buildTier1Cases() {
       id: 'T1-F12-04',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin opens Debug Sheet from Explore Plugins and runs full test on mock comic source',
+      title: 'Browser: Admin opens Debug Sheet from plugin settings and runs full test on mock comic source',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/explore',
+          '/comic/settings/sources',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
@@ -1785,14 +1785,14 @@ function buildTier1Cases() {
       id: 'T1-F12-05',
       feature: 'F12',
       domain: 'ui',
-      title: 'Browser: Admin disables and re-enables a plugin from Explore Plugins action sheet',
+      title: 'Browser: Admin disables and re-enables a plugin from plugin settings action sheet',
       async run(ctx) {
         await ensureComicMocks(ctx.admin, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
           ctx.CdpClient,
           ctx.baseUrl,
           ctx.admin,
-          '/comic/explore',
+          '/comic/settings/sources',
         );
         try {
           await cdp.waitForFn(`document.body.innerText.includes('Mock MangaDex')`, {
@@ -1824,7 +1824,7 @@ function buildTier1Cases() {
       id: 'T1-F13-01',
       feature: 'F13',
       domain: 'ui',
-      title: 'Browser: /comic/library local|online switcher updates scope=online and searches mock comics',
+      title: 'Browser: /comic/library to Explore updates scope=online and searches mock comics',
       async run(ctx) {
         await ensureComicMocks(ctx.member, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
@@ -1834,7 +1834,8 @@ function buildTier1Cases() {
           '/comic/library',
         );
         try {
-          await clickButtonMatching(cdp, [/在线|online/i]);
+          await cdp.click('[data-nav="explore"]');
+          await clickButtonMatching(cdp, [/全部插件|All plugins/i], { rootSelector: 'main' });
           await cdp.waitForFn(`location.search.includes('scope=online')`, { timeoutMs: 8000 });
           await cdp.type('main input[type="text"], main input[type="search"]', 'Naruto');
           await cdp.pressKey('Enter');
@@ -1852,7 +1853,7 @@ function buildTier1Cases() {
       id: 'T1-F13-02',
       feature: 'F13',
       domain: 'ui',
-      title: 'Browser: /music/library local|online switcher searches and renders mock online tracks',
+      title: 'Browser: /music/library to Explore searches and renders mock online tracks',
       async run(ctx) {
         await ensureMusicMocks(ctx.member, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
@@ -1862,7 +1863,8 @@ function buildTier1Cases() {
           '/music/library',
         );
         try {
-          await clickButtonMatching(cdp, [/在线|online/i]);
+          await cdp.click('[data-nav="explore"]');
+          await clickButtonMatching(cdp, [/全部插件|All plugins/i], { rootSelector: 'main' });
           await cdp.waitForSelector('main input[type="text"], main input[type="search"]', { visible: true });
           await cdp.type('main input[type="text"], main input[type="search"]', 'Mojito');
           await cdp.pressKey('Enter');
@@ -1880,7 +1882,7 @@ function buildTier1Cases() {
       id: 'T1-F13-03',
       feature: 'F13',
       domain: 'ui',
-      title: 'Browser: /video/library local|online switcher renders AppleCMS categories and cards',
+      title: 'Browser: /video/library to Explore renders AppleCMS categories and cards',
       async run(ctx) {
         await ensureVideoMocks(ctx.member, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(
@@ -1890,7 +1892,8 @@ function buildTier1Cases() {
           '/video/library',
         );
         try {
-          await clickButtonMatching(cdp, [/在线|online/i]);
+          await cdp.click('[data-nav="explore"]');
+          await clickButtonMatching(cdp, [/全部插件|All plugins/i], { rootSelector: 'main' });
           await cdp.waitForFn(
             `document.body.innerText.includes('电影') && document.body.innerText.includes('动漫')`,
             { timeoutMs: 10000, label: 'AppleCMS categories rendered' },
@@ -1933,7 +1936,7 @@ function buildTier1Cases() {
       id: 'T1-F13-05',
       feature: 'F13',
       domain: 'ui',
-      title: 'Browser: Clicking Comic online quick action in GlobalSearchModal routes to /comic/library?q=Naruto&scope=online',
+      title: 'Browser: Clicking Comic online quick action in GlobalSearchModal opens online results in Comic Explore',
       async run(ctx) {
         await ensureComicMocks(ctx.member, ctx.mockBaseUrl);
         const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.member, '/music/library');
@@ -1945,7 +1948,7 @@ function buildTier1Cases() {
             rootSelector: '[role="dialog"]',
           });
           await cdp.waitForFn(
-            `location.pathname.includes('/comic/library') && location.search.includes('scope=online') && document.body.innerText.includes('Mock Naruto')`,
+            `location.pathname === '/comic/explore' && location.search.includes('scope=online') && new URLSearchParams(location.search).get('q') === 'Naruto' && document.body.innerText.includes('Mock Naruto')`,
             { timeoutMs: 12000, label: 'navigated and auto-searched online comic' },
           );
           cdp.assertNoErrors('T1-F13-05');
@@ -3136,19 +3139,20 @@ function buildTier1Cases() {
             'Expected POST /_app/auto-session 200 during standalone bootstrap',
           );
 
-          // Click "Open in Library" on the OPDS source card -> navigates to /book/library?scope=remote
+          // Click "Open in Library" on the OPDS source card to browse the feed in Explore
           await clickButtonMatching(cdp, [/库|浏览|打开|library|browse|open/i], {
             rootSelector: '#repositories-section',
           });
 
           await cdp.waitForFn(
-            `location.pathname.includes('/book/library') && location.search.includes('scope=remote') && document.body.innerText.includes('Nebula Chronicles')`,
+            `location.pathname === '/book/explore' && location.search.includes('scope=remote') && document.body.innerText.includes('Nebula Chronicles')`,
             { timeoutMs: 12000, label: 'RemoteOpdsBrowser rendered Nebula Chronicles entry' },
           );
 
-          // Click one-click Import in RemoteOpdsBrowser -> exercises in-process LocalMediaImporter!
+          // Open the entry and import its download from the OPDS details sheet.
+          await clickButtonMatching(cdp, [/Nebula Chronicles/], { rootSelector: 'main' });
           await clickButtonMatching(cdp, [/导入|下载|import/i], {
-            rootSelector: 'main',
+            rootSelector: '[data-slot="sheet-content"]',
           });
           const importDeadline = Date.now() + 10000;
           while (
@@ -3269,6 +3273,8 @@ function buildTier1Cases() {
           await ctx.admin.failLoudlyRequest('PUT', '/api/v1/auth/preferences', {
             body: {
               ...savedPrefs,
+              // Leave room for the full 1280px panel beside the collapsed rail.
+              show_sidebar_labels: false,
               ui_font: fontSpec,
               book: {
                 ...savedPrefs.book,
@@ -3322,9 +3328,10 @@ function buildTier1Cases() {
 
           // Apply a local font family directly via the unified FontPickerField dropdown combobox, then switch back via chip.
           await cdp.click('[data-appearance-ui-font] [data-font-picker] button[role="combobox"]');
-          await cdp.waitForSelector('[role="listbox"] input', { visible: true, timeoutMs: 5000 });
-          await cdp.type('[role="listbox"] input', 'LXGW WenKai Mono');
-          await cdp.click('[role="listbox"] [role="option"]');
+          const fontPopup = '[data-slot="popover-content"]';
+          await cdp.waitForSelector(fontPopup + ' input', { visible: true, timeoutMs: 5000 });
+          await cdp.type(fontPopup + ' input', 'LXGW WenKai Mono');
+          await clickButtonMatching(cdp, [/LXGW WenKai Mono/], { rootSelector: fontPopup });
           await cdp.waitForFn(
             `getComputedStyle(document.body).fontFamily.includes('LXGW WenKai Mono')`,
             { timeoutMs: 8000, label: 'Dropdown local font family applied to body' },
@@ -3340,6 +3347,7 @@ function buildTier1Cases() {
 
           // Navigate to /book/settings and verify max-w-7xl alignment + FontPickerField in Book preferences.
           await cdp.goto(`${ctx.baseUrl}/book/settings`);
+          await cdp.click('#book [data-settings-section="text"] button[aria-expanded]');
           await cdp.waitForFn(
             `Boolean(document.querySelector('#book [data-font-picker] [data-uploaded-font-id=${JSON.stringify(uploadedFontId)}]'))`,
             { timeoutMs: 10000, label: '/book/settings rendered FontPickerField with uploaded font' },
@@ -3445,91 +3453,65 @@ function buildTier1Cases() {
             label: 'Account menu closed',
           });
 
-          // 3. Verify all 4 domain library views on 390x844 mobile:
-          //    Primary Tabs sit above the compact control strip, and the control strip stays 1 row without overflow.
-          for (const domainPath of [
-            '/book/library',
-            '/comic/library',
-            '/music/library',
-            '/video/library',
-          ]) {
-            await cdp.goto(`${ctx.baseUrl}${domainPath}`);
-            await cdp.waitForSelector('main [role="tablist"]', {
-              visible: true,
-              timeoutMs: 10000,
-            });
-            await cdp.waitForSelector('main [data-scope-switch][data-scope-mode="chip-menu"]', {
-              visible: true,
-              timeoutMs: 10000,
-            });
-
+          // 3. Each library has a horizontally scrollable group strip below the header.
+          for (const domain of ['book', 'comic', 'music', 'video']) {
+            await cdp.goto(ctx.baseUrl + '/' + domain + '/library');
+            await cdp.waitForSelector('main .overflow-x-auto > button', { visible: true });
             const metrics = await cdp.evalJs(`(() => {
-              const tablist = document.querySelector('main [role="tablist"]');
-              const tabs = [...tablist.querySelectorAll('[role="tab"]')];
-              const scopeEl = document.querySelector(
-                'main [data-scope-switch][data-scope-mode="chip-menu"]',
-              );
-              const controlRow = scopeEl?.closest('.order-3');
-              const directChildren = controlRow
-                ? [...controlRow.children].filter((el) => {
-                    const r = el.getBoundingClientRect();
-                    return r.width > 0 && r.height > 0;
-                  })
-                : [];
-              const centersY = directChildren.map((el) => {
+              const strip = document.querySelector('main .overflow-x-auto > button').parentElement;
+              const buttons = [...strip.children].filter(el => el.offsetWidth);
+              const centers = buttons.map(el => {
                 const r = el.getBoundingClientRect();
                 return r.top + r.height / 2;
               });
-              const rowSpreadY =
-                centersY.length > 1 ? Math.max(...centersY) - Math.min(...centersY) : 0;
+              const rect = strip.getBoundingClientRect();
+              const main = document.querySelector('main');
               return {
-                docOverflow: document.documentElement.scrollWidth - window.innerWidth,
-                tablistBottom: Math.round(tablist.getBoundingClientRect().bottom),
-                scopeTop: Math.round(scopeEl.getBoundingClientRect().top),
-                tabWidths: tabs.map((t) => Math.round(t.getBoundingClientRect().width)),
-                rowSpreadY: Math.round(rowSpreadY),
-                controlRowHeight: controlRow ? Math.round(controlRow.getBoundingClientRect().height) : 0,
+                count: buttons.length,
+                spread: Math.max(...centers) - Math.min(...centers),
+                height: rect.height,
+                belowHeader: rect.top >= document.querySelector('header').getBoundingClientRect().bottom,
+                inBounds: rect.left >= 0 && rect.right <= innerWidth &&
+                  main.scrollWidth <= main.clientWidth && document.documentElement.scrollWidth <= innerWidth,
               };
             })()`);
-
-            assert.ok(
-              metrics.docOverflow <= 0,
-              `${domainPath} overflowed horizontally by ${metrics.docOverflow}px at 390px width`,
-            );
-            assert.ok(
-              metrics.tablistBottom <= metrics.scopeTop + 4,
-              `${domainPath} MD3 primary tabs (${metrics.tablistBottom}px) must sit above scope/filter bar (${metrics.scopeTop}px)`,
-            );
-            assert.ok(
-              metrics.rowSpreadY <= 8 && metrics.controlRowHeight <= 48,
-              `${domainPath} mobile toolbar wrapped onto multiple rows (spreadY=${metrics.rowSpreadY}px, height=${metrics.controlRowHeight}px)`,
-            );
-            assert.equal(metrics.tabWidths.length, 4, `${domainPath} expected 4 primary tabs`);
+            assert.ok(metrics.inBounds && metrics.belowHeader, domain + ' library toolbar outside main');
+            const required = { book: 4, comic: 7, music: 4, video: 6 };
+            assert.ok(metrics.count >= required[domain], domain + ' missing primary library controls');
+            assert.ok(metrics.spread <= 8 && metrics.height <= 48, domain + ' library toolbar wrapped');
           }
 
-          // 4. On /book/library mobile, open Filter bottom sheet and verify Sort & View Layout controls live inside it.
-          await cdp.goto(`${ctx.baseUrl}/book/library`);
-          await cdp.waitForSelector('main [data-scope-switch][data-scope-mode="chip-menu"]', {
-            visible: true,
-            timeoutMs: 10000,
-          });
-          await clickButtonMatching(cdp, [/筛选|Filter/i], { rootSelector: 'main' });
-          await cdp.waitForSelector('[role="dialog"][aria-modal="true"]', {
+          // 4. The header menu opens separate filter and bookshelf layout sheets.
+          await cdp.goto(ctx.baseUrl + '/book/library');
+          const openLibraryAction = async (pattern) => {
+            await clickButtonMatching(cdp, [/更多操作|More actions/i], { rootSelector: 'header' });
+            await clickButtonMatching(cdp, [pattern], { rootSelector: '[role="menu"]' });
+          };
+          await openLibraryAction(/筛选|Filter/i);
+          await cdp.waitForSelector('[data-slot="sheet-content"]', {
             visible: true,
             timeoutMs: 8000,
           });
           const sheetText = await cdp.evalJs(
-            `document.querySelector('[role="dialog"][aria-modal="true"]')?.innerText || ''`,
+            `document.querySelector('[data-slot="sheet-content"]')?.innerText || ''`,
           );
           assert.match(sheetText, /排序方式|Sort by/i);
-          assert.match(sheetText, /显示布局|View layout/i);
+          assert.match(sheetText, /排序顺序|排序方向|Sort order/i);
           await clickButtonMatching(cdp, [/完成|Done/i], {
-            rootSelector: '[role="dialog"][aria-modal="true"]',
+            rootSelector: '[data-slot="sheet-content"]',
           });
-          await cdp.waitForFn(`!document.querySelector('[role="dialog"][aria-modal="true"]')`, {
+          await cdp.waitForFn(`!document.querySelector('[data-slot="sheet-content"]')`, {
             timeoutMs: 5000,
             label: 'Book filter sheet closed',
           });
+
+          await openLibraryAction(/书架布局|Bookshelf Layout/i);
+          await cdp.waitForSelector('[role="dialog"]', { visible: true });
+          const layoutText = await cdp.evalJs(`document.querySelector('[role="dialog"]').innerText`);
+          assert.match(layoutText, /列表视图|Table view/i);
+          assert.match(layoutText, /网格视图|Grid view/i);
+          await cdp.goto(ctx.baseUrl + '/book/library');
+          await cdp.waitForSelector('[data-mobile-drawer-trigger]', { visible: true });
 
           // 5. Open left MD3 Modal Navigation Drawer via top-left trigger and switch domain to Comic.
           await cdp.click('[data-mobile-drawer-trigger]');
@@ -3558,7 +3540,7 @@ function buildTier1Cases() {
             drawerFacts.width >= 64 && drawerFacts.width <= 340,
             `Expected modal drawer width within MD3 bounds, got ${drawerFacts.width}px`,
           );
-          assert.deepEqual(drawerFacts.kinds, ['book', 'comic', 'music', 'video']);
+          assert.deepEqual(drawerFacts.kinds, ['book', 'comic', 'video', 'music']);
           assert.doesNotMatch(
             drawerFacts.text,
             /当前领域|Active Domain/i,
@@ -3573,13 +3555,14 @@ function buildTier1Cases() {
 
           // 6. Verify mobile /book/history heatmap rightmost selected cell has >= 4px right clearance for its selection ring.
           await cdp.goto(`${ctx.baseUrl}/book/history`);
-          await cdp.waitForSelector('main [role="grid"] button[aria-selected="true"]', {
+          await clickButtonMatching(cdp, [/活跃热力图|Activity Heatmap/i]);
+          await cdp.waitForSelector('[data-slot="sheet-content"] [role="grid"] button[aria-selected="true"]', {
             visible: true,
             timeoutMs: 10000,
           });
           await cdp.waitForFn(
             `(() => {
-              const cell = document.querySelector('main [role="grid"] button[aria-selected="true"]');
+              const cell = document.querySelector('[data-slot="sheet-content"] [role="grid"] button[aria-selected="true"]');
               const scroller = cell?.closest('.overflow-x-auto');
               if (!cell || !scroller) return false;
               return scroller.getBoundingClientRect().right - cell.getBoundingClientRect().right >= 4;
@@ -3596,6 +3579,461 @@ function buildTier1Cases() {
           await ctx.admin
             .request('PUT', '/api/v1/auth/preferences', { body: savedPrefs })
             .catch(() => {});
+        }
+      },
+    },
+    {
+      id: 'T1-F19-08',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Narrow settings panels, device pairing and QuickJS editor in both locales',
+      async run(ctx) {
+        const me = await ctx.admin.failLoudlyRequest('GET', '/api/v1/auth/me', { expectedStatus: 200 });
+        const prefs = me.json.preferences;
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/settings');
+        try {
+          const checkWidths = async (selector) => {
+            for (const width of [320, 390, 600, 840, 1280]) {
+              await cdp.send('Emulation.setDeviceMetricsOverride', {
+                width, height: 740, deviceScaleFactor: 2, mobile: width < 840,
+              });
+              await cdp.evalJs('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+              const fits = await cdp.evalJs(`(() => {
+                const panel = document.querySelector(${JSON.stringify(selector)});
+                const r = panel.getBoundingClientRect();
+                const controls = panel.querySelectorAll('button, img, textarea, input');
+                return r.width > 0 && r.left >= 0 && r.right <= innerWidth &&
+                  panel.scrollWidth <= panel.clientWidth + 1 &&
+                  [...controls].filter(el => el.offsetWidth).every(el => {
+                    const box = el.getBoundingClientRect();
+                    return box.left >= r.left - 1 && box.right <= r.right + 1;
+                  });
+              })()`);
+              assert.ok(fits, selector + ' overflow at ' + width);
+            }
+          };
+          for (const locale of ['zh-CN', 'en-US']) {
+            const zh = locale === 'zh-CN';
+            await ctx.admin.failLoudlyRequest('PUT', '/api/v1/auth/preferences', {
+              body: { ...prefs, locale, show_sidebar_labels: true }, expectedStatus: 200,
+            });
+            await cdp.goto(ctx.baseUrl + '/settings/account');
+            await clickButtonMatching(cdp, [zh ? /^生成配对码$/ : /^Generate QR$/]);
+            await cdp.waitForFn(`document.querySelector('main img[src^="data:image/svg+xml"]')?.naturalWidth > 0`);
+            await checkWidths('main');
+            const account = await cdp.evalJs('document.querySelector("main").innerText');
+            assert.match(account, zh ? /复制配对链接/ : /Copy Pairing Link/);
+
+            await cdp.goto(ctx.baseUrl + '/book/settings/appearance');
+            await cdp.waitForSelector('#book [role="radiogroup"]', { visible: true });
+            await checkWidths('main');
+            await cdp.goto(ctx.baseUrl + '/settings/scraper?tab=plugins');
+            await clickButtonMatching(cdp, [zh ? /新建 . 导入脚本/ : /New . Import Script/]);
+            const dialog = '[data-slot="dialog-content"]';
+            await cdp.waitForSelector(dialog + ' textarea', { visible: true });
+            const description = await cdp.evalJs(`document.querySelector('[data-slot="dialog-content"]').innerText`);
+            assert.match(description, zh ? /QuickJS 刮削插件/ : /QuickJS Scraper Plugin/);
+            assert.ok(description.includes('defineScraper({ id, name, supportedTargets, search, fetchDetail })'));
+            assert.match(description, /0 B . 512 KB/);
+            assert.ok(await cdp.evalJs(`document.querySelector('[data-slot="dialog-content"] textarea').placeholder.includes('defineScraper({ ... })')`));
+            await clickButtonMatching(cdp, [/插入模板|Insert Template/], { rootSelector: dialog });
+            await cdp.waitForFn(`document.querySelector('[data-slot="dialog-content"] textarea').value.includes('export default defineScraper(') &&
+              !document.querySelector('[data-slot="dialog-footer"] button:last-child').disabled`);
+            await checkWidths(dialog);
+            await clickButtonMatching(cdp, [/取消|Cancel/], { rootSelector: dialog });
+            await cdp.waitForFn(`!document.querySelector('[data-slot="dialog-content"]')`);
+          }
+          cdp.assertNoErrors('T1-F19-08');
+        } finally {
+          await cdp.close();
+          await ctx.admin.request('PUT', '/api/v1/auth/preferences', { body: prefs });
+        }
+      },
+    },
+    {
+      id: 'T1-F19-09',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Music playback controls fit beside the expanded rail and survive navigation',
+      async run(ctx) {
+        const me = await ctx.admin.failLoudlyRequest('GET', '/api/v1/auth/me', { expectedStatus: 200 });
+        const prefs = me.json.preferences;
+        const form = buildMultipartForm([{
+          filename: 'Mobile_layout_' + 'long_title_'.repeat(6) + '.mp3',
+          contentType: 'audio/mpeg',
+          data: MOCK_MP3_BYTES,
+        }]);
+        const upload = await ctx.admin.failLoudlyRequest('POST', '/api/v1/music/upload', {
+          headers: { 'Content-Type': form.contentType }, body: form.body, expectedStatus: 201,
+        });
+        const track = upload.json.uploaded_tracks[0];
+        let cdp;
+        try {
+          await ctx.admin.failLoudlyRequest('PUT', '/api/v1/auth/preferences', {
+            body: { ...prefs, locale: 'en-US', show_sidebar_labels: true }, expectedStatus: 200,
+          });
+          await ctx.admin.failLoudlyRequest('POST', '/api/v1/music/bindings', {
+            body: { item_ids: [track.id] }, expectedStatus: 200,
+          });
+          cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/music/item/' + track.album_id);
+          const resize = width => cdp.send('Emulation.setDeviceMetricsOverride', {
+            width, height: 844, deviceScaleFactor: 1, mobile: width < 840,
+          });
+          await resize(320);
+          await clickButtonMatching(cdp, [/^Play$/], { rootSelector: 'main' });
+          await cdp.waitForFn(`document.querySelector('audio')?.paused === false`);
+          for (const width of [320, 390, 599, 600, 824, 840, 1280]) {
+            await resize(width);
+            if (width === 600) await cdp.goto(ctx.baseUrl + '/book/library');
+            await cdp.waitForFn(`(() => {
+              const bar = document.querySelector('[data-has-player="1"] footer');
+              const rail = document.querySelector('aside');
+              if (!bar || rail?.offsetWidth !== ${width < 600 ? 0 : 224}) return false;
+              const rect = bar.getBoundingClientRect();
+              const buttons = [...bar.querySelectorAll('button')].filter(el => el.offsetWidth);
+              const names = buttons.map(el => el.ariaLabel);
+              if (!names.includes('Open Lyrics') || !names.includes('Play Queue') ||
+                  !names.some(name => name === 'Play' || name === 'Pause')) return false;
+              const boxes = buttons.map(el => el.getBoundingClientRect());
+              return rect.right <= innerWidth && rect.left >= rail.offsetWidth &&
+                bar.scrollWidth <= bar.clientWidth && boxes.every((a, i) =>
+                  a.left >= rect.left && a.right <= rect.right && boxes.slice(i + 1).every(b =>
+                    a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+            })()`, { label: 'No overlapping playback controls at ' + width });
+          }
+          cdp.assertNoErrors('T1-F19-09');
+        } finally {
+          if (cdp) await cdp.close();
+          await ctx.admin.request('DELETE', '/api/v1/music/tracks/' + track.id);
+          await ctx.admin.request('PUT', '/api/v1/auth/preferences', { body: prefs });
+        }
+      },
+    },
+    {
+      id: 'T1-F19-10',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Touch selection in short filter sheets and compact library navigation',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/book/library');
+        try {
+          await cdp.send('Page.bringToFront');
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 320, height: 460, deviceScaleFactor: 1, mobile: true,
+          });
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+          const tap = async (selector) => {
+            const point = await cdp.evalJs(`(() => {
+              const el = document.querySelector(${JSON.stringify(selector)});
+              const r = el.getBoundingClientRect();
+              const x = r.left + r.width / 2;
+              const y = r.top + r.height / 2;
+              return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+            })()`);
+            assert.ok(point, selector + ' must be reachable by touch');
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          };
+          const openAction = async pattern => {
+            await clickButtonMatching(cdp, [/更多操作|More actions/i], { rootSelector: 'header' });
+            await clickButtonMatching(cdp, [pattern], { rootSelector: '[role="menu"]' });
+          };
+          await openAction(/筛选|Filter/i);
+          const format = '[role="combobox"][aria-label="Format"], [role="combobox"][aria-label="格式"]';
+          await cdp.waitForSelector(format, { visible: true });
+          await cdp.evalJs(`document.querySelector(${JSON.stringify(format)}).scrollIntoView({ block: 'center' })`);
+          await tap(format);
+          await cdp.waitForFn(`(() => {
+            const list = document.querySelector('[role="listbox"]');
+            const rect = list?.getBoundingClientRect();
+            return rect && rect.height >= 80 && rect.top >= 0 && rect.bottom <= innerHeight &&
+              rect.left >= 0 && rect.right <= innerWidth && list.scrollHeight > list.clientHeight;
+          })()`, { label: 'Format menu fits the short viewport and can scroll' });
+          for (const index of [1, 2]) {
+            await tap('[role="listbox"] [role="option"]:nth-child(' + index + ')');
+            await cdp.waitForFn(`document.querySelectorAll('[role="option"][aria-selected="true"]').length === ${index}`);
+          }
+          await tap(format);
+          await cdp.waitForFn(`!document.querySelector('[role="listbox"]')`);
+          await clickButtonMatching(cdp, [/完成|Done/i], { rootSelector: '[data-slot="sheet-footer"]' });
+          await cdp.waitForFn(`!document.querySelector('[data-slot="sheet-content"]')`);
+          await tap('main button[title="EPUB"]');
+          await cdp.waitForFn(`!document.querySelector('main button[title="EPUB"]') &&
+            !!document.querySelector('main button[title="TXT"]')`);
+          await tap('main button[title="TXT"]');
+
+          for (const domain of ['book', 'comic', 'video']) {
+            await cdp.goto(ctx.baseUrl + '/' + domain + '/library');
+            await openAction(/书架管理|片单管理|Manage Bookshelf|Manage List/i);
+            await cdp.waitForFn(`(() => {
+              const bar = document.querySelector('[data-selection-bar]');
+              const main = document.querySelector('main');
+              if (!bar || !main) return false;
+              const r = bar.getBoundingClientRect();
+              return r.bottom <= main.getBoundingClientRect().bottom && r.top >= main.getBoundingClientRect().top &&
+                main.scrollWidth <= main.clientWidth && [...bar.querySelectorAll('button')].every(b => {
+                  const box = b.getBoundingClientRect();
+                  return box.left >= r.left && box.right <= r.right && box.height >= 36;
+                });
+            })()`, { label: domain + ' batch actions fit the available content area' });
+          }
+          await cdp.goto(ctx.baseUrl + '/settings/scraper?tab=plugins');
+          await cdp.waitForFn(`(() => {
+            const tab = document.querySelector('main [role="tab"][aria-selected="true"]');
+            if (!tab || !/插件|Plugins/i.test(tab.innerText)) return false;
+            const r = tab.getBoundingClientRect();
+            const strip = tab.parentElement.getBoundingClientRect();
+            return r.left >= strip.left - 1 && r.right <= strip.right + 1;
+          })()`, { label: 'Selected tab visible after direct navigation' });
+          cdp.assertNoErrors('T1-F19-10');
+        } finally {
+          await cdp.close();
+        }
+      },
+    },
+    {
+      id: 'T1-F19-11',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Reading styles keep common controls visible and expose one detail group and toolbar position at a time',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/book/settings/appearance');
+        try {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 320, height: 640, deviceScaleFactor: 1, mobile: true,
+          });
+          await cdp.waitForSelector('#book [data-reader-schemes] [role="combobox"]', { visible: true });
+          const visible = async selector => cdp.evalJs(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
+            .filter(el => el.offsetWidth && el.offsetHeight).length`);
+          assert.equal(await visible('#book [role="slider"]'), 2);
+          assert.equal(await visible('#book [data-reader-schemes] button'), 2);
+          assert.equal(await visible('#book [data-settings-section][data-state="open"]'), 0);
+          await cdp.click('#book [data-reader-schemes] [aria-haspopup="menu"]');
+          await cdp.waitForSelector('[role="menuitem"]', { visible: true });
+          assert.ok(await visible('[role="menuitem"]') >= 6);
+          await cdp.pressKey('Escape');
+          await cdp.waitForFn(`!document.querySelector('[role="menu"]')`);
+          for (const name of ['text', 'colors', 'margins', 'heading', 'toolbar']) {
+            const section = '#book [data-settings-section="' + name + '"]';
+            await cdp.click(section + ' [aria-expanded="false"]');
+            await cdp.waitForSelector(section + '[data-state="open"] [role="region"]', { visible: true });
+            assert.equal(await visible('#book [data-settings-section][data-state="open"]'), 1);
+            const fits = await cdp.evalJs(`(() => {
+              const el = document.querySelector(${JSON.stringify(section)});
+              const rect = el.getBoundingClientRect();
+              return el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('button, [role="slider"]')]
+                .filter(control => control.offsetWidth).every(control => {
+                  const r = control.getBoundingClientRect();
+                  return r.left >= rect.left - 1 && r.right <= rect.right + 1;
+                });
+            })()`);
+            assert.ok(fits, name + ' controls fit in a 320px viewport');
+          }
+          const toolbar = '[data-reader-toolbar-settings]';
+          assert.equal(await visible(toolbar + ' [data-toolbar-slot]'), 1);
+          await cdp.click(toolbar + ' [role="combobox"]');
+          await cdp.waitForFn(`document.querySelectorAll('[role="option"]').length === 6`);
+          await cdp.click('[role="option"]:last-child');
+          await cdp.waitForSelector('[data-toolbar-slot="bottom_right"]');
+          assert.equal(await visible(toolbar + ' [data-toolbar-slot]'), 1);
+          cdp.assertNoErrors('T1-F19-11');
+        } finally {
+          await cdp.close();
+        }
+      },
+    },
+    {
+      id: 'T1-F19-12',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Large phone tasks use a page with pinned actions, state-preserving rotation and back navigation',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/book/settings/libraries');
+        try {
+          const resize = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', {
+            width, height, mobile: width < 840, deviceScaleFactor: 1,
+          });
+          const expectPage = async () => cdp.waitForFn(`(() => {
+            const page = document.querySelector('[data-mobile-page][role="main"]');
+            if (!page || !page.querySelector('[data-page-back]')) return false;
+            const r = page.getBoundingClientRect();
+            const footer = page.querySelector('[data-slot$="-footer"]')?.getBoundingClientRect();
+            return r.left === 0 && r.top === 0 && r.width === innerWidth && r.height === innerHeight &&
+              page.scrollWidth <= page.clientWidth + 1 && footer && footer.top > 0 && footer.bottom <= innerHeight + 1;
+          })()`, { label: 'Page fills viewport with visible back and footer controls' });
+          await resize(320, 560);
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+          await clickButtonMatching(cdp, [/^挂载$|^Mount$/i], { rootSelector: 'main' });
+          await expectPage();
+          const field = '#settings-add-library-form input';
+          await cdp.type(field, '/sample/draft');
+          await cdp.click('#settings-add-library-form summary');
+          await cdp.evalJs(`document.querySelector('[data-mobile-page]').scrollTop = 9999`);
+          await expectPage();
+          await resize(740, 360);
+          await expectPage();
+          await resize(1024, 780);
+          await cdp.waitForSelector('[role="dialog"] #settings-add-library-form', { visible: true });
+          await resize(360, 720);
+          await expectPage();
+          assert.equal(await cdp.evalJs(`document.querySelector('#settings-add-library-form input').value`), '/sample/draft');
+          assert.ok(await cdp.evalJs(`document.querySelector('#settings-add-library-form details').open`));
+          await cdp.evalJs('history.back()');
+          await cdp.waitForFn(`!document.querySelector('[data-mobile-page]') && location.pathname === '/book/settings/libraries'`);
+
+          await cdp.goto(ctx.baseUrl + '/comic/library');
+          await clickButtonMatching(cdp, [/更多操作|More actions/i], { rootSelector: 'header' });
+          await clickButtonMatching(cdp, [/筛选|Filter/i], { rootSelector: '[role="menu"]' });
+          await cdp.waitForSelector('[data-slot="sheet-content"][role="dialog"] summary', { visible: true });
+          await cdp.click('[data-slot="sheet-content"] summary');
+          await expectPage();
+          await cdp.click('[data-page-back]');
+          await cdp.waitForFn(`!document.querySelector('[data-mobile-page]') && location.pathname === '/comic/library'`);
+          cdp.assertNoErrors('T1-F19-12');
+        } finally {
+          await cdp.close();
+        }
+      },
+    },
+    {
+      id: 'T1-F19-13',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'User management is separate from personal settings and provider descriptions use the full card',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/settings/account');
+        try {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 320, height: 640, mobile: true, deviceScaleFactor: 1,
+          });
+          await cdp.waitForSelector('main details', { visible: true });
+          assert.equal(await cdp.evalJs(`document.querySelectorAll('main input[autocomplete="new-password"]').length`), 1);
+          await cdp.goto(ctx.baseUrl + '/settings/users');
+          await cdp.waitForSelector('main li a[href^="/settings/users/"]', { visible: true });
+          assert.equal(await cdp.evalJs(`document.querySelectorAll('main input').length`), 0);
+          await cdp.click('main li a[href^="/settings/users/"]');
+          await cdp.waitForSelector('main input[autocomplete="new-password"]', { visible: true });
+          await cdp.click('header button');
+          await cdp.waitForFn(`location.pathname === '/settings/users'`);
+          await cdp.goto(ctx.baseUrl + '/settings/scraper/providers/tmdb');
+          await cdp.waitForFn(`(() => {
+            const card = document.querySelector('main h1')?.closest('[data-slot="card"]');
+            return card?.querySelector('p')?.clientWidth > 200 && card.scrollWidth <= card.clientWidth;
+          })()`, { label: 'TMDB description gets its own row' });
+          cdp.assertNoErrors('T1-F19-13');
+        } finally {
+          await cdp.close();
+        }
+      },
+    },
+    {
+      id: 'T1-F19-14',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Back and Escape dismiss a nested picker before its parent on phones',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/book/library');
+        try {
+          await cdp.send('Page.bringToFront');
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 360, height: 720, deviceScaleFactor: 1, mobile: true,
+          });
+          await clickButtonMatching(cdp, [/更多操作|More actions/i], { rootSelector: 'header' });
+          await clickButtonMatching(cdp, [/筛选|Filter/i], { rootSelector: '[role="menu"]' });
+          const sheet = '[data-slot="sheet-content"]';
+          await cdp.waitForSelector(sheet + ' [role="combobox"]', { visible: true });
+          const layer = await cdp.evalJs('history.state.__xmediaOverlayId');
+          assert.ok(layer);
+          for (const [selector, escape] of [
+            ['[aria-label="Format"], [aria-label="格式"]', true],
+            ['[aria-label="Format"], [aria-label="格式"]', false],
+            ['[data-slot="select-trigger"]', false],
+          ]) {
+            await cdp.click(selector);
+            await cdp.waitForSelector('[role="listbox"]', { visible: true });
+            if (escape) await cdp.pressKey('Escape');
+            else await cdp.evalJs('history.back()');
+            await cdp.waitForFn(`!document.querySelector('[role="listbox"]') &&
+              history.state.__xmediaOverlayId === ${JSON.stringify(layer)}`);
+            assert.ok(await cdp.evalJs(`!!document.querySelector('${sheet}')`));
+          }
+          await cdp.evalJs('history.back()');
+          await cdp.waitForFn(`!document.querySelector('${sheet}') && location.pathname === '/book/library'`);
+          await cdp.goto(ctx.baseUrl + '/book/settings/appearance');
+          await cdp.click('#book [data-settings-section="colors"] button[aria-expanded]');
+          await cdp.click('#book [data-settings-section="colors"] [data-slot="popover-trigger"]');
+          await cdp.waitForSelector('[data-slot="popover-content"] [role="slider"]', { visible: true });
+          await cdp.evalJs('history.back()');
+          await cdp.waitForFn(`!document.querySelector('[data-slot="popover-content"]') && location.pathname === '/book/settings/appearance'`);
+          cdp.assertNoErrors('T1-F19-14');
+        } finally {
+          await cdp.close();
+        }
+      },
+    },
+    {
+      id: 'T1-F19-15',
+      feature: 'F19',
+      domain: 'ui',
+      title: 'Script editor isolates delayed loads, prevents duplicate creation and confirms replacement',
+      async run(ctx) {
+        const cdp = await openAuthenticatedPage(ctx.CdpClient, ctx.baseUrl, ctx.admin, '/settings/scraper?tab=plugins');
+        const id = 'e2e_' + randomUUID();
+        const pluginPath = '/api/v1/scraper/plugins/by-id/' + id;
+        const script = name => `export default defineScraper({id:'${id}',name:'${name}',supportedTargets:['book'],search(){return []},fetchDetail(){return {}}})`;
+        const editor = '[data-mobile-page]';
+        const create = () => clickButtonMatching(cdp, [/新建 . 导入脚本|New . Import Script/i], { rootSelector: 'main' });
+        const save = () => cdp.click(editor + ' [data-slot="dialog-footer"] button:last-child');
+        const readName = async () => (await ctx.admin.failLoudlyRequest('GET', pluginPath, { expectedStatus: 200 })).json.name;
+        try {
+          await cdp.send('Page.bringToFront');
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 360, height: 740, deviceScaleFactor: 1, mobile: true,
+          });
+          await cdp.waitForSelector('main li button', { visible: true });
+          // Hold a completed response until the editor has moved on to a new draft.
+          await cdp.evalJs(`(() => {
+            const original = window.fetch;
+            window.pendingDetail = Promise.withResolvers();
+            window.fetch = async (...args) => {
+              const response = await original(...args);
+              if (response.url.includes('/scraper/plugins/by-id/')) {
+                window.detailReady = true;
+                await window.pendingDetail.promise;
+              }
+              return response;
+            };
+          })()`);
+          await clickButtonMatching(cdp, [/查看 . 编辑|View . Edit/i], { rootSelector: 'main li' });
+          await cdp.waitForFn('window.detailReady === true');
+          await cdp.click('[data-page-back]');
+          await cdp.waitForFn(`!document.querySelector('[data-mobile-page]')`);
+          await create();
+          await cdp.type(editor + ' textarea', script('First'));
+          await cdp.evalJs(`new Promise(resolve => {
+            window.pendingDetail.resolve();
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+          })`);
+          assert.equal(await cdp.evalJs(`document.querySelector('[data-mobile-page] textarea').value`), script('First'));
+          await save();
+          await cdp.waitForFn(`!document.querySelector('[data-mobile-page]') && document.querySelector('main').innerText.includes('First')`);
+          await create();
+          await cdp.type(editor + ' textarea', script('Second'));
+          await save();
+          await cdp.waitForFn(`document.querySelector('[data-mobile-page] [role="alert"]')?.innerText.includes('${id}')`);
+          assert.equal(await readName(), 'First');
+          await save();
+          await clickButtonMatching(cdp, [/取消|Cancel/i], { rootSelector: '[role="dialog"]' });
+          await cdp.waitForFn(`!document.querySelector('[role="dialog"]')`);
+          assert.equal(await readName(), 'First');
+          await save();
+          await cdp.click('[role="dialog"] button[type="submit"]');
+          await cdp.waitForFn(`!document.querySelector('[data-mobile-page]')`);
+          assert.equal(await readName(), 'Second');
+          cdp.assertNoErrors('T1-F19-15');
+        } finally {
+          await cdp.close();
+          await ctx.admin.request('DELETE', pluginPath);
         }
       },
     },
