@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./mobile-page.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -239,6 +240,14 @@
     scrollbar-gutter: stable;
   }
 
+  @media (pointer: coarse) {
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="select-item"] {
+      min-height: 2.75rem;
+    }
+  }
+
   video::cue {
     font-family: var(--font-sans);
     font-size: clamp(0.8125rem, 2.6vmin, 1.35rem);
@@ -285,6 +294,14 @@
       min-height: 44px;
       transform: translate(-50%, -50%);
     }
+  }
+
+  .filter-option {
+    @apply inline-flex min-h-9 max-w-full cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium wrap-anywhere transition-colors;
+  }
+
+  .filter-option > svg {
+    flex-shrink: 0;
   }
 
   .album-shadow,

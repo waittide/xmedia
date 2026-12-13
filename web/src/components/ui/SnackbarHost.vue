@@ -11,7 +11,7 @@ const snackbar = useSnackbarStore()
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed inset-x-0 bottom-[max(calc(var(--md-snackbar-bottom,5.75rem)+var(--safe-area-bottom)),calc(var(--keyboard-inset,0px)+0.75rem))] z-[var(--z-snackbar)] flex justify-center px-4 sm:justify-end sm:pr-6"
+      class="snackbar-host pointer-events-none fixed inset-x-0 bottom-[max(calc(var(--md-snackbar-bottom,5.75rem)+var(--safe-area-bottom)),calc(var(--keyboard-inset,0px)+0.75rem))] z-[var(--z-snackbar)] flex justify-center px-4 sm:justify-end sm:pr-6"
     >
       <Transition name="md-snackbar" mode="out-in">
         <div
@@ -19,7 +19,7 @@ const snackbar = useSnackbarStore()
           :key="snackbar.current.id"
           role="status"
           aria-live="polite"
-          class="pointer-events-auto flex gap-2.5 overflow-hidden rounded-lg border py-3 pr-2.5 pl-4 shadow-lg"
+          class="pointer-events-auto flex max-w-full gap-2.5 overflow-hidden wrap-anywhere rounded-lg border py-3 pr-2.5 pl-4 shadow-lg"
           :class="[
             snackbar.current.message.includes('\n')
               ? 'max-w-xl items-start'
@@ -68,3 +68,16 @@ const snackbar = useSnackbarStore()
     </div>
   </Teleport>
 </template>
+
+<style>
+body:has([data-mobile-page] > :is([data-slot="dialog-footer"], [data-slot="sheet-footer"])) .snackbar-host {
+  bottom: calc(var(--keyboard-inset) + var(--safe-area-bottom) + 4.75rem);
+}
+
+@media (max-width: 599.98px) {
+  body:has([data-slot="sheet-content"][data-state="open"]:not([data-mobile-page])) .snackbar-host {
+    top: calc(var(--safe-area-top) + 0.5rem);
+    bottom: auto;
+  }
+}
+</style>

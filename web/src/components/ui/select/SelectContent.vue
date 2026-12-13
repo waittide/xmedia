@@ -20,11 +20,11 @@ const props = withDefaults(
       data-slot="select-content"
       :position="position"
       :side-offset="sideOffset"
+      :collision-padding="8"
       :class="
         cn(
-          'bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 relative z-[var(--z-popover)] max-h-80 min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-md border border-border shadow-md',
-          position === 'popper' &&
-            'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
+          'bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 relative z-[var(--z-popover)] max-h-[min(20rem,var(--reka-select-content-available-height,90dvh))] max-w-[calc(100vw-1rem)] min-w-[8rem] wrap-anywhere overflow-x-hidden overflow-y-auto rounded-md border border-border shadow-md',
+          position === 'popper' && 'min-w-[min(var(--reka-select-trigger-width),100vw-1rem)]',
           props.class,
         )
       "
@@ -34,7 +34,7 @@ const props = withDefaults(
           cn(
             'p-1',
             position === 'popper' &&
-              'h-[var(--reka-select-trigger-height)] w-full min-w-[var(--reka-select-trigger-width)] scroll-my-1',
+              'w-full overscroll-contain scroll-my-1',
           )
         "
       >

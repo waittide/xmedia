@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal } from 'reka-ui'
 import { DIALOG_OPEN_KEY } from '../dialog/context'
 import { LuX } from 'vue-icons-plus/lu'
+import { useMobilePage } from '../useMobilePage'
 import { cn } from '@/lib/utils'
 
 defineOptions({ inheritAttrs: false })
@@ -11,16 +12,22 @@ defineOptions({ inheritAttrs: false })
 const props = withDefaults(
   defineProps<{
     side?: 'right' | 'left' | 'bottom' | 'top' | 'responsive'
+    mobilePage?: boolean
     showCloseButton?: boolean
     disableClose?: boolean
     zClass?: string
     to?: string | HTMLElement | null
     class?: HTMLAttributes['class']
   }>(),
-  { side: 'right', showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]', to: undefined },
+  { side: 'right', mobilePage: undefined, showCloseButton: true, disableClose: false, zClass: 'z-[var(--z-sheet)]', to: undefined },
 )
 const { t } = useI18n()
 const isOpen = inject(DIALOG_OPEN_KEY, ref(true))
+const page = useMobilePage(
+  isOpen,
+  () => props.side === 'responsive' ? props.mobilePage : false,
+  () => !props.disableClose,
+)
 const attrs = useAttrs()
 const forwardedAttrs = computed(() => {
   const { class: _cls, ...rest } = attrs
@@ -62,11 +69,11 @@ const closeButtonTopClass = computed(() => {
     case 'left':
     case 'right':
     case 'top':
-      return 'top-[calc(1rem+var(--safe-area-top))]'
+      return 'top-[calc(0.5rem+var(--safe-area-top))]'
     case 'responsive':
-      return 'top-4 sm:top-[calc(1rem+var(--safe-area-top))]'
+      return 'top-2 sm:top-[calc(0.5rem+var(--safe-area-top))]'
     default:
-      return 'top-4'
+      return 'top-2'
   }
 })
 </script>
@@ -74,6 +81,7 @@ const closeButtonTopClass = computed(() => {
 <template>
   <DialogPortal :to="to ?? undefined">
     <DialogOverlay
+      v-if="!page"
       data-slot="sheet-overlay"
       :class="
         cn(
@@ -85,11 +93,13 @@ const closeButtonTopClass = computed(() => {
     <DialogContent
       v-bind="forwardedAttrs"
       data-slot="sheet-content"
-      :aria-modal="isOpen ? 'true' : undefined"
+      :data-mobile-page="page ? '' : undefined"
+      :role="page ? 'main' : 'dialog'"
+      :aria-modal="isOpen && !page ? 'true' : undefined"
       :aria-describedby="undefined"
       :class="
         cn(
-          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out fixed flex flex-col border-border shadow-lg transition ease-in-out data-[state=closed]:duration-150 data-[state=open]:duration-200 overflow-hidden',
+          'bg-background text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out fixed flex min-w-0 flex-col wrap-anywhere border-border shadow-lg transition ease-in-out data-[state=closed]:duration-150 data-[state=open]:duration-200 overflow-hidden',
           zClass,
           sideClasses[side],
           props.class,
@@ -97,16 +107,17 @@ const closeButtonTopClass = computed(() => {
         )
       "
       @open-auto-focus="handleOpenAutoFocus"
-      @pointer-down-outside="(e) => { if (disableClose) e.preventDefault() }"
-      @interact-outside="(e) => { if (disableClose) e.preventDefault() }"
+      @pointer-down-outside="(e) => { if (page || disableClose) e.preventDefault() }"
+      @interact-outside="(e) => { if (page || disableClose) e.preventDefault() }"
       @escape-key-down="(e) => { if (disableClose) e.preventDefault() }"
     >
       <slot />
+      <span ref="pageAnchor" hidden />
       <DialogClose
-        v-if="showCloseButton && !disableClose"
+        v-if="!page && showCloseButton && !disableClose"
         :class="
           cn(
-            'ring-offset-background focus:ring-ring absolute right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer',
+            'ring-offset-background focus:ring-ring absolute right-[calc(0.5rem+var(--safe-area-right))] inline-flex size-10 items-center justify-center rounded-full hover:bg-muted opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden cursor-pointer',
             closeButtonTopClass,
           )
         "

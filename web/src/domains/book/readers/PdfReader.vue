@@ -265,7 +265,7 @@ function handleTouchEnd(ev: TouchEvent): void {
 
 function handleKeydown(ev: KeyboardEvent): void {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-  if (document.querySelector('[aria-modal="true"]')) return
+  if (document.querySelector('[data-mobile-page], [aria-modal="true"]')) return
   const target = ev.target
   if (
     target instanceof HTMLElement &&

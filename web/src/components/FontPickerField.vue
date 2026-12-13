@@ -178,12 +178,12 @@ onMounted(() => {
 <template>
   <div data-font-picker class="flex flex-col" :class="compact ? 'gap-2.5' : 'gap-3'">
     <!-- Inline Preference Row Layout (Left Label Slot + Right Upload Icon & Select) -->
-    <div v-if="hasLabelSlot" class="flex min-h-[32px] items-center justify-between gap-4">
+    <div v-if="hasLabelSlot" class="flex min-h-[32px] items-center justify-between gap-3">
       <div class="min-w-0 flex-1">
         <slot name="label" />
       </div>
 
-      <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
+      <div class="flex w-40 max-w-[58%] shrink-0 items-center gap-2 sm:w-48">
         <Button
           v-if="canManageCustomFonts"
           variant="outline"

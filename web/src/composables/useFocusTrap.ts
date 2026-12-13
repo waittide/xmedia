@@ -127,7 +127,7 @@ export function useFocusTrap(
     const target = ev.target
     if (!(target instanceof HTMLElement) || container.contains(target)) return
     // Allow teleported popovers (Select listbox / DropdownMenu / higher Dialog) to receive focus
-    if (target.closest('[role="listbox"], [role="menu"], [role="dialog"]')) return
+    if (target.closest('[data-mobile-page], [role="listbox"], [role="menu"], [role="dialog"]')) return
     const focusables = getFocusableElements(container)
     if (focusables.length > 0) {
       focusables[0]!.focus()

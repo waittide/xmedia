@@ -24,7 +24,7 @@ export function isEditableInputElement(target: EventTarget | null): boolean {
 export function hasActiveOverlayFocus(): boolean {
   if (typeof document === 'undefined') return false
   return Boolean(
-    document.querySelector('[aria-modal="true"], [role="dialog"], [role="listbox"], [role="menu"]'),
+    document.querySelector('[data-mobile-page], [aria-modal="true"], [role="dialog"], [role="listbox"], [role="menu"]'),
   )
 }
 

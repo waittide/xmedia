@@ -2,6 +2,7 @@
 import type { Component, HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { Badge } from '../badge'
+import ScrollStrip from '../ScrollStrip.vue'
 
 export interface TabItem<V extends string = string> {
   value: V
@@ -35,10 +36,10 @@ function select(val: T): void {
 </script>
 
 <template>
-  <div
+  <ScrollStrip
     role="tablist"
     :aria-label="ariaLabel"
-    :class="cn('no-scrollbar flex items-stretch overflow-x-auto border-b border-border', props.class)"
+    :class="cn('items-stretch border-b border-border', props.class)"
   >
     <button
       v-for="tab in tabs"
@@ -47,7 +48,7 @@ function select(val: T): void {
       role="tab"
       :aria-selected="modelValue === tab.value"
       :disabled="tab.disabled"
-      class="relative inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-3.5 text-sm whitespace-nowrap transition-colors outline-none disabled:pointer-events-none disabled:opacity-50"
+      class="relative inline-flex h-10 max-w-full shrink-0 sm:h-9 cursor-pointer items-center justify-center gap-1.5 px-3.5 text-sm whitespace-nowrap transition-colors outline-none disabled:pointer-events-none disabled:opacity-50"
       :class="[
         mobileEqual ? 'flex-1 sm:flex-none' : '',
         modelValue === tab.value
@@ -57,7 +58,7 @@ function select(val: T): void {
       @click="select(tab.value)"
     >
       <component :is="tab.icon" v-if="tab.icon" class="size-4 shrink-0" aria-hidden="true" />
-      <span>{{ tab.label }}</span>
+      <span class="truncate" :title="tab.label">{{ tab.label }}</span>
       <Badge v-if="tab.badge !== undefined" variant="secondary" class="px-1.5 py-0 text-[10px]">
         {{ tab.badge }}
       </Badge>
@@ -67,5 +68,5 @@ function select(val: T): void {
         class="pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 bg-primary"
       />
     </button>
-  </div>
+  </ScrollStrip>
 </template>

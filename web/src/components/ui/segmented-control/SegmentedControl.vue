@@ -26,9 +26,8 @@ const emit = defineEmits<{
     :aria-label="ariaLabel"
     :class="
       cn(
-        'bg-muted text-muted-foreground inline-flex items-center rounded-lg p-[3px]',
+        'bg-muted text-muted-foreground inline-flex min-w-0 max-w-full flex-wrap items-stretch gap-0.5 rounded-lg p-[3px]',
         fullWidth && 'w-full',
-        size === 'sm' ? 'h-8' : 'h-9',
         props.class,
       )
     "
@@ -43,8 +42,9 @@ const emit = defineEmits<{
       :disabled="opt.disabled"
       :class="
         cn(
-          'inline-flex h-full items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
-          fullWidth && 'flex-1',
+          'inline-flex min-w-0 max-w-full items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium wrap-anywhere transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+          size === 'sm' ? 'min-h-8 sm:min-h-[26px]' : 'min-h-9 sm:min-h-[30px]',
+          fullWidth && 'grow',
           modelValue === opt.value
             ? 'bg-background text-foreground shadow-xs'
             : 'text-muted-foreground hover:text-foreground',

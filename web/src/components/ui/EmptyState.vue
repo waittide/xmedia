@@ -18,7 +18,7 @@ withDefaults(
 
 <template>
   <div
-    class="flex flex-col items-center justify-center text-center"
+    class="flex min-w-0 flex-col items-center justify-center text-center wrap-anywhere"
     :class="compact ? 'px-4 py-8' : 'px-6 py-16'"
   >
     <div
@@ -42,7 +42,7 @@ withDefaults(
       {{ description }}
     </p>
 
-    <div v-if="$slots.action || $slots.default" class="mt-4 flex flex-wrap items-center justify-center gap-2">
+    <div v-if="$slots.action || $slots.default" class="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2 [&>*]:max-w-full [&>*]:whitespace-normal [&>*]:h-auto [&>*]:min-h-10">
       <slot name="action" />
       <slot />
     </div>

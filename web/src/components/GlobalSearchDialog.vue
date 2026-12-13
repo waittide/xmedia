@@ -6,6 +6,7 @@ import { LuArrowRight, LuSearch, LuX } from 'vue-icons-plus/lu'
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
   DialogTitle,
   DomainIcons,
   Separator,
@@ -110,14 +111,15 @@ function onSubmit(): void {
 <template>
   <Dialog :open="open" @update:open="(val) => emit('update:open', val)">
     <DialogContent
+      mobile-page
       :show-close-button="false"
-      class="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
+      class="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
     >
-      <DialogTitle class="sr-only">{{ t('common.search') }}</DialogTitle>
+      <DialogHeader class="command-header"><DialogTitle>{{ t('common.search') }}</DialogTitle></DialogHeader>
 
       <!-- Command Input Header -->
       <form
-        class="flex items-center border-b border-border px-3"
+        class="flex shrink-0 items-center border-b border-border px-3"
         @submit.prevent="onSubmit"
       >
         <LuSearch class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -127,7 +129,7 @@ function onSubmit(): void {
           type="text"
           :placeholder="t('common.search') + '...'"
           :aria-label="t('common.search')"
-          class="flex h-11 w-full bg-transparent py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none"
+          class="flex h-11 min-w-0 flex-1 bg-transparent py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground outline-none"
         />
         <button
           v-if="query"
@@ -146,7 +148,7 @@ function onSubmit(): void {
       </form>
 
       <!-- Command Body -->
-      <div class="max-h-[60dvh] overflow-y-auto p-2">
+      <div class="min-h-0 max-h-[60dvh] overflow-y-auto p-2">
         <!-- Online Quick Actions when query is non-empty -->
         <div v-if="onlineQuickActions.length > 0" class="mb-2">
           <p class="px-2 py-1.5 text-xs font-medium text-muted-foreground">

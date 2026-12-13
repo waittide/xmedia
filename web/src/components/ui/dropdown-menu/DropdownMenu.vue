@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { provide, ref, watch } from 'vue'
+import { useOverlayBack } from '@/composables/useOverlayBack'
 import { DropdownMenuRoot } from 'reka-ui'
 import { DROPDOWN_MENU_CLICK_KEY } from './context'
 
@@ -21,6 +22,8 @@ function setOpen(val: boolean): void {
   internalOpen.value = val
   emit('update:open', val)
 }
+
+useOverlayBack(internalOpen, () => setOpen(false))
 
 let pointerDownRecent = false
 let pointerTimer: ReturnType<typeof setTimeout> | null = null

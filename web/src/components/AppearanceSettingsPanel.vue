@@ -97,11 +97,11 @@ function onAppIconChange(val: string): void {
 
     <Card class="divide-y divide-border overflow-hidden">
       <!-- 1. Theme Mode -->
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
-        <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
+        <span class="min-w-0 flex-1 wrap-anywhere text-sm font-medium text-foreground">
           {{ t('theme.modeTitle') }}
         </span>
-        <div class="w-40 shrink-0 sm:w-48">
+        <div class="w-40 max-w-[58%] shrink-0 sm:w-48">
           <SimpleSelect
             size="sm"
             :model-value="themeStore.themeMode"
@@ -113,11 +113,11 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 2. Language -->
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
-        <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
+        <span class="min-w-0 flex-1 wrap-anywhere text-sm font-medium text-foreground">
           {{ t('theme.languageTitle') }}
         </span>
-        <div class="w-40 shrink-0 sm:w-48">
+        <div class="w-40 max-w-[58%] shrink-0 sm:w-48">
           <SimpleSelect
             size="sm"
             :model-value="themeStore.locale"
@@ -129,9 +129,9 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 3. Accent Color -->
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
         <div class="flex min-w-0 flex-1 items-center gap-2">
-          <span class="truncate text-sm font-medium text-foreground">
+          <span class="wrap-anywhere text-sm font-medium text-foreground">
             {{ t('theme.seedColorTitle') }}
           </span>
           <Button
@@ -148,7 +148,7 @@ function onAppIconChange(val: string): void {
           </Button>
         </div>
 
-        <div class="flex w-40 shrink-0 items-center gap-2 sm:w-48">
+        <div class="flex w-40 max-w-[58%] shrink-0 items-center gap-2 sm:w-48">
           <div ref="colorPickerWrapRef" class="shrink-0">
             <AppColorPicker
               :model-value="themeStore.effectiveSeedColor"
@@ -169,7 +169,7 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 4. App Icon -->
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
         <div class="flex min-w-0 flex-1 items-center gap-2">
           <img
             :src="themeStore.appIconSrc"
@@ -177,11 +177,11 @@ function onAppIconChange(val: string): void {
             aria-hidden="true"
             class="size-6 shrink-0 rounded-md select-none"
           />
-          <span class="truncate text-sm font-medium text-foreground">
+          <span class="wrap-anywhere text-sm font-medium text-foreground">
             {{ t('theme.appIconTitle') }}
           </span>
         </div>
-        <div class="w-40 shrink-0 sm:w-48">
+        <div class="w-40 max-w-[58%] shrink-0 sm:w-48">
           <SimpleSelect
             size="sm"
             :model-value="themeStore.effectiveAppIcon"
@@ -201,7 +201,7 @@ function onAppIconChange(val: string): void {
         >
           <template #label>
             <div class="flex items-center gap-2">
-              <span class="truncate text-sm font-medium text-foreground">
+              <span class="wrap-anywhere text-sm font-medium text-foreground">
                 {{ t('theme.uiFontTitle') }}
               </span>
               <Button
@@ -222,9 +222,9 @@ function onAppIconChange(val: string): void {
       </div>
 
       <!-- 6. Navigation Labels -->
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
         <div class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium text-foreground">
+          <span class="block wrap-anywhere text-sm font-medium text-foreground">
             {{ t('theme.showSidebarLabels') }}
           </span>
         </div>
@@ -235,9 +235,9 @@ function onAppIconChange(val: string): void {
         />
       </div>
 
-      <div class="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
+      <div class="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
         <div class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium text-foreground">
+          <span class="block wrap-anywhere text-sm font-medium text-foreground">
             {{ t('theme.showNavLabels') }}
           </span>
         </div>

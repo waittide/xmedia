@@ -279,7 +279,7 @@ function onKeydown(ev: KeyboardEvent): void {
             ? 'scale-100 group-hover:scale-105'
             : 'scale-0 group-hover:scale-100 group-focus-visible:scale-100'
       "
-      :style="{ left: `${rtl ? 100 - fillPercent : fillPercent}%` }"
+      :style="{ left: `clamp(0.5rem, ${rtl ? 100 - fillPercent : fillPercent}%, 100% - 0.5rem)` }"
     />
   </div>
 </template>

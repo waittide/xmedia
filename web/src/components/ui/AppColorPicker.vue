@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEscapeStack } from '@/composables/useEscapeStack'
-import { useFocusTrap } from '@/composables/useFocusTrap'
+import { Popover, PopoverContent, PopoverTrigger } from './popover'
 import { normalizeHex, parseHexRgb, rgbToHex, SEED_PRESETS } from '@/theme/shadcn'
 
 const props = defineProps<{
@@ -14,22 +13,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const escapeStack = useEscapeStack()
-
 const open = ref(false)
-const triggerRef = ref<HTMLButtonElement | null>(null)
-
-escapeStack.register(
-  () => open.value,
-  () => {
-    open.value = false
-    triggerRef.value?.focus()
-  },
-)
-const panelRef = ref<HTMLDivElement | null>(null)
 const svBoxRef = ref<HTMLDivElement | null>(null)
 const hueBarRef = ref<HTMLDivElement | null>(null)
-const panelStyle = ref<Record<string, string>>({})
 
 const hue = ref(215)
 const sat = ref(0.75)
@@ -90,36 +76,9 @@ watch(
 
 const pureHueHex = computed(() => hsvToHex(hue.value, 1, 1))
 
-function updatePosition(): void {
-  if (!open.value) return
-  const el = triggerRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const width = 248
-  const estHeight = 276
-  const left = Math.min(rect.left, Math.max(8, vw - width - 8))
-  const openUp = rect.bottom + estHeight + 12 > vh && rect.top > estHeight
-  panelStyle.value = {
-    position: 'fixed',
-    width: `${width}px`,
-    left: `${Math.round(left)}px`,
-    ...(openUp
-      ? { bottom: `${Math.round(vh - rect.top + 6)}px` }
-      : { top: `${Math.round(rect.bottom + 6)}px` }),
-  }
-}
-
-async function toggleOpen(): Promise<void> {
-  open.value = !open.value
-  if (open.value) {
-    syncFromHex(props.modelValue)
-    updatePosition()
-    await nextTick()
-    updatePosition()
-  }
-}
+watch(open, isOpen => {
+  if (isOpen) syncFromHex(props.modelValue)
+})
 
 function emitHsv(): void {
   const hex = hsvToHex(hue.value, sat.value, val.value)
@@ -229,61 +188,27 @@ function selectSwatch(hex: string): void {
   syncFromHex(hex)
   emit('update:modelValue', hex)
 }
-
-function handleOutside(ev: MouseEvent): void {
-  if (!open.value) return
-  const target = ev.target as Node
-  if (triggerRef.value?.contains(target) || panelRef.value?.contains(target)) return
-  open.value = false
-}
-
-function bindGlobalListeners(): void {
-  document.addEventListener('mousedown', handleOutside)
-  window.addEventListener('resize', updatePosition)
-  window.addEventListener('scroll', updatePosition, true)
-}
-
-function unbindGlobalListeners(): void {
-  document.removeEventListener('mousedown', handleOutside)
-  window.removeEventListener('resize', updatePosition)
-  window.removeEventListener('scroll', updatePosition, true)
-}
-
-useFocusTrap(panelRef, () => open.value)
-
-watch(open, (isOpen) => {
-  if (isOpen) bindGlobalListeners()
-  else unbindGlobalListeners()
-})
-
-onBeforeUnmount(unbindGlobalListeners)
 </script>
 
 <template>
-  <button
-    ref="triggerRef"
-    type="button"
-    :title="t('theme.pickColor')"
-    :aria-label="`${t('theme.pickColor')} (${modelValue})`"
-    :aria-expanded="open"
-    class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-background p-0.5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
-    @click="toggleOpen"
-  >
-    <span
-      class="h-full w-full rounded-[3px] ring-1 ring-inset ring-border"
-      :style="{ backgroundColor: modelValue }"
-    />
-  </button>
-
-  <Teleport to="body">
-    <div
-      v-if="open"
-      ref="panelRef"
-      role="dialog"
-      aria-modal="true"
+  <Popover v-model:open="open" modal>
+    <PopoverTrigger as-child>
+      <button
+        type="button"
+        :title="t('theme.pickColor')"
+        :aria-label="`${t('theme.pickColor')} (${modelValue})`"
+        :aria-expanded="open"
+        class="inline-flex size-8 pointer-coarse:size-10 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-background p-0.5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span
+          class="h-full w-full rounded-[3px] ring-1 ring-inset ring-border"
+          :style="{ backgroundColor: modelValue }"
+        />
+      </button>
+    </PopoverTrigger>
+    <PopoverContent
       :aria-label="t('theme.pickColor')"
-      :style="panelStyle"
-      class="z-[var(--z-popover)] rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md"
+      class="w-72 p-3"
     >
       <!-- 2D Saturation / Value Canvas -->
       <div
@@ -340,7 +265,7 @@ onBeforeUnmount(unbindGlobalListeners)
           v-for="sw in QUICK_SWATCHES"
           :key="sw"
           type="button"
-          class="h-6 w-6 cursor-pointer rounded-full border border-border transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring"
+          class="aspect-square w-full cursor-pointer rounded-full border border-border transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring"
           :aria-label="sw"
           :style="{ backgroundColor: sw }"
           @click="selectSwatch(sw)"
@@ -361,6 +286,6 @@ onBeforeUnmount(unbindGlobalListeners)
           @change="commitHexDraft"
         />
       </div>
-    </div>
-  </Teleport>
+    </PopoverContent>
+  </Popover>
 </template>

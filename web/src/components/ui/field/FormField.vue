@@ -78,7 +78,7 @@ defineExpose({
 </script>
 
 <template>
-  <div :class="cn('flex flex-col gap-1.5', props.class)">
+  <div :class="cn('flex min-w-0 flex-col gap-1.5', props.class)">
     <Label v-if="label" :for="fieldId" class="text-xs font-medium text-foreground">
       <span>{{ label }}</span>
       <span v-if="required" class="text-destructive">*</span>
@@ -162,7 +162,7 @@ defineExpose({
       </div>
     </div>
 
-    <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
-    <p v-else-if="hint" class="text-xs text-muted-foreground">{{ hint }}</p>
+    <p v-if="errorText" class="text-xs wrap-anywhere text-destructive">{{ errorText }}</p>
+    <p v-else-if="hint" class="text-xs wrap-anywhere text-muted-foreground">{{ hint }}</p>
   </div>
 </template>

@@ -1,0 +1,125 @@
+/* Page layout overrides the desktop panel's position and size, including caller overrides. */
+[data-mobile-page] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: calc(100dvh - var(--keyboard-inset));
+  max-height: none;
+  padding: 0 var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  translate: none;
+  transform: none;
+  animation: none;
+  transition: none;
+  overscroll-behavior: contain;
+}
+
+[data-slot="dialog-content"]:not([data-mobile-page]) > .command-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-mobile-page] > :is([data-slot="sheet-header"], [data-slot="dialog-header"]) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  justify-content: center;
+  min-height: calc(3.5rem + var(--safe-area-top));
+  padding: calc(0.875rem + var(--safe-area-top)) 1rem 0.875rem 3.5rem;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+[data-mobile-page] > :is([data-slot="sheet-header"], [data-slot="dialog-header"]).flex-row {
+  justify-content: space-between;
+}
+
+[data-mobile-page][data-slot="dialog-content"] {
+  overflow-y: auto;
+  padding-inline: calc(1rem + var(--safe-area-left)) calc(1rem + var(--safe-area-right));
+  scroll-padding-top: calc(6rem + var(--safe-area-top));
+  scroll-padding-bottom: calc(5rem + var(--safe-area-bottom));
+}
+
+[data-mobile-page] > [data-slot="dialog-header"] [data-page-back],
+[data-mobile-page] > [data-slot="sheet-header"] [data-page-back] {
+  top: calc(0.375rem + var(--safe-area-top));
+}
+
+[data-mobile-page]:has(> [data-slot="dialog-footer"]) {
+  padding-bottom: 0;
+}
+
+[data-mobile-page] > [data-slot="dialog-header"],
+[data-mobile-page] > [data-slot="dialog-footer"] {
+  margin-inline: -1rem;
+}
+
+[data-mobile-page] > [data-slot="dialog-footer"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding: 0.75rem 1rem calc(0.75rem + var(--safe-area-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+[data-mobile-page] > [data-slot="dialog-footer"] button {
+  min-height: 2.75rem;
+  max-width: 100%;
+  white-space: normal;
+}
+
+[data-mobile-page] > [data-slot="dialog-footer"] > button:last-child {
+  flex: 1 1 auto;
+}
+
+[data-mobile-page][data-slot="dialog-content"] > :not([data-slot], [hidden]) {
+  flex: none;
+}
+
+[data-mobile-page][data-slot="dialog-content"] > .overflow-y-auto {
+  overflow-y: visible;
+  min-height: auto;
+  max-height: none;
+}
+
+[data-mobile-page] > details {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-mobile-page] > [data-slot="dialog-header"] [data-slot="dialog-description"] {
+  max-height: 15dvh;
+  overflow-y: auto;
+}
+
+[data-mobile-page] [data-slot="dialog-title"] {
+  line-height: 1.35;
+}
+
+[data-mobile-page] :is(input, textarea) {
+  scroll-margin-block: 1rem;
+}
+
+@media (max-height: 500px) {
+  [data-mobile-page] > [data-slot="dialog-header"] [data-slot="dialog-description"] {
+    display: none;
+  }
+  [data-mobile-page] > [data-slot="dialog-footer"] {
+    padding-block: 0.375rem calc(0.375rem + var(--safe-area-bottom));
+  }
+}
