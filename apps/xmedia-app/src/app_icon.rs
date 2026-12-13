@@ -40,7 +40,6 @@ impl AppIconVariant {
         }
     }
 
-    #[cfg(desktop)]
     pub const fn desktop_png_bytes(self) -> &'static [u8] {
         match self {
             Self::Cobalt => include_bytes!("../icons/variants/cobalt-128.png"),
@@ -113,33 +112,6 @@ fn persist_icon_atomically(path: &Path, variant: AppIconVariant) -> anyhow::Resu
     Ok(())
 }
 
-#[cfg(desktop)]
-pub fn apply_desktop_window_icon(app_handle: &tauri::AppHandle, variant: AppIconVariant) {
-    use tauri::Manager;
-
-    let Some(window) = app_handle.get_webview_window("main") else {
-        return;
-    };
-    match tauri::image::Image::from_bytes(variant.desktop_png_bytes()) {
-        Ok(image) => {
-            if let Err(err) = window.set_icon(image) {
-                tracing::warn!(
-                    icon = variant.as_str(),
-                    error = %err,
-                    "failed to update desktop window icon"
-                );
-            }
-        }
-        Err(err) => {
-            tracing::warn!(
-                icon = variant.as_str(),
-                error = %err,
-                "failed to decode embedded desktop icon PNG"
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -191,14 +163,12 @@ mod tests {
         assert_eq!(reloaded.current(), AppIconVariant::Obsidian);
     }
 
-    #[cfg(desktop)]
     #[test]
     fn embedded_desktop_variant_pngs_decode_cleanly() {
         for variant in AppIconVariant::ALL {
-            let img = tauri::image::Image::from_bytes(variant.desktop_png_bytes())
+            let img = cpui::Bitmap::from_png(variant.desktop_png_bytes())
                 .unwrap_or_else(|e| panic!("failed to decode {} PNG: {e}", variant.as_str()));
-            assert_eq!(img.width(), 128);
-            assert_eq!(img.height(), 128);
+            assert_eq!(img.size(), (128, 128));
         }
     }
 }

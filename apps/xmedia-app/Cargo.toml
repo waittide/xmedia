@@ -3,22 +3,33 @@
 [package]
 name = "xmedia-app"
 version = "0.1.25"
-description = "XMedia standalone cross-platform client powered by Tauri v2"
+description = "XMedia native CPUI client"
 edition = "2024"
 license = "MIT"
 
 [lib]
 name = "xmedia_app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Mobile entry points request cdylib (Android) or staticlib (iOS) via cargo rustc.
+crate-type = ["rlib"]
 
 [[bin]]
 name = "xmedia-app"
 path = "src/main.rs"
 
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
-
 [dependencies]
+base64 = "0.22"
+qrcode = { version = "0.14", default-features = false }
+webbrowser = { version = "1.2", default-features = false }
+cpui = { version = "=0.3.0", features = ["png", "jpeg", "webp"] }
+cpui-render = "=0.3.0"
+dirs = "6"
+chrono = "0.4"
+regex = "1"
+hayro = "0.10"
+percent-encoding = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+scraper = "0.29"
+tower = { version = "0.5", features = ["util"] }
 aes-gcm = "0.11"
 anyhow = "1"
 axum = "0.8"
@@ -33,41 +44,27 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-tauri = { version = "2", features = ["image-png"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util", "signal"] }
 tower-service = "0.3"
+tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-xmedia = { path = "../../crates/xmedia" }
+xmedia = { path = "../../crates/xmedia", default-features = false, features = ["book", "comic", "music", "video"] }
 xmedia-core = { path = "../../crates/xmedia-core" }
+xmedia-source = { path = "../../crates/xmedia-source" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+souvlaki = "0.9.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
-[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-gdk = "0.18"
-glib = "0.18"
-gtk = "0.18"
-webkit2gtk = { version = "2.0", features = ["v2_8"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSColor", "NSGraphics", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
-
-[target.'cfg(target_os = "ios")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }
-objc2-ui-kit = { version = "0.3", features = ["UIColor", "UIView", "UIViewController", "objc2-quartz-core"] }
-
 [dev-dependencies]
-tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
@@ -75,3 +72,9 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Keep the desktop and iOS release profiles independent of APK size tuning.
+[profile.android]
+inherits = "release"
+opt-level = "z"
+lto = "fat"

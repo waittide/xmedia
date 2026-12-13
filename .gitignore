@@ -14,7 +14,14 @@
 *.pem
 *.key
 /apps/xmedia-app/target
-/apps/xmedia-app/gen
+/apps/xmedia-app/android/.gradle
+/apps/xmedia-app/android/build
+/apps/xmedia-app/android/local.properties
+/apps/xmedia-app/ios/*.ipa
+/apps/xmedia-app/ios/Payload
+/apps/xmedia-app/ios/build
+/apps/xmedia-app/ios/*.xcodeproj
+/apps/xmedia-app/ios/Frameworks
 /apps/xmedia-app/mpv-bin
 /e2e/live_verification_report.*
 /.worktree

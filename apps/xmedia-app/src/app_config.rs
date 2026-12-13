@@ -12,9 +12,28 @@ pub struct AppConfig {
     pub onboarding_completed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
+    #[cfg(target_os = "android")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_tree: Option<String>,
 }
 
 impl AppConfig {
+    fn select_directory(&mut self, value: Option<String>) {
+        #[cfg(target_os = "android")]
+        {
+            // Document providers cannot supply paths suitable for native decoders.
+            // Keep the active local root intact when a tree is selected.
+            if value
+                .as_deref()
+                .is_some_and(|s| s.starts_with("content://"))
+            {
+                self.storage_tree = value;
+                return;
+            }
+            self.storage_tree = None;
+        }
+        self.storage_dir = value;
+    }
     pub fn normalized_storage_dir(&self) -> Option<PathBuf> {
         self.storage_dir
             .as_deref()
@@ -51,7 +70,12 @@ impl AppConfigStore {
     }
 
     pub fn storage_dir(&self) -> Option<String> {
-        self.inner.read().ok().and_then(|g| g.storage_dir.clone())
+        let cfg = self.inner.read().ok()?;
+        #[cfg(target_os = "android")]
+        if cfg.storage_tree.is_some() {
+            return cfg.storage_tree.clone();
+        }
+        cfg.storage_dir.clone()
     }
 
     pub fn set_storage_dir(&self, storage_dir: Option<String>) -> std::io::Result<AppConfig> {
@@ -59,7 +83,7 @@ impl AppConfigStore {
         let next = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             let mut candidate = guard.clone();
-            candidate.storage_dir = cleaned;
+            candidate.select_directory(cleaned);
             persist_app_config(&self.path, &candidate)?;
             *guard = candidate.clone();
             candidate
@@ -77,7 +101,7 @@ impl AppConfigStore {
             let mut candidate = guard.clone();
             candidate.onboarding_completed = completed;
             if let Some(dir_opt) = storage_dir_update {
-                candidate.storage_dir = clean_optional_dir(dir_opt);
+                candidate.select_directory(clean_optional_dir(dir_opt));
             }
             persist_app_config(&self.path, &candidate)?;
             *guard = candidate.clone();

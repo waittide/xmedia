@@ -1,4 +1,5 @@
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, OnceLock};
@@ -41,19 +42,9 @@ pub const MPV_END_FILE_REASON_STOP: c_int = 2;
 pub const MPV_END_FILE_REASON_QUIT: c_int = 3;
 pub const MPV_END_FILE_REASON_ERROR: c_int = 4;
 
-#[allow(dead_code)]
 pub const MPV_RENDER_PARAM_INVALID: c_int = 0;
-#[allow(dead_code)]
 pub const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
-#[allow(dead_code)]
-pub const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
-#[allow(dead_code)]
-pub const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
-#[allow(dead_code)]
-pub const MPV_RENDER_PARAM_FLIP_Y: c_int = 4;
-#[allow(dead_code)]
 pub const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
-#[allow(dead_code)]
 pub const MPV_RENDER_UPDATE_FRAME: u64 = 1 << 0;
 
 #[repr(C)]
@@ -85,22 +76,6 @@ struct MpvEventEndFileRaw {
 pub struct MpvRenderParam {
     pub param_type: c_int,
     pub data: *mut c_void,
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-pub struct MpvOpenGlInitParams {
-    pub get_proc_address: Option<unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void>,
-    pub get_proc_address_ctx: *mut c_void,
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-pub struct MpvOpenGlFbo {
-    pub fbo: c_int,
-    pub w: c_int,
-    pub h: c_int,
-    pub internal_format: c_int,
 }
 
 #[derive(Debug, Clone)]
@@ -215,7 +190,7 @@ fn ensure_c_numeric_locale() {
     unsafe extern "C" {
         fn setlocale(category: c_int, locale: *const c_char) -> *const c_char;
     }
-    // libmpv requires LC_NUMERIC == "C" (GTK3 changes process locale on startup).
+    // libmpv requires LC_NUMERIC == "C".
     unsafe {
         setlocale(LC_NUMERIC, c"C".as_ptr());
     }
@@ -233,6 +208,7 @@ fn candidate_library_paths() -> Vec<String> {
         }
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let exe_dir: Option<PathBuf> = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
@@ -709,35 +685,15 @@ pub struct MpvRenderContext {
     ptr: NonNull<mpv_render_context>,
 }
 
-// SAFETY: Access to MpvRenderContext is synchronized by the owning platform GL thread.
-unsafe impl Send for MpvRenderContext {}
-unsafe impl Sync for MpvRenderContext {}
-
-#[allow(dead_code)]
 impl MpvRenderContext {
-    pub fn create_opengl(
-        handle: Arc<MpvHandle>,
-        get_proc_address: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
-        ctx: *mut c_void,
-    ) -> Result<Self, String> {
+    pub fn software(handle: Arc<MpvHandle>) -> Result<Self, String> {
         let lib = handle.library().clone();
-        let create_fn = lib
-            .render_context_create
-            .ok_or_else(|| "libmpv missing mpv_render_context_create".to_string())?;
-
-        let api_type = c"opengl";
-        let mut gl_init = MpvOpenGlInitParams {
-            get_proc_address: Some(get_proc_address),
-            get_proc_address_ctx: ctx,
-        };
+        let create_fn = lib.render_context_create.ok_or("libmpv 缺少渲染接口")?;
+        let api_type = c"sw";
         let mut params = [
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_API_TYPE,
                 data: api_type.as_ptr() as *mut c_void,
-            },
-            MpvRenderParam {
-                param_type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
-                data: (&mut gl_init as *mut MpvOpenGlInitParams).cast::<c_void>(),
             },
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_INVALID,
@@ -782,43 +738,47 @@ impl MpvRenderContext {
             .unwrap_or(0)
     }
 
-    pub fn render_opengl_fbo(
-        &self,
-        fbo: c_int,
-        w: c_int,
-        h: c_int,
-        flip_y: bool,
-    ) -> Result<(), String> {
+    /// The mpv software API takes a byte stride and a caller-owned RGBX frame.
+    pub fn render(&mut self, width: u32, height: u32) -> Result<Vec<u8>, String> {
         let render_fn = self
             .lib
             .render_context_render
-            .ok_or_else(|| "libmpv missing mpv_render_context_render".to_string())?;
-        let mut fbo_param = MpvOpenGlFbo {
-            fbo,
-            w,
-            h,
-            internal_format: 0,
-        };
-        let mut flip: c_int = if flip_y { 1 } else { 0 };
+            .ok_or("libmpv 缺少渲染接口")?;
+        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+            return Err("无效的视频尺寸".into());
+        }
+        let mut size = [width as c_int, height as c_int];
+        let mut stride = width as usize * 4;
+        let mut pixels = vec![0u8; stride * height as usize];
         let mut block: c_int = 0;
+        // MPV_RENDER_PARAM_SW_SIZE, SW_FORMAT, SW_STRIDE and SW_POINTER (render.h).
         let mut params = [
             MpvRenderParam {
-                param_type: MPV_RENDER_PARAM_OPENGL_FBO,
-                data: (&mut fbo_param as *mut MpvOpenGlFbo).cast::<c_void>(),
+                param_type: 17,
+                data: size.as_mut_ptr().cast(),
             },
             MpvRenderParam {
-                param_type: MPV_RENDER_PARAM_FLIP_Y,
-                data: (&mut flip as *mut c_int).cast::<c_void>(),
+                param_type: 18,
+                data: c"rgb0".as_ptr().cast_mut().cast(),
+            },
+            MpvRenderParam {
+                param_type: 19,
+                data: ptr::addr_of_mut!(stride).cast(),
+            },
+            MpvRenderParam {
+                param_type: 20,
+                data: pixels.as_mut_ptr().cast(),
             },
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
-                data: (&mut block as *mut c_int).cast::<c_void>(),
+                data: ptr::addr_of_mut!(block).cast(),
             },
             MpvRenderParam {
                 param_type: MPV_RENDER_PARAM_INVALID,
                 data: ptr::null_mut(),
             },
         ];
+        // SAFETY: all parameters and the destination buffer outlive the synchronous render call.
         let code = unsafe { render_fn(self.ptr.as_ptr(), params.as_mut_ptr()) };
         if code < 0 {
             Err(format!(
@@ -826,7 +786,10 @@ impl MpvRenderContext {
                 self.lib.format_error(code)
             ))
         } else {
-            Ok(())
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+            Ok(pixels)
         }
     }
 

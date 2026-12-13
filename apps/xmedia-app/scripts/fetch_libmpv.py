@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetches and stages prebuilt LGPL libmpv runtime libraries for XMedia Tauri bundles.
+"""Fetches and stages prebuilt LGPL libmpv runtime libraries for XMedia native bundles.
 
 Supported platforms:
 - android-aarch64 : Extracts arm64-v8a libmpv.so + FFmpeg .so from Maven Central AAR
@@ -27,7 +27,6 @@ USER_AGENT = "XMedia-Build/1.0"
 
 DEFAULT_ANDROID_AAR_URLS = [
     # Maven Central LGPL prebuilt libmpv Android AAR (arm64-v8a)
-    "https://repo1.maven.org/maven2/dev/jdtech/mpv/libmpv/0.4.2/libmpv-0.4.2.aar",
     "https://repo1.maven.org/maven2/io/github/abdallahmehiz/mpv-android-lib/0.1.9/mpv-android-lib-0.1.9.aar",
 ]
 
@@ -55,7 +54,7 @@ def download_file(url: str, dst: pathlib.Path, timeout: int = 180) -> None:
         shutil.copyfileobj(resp, out)
 
 
-def fetch_android_aarch64(out_dir: pathlib.Path) -> list[pathlib.Path]:
+def fetch_android(out_dir: pathlib.Path, abi: str) -> list[pathlib.Path]:
     existing = sorted(out_dir.glob("*.so"))
     if any(p.name == "libmpv.so" for p in existing):
         print(f"Using cached Android libmpv libraries in {out_dir}")
@@ -78,14 +77,14 @@ def fetch_android_aarch64(out_dir: pathlib.Path) -> list[pathlib.Path]:
                 extracted: list[pathlib.Path] = []
                 with zipfile.ZipFile(aar_path, "r") as zf:
                     for member in zf.namelist():
-                        if member.startswith("jni/arm64-v8a/") and member.endswith(".so"):
+                        if member.startswith(f"jni/{abi}/") and member.endswith(".so"):
                             name = pathlib.Path(member).name
                             dst = out_dir / name
                             with zf.open(member) as src, dst.open("wb") as fout:
                                 shutil.copyfileobj(src, fout)
                             extracted.append(dst)
                 if any(p.name == "libmpv.so" for p in extracted):
-                    print(f"Extracted {len(extracted)} Android arm64-v8a .so files")
+                    print(f"Extracted {len(extracted)} Android {abi} .so files")
                     return extracted
             except Exception as err:
                 last_err = err
@@ -135,10 +134,14 @@ def fetch_windows_x86_64(out_dir: pathlib.Path) -> list[pathlib.Path]:
                 zf.extractall(extract_dir)
         else:
             seven_z = shutil.which("7z") or shutil.which("7za") or shutil.which("7zz")
-            if not seven_z:
-                raise RuntimeError("7z executable not found to extract Windows libmpv .7z archive")
+            if seven_z:
+                extract = [seven_z, "x", "-y", f"-o{extract_dir}", str(archive_path)]
+            elif shutil.which("bsdtar"):
+                extract = ["bsdtar", "-xf", str(archive_path), "-C", str(extract_dir)]
+            else:
+                raise RuntimeError("Install 7z or bsdtar to extract the Windows libmpv archive")
             subprocess.run(
-                [seven_z, "x", "-y", f"-o{extract_dir}", str(archive_path)],
+                extract,
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
@@ -242,39 +245,6 @@ def fetch_macos_libmpv(out_dir: pathlib.Path, arch: str) -> list[pathlib.Path]:
     raise RuntimeError(f"Unable to locate or fetch macOS libmpv for {arch}")
 
 
-def patch_tauri_conf(conf_path: pathlib.Path, platform: str, out_dir: pathlib.Path) -> None:
-    data = json.loads(conf_path.read_text(encoding="utf-8"))
-    bundle = data.setdefault("bundle", {})
-    rel_base = os.path.relpath(out_dir.resolve(), conf_path.parent.resolve()).replace("\\", "/")
-
-    if platform == "windows-x86_64":
-        dll = out_dir / "libmpv-2.dll"
-        if dll.is_file():
-            resources = bundle.get("resources")
-            if not isinstance(resources, dict):
-                resources = {}
-            resources[f"{rel_base}/libmpv-2.dll"] = "libmpv-2.dll"
-            bundle["resources"] = resources
-            conf_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            print(f"Registered {rel_base}/libmpv-2.dll in {conf_path}")
-    elif platform.startswith("macos-"):
-        mac_cfg = bundle.setdefault("macOS", {})
-        frameworks = mac_cfg.get("frameworks")
-        if not isinstance(frameworks, list):
-            frameworks = []
-        added = 0
-        for item in sorted(out_dir.iterdir()):
-            if item.name.endswith(".framework") or item.name.endswith(".dylib"):
-                entry = f"{rel_base}/{item.name}"
-                if entry not in frameworks:
-                    frameworks.append(entry)
-                    added += 1
-        if added:
-            mac_cfg["frameworks"] = frameworks
-            conf_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            print(f"Registered {added} macOS libmpv framework(s) in {conf_path}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch prebuilt LGPL libmpv binaries for XMedia")
     parser.add_argument(
@@ -282,6 +252,7 @@ def main() -> None:
         required=True,
         choices=[
             "android-aarch64",
+            "android-x86_64",
             "windows-x86_64",
             "macos-aarch64",
             "macos-x86_64",
@@ -289,7 +260,6 @@ def main() -> None:
         ],
     )
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--patch-tauri-conf", type=pathlib.Path, default=None)
     parser.add_argument(
         "--optional",
         action="store_true",
@@ -298,8 +268,8 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        if args.platform == "android-aarch64":
-            fetch_android_aarch64(args.out)
+        if args.platform.startswith("android-"):
+            fetch_android(args.out, "x86_64" if args.platform == "android-x86_64" else "arm64-v8a")
         elif args.platform == "windows-x86_64":
             fetch_windows_x86_64(args.out)
         elif args.platform == "ios-aarch64":
@@ -307,8 +277,6 @@ def main() -> None:
         elif args.platform in {"macos-aarch64", "macos-x86_64"}:
             fetch_macos_libmpv(args.out, args.platform)
 
-        if args.patch_tauri_conf is not None and args.patch_tauri_conf.is_file():
-            patch_tauri_conf(args.patch_tauri_conf, args.platform, args.out)
     except Exception as err:
         if args.optional:
             print(

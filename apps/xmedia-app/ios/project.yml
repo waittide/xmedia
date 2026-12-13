@@ -1,0 +1,39 @@
+name: XMedia
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  XMedia:
+    type: application
+    platform: iOS
+    sources: [main.m, Assets.xcassets]
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: XMedia
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSLocalNetworkUsageDescription: 连接局域网中的 XMedia 服务器
+    settings:
+      base:
+        CLANG_ENABLE_OBJC_ARC: true
+        PRODUCT_BUNDLE_IDENTIFIER: app.xmedia.client
+        MARKETING_VERSION: '0.1.25'
+        CURRENT_PROJECT_VERSION: 25
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+        LIBRARY_SEARCH_PATHS: $(PROJECT_TEMP_DIR)/rust
+        OTHER_LDFLAGS: >-
+          -lxmedia_app_lib -lc++ -liconv -lz -lresolv -framework UIKit -framework Foundation
+          -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
+          -framework AVFoundation -framework MediaPlayer -framework IOSurface -framework Security -framework SystemConfiguration -framework UniformTypeIdentifiers
+    preBuildScripts:
+      - name: Compile Rust
+        script: 'bash "$SRCROOT/build-rust.sh"'
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Embed optional media frameworks
+        script: 'bash "$SRCROOT/embed-frameworks.sh"'
+        basedOnDependencyAnalysis: false

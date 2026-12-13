@@ -1,0 +1,74 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def abiName = providers.gradleProperty('xmediaAbi').getOrElse('arm64-v8a')
+def triple = ['arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android'][abiName]
+if (triple == null) throw new GradleException("Unsupported ABI: $abiName")
+def directLoad = providers.gradleProperty('xmediaDirectLoad').map { it.toBoolean() }.getOrElse(false)
+def metadata = providers.exec {
+    workingDir '..'
+    commandLine 'cargo', 'metadata', '--format-version', '1', '--locked', '--filter-platform', triple
+}.standardOutput.asText.get()
+def packages = new JsonSlurper().parseText(metadata).packages
+def cpui = file(packages.find { it.name == 'cpui' }.manifest_path).parentFile
+def client = packages.find { it.name == 'xmedia-app' }
+def nativeLibs = layout.buildDirectory.dir('rustJni')
+def cargoOutput = System.getenv('CARGO_TARGET_DIR') ?: 'target'
+def targetDir = new File(cargoOutput).absolute ? new File(cargoOutput) : file('../' + cargoOutput)
+
+android {
+    namespace 'app.xmedia.client'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'app.xmedia.client'
+        minSdk 26
+        targetSdk 36
+        versionName client.version
+        versionCode client.version.tokenize('.').inject(0) { acc, part -> acc * 1000 + part.toInteger() }
+        ndk { abiFilters abiName }
+    }
+    buildTypes {
+        // Distribution-style compression, signed for local upgrades without a release key.
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+        }
+    }
+    packaging {
+        jniLibs {
+            // Compress .so files in the APK. AGP sets extractNativeLibs to match.
+            useLegacyPackaging = !directLoad
+            // The AAR's Java player wrapper isn't used by our direct libmpv FFI.
+            excludes += ['**/libplayer.so']
+        }
+    }
+    sourceSets.main {
+        java.srcDir new File(cpui, 'android/java')
+        jniLibs.srcDir nativeLibs
+        jniLibs.srcDir '../mpv-bin/android'
+    }
+}
+
+tasks.register('buildRust', Exec) {
+    workingDir '..'
+    environment 'ANDROID_NDK_HOME', new File(android.sdkDirectory, 'ndk/' + android.ndkVersion)
+    def llvm = new File(android.sdkDirectory,'ndk/' + android.ndkVersion + '/toolchains/llvm/prebuilt').listFiles().find { it.isDirectory() }
+    environment "BINDGEN_EXTRA_CLANG_ARGS_${triple.replace('-', '_')}", "--target=${triple}26 --sysroot=${llvm}/sysroot"
+    commandLine 'cargo', 'ndk', '-t', abiName, '--platform', '26', 'rustc', '--lib',
+        '--crate-type', 'cdylib', '--profile', 'android', '--locked', '--target-dir', targetDir,
+        '--', '-C', 'link-arg=-Wl,--icf=safe', '-C', 'link-arg=-Wl,--pack-dyn-relocs=android'
+    doLast {
+        def library = new File(targetDir, triple + '/android/libxmedia_app_lib.so')
+        if (!library.isFile()) throw new GradleException("Missing native library: $library")
+        project.copy {
+            from library
+            into nativeLibs.get().dir(abiName)
+        }
+    }
+}
+preBuild.dependsOn 'buildRust'
