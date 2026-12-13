@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
-import { LuCompass, LuPlay, LuPlus, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
+import { LuCompass, LuPlay, LuRadio, LuShuffle, LuTag } from 'vue-icons-plus/lu'
 import {
   DomainLibraryTemplate,
   mediaGridClassFor,
   mediaListClass,
   useLibraryViewMode,
 } from '@/components/domain'
+import ScrollStrip from '@/components/ui/ScrollStrip.vue'
+import FilterChip from '@/components/domain/FilterChip.vue'
 import {
   Button,
 } from '@/components/ui'
@@ -78,7 +80,9 @@ const {
 const hasToolbarChips = computed(
   () =>
     isLocalCatalogMode.value &&
-    (activeView.value !== 'playlists' ||
+    (activeView.value === 'genres' ||
+      activeView.value === 'tags' ||
+      (activeView.value === 'tracks' && tracks.value.length > 0) ||
       Boolean(selectedLibrary.value && activeLibraryName.value) ||
       Boolean(selectedGenre.value) ||
       Boolean(selectedTag.value)),
@@ -188,6 +192,7 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
       skeleton-aspect="square"
       :error="isLocalCatalogMode ? fetchError : null"
       :empty="isLocalCatalogEmpty"
+      :offer-upload-when-empty="isLocalCatalogMode && !activeFilterCount && !committedQuery"
       :page="activePagination.page"
       :page-size="activePagination.pageSize"
       :total="activePagination.total"
@@ -203,34 +208,53 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
       @retry="fetchLocalCatalog"
       @refresh="handleRefresh"
     >
-      <template v-if="isLocalCatalogMode && activeView === 'playlists'" #toolbar-trailing>
-        <Button
-          size="xs"
-          variant="secondary"
-          class="h-8 rounded-full px-3 text-xs"
-          :title="t('playlist.createBtn')"
-          :aria-label="t('playlist.createBtn')"
-          @click="playlistHubRef?.openCreatePlaylist()"
-        >
-          <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
-          <span class="hidden sm:inline">{{ t('playlist.createBtn') }}</span>
-        </Button>
-      </template>
       <template v-if="hasToolbarChips" #toolbar-chips>
-        <Button size="xs" variant="default" v-if="activeView !== 'playlists'" class="h-7 rounded-md text-xs shrink-0"><span>{{ viewChips.find((c) => c.value === activeView)?.label ?? activeView }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="handleViewChange('playlists')">×</span></Button><Button size="xs" variant="default" v-if="selectedLibrary && activeLibraryName" class="h-7 rounded-md text-xs shrink-0"><span>{{ activeLibraryName }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ library: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedGenre" class="h-7 rounded-md text-xs shrink-0"><span>{{ selectedGenre }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ genre: null }, true)">×</span></Button><Button size="xs" variant="default" v-if="selectedTag" class="h-7 rounded-md text-xs shrink-0"><span>{{ `#${selectedTag}` }}</span><span role="button" tabindex="0" class="ml-0.5 inline-flex size-4 items-center justify-center rounded-sm opacity-70 hover:opacity-100" @click.stop="updateQuery({ tag: null }, true)">×</span></Button><template v-if="activeView === 'tracks' && tracks.length > 0">
-          <Button size="xs" variant="default" @click="playerStore.playQueue(tracks, 0)" class="h-7 rounded-md text-xs ml-auto shrink-0"><component :is="LuPlay" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ t('common.playAllBtn') }}</span></Button><Button variant="ghost" size="icon-sm" :title="t('common.shufflePlay')" :aria-label="t('common.shufflePlay')" @click="playerStore.shuffleAndPlay(tracks)"><component :is="LuShuffle" class="size-4" aria-hidden="true" /></Button>
+        <FilterChip
+          v-if="activeView === 'genres' || activeView === 'tags'"
+          :label="viewChips.find((c) => c.value === activeView)?.label ?? activeView"
+          @click="handleViewChange('playlists')"
+        />
+        <FilterChip
+          v-if="selectedLibrary && activeLibraryName"
+          :label="activeLibraryName"
+          @click="updateQuery({ library: null }, true)"
+        />
+        <FilterChip
+          v-if="selectedGenre"
+          :label="selectedGenre"
+          @click="updateQuery({ genre: null }, true)"
+        />
+        <FilterChip
+          v-if="selectedTag"
+          :label="`#${selectedTag}`"
+          @click="updateQuery({ tag: null }, true)"
+        />
+        <template v-if="activeView === 'tracks' && tracks.length > 0">
+          <Button size="sm" class="ml-auto h-9 rounded-full" @click="playerStore.playQueue(tracks, 0)">
+            <LuPlay class="size-3.5" aria-hidden="true" />
+            {{ t('common.playAllBtn') }}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            :title="t('common.shufflePlay')"
+            :aria-label="t('common.shufflePlay')"
+            @click="playerStore.shuffleAndPlay(tracks)"
+          >
+            <LuShuffle class="size-4" aria-hidden="true" />
+          </Button>
         </template>
       </template>
       <template v-if="isLocalCatalogMode" #subheader>
         <!-- YesPlayMusic Single-Row Library Tab Strip -->
-        <div
-          class="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
-        >
+        <ScrollStrip data-library-tabs class="items-center gap-1.5">
           <button
             v-for="tab in viewChips.slice(0, 4)"
             :key="tab.value"
             type="button"
-            class="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
+            :aria-current="activeView === tab.value ? 'true' : undefined"
+            :title="tab.label"
+            class="inline-flex h-10 max-w-[85%] shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
             :class="
               activeView === tab.value
                 ? 'bg-primary text-primary-foreground shadow-2xs'
@@ -238,9 +262,9 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
             "
             @click="handleViewChange(tab.value)"
           >
-            {{ tab.label }}
+            <span class="truncate">{{ tab.label }}</span>
           </button>
-        </div>
+        </ScrollStrip>
       </template>
       <template v-if="isLocalCatalogMode" #filter-sheet>
         <MusicCatalogFilterSheet
@@ -303,9 +327,9 @@ function handleTagsUpdated(payload: { trackId: string; tags: string[] }): void {
             :layout="viewMode === 'list' ? 'horizontal' : 'vertical'"
           />
         </div><div v-else-if="activeView === 'genres'" class="flex flex-wrap gap-2">
-          <Button size="xs" variant="outline" v-for="genre in filteredGenres" :key="genre.name" @click="updateQuery({ genre: genre.name, view: 'items' }, true)" class="h-7 rounded-md text-xs"><component :is="LuRadio" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${genre.name} (${genre.song_count})` }}</span></Button>
+          <Button size="xs" variant="outline" v-for="genre in filteredGenres" :key="genre.name" @click="updateQuery({ genre: genre.name, view: 'items' }, true)" class="h-auto min-h-9 max-w-full whitespace-normal wrap-anywhere"><component :is="LuRadio" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `${genre.name} (${genre.song_count})` }}</span></Button>
         </div><div v-else-if="activeView === 'tags'" class="flex flex-wrap gap-2">
-          <Button size="xs" variant="outline" v-for="tg in filteredTags" :key="tg.name" @click="updateQuery({ tag: tg.name, view: 'tracks' }, true)" class="h-7 rounded-md text-xs"><component :is="LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `#${tg.name} (${tg.song_count})` }}</span></Button>
+          <Button size="xs" variant="outline" v-for="tg in filteredTags" :key="tg.name" @click="updateQuery({ tag: tg.name, view: 'tracks' }, true)" class="h-auto min-h-9 max-w-full whitespace-normal wrap-anywhere"><component :is="LuTag" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ `#${tg.name} (${tg.song_count})` }}</span></Button>
         </div>
       </template>
     </DomainLibraryTemplate>

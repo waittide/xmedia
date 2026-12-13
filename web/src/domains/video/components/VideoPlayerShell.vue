@@ -617,7 +617,7 @@ function handlePickEpisode(id: string): void {
 }
 
 function isPopupOpen(target: EventTarget | null): boolean {
-  if (typeof document !== 'undefined' && document.querySelector('[role="listbox"], [aria-modal="true"]')) {
+  if (typeof document !== 'undefined' && document.querySelector('[data-mobile-page], [role="listbox"], [aria-modal="true"]')) {
     return true
   }
   const role = target instanceof HTMLElement ? target.getAttribute('role') : null
@@ -884,7 +884,7 @@ defineExpose({
                 {{ formatTime(duration) }}
               </span>
             </div>
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <div class="flex items-center gap-1 sm:gap-2">
                 <Button
                   v-if="hasPrev"
@@ -926,7 +926,7 @@ defineExpose({
                   >
                     <component :is="muted || volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" />
                   </Button>
-                  <div class="hidden w-24 md:block">
+                  <div class="hidden min-w-0 flex-1 px-2 md:block">
                     <AppSlider
                       :model-value="muted ? 0 : volume"
                       :min="0"
@@ -949,7 +949,7 @@ defineExpose({
                   @focus-change="danmakuInputFocused = $event"
                 />
               </div>
-              <div class="flex items-center gap-1">
+              <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                 <template v-if="!isPortraitSplit && enableInteractions && danmakuSettings && !nativeMpvActive">
                   <Button
                     variant="ghost"
@@ -1044,7 +1044,7 @@ defineExpose({
                       :aria-label="`${t('player.quality')}: ${activeQualityLabel}`"
                       class="h-8 gap-1 rounded-md px-2 text-xs font-medium text-foreground hover:bg-white/15"
                     >
-                      <span class="max-w-24 truncate">{{ activeQualityLabel }}</span>
+                      <span class="max-w-14 truncate sm:max-w-24">{{ activeQualityLabel }}</span>
                       <LuChevronDown class="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -1076,7 +1076,7 @@ defineExpose({
                 <Button
                   v-if="hasEpisodes"
                   variant="ghost"
-                  :size="isPortraitSplit ? 'icon-sm' : 'default'"
+                  :size="isPortraitSplit || viewportWidth < 840 ? 'icon-sm' : 'default'"
                   :aria-label="t('player.episodes')"
                   @click="activeSheet = activeSheet === 'episodes' ? null : 'episodes'"
                 >
@@ -1193,8 +1193,8 @@ defineExpose({
       v-if="isPortraitSplit"
       class="flex min-h-0 flex-1 flex-col bg-background text-foreground"
     >
-      <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
-        <div class="flex h-full items-center gap-5">
+      <div class="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border/70 px-3">
+        <div class="flex h-11 items-center gap-3">
           <button
             type="button"
             class="relative flex h-full cursor-pointer items-center text-sm transition-colors"
@@ -1230,7 +1230,7 @@ defineExpose({
 
         <div
           v-if="enableInteractions && danmakuSettings && !nativeMpvActive"
-          class="flex shrink-0 items-center gap-1"
+          class="ml-auto flex max-w-full items-center gap-1 py-1"
         >
           <div class="flex items-center overflow-hidden rounded-full border border-border/80 bg-muted/60">
             <button
@@ -1286,7 +1286,7 @@ defineExpose({
         />
       </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-3.5 pt-3 pb-[calc(0.75rem+max(var(--safe-area-bottom),var(--keyboard-inset,0px)))]">
+      <div class="min-h-0 flex-1 overflow-y-auto wrap-anywhere px-3.5 pt-3 pb-[calc(0.75rem+max(var(--safe-area-bottom),var(--keyboard-inset,0px)))]">
         <div v-if="portraitTab === 'comments' && enableInteractions">
           <slot name="comments-sheet" />
         </div>

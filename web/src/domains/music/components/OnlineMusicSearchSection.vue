@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { LuArrowLeft, LuCompass, LuHeart, LuListMusic, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
+import { LuArrowLeft, LuCompass, LuHeart, LuLibrary, LuListMusic, LuMoreHorizontal, LuMusic, LuPlay, LuShuffle } from 'vue-icons-plus/lu'
 import { PaginationBar } from '@/components/domain'
 import MediaItemCard from '@/components/domain/MediaItemCard.vue'
 import {
@@ -19,6 +19,10 @@ import {
 } from '@/components/online-sources/useOnlineSearchBrowse'
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
   MediaCoverImage,
   Skeleton,
@@ -64,6 +68,7 @@ const musicStore = useMusicStore()
 const snackbarStore = useSnackbarStore()
 
 const savingPlaylist = ref(false)
+const trackTable = ref<InstanceType<typeof OnlineTrackTable> | null>(null)
 
 async function handleSaveOnlinePlaylist(): Promise<void> {
   if (!activePlaylist.value || playlistTracks.value.length === 0 || savingPlaylist.value) return
@@ -492,7 +497,27 @@ defineExpose({
 <template><!-- Active Online Playlist Drill-Down View --><div v-if="activePlaylist" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <Button variant="ghost" @click="closePlaylist"><component :is="LuArrowLeft" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.back') }}</Button><div v-if="playlistTracks.length > 0" class="flex flex-wrap items-center gap-2">
-        <Button variant="default" size="sm" :loading="savingPlaylist" :disabled="savingPlaylist" @click="handleSaveOnlinePlaylist"><component :is="LuHeart" v-if="!savingPlaylist" class="size-4 shrink-0" aria-hidden="true" />{{ savingPlaylist ? t('playlist.savingOnlinePlaylist') : t('playlist.saveOnlinePlaylist') }}</Button><Button variant="secondary" @click="playerStore.playOnlineTracks(playlistTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(playlistTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
+        <Button class="h-10" size="sm" @click="playerStore.playOnlineTracks(playlistTracks, 0)">
+          <LuPlay aria-hidden="true" />{{ t('common.playAllBtn') }}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button size="icon" variant="outline" class="size-10" :aria-label="t('common.moreActions')">
+              <LuMoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem @select="playerStore.shuffleAndPlayOnline(playlistTracks)">
+              <LuShuffle />{{ t('common.shufflePlayBtn') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="playlistTracks.length > 1" :disabled="!trackTable || trackTable.batchTracking" @select="trackTable?.addAll()">
+              <LuLibrary />{{ trackTable?.batchTracking ? t('online.trackingAllToLibrary') : t('online.trackAllToLibrary', { count: playlistTracks.length }) }}
+            </DropdownMenuItem>
+            <DropdownMenuItem :disabled="savingPlaylist" @select="handleSaveOnlinePlaylist">
+              <LuHeart />{{ savingPlaylist ? t('playlist.savingOnlinePlaylist') : t('playlist.saveOnlinePlaylist') }}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div><div
       class="flex flex-col gap-4 rounded-lg bg-card p-4 sm:flex-row sm:items-center"
@@ -534,7 +559,7 @@ defineExpose({
       :icon="LuListMusic"
       :title="t('common.noResults')"
     /><template v-else>
-      <OnlineTrackTable :tracks="playlistTracks" /><PaginationBar
+      <OnlineTrackTable ref="trackTable" :tracks="playlistTracks" /><PaginationBar
         mode="load-more"
         :has-more="playlistHasMore"
         :loading="playlistLoadingMore"
@@ -595,10 +620,34 @@ defineExpose({
           <Button variant="secondary" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ browse.browsing.value ? t('online.exploringBtn') : t('online.exploreBtn') }}</Button>
         </template>
       </EmptyState>
-    </template><template #summary-actions>
-      <Button variant="ghost" v-if="exploreTargetSourceId && !browse.showBrowseView.value" :loading="browse.browsing.value" @click="handleTriggerExplore"><component :is="LuCompass" v-if="!(browse.browsing.value)" class="size-4 shrink-0" aria-hidden="true" />{{ t('online.exploreBtn') }}</Button><template v-if="displayTracks.length > 0">
-        <Button variant="secondary" @click="playerStore.playOnlineTracks(displayTracks, 0)"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.playAllBtn') }}</Button><Button variant="ghost" @click="playerStore.shuffleAndPlayOnline(displayTracks)"><component :is="LuShuffle" class="size-4 shrink-0" aria-hidden="true" />{{ t('common.shufflePlayBtn') }}</Button>
+    </template>
+    <template #summary-actions>
+      <template v-if="displayTracks.length > 0">
+        <Button class="h-10" size="sm" @click="playerStore.playOnlineTracks(displayTracks, 0)">
+          <LuPlay aria-hidden="true" />{{ t('common.playAllBtn') }}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button size="icon" variant="outline" class="size-10" :aria-label="t('common.moreActions')">
+              <LuMoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem @select="playerStore.shuffleAndPlayOnline(displayTracks)">
+              <LuShuffle />{{ t('common.shufflePlayBtn') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="displayTracks.length > 1" :disabled="!trackTable || trackTable.batchTracking" @select="trackTable?.addAll()">
+              <LuLibrary />{{ trackTable?.batchTracking ? t('online.trackingAllToLibrary') : t('online.trackAllToLibrary', { count: displayTracks.length }) }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="exploreTargetSourceId && !browse.showBrowseView.value" :disabled="browse.browsing.value" @select="handleTriggerExplore">
+              <LuCompass />{{ t('online.exploreBtn') }}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </template>
+      <Button v-else-if="exploreTargetSourceId && !browse.showBrowseView.value" variant="ghost" :loading="browse.browsing.value" @click="handleTriggerExplore">
+        <LuCompass />{{ t('online.exploreBtn') }}
+      </Button>
     </template><template #results="{ aspect }">
       <div class="space-y-6">
         <section v-if="displayPlaylistVMs.length > 0" class="space-y-2.5">
@@ -632,7 +681,7 @@ defineExpose({
             </h3><span class="text-xs font-medium tabular-nums text-muted-foreground">
               {{ displayTracks.length }}
             </span>
-          </div><OnlineTrackTable :tracks="displayTracks" />
+          </div><OnlineTrackTable ref="trackTable" :tracks="displayTracks" />
         </section>
       </div>
     </template>

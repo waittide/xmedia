@@ -327,7 +327,6 @@ onMounted(() => {
 
 defineExpose({
   refresh: () => loadHub(true),
-  openCreatePlaylist,
 })
 </script>
 
@@ -416,7 +415,7 @@ defineExpose({
             <Button
               size="xs"
               variant="ghost"
-              class="h-7.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              class="h-9 rounded-full bg-secondary px-3 text-xs text-secondary-foreground"
               @click="openCreatePlaylist"
             >
               <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
@@ -501,16 +500,6 @@ defineExpose({
           class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 px-4 py-3.5 text-xs text-muted-foreground"
         >
           <span>{{ searchNeedle ? t('common.noResults') : t('playlist.createPlaylistHint') }}</span>
-          <Button
-            v-if="!searchNeedle"
-            size="xs"
-            variant="secondary"
-            class="shrink-0 rounded-full"
-            @click="openCreatePlaylist"
-          >
-            <LuPlus class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ t('playlist.createBtn') }}</span>
-          </Button>
         </div>
       </section>
 

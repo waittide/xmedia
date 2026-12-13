@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { AccordionRoot } from 'reka-ui'
+import SettingsSection from '@/components/ui/SettingsSection.vue'
 import { LuSlidersHorizontal } from 'vue-icons-plus/lu'
 import type { DanmakuSettings } from '@/api/interactions'
 import {
@@ -111,89 +113,100 @@ function patch(partial: Partial<DanmakuSettings>): void {
         />
       </div>
 
-      <!-- Display Area -->
-      <div class="space-y-1">
-        <div class="flex items-center justify-between text-muted-foreground">
-          <span>{{ t('interactions.danmakuArea') }}</span>
-          <span class="font-mono tabular-nums">{{ Math.round(modelValue.areaRatio * 100) }}%</span>
-        </div>
-        <AppSlider
-          :model-value="modelValue.areaRatio"
-          :min="0.25"
-          :max="1"
-          :step="0.05"
-          :commit-on-release="false"
-          :always-show-thumb="false"
-          :aria-label="t('interactions.danmakuArea')"
-          @update:model-value="patch({ areaRatio: $event })"
-        />
-      </div>
+      <AccordionRoot type="single" collapsible class="divide-y rounded-lg border">
+        <SettingsSection value="display" :title="t('interactions.danmakuDisplay')">
+          <!-- Display Area -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-muted-foreground">
+              <span>{{ t('interactions.danmakuArea') }}</span>
+              <span class="font-mono tabular-nums">{{ Math.round(modelValue.areaRatio * 100) }}%</span>
+            </div>
+            <AppSlider
+              :model-value="modelValue.areaRatio"
+              :min="0.25"
+              :max="1"
+              :step="0.05"
+              :commit-on-release="false"
+              :always-show-thumb="false"
+              :aria-label="t('interactions.danmakuArea')"
+              @update:model-value="patch({ areaRatio: $event })"
+            />
+          </div>
 
-      <!-- Speed -->
-      <div class="space-y-1">
-        <div class="flex items-center justify-between text-muted-foreground">
-          <span>{{ t('interactions.danmakuSpeed') }}</span>
-          <span class="font-mono tabular-nums">{{ modelValue.speed.toFixed(1) }}x</span>
-        </div>
-        <AppSlider
-          :model-value="modelValue.speed"
-          :min="0.6"
-          :max="1.8"
-          :step="0.1"
-          :commit-on-release="false"
-          :always-show-thumb="false"
-          :aria-label="t('interactions.danmakuSpeed')"
-          @update:model-value="patch({ speed: $event })"
-        />
-      </div>
+          <!-- Speed -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-muted-foreground">
+              <span>{{ t('interactions.danmakuSpeed') }}</span>
+              <span class="font-mono tabular-nums">{{ modelValue.speed.toFixed(1) }}x</span>
+            </div>
+            <AppSlider
+              :model-value="modelValue.speed"
+              :min="0.6"
+              :max="1.8"
+              :step="0.1"
+              :commit-on-release="false"
+              :always-show-thumb="false"
+              :aria-label="t('interactions.danmakuSpeed')"
+              @update:model-value="patch({ speed: $event })"
+            />
+          </div>
 
-      <!-- Density -->
-      <div class="space-y-1.5">
-        <span class="text-muted-foreground">{{ t('interactions.danmakuDensity') }}</span>
-        <div class="grid grid-cols-3 gap-1">
-          <Button
-            v-for="opt in [
-              { id: 'low', label: t('interactions.danmakuDensityLow') },
-              { id: 'medium', label: t('interactions.danmakuDensityMedium') },
-              { id: 'high', label: t('interactions.danmakuDensityHigh') },
-            ] as const"
-            :key="opt.id"
-            size="xs"
-            :variant="modelValue.density === opt.id ? 'default' : 'outline'"
-            @click="patch({ density: opt.id })"
-          >
-            {{ opt.label }}
-          </Button>
-        </div>
-      </div>
-
-      <!-- Mode Filters -->
-      <div class="space-y-1.5">
-        <span class="text-muted-foreground">{{ t('interactions.danmakuTypes') }}</span>
-        <div class="grid grid-cols-3 gap-1">
-          <Button
-            size="xs"
-            :variant="modelValue.showScroll ? 'secondary' : 'outline'"
-            @click="patch({ showScroll: !modelValue.showScroll })"
-          >
-            {{ t('interactions.danmakuModeScroll') }}
-          </Button>
-          <Button
-            size="xs"
-            :variant="modelValue.showTop ? 'secondary' : 'outline'"
-            @click="patch({ showTop: !modelValue.showTop })"
-          >
-            {{ t('interactions.danmakuModeTop') }}
-          </Button>
-          <Button
-            size="xs"
-            :variant="modelValue.showBottom ? 'secondary' : 'outline'"
-            @click="patch({ showBottom: !modelValue.showBottom })"
-          >
-            {{ t('interactions.danmakuModeBottom') }}
-          </Button>
-        </div>
-      </div>
+          <!-- Density -->
+          <div class="space-y-1.5">
+            <span class="text-muted-foreground">{{ t('interactions.danmakuDensity') }}</span>
+            <div class="grid grid-cols-3 gap-1">
+              <Button
+                v-for="opt in [
+                  { id: 'low', label: t('interactions.danmakuDensityLow') },
+                  { id: 'medium', label: t('interactions.danmakuDensityMedium') },
+                  { id: 'high', label: t('interactions.danmakuDensityHigh') },
+                ] as const"
+                :key="opt.id"
+                size="xs"
+                class="h-auto min-h-9 whitespace-normal wrap-anywhere"
+                :variant="modelValue.density === opt.id ? 'default' : 'outline'"
+                @click="patch({ density: opt.id })"
+              >
+                {{ opt.label }}
+              </Button>
+            </div>
+          </div>
+        </SettingsSection>
+        <SettingsSection value="types" :title="t('interactions.danmakuTypes')">
+          <!-- Mode Filters -->
+          <div class="space-y-1.5">
+            <div class="grid grid-cols-3 gap-1">
+              <Button
+                size="xs"
+                class="h-auto min-h-9 whitespace-normal wrap-anywhere"
+                :aria-pressed="modelValue.showScroll"
+                :variant="modelValue.showScroll ? 'secondary' : 'outline'"
+                @click="patch({ showScroll: !modelValue.showScroll })"
+              >
+                {{ t('interactions.danmakuModeScroll') }}
+              </Button>
+              <Button
+                size="xs"
+                class="h-auto min-h-9 whitespace-normal wrap-anywhere"
+                :aria-pressed="modelValue.showTop"
+                :variant="modelValue.showTop ? 'secondary' : 'outline'"
+                @click="patch({ showTop: !modelValue.showTop })"
+              >
+                {{ t('interactions.danmakuModeTop') }}
+              </Button>
+              <Button
+                size="xs"
+                class="h-auto min-h-9 whitespace-normal wrap-anywhere"
+                :aria-pressed="modelValue.showBottom"
+                :variant="modelValue.showBottom ? 'secondary' : 'outline'"
+                @click="patch({ showBottom: !modelValue.showBottom })"
+              >
+                {{ t('interactions.danmakuModeBottom') }}
+              </Button>
+            </div>
+          </div>
+        </SettingsSection>
+      </AccordionRoot>
     </PopoverContent>
   </Popover>
 </template>

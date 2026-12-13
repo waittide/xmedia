@@ -2,7 +2,6 @@
 import type { Component } from 'vue'
 import { useI18n as useGlobalI18n } from 'vue-i18n'
 import {
-  Button,
   type SelectOption,
   SimpleSelect,
 } from '@/components/ui'
@@ -45,9 +44,12 @@ const { t: globalT } = useGlobalI18n()
     <div class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ globalT('domainUi.browseViewLabel') }}
-      </span><div class="flex flex-wrap gap-1.5">
-        <Button size="xs" :variant="(activeView === chip.value) ? 'default' : 'outline'" v-for="chip in viewChips" :key="chip.value" @click="emit('update:view', chip.value)" class="h-7 rounded-md text-xs"><component :is="chip.icon" class="size-3.5 shrink-0" aria-hidden="true" /><span>{{ chip.label }}</span></Button>
-      </div>
+      </span>
+      <SimpleSelect
+        :aria-label="globalT('domainUi.browseViewLabel')"
+        :model-value="activeView" :options="viewChips" class="h-10"
+        @change="emit('update:view', $event as MusicViewMode)"
+      />
     </div><div v-if="activeView === 'items' || activeView === 'tracks'" class="space-y-1.5">
       <label class="text-xs font-medium text-muted-foreground">
         {{ t('catalog.allLibraries') }}

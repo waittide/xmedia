@@ -202,20 +202,16 @@ async function handleTrackAllToLibrary(): Promise<void> {
     batchTracking.value = false
   }
 }
+defineExpose({ addAll: handleTrackAllToLibrary, batchTracking })
 </script>
 
-<template><div class="space-y-2.5">
-    <div v-if="tracks.length > 1" class="flex items-center justify-end">
-      <Button variant="secondary" size="sm" :loading="batchTracking" :disabled="batchTracking" @click="handleTrackAllToLibrary"><component :is="LuLibrary" v-if="!(batchTracking)" class="size-4 shrink-0" aria-hidden="true" />{{
-          batchTracking
-            ? t('online.trackingAllToLibrary')
-            : t('online.trackAllToLibrary', { count: tracks.length })
-        }}</Button>
-    </div><div class="divide-y divide-border/20 overflow-hidden rounded-lg bg-card">
+<template>
+  <div class="@container/tracks space-y-2.5">
+    <div class="divide-y divide-border/20 overflow-hidden rounded-lg bg-card">
       <div
         v-for="(tr, idx) in tracks"
         :key="`${trackKey(tr)}-${idx}`"
-        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-muted"
+        class="group flex cursor-pointer items-center gap-2 px-2 py-2.5 @min-[28rem]/tracks:gap-3 @min-[28rem]/tracks:px-3.5 transition-colors duration-150 hover:bg-muted"
         :class="isCurrentTrack(tr) ? 'bg-secondary/45' : ''"
         @click="handlePlayRow(idx)"
       >
@@ -276,10 +272,10 @@ async function handleTrackAllToLibrary(): Promise<void> {
             </span>
           </div><div class="text-xs font-medium mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground">
             <span class="min-w-0 truncate">{{ tr.artist || t('online.unknownArtist') }}</span><template v-if="showAlbum && tr.album">
-              <span class="hidden shrink-0 sm:inline" aria-hidden="true">·</span><span class="hidden max-w-44 truncate sm:inline" :title="tr.album">{{ tr.album }}</span>
+              <span class="hidden shrink-0 @min-[28rem]/tracks:inline" aria-hidden="true">·</span><span class="hidden max-w-44 truncate @min-[28rem]/tracks:inline" :title="tr.album">{{ tr.album }}</span>
             </template><span
               v-if="showSource && tr.source_name"
-              class="text-[11px] font-medium max-w-28 shrink-0 truncate rounded-sm bg-muted px-1.5 py-0.25"
+              class="text-[11px] font-medium max-w-[45%] shrink-0 @min-[28rem]/tracks:max-w-28 truncate rounded-sm bg-muted px-1.5 py-0.25"
               :title="tr.source_name"
             >
               {{ tr.source_name }}
@@ -292,22 +288,22 @@ async function handleTrackAllToLibrary(): Promise<void> {
             {{ formatOnlineQuality(tr) }}
           </span><span
             v-if="tr.duration_secs != null && tr.duration_secs > 0"
-            class="text-xs font-medium hidden font-mono tabular-nums text-muted-foreground sm:inline"
+            class="text-xs font-medium hidden font-mono tabular-nums text-muted-foreground @min-[28rem]/tracks:inline"
           >
             {{ formatDuration(tr.duration_secs) }}
-          </span><span class="hidden sm:inline-flex">
+          </span><span class="hidden md:inline-flex">
             <Button variant="ghost" size="icon-sm" :title="
                 trackedKeys[trackKey(tr)] ? t('online.trackedInLibrary') : t('online.trackToLibrary')
               " :loading="Boolean(trackingBusy[trackKey(tr)])" :aria-label="
                 trackedKeys[trackKey(tr)] ? t('online.trackedInLibrary') : t('online.trackToLibrary')
               " @click="handleTrackToLibrary(tr)" :class="(Boolean(trackedKeys[trackKey(tr)])) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="trackedKeys[trackKey(tr)]" class="h-4 w-4 text-primary" /><LuLibrary v-else class="h-4 w-4" /></Button>
-          </span><span class="hidden sm:inline-flex">
+          </span><span class="hidden md:inline-flex">
             <Button variant="ghost" size="icon-sm" :title="
                 playerStore.isOnlineTrackInQueue(tr) ? t('online.enqueued') : t('online.enqueue')
               " :aria-label="
                 playerStore.isOnlineTrackInQueue(tr) ? t('online.enqueued') : t('online.enqueue')
               " @click="handleEnqueueTrack(tr)" :class="(playerStore.isOnlineTrackInQueue(tr)) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isOnlineTrackInQueue(tr)" class="h-4 w-4" /><LuListPlus v-else class="h-4 w-4" /></Button>
-          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><div class="sm:hidden">
+          </span><DropdownMenu><DropdownMenuTrigger as-child><Button variant="ghost" size="icon-sm" :aria-label="t('common.moreActions')"><component :is="LuMoreHorizontal" class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><div class="md:hidden">
               <DropdownMenuItem :disabled="Boolean(trackingBusy[trackKey(tr)])" @select="handleTrackToLibrary(tr)"><component :is="trackedKeys[trackKey(tr)] ? LuCheck : LuLibrary" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="flex-1 truncate">{{ 
                   trackedKeys[trackKey(tr)]
                     ? t('online.trackedInLibrary')

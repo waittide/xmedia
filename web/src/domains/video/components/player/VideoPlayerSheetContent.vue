@@ -96,9 +96,12 @@ const filteredEpisodes = computed(() => {
     <div class="space-y-2">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.speed') }}
-      </span><div class="flex flex-wrap gap-1.5">
-        <Button size="xs" :variant="(String(playbackRate) === opt.value) ? 'default' : 'outline'" v-for="opt in VIDEO_SPEED_OPTIONS" :key="opt.value" @click="emit('select-speed', opt.value)" class="h-7 rounded-md text-xs"><span>{{ opt.label }}</span></Button>
-      </div>
+      </span>
+      <SimpleSelect
+        class="h-10" :aria-label="t('player.speed')" :portal-to="teleportTo ?? undefined"
+        :model-value="String(playbackRate)" :options="VIDEO_SPEED_OPTIONS"
+        @change="emit('select-speed', $event)"
+      />
     </div><div v-if="qualityOptions.length > 0" class="space-y-1.5">
       <span class="text-xs font-medium block text-muted-foreground">
         {{ t('player.quality') }}

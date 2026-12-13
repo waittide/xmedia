@@ -321,7 +321,7 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
         {{ t('catalog.discHeader', { disc: entry.disc }) }}
       </div><div
         v-else
-        class="group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-muted"
+        class="group flex cursor-pointer items-center gap-2 px-2 py-2.5 transition-colors duration-150 hover:bg-muted sm:gap-3 sm:px-3.5"
         :class="isCurrentTrack(entry.track) ? 'bg-secondary/45' : ''"
         @click="handlePlayRow(entry.index)"
       >
@@ -366,7 +366,7 @@ async function handleDownloadLocalTrack(track: TrackDto): Promise<void> {
               ? t('player.pause')
               : t('player.play')
           "
-          class="md-touch-target inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
+          class="inline-flex size-8 pointer-coarse:size-10 shrink-0 cursor-pointer items-center justify-center rounded-full"
           @click.stop="handlePlayRow(entry.index)"
         >
           <LuPause

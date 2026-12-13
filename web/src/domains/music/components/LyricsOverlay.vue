@@ -465,7 +465,7 @@ function navigateAndClose(path: string): void {
           </span><div class="flex shrink-0 items-center gap-1">
             <Button variant="secondary" @click="playerStore.retryCurrentPlayback()">{{ t('player.retryPlayback') }}</Button><Button variant="ghost" size="icon-sm" :aria-label="t('player.dismissError')" :title="t('player.dismissError')" @click="playerStore.dismissPlaybackError()"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
           </div>
-        </div><div class="relative z-10 px-4 md:hidden">
+        </div><div class="relative z-10 pl-[calc(var(--safe-area-left)+1rem)] pr-[calc(var(--safe-area-right)+1rem)] md:hidden">
           <TabBar v-model="mobileTab" :tabs="mobileStageTabs" :aria-label="t('player.lyricsTitle')" />
         </div><div class="relative min-h-0 flex-1 overflow-hidden">
           <DanmakuOverlay
@@ -479,23 +479,24 @@ function navigateAndClose(path: string): void {
             class="relative z-10 mx-auto grid h-full min-h-0 w-full max-w-6xl grid-cols-1 gap-6 overflow-hidden pb-[calc(var(--safe-area-bottom)+1.5rem)] pl-[calc(var(--safe-area-left)+1.5rem)] pr-[calc(var(--safe-area-right)+1.5rem)] sm:pl-[calc(var(--safe-area-left)+2.5rem)] sm:pr-[calc(var(--safe-area-right)+2.5rem)] md:grid-cols-12 md:gap-10 md:pb-[calc(var(--safe-area-bottom)+2rem)]"
           >
           <div
-            class="min-h-0 flex-col items-center justify-center overflow-y-auto py-4 md:col-span-5 md:flex"
+            class="min-h-0 min-w-0 flex-col items-center overflow-y-auto py-2 md:col-span-5 md:flex md:py-4"
             :class="mobileTab === 'cover' ? 'flex' : 'hidden'"
           >
-            <div class="w-full max-w-xs sm:max-w-sm">
+            <div class="cover-panel my-auto w-full max-w-xs shrink-0 sm:max-w-sm">
               <MediaCoverImage
                 :src="artworkCoverUrl"
                 :alt="playerStore.currentTrack.title"
                 loading="eager"
                 rounded="rounded-lg"
                 :fallback-icon="LuDisc3"
-                class="w-full shadow-lg"
-              /><div class="mt-6 flex items-start justify-between gap-3">
+                class="cover-art mx-auto w-full max-w-[clamp(7rem,100dvh-24rem,24rem)] shadow-lg"
+              />
+              <div class="cover-info mt-4 flex min-w-0 items-start justify-between gap-3 md:mt-6">
                 <div class="min-w-0 flex-1">
                   <h1 class="text-xl font-semibold tracking-tight truncate text-foreground">
                     {{ playerStore.currentTrack.title }}
                   </h1><div
-                    class="text-sm mt-1 flex flex-wrap items-center gap-1.5 text-muted-foreground"
+                    class="mt-1 flex flex-wrap items-center gap-1.5 text-sm wrap-anywhere text-muted-foreground"
                   >
                     <template v-if="playerStore.currentLocalTrack">
                       <button
@@ -532,7 +533,7 @@ function navigateAndClose(path: string): void {
                       ? t('online.trackedInLibrary')
                       : t('online.trackToLibrary')
                   " @click="playerStore.trackCurrentOnlineToLibrary()" :class="(playerStore.isCurrentOnlineTracked) ? 'bg-accent text-accent-foreground' : ''"><LuCheck v-if="playerStore.isCurrentOnlineTracked" class="h-5 w-5 text-primary" /><LuLibrary v-else class="h-5 w-5 text-muted-foreground" /></Button>
-              </div><div class="mt-5">
+              </div><div class="cover-progress mt-3 md:mt-5">
                 <AppSlider
                   :model-value="playerStore.currentTimeSecs"
                   :min="0"
@@ -554,7 +555,7 @@ function navigateAndClose(path: string): void {
                     {{ formatTime(playerStore.durationSecs) }}
                   </span>
                 </div>
-              </div><div class="mt-4 flex items-center justify-center gap-4">
+              </div><div class="cover-controls mt-3 flex items-center justify-between gap-1 md:mt-4 md:justify-center md:gap-4">
                 <Button :variant="((v) => v === 'filled' ? 'default' : v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : 'ghost')(playerStore.playMode !== 'sequence' ? 'tonal' : 'standard')" size="icon" :aria-label="playModeTitle" :title="playModeTitle" @click="playerStore.cyclePlayMode()" :class="(playerStore.playMode !== 'sequence') ? 'bg-accent text-accent-foreground' : ''"><LuRepeat1 v-if="playerStore.playMode === 'loop_one'" class="h-5 w-5" /><LuShuffle v-else-if="playerStore.playMode === 'shuffle'" class="h-5 w-5" /><LuRepeat v-else class="h-5 w-5" /></Button><Button variant="ghost" size="icon" :aria-label="t('player.prev')" :title="t('player.prev')" @click="playerStore.playPrev()"><LuSkipBack class="h-6 w-6 fill-current text-foreground" /></Button><button
                   type="button"
                   :disabled="!playerStore.currentTrack || playerStore.onlineResolving"
@@ -578,7 +579,7 @@ function navigateAndClose(path: string): void {
                 >
                   <LuLoader2 v-if="playerStore.onlineResolving" class="h-6 w-6 animate-spin" /><LuPause v-else-if="playerStore.isPlaying" class="h-6 w-6 fill-current" /><LuPlay v-else class="ml-0.5 h-6 w-6 fill-current" />
                 </button><Button variant="ghost" size="icon" :aria-label="t('player.next')" :title="t('player.next')" @click="playerStore.playNext()"><LuSkipForward class="h-6 w-6 fill-current text-foreground" /></Button><Button variant="ghost" size="icon" :aria-label="t('player.queueTitle')" :title="t('player.queueTitle')" @click="mobileTab = 'queue'" class="md:hidden"><component :is="LuListMusic" class="size-4" aria-hidden="true" /></Button>
-              </div><div class="mt-4 flex items-center gap-2">
+              </div><div class="cover-volume mt-3 flex items-center gap-2 md:mt-4">
                 <Button variant="ghost" size="icon-sm" :aria-label="playerStore.muted ? t('player.unmute') : t('player.mute')" :title="playerStore.muted ? t('player.unmute') : t('player.mute')" @click="playerStore.toggleMute()"><component :is="playerStore.muted || playerStore.volume === 0 ? LuVolumeX : LuVolume2" class="size-4" aria-hidden="true" /></Button><div class="min-w-0 flex-1">
                   <AppSlider
                     :model-value="playerStore.muted ? 0 : playerStore.volume"
@@ -658,4 +659,29 @@ function navigateAndClose(path: string): void {
         </div>
       </div>
     </Transition>
-  </Teleport></template>
+  </Teleport>
+</template>
+
+<style scoped>
+@media (520px <= width < 840px) and (max-height: 520px) {
+  .cover-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 1.5fr);
+    align-items: center;
+    column-gap: 1rem;
+    max-width: 36rem;
+  }
+  .cover-art {
+    grid-row: span 4;
+    max-width: min(48dvh, 100%);
+  }
+  .cover-info, .cover-progress, .cover-controls, .cover-volume {
+    margin-top: 0;
+  }
+}
+@media (min-width: 840px) and (max-height: 520px) {
+  .cover-art {
+    max-width: 6rem;
+  }
+}
+</style>
