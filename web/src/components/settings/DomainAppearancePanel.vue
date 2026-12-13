@@ -27,24 +27,17 @@ function handleDisplayModeChange(next: string): void {
 }
 </script>
 
-<template><div class="flex flex-col gap-4 sm:gap-5">
-    <!-- Display Mode (Grid / List dropdown for Book, Comic, Music, Video) --><section class="rounded-lg bg-card px-4 py-4 sm:px-6">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-medium text-foreground">
-            {{ t('settings.displayModeLabel') }}
-          </h3><p class="text-xs mt-0.5 text-muted-foreground">
-            {{ t('settings.displayModeHint') }}
-          </p>
-        </div><div class="w-40 shrink-0 sm:w-44">
-          <SimpleSelect size="sm" :model-value="viewMode" :options="displayModeOptions" :aria-label="t('settings.displayModeLabel')" @update:model-value="handleDisplayModeChange" />
-        </div>
-      </div>
-    </section><!-- Book Reading Appearance & Reading Schemes --><div
-      v-if="domain === 'book'"
-      id="book"
-      class="rounded-lg bg-card p-4 sm:p-6"
-    >
-      <BookTypographySheet :compact="false" show-flow-mode show-metrics />
+<template>
+  <div class="space-y-4">
+    <section class="flex min-h-12 items-center justify-between gap-3 border-b pb-3">
+      <h3 class="min-w-0 text-sm font-medium">{{ t('settings.displayModeLabel') }}</h3>
+      <SimpleSelect
+        :model-value="viewMode" :options="displayModeOptions" class="h-10 w-40 max-w-[58%]"
+        :aria-label="t('settings.displayModeLabel')" @update:model-value="handleDisplayModeChange"
+      />
+    </section>
+    <div v-if="domain === 'book'" id="book">
+      <BookTypographySheet :compact="false" />
     </div>
-  </div></template>
+  </div>
+</template>

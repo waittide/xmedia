@@ -82,7 +82,7 @@ function resetCacheDefaults(): void {
 <template><div class="flex flex-col gap-4">
     <section class="divide-y divide-border/25 overflow-hidden rounded-lg bg-card">
       <!-- Concurrency Numeric Input --><div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-[1_1_13rem] wrap-anywhere">
           <h3 class="text-sm font-medium text-foreground">
             {{ t('reader.cache.concurrencyLabel') }}
           </h3><p class="text-xs mt-0.5 text-muted-foreground">
@@ -96,7 +96,7 @@ function resetCacheDefaults(): void {
           </span>
         </form>
       </div><!-- Interval Numeric Input --><div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-[1_1_13rem] wrap-anywhere">
           <h3 class="text-sm font-medium text-foreground">
             {{ t('reader.cache.intervalLabel') }}
           </h3><p class="text-xs mt-0.5 text-muted-foreground">

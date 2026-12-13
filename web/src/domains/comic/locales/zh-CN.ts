@@ -211,6 +211,7 @@ export default {
     offsetCover: '封面独立成单页',
     eyeCareDim: '护眼柔和滤镜',
     dimToggleAria: '护眼柔和滤镜 (Dim)',
+    displaySettings: '画面与护眼',
     tapZoneLabel: '点按翻页热区',
     tapZoneStandard: '左右标准',
     tapZoneLShape: 'L 形单手',

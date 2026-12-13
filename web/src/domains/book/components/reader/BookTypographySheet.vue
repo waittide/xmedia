@@ -1,56 +1,23 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import {
-  LuCheck,
-  LuChevronLeft,
-  LuChevronRight,
-  LuCopy,
-  LuDownload,
-  LuPencil,
-  LuPlus,
-  LuRotateCw,
-  LuTrash2,
-  LuUpload,
-  LuX,
-} from 'vue-icons-plus/lu'
+import { computed } from 'vue'
+import { AccordionRoot } from 'reka-ui'
+import { LuCheck, LuHeading, LuPanelTop, LuPalette, LuScaling, LuType } from 'vue-icons-plus/lu'
 import FontPickerField from '@/components/FontPickerField.vue'
-import {
-  AppColorPicker,
-  AppSlider,
-  Button,
-  Checkbox,
-  FormField,
-  SegmentedControl,
-  type SegmentedOption,
-  Switch,
-} from '@/components/ui'
-import ReaderStatusToolbar from '@/domains/book/components/reader/ReaderStatusToolbar.vue'
+import { AppColorPicker, Button, SegmentedControl, Switch, type SegmentedOption } from '@/components/ui'
+import SettingsSection from '@/components/ui/SettingsSection.vue'
 import {
   READER_PAPER_PRESETS,
   useReaderAppearance,
   type ReaderPaperPreset,
 } from '@/domains/book/composables/useReaderAppearance'
 import { useBookI18n as useI18n } from '@/domains/book/i18n'
-import {
-  ALL_READER_TOOLBAR_SLOTS,
-  ALL_READER_TOOLBAR_WIDGETS,
-  DEFAULT_READER_TOOLBAR,
-  cloneToolbarConfig,
-  type ReaderLiveStatus,
-} from '@/domains/book/readerSchemes'
+import { DEFAULT_READER_TOOLBAR, cloneToolbarConfig, type ReaderLiveStatus } from '@/domains/book/readerSchemes'
 import { DEFAULT_BOOK_PREFS, usePreferencesStore } from '@/stores/preferences'
-import { useSnackbarStore } from '@/stores/snackbar'
-import type {
-  BookProgressDisplayMode,
-  ChapterProgressDisplayMode,
-  ReaderHorizontalAlign,
-  ReaderPreferences,
-  ReaderScheme,
-  ReaderTextAlign,
-  ReaderToolbarConfig,
-  ReaderToolbarSlotKey,
-  ReaderToolbarWidget,
-} from '@/types/api'
+import type { ReaderHorizontalAlign, ReaderPreferences, ReaderTextAlign } from '@/types/api'
+import ReaderSchemePicker from './ReaderSchemePicker.vue'
+import ReaderSlider from './ReaderSlider.vue'
+import ReaderStylePreview from './ReaderStylePreview.vue'
+import ReaderToolbarSettings from './ReaderToolbarSettings.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -67,27 +34,14 @@ const props = withDefaults(
 
 const { t } = useI18n()
 const preferencesStore = usePreferencesStore()
-const snackbarStore = useSnackbarStore()
 const appearance = useReaderAppearance()
-
-const activeCompactTab = ref<'typography' | 'toolbar'>('typography')
-const schemeEditMode = ref<'none' | 'create' | 'rename'>('none')
-const schemeDraftName = ref('')
-const importInputRef = ref<HTMLInputElement | null>(null)
-const openAddSlot = ref<ReaderToolbarSlotKey | null>(null)
-
-const schemes = computed<ReaderScheme[]>(() => preferencesStore.reader.schemes ?? [])
-const activeSchemeId = computed<string | null>(
-  () => preferencesStore.reader.active_scheme_id ?? schemes.value[0]?.id ?? null,
-)
-const activeScheme = computed<ReaderScheme | null>(
-  () => schemes.value.find((s) => s.id === activeSchemeId.value) ?? schemes.value[0] ?? null,
-)
-
-const compactTabOptions = computed<SegmentedOption<'typography' | 'toolbar'>[]>(() => [
-  { value: 'typography', label: t('reader.tabTypography') },
-  { value: 'toolbar', label: t('reader.tabToolbar') },
-])
+const reader = computed(() => preferencesStore.reader)
+const margins = [
+  { key: 'margin_top_px', label: 'marginTop', value: appearance.marginTopPx },
+  { key: 'margin_bottom_px', label: 'marginBottom', value: appearance.marginBottomPx },
+  { key: 'margin_left_px', label: 'marginLeft', value: appearance.marginLeftPx },
+  { key: 'margin_right_px', label: 'marginRight', value: appearance.marginRightPx },
+] as const
 
 const flowOptions = computed<SegmentedOption<'paginated' | 'scrolled'>[]>(() => [
   { value: 'paginated', label: t('reader.paginated') },
@@ -103,17 +57,6 @@ const chapterAlignOptions = computed<SegmentedOption<ReaderHorizontalAlign>[]>((
   { value: 'left', label: t('reader.alignLeft') },
   { value: 'center', label: t('reader.alignCenter') },
   { value: 'right', label: t('reader.alignRight') },
-])
-
-const chapterProgressOptions = computed<SegmentedOption<ChapterProgressDisplayMode>[]>(() => [
-  { value: 'pages', label: t('reader.progressPages') },
-  { value: 'percent', label: t('reader.progressPercent') },
-])
-
-const bookProgressOptions = computed<SegmentedOption<BookProgressDisplayMode>[]>(() => [
-  { value: 'percent', label: t('reader.progressPercent') },
-  { value: 'chapters', label: t('reader.progressChapters') },
-  { value: 'pages', label: t('reader.progressPages') },
 ])
 
 const previewStatus = computed<ReaderLiveStatus>(() => ({
@@ -137,136 +80,6 @@ function updatePref(patch: Partial<ReaderPreferences>, immediate = false): void 
   )
 }
 
-function updateToolbar(patch: Partial<ReaderToolbarConfig>, immediate = true): void {
-  const nextToolbar: ReaderToolbarConfig = {
-    ...cloneToolbarConfig(preferencesStore.reader.toolbar),
-    ...patch,
-  }
-  updatePref({ toolbar: nextToolbar }, immediate)
-}
-
-function flushSync(): void {
-  void preferencesStore.flushPendingSync()
-}
-
-function startCreateScheme(): void {
-  schemeEditMode.value = 'create'
-  schemeDraftName.value = ''
-}
-
-function startRenameScheme(): void {
-  if (!activeScheme.value) return
-  schemeEditMode.value = 'rename'
-  schemeDraftName.value = activeScheme.value.name
-}
-
-function cancelSchemeInput(): void {
-  schemeEditMode.value = 'none'
-  schemeDraftName.value = ''
-}
-
-function submitSchemeInput(): void {
-  const clean = schemeDraftName.value.trim()
-  if (!clean) return
-  if (schemeEditMode.value === 'create') {
-    const created = preferencesStore.createReaderScheme(clean)
-    if (created) {
-      snackbarStore.show(t('reader.schemeCreatedToast', { name: created.name }))
-    }
-  } else if (schemeEditMode.value === 'rename' && activeScheme.value) {
-    if (preferencesStore.renameReaderScheme(activeScheme.value.id, clean)) {
-      snackbarStore.show(t('reader.schemeRenamedToast', { name: clean }))
-    }
-  }
-  cancelSchemeInput()
-}
-
-function handleDuplicateScheme(): void {
-  const cur = activeScheme.value
-  if (!cur) return
-  const copyName = `${cur.name} ${t('reader.schemeCopySuffix')}`
-  const cloned = preferencesStore.duplicateReaderScheme(cur.id, copyName)
-  if (cloned) {
-    snackbarStore.show(t('reader.schemeCreatedToast', { name: cloned.name }))
-  }
-}
-
-function handleDeleteScheme(): void {
-  const cur = activeScheme.value
-  if (!cur || schemes.value.length <= 1) return
-  if (preferencesStore.deleteReaderScheme(cur.id)) {
-    snackbarStore.show(t('reader.schemeDeletedToast'))
-  }
-}
-
-function handleExportSchemes(): void {
-  const payload = JSON.stringify({ schemes: schemes.value }, null, 2)
-  const blob = new Blob([payload], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'xmedia-reader-schemes.json'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
-  snackbarStore.show(t('reader.schemeExportedToast'))
-}
-
-async function handleImportFileChange(ev: Event): Promise<void> {
-  const input = ev.target as HTMLInputElement | null
-  const file = input?.files?.[0]
-  if (input) input.value = ''
-  if (!file) return
-  try {
-    const text = await file.text()
-    const count = preferencesStore.importReaderSchemes(text)
-    if (count > 0) {
-      snackbarStore.show(t('reader.schemeImportedToast', { count }))
-    } else {
-      snackbarStore.show({ message: t('reader.schemeImportError'), tone: 'error' })
-    }
-  } catch {
-    snackbarStore.show({ message: t('reader.schemeImportError'), tone: 'error' })
-  }
-}
-
-function getSlotWidgets(slot: ReaderToolbarSlotKey): ReaderToolbarWidget[] {
-  return preferencesStore.reader.toolbar[slot] ?? []
-}
-
-function getAvailableWidgetsForSlot(slot: ReaderToolbarSlotKey): ReaderToolbarWidget[] {
-  const current = new Set(getSlotWidgets(slot))
-  return ALL_READER_TOOLBAR_WIDGETS.filter((w) => !current.has(w))
-}
-
-function addWidgetToSlot(slot: ReaderToolbarSlotKey, widget: ReaderToolbarWidget): void {
-  const cur = [...getSlotWidgets(slot)]
-  if (!cur.includes(widget)) {
-    cur.push(widget)
-    updateToolbar({ [slot]: cur }, true)
-  }
-  if (getAvailableWidgetsForSlot(slot).length === 0) {
-    openAddSlot.value = null
-  }
-}
-
-function removeWidgetFromSlot(slot: ReaderToolbarSlotKey, idx: number): void {
-  const cur = [...getSlotWidgets(slot)]
-  cur.splice(idx, 1)
-  updateToolbar({ [slot]: cur }, true)
-}
-
-function moveWidgetInSlot(slot: ReaderToolbarSlotKey, idx: number, delta: -1 | 1): void {
-  const cur = [...getSlotWidgets(slot)]
-  const target = idx + delta
-  if (target < 0 || target >= cur.length) return
-  const [moved] = cur.splice(idx, 1)
-  if (!moved) return
-  cur.splice(target, 0, moved)
-  updateToolbar({ [slot]: cur }, true)
-}
-
 function isPresetActive(preset: ReaderPaperPreset): boolean {
   return (
     (appearance.customBgColor.value ?? null) === preset.bgColor &&
@@ -288,6 +101,8 @@ const hasCustomColors = computed(
   () => appearance.customBgColor.value !== null || appearance.customTextColor.value !== null,
 )
 
+const activePaper = computed(() => READER_PAPER_PRESETS.find(isPresetActive))
+
 const isModifiedFromDefaults = computed(() => {
   const r = preferencesStore.reader
   const d = DEFAULT_BOOK_PREFS
@@ -308,6 +123,7 @@ const isModifiedFromDefaults = computed(() => {
     r.chapter_align !== d.chapter_align ||
     r.chapter_font_size !== d.chapter_font_size ||
     r.chapter_show_volume !== d.chapter_show_volume ||
+    JSON.stringify(cloneToolbarConfig(r.toolbar)) !== JSON.stringify(DEFAULT_READER_TOOLBAR) ||
     Boolean(r.text_color) ||
     Boolean(r.bg_color) ||
     (props.showFlowMode && r.flow !== d.flow)
@@ -344,556 +160,136 @@ function resetTypographyDefaults(): void {
 }
 </script>
 
-<template><div :class="compact ? 'space-y-4' : 'space-y-6'">
-    <!-- 1. Reading Schemes Bar (Shared in both Settings and Reader Sheet) --><section
-      data-reader-schemes
-      class="space-y-3 rounded-lg bg-muted p-3.5 sm:p-4"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium text-foreground">
-          {{ t('reader.schemesSection') }}
-        </span><div class="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-secondary px-2.5 text-secondary-foreground"
-            @click="startCreateScheme"
-          >
-            <LuPlus class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeNewBtn') }}</span>
-          </button><button
-            type="button"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="handleDuplicateScheme"
-          >
-            <LuCopy class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeCopyBtn') }}</span>
-          </button><button
-            type="button"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="startRenameScheme"
-          >
-            <LuPencil class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeRenameBtn') }}</span>
-          </button><button
-            type="button"
-            :disabled="schemes.length <= 1"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-destructive/15 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
-            @click="handleDeleteScheme"
-          >
-            <LuTrash2 class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeDeleteBtn') }}</span>
-          </button><button
-            type="button"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="importInputRef?.click()"
-          >
-            <LuUpload class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeImportBtn') }}</span>
-          </button><button
-            type="button"
-            class="text-[11px] font-medium inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="handleExportSchemes"
-          >
-            <LuDownload class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.schemeExportBtn') }}</span>
-          </button><input
-            ref="importInputRef"
-            type="file"
-            accept=".json,application/json"
-            class="hidden"
-            @change="handleImportFileChange"
-          />
-        </div>
-      </div><!-- Inline Create / Rename Form --><form
-        v-if="schemeEditMode !== 'none'"
-        class="flex items-center gap-2 pt-0.5"
-        @submit.prevent="submitSchemeInput"
-      >
-        <div class="min-w-0 flex-1">
-          <FormField size="sm" v-model="schemeDraftName" maxlength="64" autofocus :placeholder="t('reader.schemeNamePlaceholder')" :aria-label="t('reader.schemeNamePlaceholder')" />
-        </div><Button size="sm" type="submit" :disabled="!schemeDraftName.trim()">{{ t('reader.schemeSaveBtn') }}</Button><Button variant="ghost" size="icon-sm" :aria-label="t('detail.cancel')" @click="cancelSchemeInput"><component :is="LuX" class="size-4" aria-hidden="true" /></Button>
-      </form><!-- Scheme Pills --><div class="flex flex-wrap items-center gap-2">
-        <button
-          v-for="scheme in schemes"
-          :key="scheme.id"
-          type="button"
-          :data-scheme-id="scheme.id"
-          :aria-pressed="scheme.id === activeSchemeId"
-          class="text-xs font-medium inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 transition-colors"
-          :class="scheme.id === activeSchemeId ? 'border-primary bg-primary font-medium text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:border-input hover:text-foreground'"
-          @click="preferencesStore.selectReaderScheme(scheme.id)"
-        >
-          <LuCheck
-            v-if="scheme.id === activeSchemeId"
-            class="h-3.5 w-3.5 shrink-0"
-            aria-hidden="true"
-          /><span class="max-w-44 truncate">{{ scheme.name }}</span>
-        </button>
+<template>
+  <div class="@container/typography min-w-0 space-y-4 wrap-anywhere">
+    <ReaderSchemePicker :can-reset="isModifiedFromDefaults" @reset="resetTypographyDefaults" />
+    <div class="grid min-w-0 grid-cols-1 gap-4" :class="{ '@min-[42rem]/typography:grid-cols-2': !compact }">
+      <div v-if="!compact" class="min-w-0 @min-[42rem]/typography:sticky @min-[42rem]/typography:top-3 @min-[42rem]/typography:self-start">
+        <ReaderStylePreview :status="previewStatus" />
       </div>
-    </section><!-- Full Settings Live Preview Card (Desktop / Book Settings Page) --><section
-      v-if="!compact"
-      class="overflow-hidden rounded-lg border border-border/45 shadow-xs"
-      :style="{
-        backgroundColor: appearance.resolvedBgColor.value,
-        color: appearance.resolvedTextColor.value,
-      }"
-    >
-      <div class="px-4 py-2">
-        <ReaderStatusToolbar position="top" :status="previewStatus" preview-mode />
-      </div><div
-        class="border-y border-current/10 px-6 py-5"
-        :style="{
-          fontFamily: appearance.fontStack.value,
-        }"
-      >
-        <div
-          :style="{
-            textAlign: appearance.chapterAlign.value,
-            marginBottom: `${Math.min(40, appearance.chapterSpacingPx.value)}px`,
-          }"
-        >
-          <span
-            v-if="appearance.chapterShowVolume.value"
-            class="text-[11px] font-medium mb-1.5 inline-block rounded-full bg-current/10 px-2.5 py-0.5 opacity-80"
-          >
-            {{ previewStatus.volumeTitle }}
-          </span><h4
-            class="leading-snug font-semibold"
-            :style="{ fontSize: `${appearance.chapterFontSizePx.value}px` }"
-          >
-            {{ previewStatus.chapterTitle }}
-          </h4>
-        </div><div
-          :style="{
-            fontSize: `${appearance.fontSizePx.value}px`,
-            fontWeight: appearance.fontWeight.value,
-            lineHeight: String(appearance.lineHeight.value),
-            letterSpacing: `${appearance.letterSpacingEm.value}em`,
-            textAlign: appearance.textAlign.value,
-          }"
-        >
-          <p
-            :style="{
-              textIndent: `${appearance.paragraphIndentEm.value}em`,
-              marginBottom: `${appearance.paragraphSpacingPx.value}px`,
-            }"
-          >
-            {{ t('reader.previewParagraph1') }}
-          </p><p :style="{ textIndent: `${appearance.paragraphIndentEm.value}em` }">
-            {{ t('reader.previewParagraph2') }}
-          </p>
-        </div>
-      </div><div class="px-4 py-2">
-        <ReaderStatusToolbar position="bottom" :status="previewStatus" preview-mode />
-      </div>
-    </section><!-- Compact Mode Switcher (Reader Drawer Only) --><SegmentedControl size="sm" v-if="compact" v-model="activeCompactTab" :options="compactTabOptions" full-width /><!-- 2. Typography, Theme & Chapter Heading Section --><div
-      v-if="!compact || activeCompactTab === 'typography'"
-      :class="compact ? 'space-y-4' : 'space-y-6'"
-    >
-      <!-- Flow Mode, Text Align & Font Family --><div :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'">
-        <div v-if="showFlowMode" class="space-y-1.5">
-          <label class="text-xs font-medium block text-muted-foreground">
-            {{ t('reader.flowMode') }}
-          </label><SegmentedControl :size="(compact ? 'sm' : 'md') === 'sm' ? 'sm' : 'default'" :model-value="preferencesStore.reader.flow" :options="flowOptions" full-width @update:model-value="(v) => updatePref({ flow: v }, true)" />
-        </div><div class="space-y-1.5">
-          <label class="text-xs font-medium block text-muted-foreground">
-            {{ t('reader.textAlign') }}
-          </label><SegmentedControl :size="(compact ? 'sm' : 'md') === 'sm' ? 'sm' : 'default'" :model-value="appearance.textAlign.value" :options="textAlignOptions" full-width @update:model-value="(v) => updatePref({ text_align: v }, true)" />
-        </div><div class="space-y-1.5 sm:col-span-2">
-          <label class="text-xs font-medium block text-muted-foreground">
-            {{ t('reader.fontFamily') }}
-          </label><FontPickerField
-            :model-value="preferencesStore.reader.font_family"
-            allow-inherit
-            :compact="compact"
-            :aria-label="t('reader.fontFamily')"
-            @update:model-value="(v) => updatePref({ font_family: v }, true)"
-          />
-        </div>
-      </div><!-- Colors: Paper Presets + Independent Text & Background Color Pickers --><div class="space-y-2.5 rounded-md bg-muted p-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-muted-foreground">
-            {{ t('reader.colorSchemeLabel') }}
-          </span><button
-            v-if="hasCustomColors"
-            type="button"
-            class="text-[11px] font-medium inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-primary"
-            @click="updatePref({ text_color: null, bg_color: null }, true)"
-          >
-            <LuRotateCw class="h-3 w-3" aria-hidden="true" /><span>{{ t('reader.resetColors') }}</span>
-          </button>
-        </div><div class="flex flex-wrap items-center gap-2">
-          <button
-            v-for="preset in READER_PAPER_PRESETS"
-            :key="preset.id"
-            type="button"
-            :aria-pressed="isPresetActive(preset)"
-            class="text-[11px] font-medium inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 transition-colors"
-            :class="isPresetActive(preset) ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-input'"
-            :style="{
-              backgroundColor: preset.previewBg,
-              color: preset.previewFg,
-            }"
-            @click="applyPaperPreset(preset)"
-          >
-            <LuCheck v-if="isPresetActive(preset)" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>{{ t(`reader.presets.${preset.id}`) }}</span>
-          </button>
-        </div><div class="grid grid-cols-2 gap-3 pt-1">
-          <div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
-            <span class="text-xs font-medium truncate text-muted-foreground">
-              {{ t('reader.textColor') }}
-            </span><div class="flex shrink-0 items-center gap-1.5">
-              <span class="text-[11px] font-medium hidden font-mono uppercase text-muted-foreground sm:inline">
-                {{ appearance.resolvedTextColor.value }}
-              </span><AppColorPicker
-                :model-value="appearance.resolvedTextColor.value"
-                @update:model-value="(hex) => updatePref({ text_color: hex })"
+      <div class="@container/controls min-w-0 space-y-4">
+        <section v-if="showMetrics || showFlowMode" class="space-y-3 rounded-xl border bg-card p-3.5">
+          <template v-if="showMetrics">
+            <ReaderSlider
+              :label="t('reader.fontSize')" :model-value="appearance.fontSizePx.value"
+              :min="12" :max="40" @update:model-value="updatePref({ font_size: $event })"
+            />
+            <ReaderSlider
+              :label="t('reader.lineHeight')" :model-value="appearance.lineHeight.value"
+              :min="1.2" :max="2.6" :step="0.05" :decimals="2" unit=""
+              @update:model-value="updatePref({ line_height: $event })"
+            />
+          </template>
+          <div v-if="showFlowMode" class="space-y-2">
+            <p class="text-sm">{{ t('reader.flowMode') }}</p>
+            <SegmentedControl
+              :aria-label="t('reader.flowMode')" :model-value="reader.flow" :options="flowOptions" full-width
+              @update:model-value="updatePref({ flow: $event }, true)"
+            />
+          </div>
+        </section>
+        <AccordionRoot type="single" collapsible class="divide-y rounded-xl border bg-card">
+          <SettingsSection value="text" :icon="LuType" :title="t('reader.tabTypography')">
+            <div class="space-y-2">
+              <p class="text-sm">{{ t('reader.fontFamily') }}</p>
+              <FontPickerField
+                :model-value="reader.font_family" allow-inherit :compact="compact"
+                :aria-label="t('reader.fontFamily')"
+                @update:model-value="updatePref({ font_family: $event }, true)"
               />
             </div>
-          </div><div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
-            <span class="text-xs font-medium truncate text-muted-foreground">
-              {{ t('reader.bgColor') }}
-            </span><div class="flex shrink-0 items-center gap-1.5">
-              <span class="text-[11px] font-medium hidden font-mono uppercase text-muted-foreground sm:inline">
-                {{ appearance.resolvedBgColor.value }}
-              </span><AppColorPicker
-                :model-value="appearance.resolvedBgColor.value"
-                @update:model-value="(hex) => updatePref({ bg_color: hex })"
+            <SegmentedControl
+              :aria-label="t('reader.textAlign')" :model-value="appearance.textAlign.value"
+              :options="textAlignOptions" full-width @update:model-value="updatePref({ text_align: $event }, true)"
+            />
+            <template v-if="showMetrics">
+              <ReaderSlider
+                :label="t('reader.fontWeight')" :model-value="appearance.fontWeight.value"
+                :min="300" :max="700" :step="100" unit="" @update:model-value="updatePref({ font_weight: $event })"
               />
-            </div>
-          </div>
-        </div>
-      </div><!-- Typography Spacing: Font Size, Weight, Indent, Letter Spacing, Line Height, Paragraph & Chapter Spacing --><div
-        v-if="showMetrics"
-        :class="compact ? 'space-y-3.5' : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-x-8'"
-      >
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.fontSize') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.fontSizePx.value }} px
-            </span>
-          </div><AppSlider
-            :model-value="appearance.fontSizePx.value"
-            :min="12"
-            :max="40"
-            :step="1"
-            :aria-label="t('reader.fontSize')"
-            @update:model-value="(v) => updatePref({ font_size: v })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.fontWeight') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.fontWeight.value }}
-            </span>
-          </div><AppSlider
-            :model-value="appearance.fontWeight.value"
-            :min="300"
-            :max="700"
-            :step="100"
-            :aria-label="t('reader.fontWeight')"
-            @update:model-value="(v) => updatePref({ font_weight: v })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.paragraphIndent') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.paragraphIndentEm.value.toFixed(1) }} em
-            </span>
-          </div><AppSlider
-            :model-value="appearance.paragraphIndentEm.value"
-            :min="0"
-            :max="4"
-            :step="0.5"
-            :aria-label="t('reader.paragraphIndent')"
-            @update:model-value="(v) => updatePref({ paragraph_indent_em: Number(v.toFixed(1)) })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.letterSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.letterSpacingEm.value.toFixed(2) }} em
-            </span>
-          </div><AppSlider
-            :model-value="appearance.letterSpacingEm.value"
-            :min="-0.05"
-            :max="0.3"
-            :step="0.01"
-            :aria-label="t('reader.letterSpacing')"
-            @update:model-value="(v) => updatePref({ letter_spacing_em: Number(v.toFixed(2)) })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.lineHeight') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.lineHeight.value.toFixed(2) }}
-            </span>
-          </div><AppSlider
-            :model-value="appearance.lineHeight.value"
-            :min="1.2"
-            :max="2.6"
-            :step="0.05"
-            :aria-label="t('reader.lineHeight')"
-            @update:model-value="(v) => updatePref({ line_height: Number(v.toFixed(2)) })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.paragraphSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.paragraphSpacingPx.value }} px
-            </span>
-          </div><AppSlider
-            :model-value="appearance.paragraphSpacingPx.value"
-            :min="0"
-            :max="48"
-            :step="2"
-            :aria-label="t('reader.paragraphSpacing')"
-            @update:model-value="(v) => updatePref({ paragraph_spacing_px: v })"
-            @commit="flushSync"
-          />
-        </div><div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('reader.chapterSpacing') }}</span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-              {{ appearance.chapterSpacingPx.value }} px
-            </span>
-          </div><AppSlider
-            :model-value="appearance.chapterSpacingPx.value"
-            :min="0"
-            :max="96"
-            :step="4"
-            :aria-label="t('reader.chapterSpacing')"
-            @update:model-value="(v) => updatePref({ chapter_spacing_px: v })"
-            @commit="flushSync"
-          />
-        </div>
-      </div><!-- 4-Side Page Margins: Top, Bottom, Left, Right --><div v-if="showMetrics" class="space-y-2.5">
-        <span class="text-xs font-medium block text-muted-foreground">
-          {{ t('reader.marginsHeading') }}
-        </span><div class="grid grid-cols-2 gap-x-4 gap-y-3" :class="compact ? '' : 'lg:grid-cols-4'">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginTop') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
-                {{ appearance.marginTopPx.value }} px
-              </span>
-            </div><AppSlider
-              :model-value="appearance.marginTopPx.value"
-              :min="0"
-              :max="120"
-              :step="4"
-              :aria-label="t('reader.marginTop')"
-              @update:model-value="(v) => updatePref({ margin_top_px: v })"
-              @commit="flushSync"
-            />
-          </div><div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginBottom') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
-                {{ appearance.marginBottomPx.value }} px
-              </span>
-            </div><AppSlider
-              :model-value="appearance.marginBottomPx.value"
-              :min="0"
-              :max="120"
-              :step="4"
-              :aria-label="t('reader.marginBottom')"
-              @update:model-value="(v) => updatePref({ margin_bottom_px: v })"
-              @commit="flushSync"
-            />
-          </div><div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginLeft') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
-                {{ appearance.marginLeftPx.value }} px
-              </span>
-            </div><AppSlider
-              :model-value="appearance.marginLeftPx.value"
-              :min="0"
-              :max="120"
-              :step="4"
-              :aria-label="t('reader.marginLeft')"
-              @update:model-value="(v) => updatePref({ margin_left_px: v, margin_px: v })"
-              @commit="flushSync"
-            />
-          </div><div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-medium text-muted-foreground">{{ t('reader.marginRight') }}</span><span class="text-[11px] font-medium font-mono tabular-nums text-foreground">
-                {{ appearance.marginRightPx.value }} px
-              </span>
-            </div><AppSlider
-              :model-value="appearance.marginRightPx.value"
-              :min="0"
-              :max="120"
-              :step="4"
-              :aria-label="t('reader.marginRight')"
-              @update:model-value="(v) => updatePref({ margin_right_px: v })"
-              @commit="flushSync"
-            />
-          </div>
-        </div>
-      </div><!-- Chapter Heading Settings --><section class="space-y-3.5 rounded-md bg-muted p-3.5">
-        <span class="text-sm font-medium block text-foreground">
-          {{ t('reader.chapterHeadingSection') }}
-        </span><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium block text-muted-foreground">
-              {{ t('reader.chapterAlign') }}
-            </label><SegmentedControl size="sm" :model-value="appearance.chapterAlign.value" :options="chapterAlignOptions" full-width @update:model-value="(v) => updatePref({ chapter_align: v }, true)" />
-          </div><div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium text-muted-foreground">
-                {{ t('reader.chapterFontSize') }}
-              </span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-                {{ appearance.chapterFontSizePx.value }} px
-              </span>
-            </div><AppSlider
-              :model-value="appearance.chapterFontSizePx.value"
-              :min="14"
-              :max="44"
-              :step="1"
-              :aria-label="t('reader.chapterFontSize')"
-              @update:model-value="(v) => updatePref({ chapter_font_size: v })"
-              @commit="flushSync"
-            />
-          </div>
-        </div><label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox :model-value="appearance.chapterShowVolume.value" @update:model-value="(v) => updatePref({ chapter_show_volume: v }, true)" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('reader.chapterShowVolume') }}</span></span></label>
-      </section>
-    </div><!-- 3. 6-Slot Status Toolbar Configurator --><section
-      v-if="!compact || activeCompactTab === 'toolbar'"
-      data-reader-toolbar-settings
-      class="space-y-4 rounded-lg bg-muted p-3.5 sm:p-4"
-    >
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-sm font-medium text-foreground">
-          {{ t('reader.toolbarSection') }}
-        </span><Switch :model-value="preferencesStore.reader.toolbar.enabled" :aria-label="t('reader.toolbarEnabled')" @update:model-value="(v) => updateToolbar({ enabled: v }, true)" />
-      </div><!-- Compact Mini Preview --><div
-        v-if="compact && preferencesStore.reader.toolbar.enabled"
-        class="space-y-1.5 rounded-md border border-border/40 px-3 py-2"
-        :style="{
-          backgroundColor: appearance.resolvedBgColor.value,
-          color: appearance.resolvedTextColor.value,
-        }"
-      >
-        <ReaderStatusToolbar position="top" :status="previewStatus" preview-mode /><div class="border-t border-dashed border-current/15" /><ReaderStatusToolbar position="bottom" :status="previewStatus" preview-mode />
-      </div><template v-if="preferencesStore.reader.toolbar.enabled">
-        <!-- Toolbar Font Size & Color --><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium text-muted-foreground">
-                {{ t('reader.toolbarFontSize') }}
-              </span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-                {{ preferencesStore.reader.toolbar.font_size }} px
-              </span>
-            </div><AppSlider
-              :model-value="preferencesStore.reader.toolbar.font_size"
-              :min="9"
-              :max="20"
-              :step="1"
-              :aria-label="t('reader.toolbarFontSize')"
-              @update:model-value="(v) => updateToolbar({ font_size: v }, false)"
-              @commit="flushSync"
-            />
-          </div><div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-2">
-            <span class="text-xs font-medium truncate text-muted-foreground">
-              {{ t('reader.toolbarColor') }}
-            </span><div class="flex shrink-0 items-center gap-2">
+              <ReaderSlider
+                :label="t('reader.letterSpacing')" :model-value="appearance.letterSpacingEm.value"
+                :min="-0.05" :max="0.3" :step="0.01" :decimals="2" unit="em"
+                @update:model-value="updatePref({ letter_spacing_em: $event })"
+              />
+              <ReaderSlider
+                :label="t('reader.paragraphIndent')" :model-value="appearance.paragraphIndentEm.value"
+                :min="0" :max="4" :step="0.5" :decimals="1" unit="em"
+                @update:model-value="updatePref({ paragraph_indent_em: $event })"
+              />
+              <ReaderSlider
+                :label="t('reader.paragraphSpacing')" :model-value="appearance.paragraphSpacingPx.value"
+                :min="0" :max="48" :step="2" @update:model-value="updatePref({ paragraph_spacing_px: $event })"
+              />
+            </template>
+          </SettingsSection>
+          <SettingsSection
+            value="colors" :icon="LuPalette" :title="t('reader.colorSchemeLabel')"
+            :summary="activePaper ? t(`reader.presets.${activePaper.id}`) : t('reader.customColors')"
+          >
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2">
               <button
-                v-if="preferencesStore.reader.toolbar.color"
-                type="button"
-                class="text-[11px] font-medium cursor-pointer rounded-full px-2 py-0.5 text-primary"
-                @click="updateToolbar({ color: null }, true)"
+                v-for="preset in READER_PAPER_PRESETS" :key="preset.id" type="button"
+                :aria-pressed="isPresetActive(preset)"
+                class="flex min-h-10 cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium aria-pressed:ring-1 aria-pressed:ring-primary"
+                :style="{ backgroundColor: preset.previewBg, color: preset.previewFg }"
+                @click="applyPaperPreset(preset)"
               >
-                {{ t('reader.toolbarFollowText') }}
-              </button><AppColorPicker
-                :model-value="appearance.resolvedToolbarColor.value"
-                @update:model-value="(hex) => updateToolbar({ color: hex }, false)"
+                <LuCheck v-if="isPresetActive(preset)" class="size-3.5 shrink-0" aria-hidden="true" />
+                {{ t(`reader.presets.${preset.id}`) }}
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-sm">
+              <span>{{ t('reader.textColor') }}</span>
+              <AppColorPicker :model-value="appearance.resolvedTextColor.value" @update:model-value="updatePref({ text_color: $event })" />
+            </div>
+            <div class="flex items-center justify-between gap-2 text-sm">
+              <span>{{ t('reader.bgColor') }}</span>
+              <AppColorPicker :model-value="appearance.resolvedBgColor.value" @update:model-value="updatePref({ bg_color: $event })" />
+            </div>
+            <Button v-if="hasCustomColors" size="sm" variant="ghost" @click="updatePref({ text_color: null, bg_color: null }, true)">
+              {{ t('reader.resetColors') }}
+            </Button>
+          </SettingsSection>
+          <SettingsSection v-if="showMetrics" value="margins" :icon="LuScaling" :title="t('reader.marginsHeading')">
+            <div class="grid grid-cols-1 gap-3 @min-[22rem]/controls:grid-cols-2">
+              <ReaderSlider
+                v-for="margin in margins" :key="margin.key" :label="t(`reader.${margin.label}`)"
+                :model-value="margin.value.value" :min="0" :max="120" :step="4"
+                @update:model-value="updatePref(margin.key === 'margin_left_px'
+                  ? { margin_left_px: $event, margin_px: $event } : { [margin.key]: $event })"
               />
             </div>
-          </div>
-        </div><!-- Progress Display Modes --><div :class="compact ? 'space-y-3' : 'grid grid-cols-1 gap-4 sm:grid-cols-2'">
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium block text-muted-foreground">
-              {{ t('reader.chapterProgressFormat') }}
-            </label><SegmentedControl size="sm" :model-value="preferencesStore.reader.toolbar.chapter_progress_mode" :options="chapterProgressOptions" full-width @update:model-value="(v) => updateToolbar({ chapter_progress_mode: v }, true)" />
-          </div><div class="space-y-1.5">
-            <label class="text-xs font-medium block text-muted-foreground">
-              {{ t('reader.bookProgressFormat') }}
-            </label><SegmentedControl size="sm" :model-value="preferencesStore.reader.toolbar.book_progress_mode" :options="bookProgressOptions" full-width @update:model-value="(v) => updateToolbar({ book_progress_mode: v }, true)" />
-          </div>
-        </div><!-- 6 Simultaneous Slots Grid (Top/Bottom x Left/Center/Right) --><div class="space-y-2.5">
-          <span class="text-xs font-medium block text-muted-foreground">
-            {{ t('reader.toolbarSlotsLabel') }}
-          </span><div
-            class="grid grid-cols-1 gap-2.5"
-            :class="compact ? '' : 'sm:grid-cols-3'"
+          </SettingsSection>
+          <SettingsSection
+            value="heading" :icon="LuHeading" :title="t('reader.chapterHeadingSection')"
+            :summary="`${appearance.chapterFontSizePx.value} px`"
           >
-            <div
-              v-for="slotKey in ALL_READER_TOOLBAR_SLOTS"
-              :key="slotKey"
-              :data-toolbar-slot="slotKey"
-              class="flex flex-col gap-2 rounded-md bg-card p-3"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-medium font-medium text-foreground">
-                  {{ t(`reader.slots.${slotKey}`) }}
-                </span><button
-                  v-if="getAvailableWidgetsForSlot(slotKey).length > 0"
-                  type="button"
-                  class="text-[11px] font-medium inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-full bg-secondary px-2 text-secondary-foreground"
-                  @click="openAddSlot = openAddSlot === slotKey ? null : slotKey"
-                >
-                  <LuPlus class="h-3 w-3" aria-hidden="true" /><span>{{ t('reader.toolbarAddWidget') }}</span>
-                </button>
-              </div><!-- Ordered Active Widgets in Slot --><div v-if="getSlotWidgets(slotKey).length > 0" class="flex flex-wrap gap-1.5">
-                <div
-                  v-for="(w, wIdx) in getSlotWidgets(slotKey)"
-                  :key="`${slotKey}-${w}`"
-                  class="text-[11px] font-medium inline-flex items-center gap-0.5 rounded-full border border-border bg-muted px-2 py-0.5 text-foreground"
-                >
-                  <button
-                    v-if="wIdx > 0"
-                    type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-primary"
-                    :aria-label="t('reader.toolbarMovePrev')"
-                    @click="moveWidgetInSlot(slotKey, wIdx, -1)"
-                  >
-                    <LuChevronLeft class="h-3 w-3" aria-hidden="true" />
-                  </button><span class="px-0.5">{{ t(`reader.widgets.${w}`) }}</span><button
-                    v-if="wIdx < getSlotWidgets(slotKey).length - 1"
-                    type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-primary"
-                    :aria-label="t('reader.toolbarMoveNext')"
-                    @click="moveWidgetInSlot(slotKey, wIdx, 1)"
-                  >
-                    <LuChevronRight class="h-3 w-3" aria-hidden="true" />
-                  </button><button
-                    type="button"
-                    class="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-destructive"
-                    :aria-label="t('reader.toolbarRemoveWidget')"
-                    @click="removeWidgetFromSlot(slotKey, wIdx)"
-                  >
-                    <LuX class="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              </div><span v-else class="text-[11px] font-medium text-muted-foreground/70">
-                {{ t('reader.toolbarEmptySlot') }}
-              </span><!-- Addable Widget Picker Pills --><div
-                v-if="openAddSlot === slotKey && getAvailableWidgetsForSlot(slotKey).length > 0"
-                class="flex flex-wrap gap-1 border-t border-border/40 pt-2"
-              >
-                <button
-                  v-for="cand in getAvailableWidgetsForSlot(slotKey)"
-                  :key="`add-${slotKey}-${cand}`"
-                  type="button"
-                  class="text-[11px] font-medium inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-muted px-2.5 text-foreground hover:bg-primary hover:text-primary-foreground"
-                  @click="addWidgetToSlot(slotKey, cand)"
-                >
-                  <LuPlus class="h-3 w-3" aria-hidden="true" /><span>{{ t(`reader.widgets.${cand}`) }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </template>
-    </section><div v-if="isModifiedFromDefaults" class="flex justify-end pt-1">
-      <button
-        type="button"
-        class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50"
-        @click="resetTypographyDefaults"
-      >
-        <LuRotateCw class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('reader.resetTypography') }}</span>
-      </button>
+            <SegmentedControl
+              :aria-label="t('reader.chapterAlign')" :model-value="appearance.chapterAlign.value"
+              :options="chapterAlignOptions" full-width @update:model-value="updatePref({ chapter_align: $event }, true)"
+            />
+            <ReaderSlider
+              :label="t('reader.chapterFontSize')" :model-value="appearance.chapterFontSizePx.value"
+              :min="14" :max="44" @update:model-value="updatePref({ chapter_font_size: $event })"
+            />
+            <ReaderSlider
+              v-if="showMetrics" :label="t('reader.chapterSpacing')" :model-value="appearance.chapterSpacingPx.value"
+              :min="0" :max="96" :step="4" @update:model-value="updatePref({ chapter_spacing_px: $event })"
+            />
+            <label class="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm">
+              {{ t('reader.chapterShowVolume') }}
+              <Switch :model-value="appearance.chapterShowVolume.value" @update:model-value="updatePref({ chapter_show_volume: $event }, true)" />
+            </label>
+          </SettingsSection>
+          <SettingsSection
+            value="toolbar" :icon="LuPanelTop" :title="t('reader.toolbarSection')"
+            :summary="reader.toolbar.enabled ? t('reader.toolbarOn') : t('reader.toolbarOff')"
+          >
+            <ReaderToolbarSettings :status="previewStatus" />
+          </SettingsSection>
+        </AccordionRoot>
+      </div>
     </div>
-  </div></template>
+  </div>
+</template>

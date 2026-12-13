@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { AccordionRoot } from 'reka-ui'
+import SettingsSection from '@/components/ui/SettingsSection.vue'
 import {
   LuColumns2,
   LuEye,
+  LuMousePointerClick,
   LuFileText,
   LuScrollText,
   LuZoomIn,
@@ -11,7 +14,7 @@ import {
 import {
   AppSlider,
   Button,
-  Checkbox,
+  SimpleSelect,
   SegmentedControl,
   type SegmentedOption,
   Switch,
@@ -80,69 +83,82 @@ const canvasThemeOptions = computed<SegmentedOption<ComicCanvasTheme>[]>(() => [
 ])
 </script>
 
-<template><div class="space-y-5">
-    <div class="space-y-2">
-      <span class="text-xs font-medium block text-muted-foreground">
-        {{ t('settings.defaultReaderMode') }}
-      </span><div class="grid grid-cols-2 gap-2">
-        <Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(readerMode === opt.value ? 'tonal' : 'outlined')" v-for="opt in modeOptions" :key="opt.value" @click="emit('update:readerMode', opt.value)"><component :is="opt.icon" class="size-4 shrink-0" aria-hidden="true" />{{ opt.label }}</Button>
-      </div>
-    </div><div v-if="readerMode !== 'webtoon'" class="space-y-2">
-      <span class="text-xs font-medium block text-muted-foreground">
-        {{ t('settings.defaultFitMode') }}
-      </span><SegmentedControl size="sm" :model-value="fitMode" :options="fitOptions" full-width @update:model-value="emit('update:fitMode', $event)" />
-    </div><div class="space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-muted-foreground">
-          {{ t('reader.zoomLabel') }}
-        </span><Button variant="ghost" :disabled="zoomPercent === 100" @click="emit('reset-zoom')">{{ t('reader.zoomResetBtn') }}</Button>
-      </div><div class="flex items-center justify-between gap-2 rounded-md bg-card px-3 py-1.5">
-        <Button variant="ghost" size="icon-sm" :disabled="zoomPercent <= 50" :aria-label="t('reader.zoomOut')" @click="emit('adjust-zoom', -10)"><component :is="LuZoomOut" class="size-4" aria-hidden="true" /></Button><button
-          type="button"
-          class="text-xs font-medium cursor-pointer rounded-full px-3 py-1 font-mono tabular-nums text-foreground hover:bg-muted"
-          :title="t('reader.zoomReset')"
-          @click="emit('reset-zoom')"
+<template>
+  <div class="space-y-4">
+    <section class="space-y-2">
+      <p class="text-sm font-medium">{{ t('settings.defaultReaderMode') }}</p>
+      <div class="grid grid-cols-2 gap-2">
+        <Button
+          v-for="opt in modeOptions" :key="opt.value"
+          :variant="readerMode === opt.value ? 'default' : 'outline'"
+          :aria-pressed="readerMode === opt.value"
+          class="h-auto min-h-11 min-w-0 gap-1.5 whitespace-normal wrap-anywhere text-xs"
+          @click="emit('update:readerMode', opt.value)"
         >
-          {{ zoomPercent }}%
-        </button><Button variant="ghost" size="icon-sm" :disabled="zoomPercent >= 200" :aria-label="t('reader.zoomIn')" @click="emit('adjust-zoom', 10)"><component :is="LuZoomIn" class="size-4" aria-hidden="true" /></Button>
+          <component :is="opt.icon" class="size-4" aria-hidden="true" />
+          {{ opt.label }}
+        </Button>
       </div>
-    </div><div v-if="readerMode === 'rtl_double' || readerMode === 'ltr_double'">
-      <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox :model-value="offsetCoverPage" @update:model-value="emit('update:offsetCoverPage', $event)" /><span class="min-w-0 leading-snug"><span class="block font-medium text-foreground">{{ t('reader.offsetCover') }}</span></span></label>
-    </div><div v-if="readerMode === 'webtoon'" class="space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-muted-foreground">
-          {{ t('reader.webtoonWidth') }}
-        </span><span class="text-xs font-medium font-mono tabular-nums text-foreground">
-          {{ webtoonWidth }} px
-        </span>
-      </div><AppSlider
-        :model-value="webtoonWidth"
-        :min="520"
-        :max="1400"
-        :step="20"
+    </section>
+    <section v-if="readerMode !== 'webtoon'" class="space-y-2">
+      <p class="text-sm font-medium">{{ t('settings.defaultFitMode') }}</p>
+      <SegmentedControl
+        :model-value="fitMode" :options="fitOptions" full-width
+        :aria-label="t('settings.defaultFitMode')" @update:model-value="emit('update:fitMode', $event)"
+      />
+    </section>
+    <label v-if="readerMode === 'rtl_double' || readerMode === 'ltr_double'" class="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-sm">
+      {{ t('reader.offsetCover') }}
+      <Switch :model-value="offsetCoverPage" @update:model-value="emit('update:offsetCoverPage', $event)" />
+    </label>
+    <div v-if="readerMode === 'webtoon'">
+      <div class="flex items-center justify-between gap-2 text-sm">
+        {{ t('reader.webtoonWidth') }}
+        <span class="text-xs tabular-nums text-muted-foreground">{{ webtoonWidth }} px</span>
+      </div>
+      <AppSlider
+        :model-value="webtoonWidth" :min="520" :max="1400" :step="20"
         :aria-label="t('reader.webtoonWidth')"
         @update:model-value="emit('update:webtoonWidth', $event)"
         @change="emit('commit-webtoon-width', $event)"
       />
-    </div><div class="space-y-2">
-      <span class="text-xs font-medium block text-muted-foreground">
-        {{ t('reader.tapZoneLabel') }}
-      </span><div class="grid grid-cols-2 gap-2">
-        <Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(tapZonePreset === opt.value ? 'tonal' : 'outlined')" v-for="opt in tapZoneOptions" :key="opt.value" @click="emit('update:tapZonePreset', opt.value)">{{ opt.label }}</Button>
+    </div>
+    <div class="flex items-center justify-between gap-2 text-sm">
+      <span>{{ t('reader.zoomLabel') }}</span>
+      <div class="flex items-center rounded-lg border">
+        <Button variant="ghost" size="icon" class="size-10" :disabled="zoomPercent <= 50" :aria-label="t('reader.zoomOut')" @click="emit('adjust-zoom', -10)">
+          <LuZoomOut />
+        </Button>
+        <Button variant="ghost" class="h-10 w-16 tabular-nums" :aria-label="t('reader.zoomReset')" :title="t('reader.zoomReset')" @click="emit('reset-zoom')">
+          {{ zoomPercent }}%
+        </Button>
+        <Button variant="ghost" size="icon" class="size-10" :disabled="zoomPercent >= 200" :aria-label="t('reader.zoomIn')" @click="emit('adjust-zoom', 10)">
+          <LuZoomIn />
+        </Button>
       </div>
-    </div><div class="space-y-2">
-      <span class="text-xs font-medium block text-muted-foreground">
-        {{ t('reader.canvasThemeLabel') }}
-      </span><SegmentedControl size="sm" :model-value="canvasTheme" :options="canvasThemeOptions" full-width @update:model-value="emit('update:canvasTheme', $event)" />
-    </div><div class="flex items-center justify-between gap-3 rounded-md bg-card px-3.5 py-2.5">
-      <div class="text-sm flex items-center gap-2 text-foreground">
-        <LuEye class="h-4 w-4 text-primary" aria-hidden="true" /><span>{{ t('reader.eyeCareDim') }}</span>
-      </div><Switch :model-value="dimImages" :aria-label="t('reader.dimToggleAria')" @update:model-value="emit('update:dimImages', $event)" />
-    </div><div class="flex items-center justify-between gap-3 rounded-md bg-card px-3.5 py-2.5">
-      <span class="text-sm text-foreground">
-        {{ t('reader.showPageBadge') }}
-      </span><Switch :model-value="showPageBadge" :aria-label="t('reader.showPageBadge')" @update:model-value="emit('update:showPageBadge', $event)" />
-    </div><p class="text-xs rounded-md bg-card px-3.5 py-2.5 text-muted-foreground">
-      {{ t('reader.shortcutsHint') }}
-    </p>
-  </div></template>
+    </div>
+    <AccordionRoot type="single" collapsible class="divide-y rounded-xl border">
+      <SettingsSection value="display" :icon="LuEye" :title="t('reader.displaySettings')" :summary="canvasThemeOptions.find(o => o.value === canvasTheme)?.label">
+        <label class="block space-y-1.5 text-sm">
+          <span>{{ t('reader.canvasThemeLabel') }}</span>
+          <SimpleSelect :model-value="canvasTheme" :options="canvasThemeOptions" @change="emit('update:canvasTheme', $event as ComicCanvasTheme)" />
+        </label>
+        <label class="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-sm">
+          {{ t('reader.eyeCareDim') }}
+          <Switch :model-value="dimImages" :aria-label="t('reader.dimToggleAria')" @update:model-value="emit('update:dimImages', $event)" />
+        </label>
+        <label class="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-sm">
+          {{ t('reader.showPageBadge') }}
+          <Switch :model-value="showPageBadge" @update:model-value="emit('update:showPageBadge', $event)" />
+        </label>
+      </SettingsSection>
+      <SettingsSection value="gestures" :icon="LuMousePointerClick" :title="t('reader.tapZoneLabel')" :summary="tapZoneOptions.find(o => o.value === tapZonePreset)?.label">
+        <SimpleSelect
+          :model-value="tapZonePreset" :options="tapZoneOptions" :aria-label="t('reader.tapZoneLabel')"
+          @change="emit('update:tapZonePreset', $event as ComicTapZonePreset)"
+        />
+        <p class="text-xs leading-relaxed text-muted-foreground">{{ t('reader.shortcutsHint') }}</p>
+      </SettingsSection>
+    </AccordionRoot>
+  </div>
+</template>

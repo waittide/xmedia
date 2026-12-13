@@ -211,6 +211,7 @@ export default {
     offsetCover: 'Offset Cover Page',
     eyeCareDim: 'Eye-care Dimming',
     dimToggleAria: 'Eye-care Dimming',
+    displaySettings: 'Display',
     tapZoneLabel: 'Tap Zone Layout',
     tapZoneStandard: 'Left / Right',
     tapZoneLShape: 'L-Shaped',
