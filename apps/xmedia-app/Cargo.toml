@@ -2,7 +2,7 @@
 
 [package]
 name = "xmedia-app"
-version = "0.1.25"
+version = "0.2.0"
 description = "XMedia native CPUI client"
 edition = "2024"
 license = "MIT"
