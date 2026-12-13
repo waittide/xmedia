@@ -22,6 +22,7 @@ import {
   EmptyState,
   type SegmentedOption,
   Spinner,
+  SimpleSelect,
   TabBar,
   type TabItem,
 } from '@/components/ui'
@@ -104,9 +105,10 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
 )
 </script>
 
-<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-2xl" :class="(fullscreen) ? 'max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden' : ''"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ title }}</span></DialogTitle><DialogDescription>{{ subtitle }}</DialogDescription></div><div v-if="report" class="flex shrink-0 items-center gap-1.5"><Button variant="secondary" @click="emit('copy-report')"><component :is="LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.copyReportBtn') }}</Button></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div class="mx-auto flex w-full max-w-5xl flex-col gap-4">
+<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page class="flex flex-col sm:max-w-2xl" :class="(fullscreen) ? 'max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden' : ''"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ title }}</span></DialogTitle><DialogDescription class="truncate" :title="subtitle">{{ subtitle }}</DialogDescription></div><div v-if="report" class="flex shrink-0 items-center gap-1.5"><Button variant="secondary" @click="emit('copy-report')"><component :is="LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.copyReportBtn') }}</Button></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div class="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <!-- Mode Tabs + Input Controls --><div class="flex flex-col gap-3 rounded-lg bg-card p-4">
-        <TabBar :model-value="mode" :tabs="modeTabs" @update:model-value="emit('update:mode', $event)" /><form class="flex items-center gap-2" @submit.prevent="emit('run')">
+        <SimpleSelect :model-value="mode" :options="modeTabs" :aria-label="t('settings.debugMode')" @change="emit('update:mode', $event as M)" />
+        <form class="flex items-center gap-2" @submit.prevent="emit('run')">
           <div class="min-w-0 flex-1">
             <FormField size="sm" :model-value="queryInput" type="search" clearable :placeholder="inputPlaceholder" @update:model-value="emit('update:queryInput', $event)" @clear="emit('update:queryInput', '')" />
           </div><Button variant="outline" v-if="running" type="button" @click="emit('stop')" class="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"><component :is="LuSquare" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.stopBtn') }}</Button><Button v-else type="submit" class="shrink-0"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.runBtn') }}</Button>
@@ -137,9 +139,6 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
         :description="t('onlineSources.debug.idleHint')"
         class="rounded-lg bg-muted"
       >
-        <template #action>
-          <Button variant="secondary" @click="emit('run')"><component :is="LuPlay" class="size-4 shrink-0" aria-hidden="true" />{{ t('onlineSources.debug.runFullBtn') }}</Button>
-        </template>
       </EmptyState><!-- Debug Report --><template v-if="report">
         <div class="rounded-lg bg-muted p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -169,7 +168,7 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
               {{ t('onlineSources.debug.inputLabel') }}
               <span class="font-mono text-foreground">{{ report.keyword }}</span>
             </span>
-          </div><!-- Sample Titles Chips (always visible immediately inside [role="dialog"]!) --><div
+          </div><!-- Sample titles --><div
             v-if="report.sample_titles.length > 0"
             class="mt-3 flex flex-wrap items-center gap-1.5"
           >
@@ -183,34 +182,37 @@ const resultMdTabs = computed<TabItem<Tab>[]>(() =>
               {{ sampleTitle }}
             </span>
           </div><!-- Stage Steps Strip --><div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <button
-              v-for="(step, idx) in report.steps"
-              :key="`${step.stage}-${idx}`"
-              type="button"
-              class="flex cursor-pointer items-start gap-2.5 rounded-md bg-card px-3 py-2.5 text-left transition-colors duration-150"
-              :class="activeTab === stageToTab(step.stage) ? 'ring-1 ring-primary' : ''"
-              @click="emit('update:activeTab', stageToTab(step.stage))"
-            >
-              <LuCheckCircle2
-                v-if="step.ok"
-                class="mt-0.5 h-4 w-4 shrink-0 text-success"
-                aria-hidden="true"
-              /><LuXCircle
-                v-else
-                class="mt-0.5 h-4 w-4 shrink-0 text-destructive"
-                aria-hidden="true"
-              /><div class="min-w-0 flex-1">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-medium text-foreground">
-                    {{ step.label }}
-                  </span><span class="text-[11px] font-medium shrink-0 font-mono tabular-nums text-muted-foreground">
-                    {{ step.elapsed_ms }}ms
-                  </span>
-                </div><p class="text-xs mt-0.5 truncate text-muted-foreground">
-                  {{ step.summary }}
-                </p>
-              </div>
-            </button>
+            <details class="col-span-full space-y-2">
+              <summary class="cursor-pointer py-2 text-sm font-medium">{{ t('settings.debugSteps') }}</summary>
+              <button
+                v-for="(step, idx) in report.steps"
+                :key="`${step.stage}-${idx}`"
+                type="button"
+                class="flex w-full cursor-pointer items-start gap-2.5 rounded-md bg-card px-3 py-2.5 text-left transition-colors duration-150"
+                :class="activeTab === stageToTab(step.stage) ? 'ring-1 ring-primary' : ''"
+                @click="emit('update:activeTab', stageToTab(step.stage))"
+              >
+                <LuCheckCircle2
+                  v-if="step.ok"
+                  class="mt-0.5 h-4 w-4 shrink-0 text-success"
+                  aria-hidden="true"
+                /><LuXCircle
+                  v-else
+                  class="mt-0.5 h-4 w-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                /><div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-foreground">
+                      {{ step.label }}
+                    </span><span class="text-[11px] font-medium shrink-0 font-mono tabular-nums text-muted-foreground">
+                      {{ step.elapsed_ms }}ms
+                    </span>
+                  </div><p class="text-xs mt-0.5 truncate text-muted-foreground">
+                    {{ step.summary }}
+                  </p>
+                </div>
+              </button>
+            </details>
           </div>
         </div><!-- Result Tabs --><TabBar :model-value="activeTab" :tabs="resultMdTabs" @update:model-value="emit('update:activeTab', $event)" /><!-- Timeline Tab --><div v-if="activeTab === timelineTabId" class="flex flex-col gap-3">
           <div

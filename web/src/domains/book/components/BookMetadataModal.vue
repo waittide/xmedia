@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n as useGlobalI18n } from 'vue-i18n'
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { ref, watch } from 'vue'
 import { LuPencil } from 'vue-icons-plus/lu'
 import {
@@ -25,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 
 const saving = ref(false)
 const errorMsg = ref('')
@@ -105,18 +108,30 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template><Dialog :open="open && book !== null" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" aria-hidden="true" /><span>{{ t('detail.editMetadata') }}</span></DialogTitle></div></DialogHeader><div
+<template><Dialog :disable-close="saving" :open="open && book !== null" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page :disable-close="saving" class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuPencil class="h-5 w-5" aria-hidden="true" /><span>{{ t('detail.editMetadata') }}</span></DialogTitle></div></DialogHeader><div
       v-if="errorMsg"
       role="alert"
       class="text-xs mb-4 rounded-md bg-destructive/15 px-3.5 py-2.5 text-destructive"
     >
       {{ errorMsg }}
     </div><form id="book-metadata-edit-form" class="space-y-4 py-1" @submit.prevent="handleSave">
-      <FormField v-model="formTitle" :label="t('detail.bookTitle')" required /><div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField v-model="formAuthors" :label="t('detail.authors')" /><FormField v-model="formTags" :label="t('detail.tags')" />
-      </div><div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <FormField size="sm" v-model="formSeries" :label="t('detail.series')" /><FormField size="sm" v-model="formSeriesIndex" type="number" step="any" min="0" :label="t('detail.seriesIndex')" /><FormField size="sm" v-model="formRating" type="number" step="0.1" min="0" max="10" :label="t('detail.rating')" />
-      </div><div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <FormField size="sm" v-model="formLanguage" :label="t('detail.language')" placeholder="zh-CN / en" /><FormField size="sm" v-model="formIsbn" :label="t('detail.isbn')" /><FormField size="sm" v-model="formPublisher" :label="t('detail.publisher')" /><FormField size="sm" v-model="formPublishedAt" :label="t('detail.publishedAt')" placeholder="2024" />
-      </div><FormField v-model="formDescription" multiline :rows="5" :label="t('detail.description')" />
+      <FormField v-model="formTitle" :label="t('detail.bookTitle')" required />
+      <FormField v-model="formAuthors" :label="t('detail.authors')" />
+      <FormField v-model="formTags" :label="t('detail.tags')" />
+      <FormField v-model="formDescription" multiline :rows="5" :label="t('detail.description')" />
+      <OptionalFields :label="globalT('settings.seriesRating')">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField v-model="formSeries" :label="t('detail.series')" />
+          <FormField v-model="formSeriesIndex" type="number" step="any" min="0" :label="t('detail.seriesIndex')" />
+          <FormField v-model="formRating" type="number" step="0.1" min="0" max="10" :label="t('detail.rating')" />
+        </div>
+      </OptionalFields>
+      <OptionalFields :label="globalT('settings.publishing')">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField v-model="formLanguage" :label="t('detail.language')" placeholder="zh-CN / en" />
+          <FormField v-model="formIsbn" :label="t('detail.isbn')" />
+          <FormField v-model="formPublisher" :label="t('detail.publisher')" />
+          <FormField v-model="formPublishedAt" :label="t('detail.publishedAt')" placeholder="2024" />
+        </div>
+      </OptionalFields>
     </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('detail.cancel') }}</Button><Button type="submit" form="book-metadata-edit-form" :loading="saving">{{ t('detail.saveChanges') }}</Button></DialogFooter></DialogContent></Dialog></template>

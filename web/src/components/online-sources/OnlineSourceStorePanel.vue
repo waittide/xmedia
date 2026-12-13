@@ -15,9 +15,7 @@ import {
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import { useRouter } from 'vue-router'
-import {
-  Skeleton,
-} from '@/components/ui'
+import { Button, SegmentedControl, Skeleton } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { parseSourceGroups } from './sourceGroups'
 import {
@@ -278,8 +276,9 @@ defineExpose({
 })
 </script>
 
-<template><div class="flex flex-col gap-3.5">
-    <!-- Subscribed Repositories Collapsible Card (inline editor only when showRepoEditor=true) --><div v-if="showRepoEditor" class="rounded-lg bg-card px-4 py-3">
+<template>
+  <div class="@container/store flex min-w-0 flex-col gap-3.5 wrap-anywhere">
+    <!-- Subscribed Repositories Collapsible Card (inline editor only when showRepoEditor=true) --><div v-if="showRepoEditor" class="rounded-lg border bg-card px-3 py-2">
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -310,7 +309,7 @@ defineExpose({
           >
             <span class="truncate font-mono text-xs text-foreground">{{ repoUrl }}</span><button
               type="button"
-              class="md-icon-btn h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+              class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-destructive"
               @click="handleRemoveRepo(idx)"
             >
               <LuTrash2 class="h-3.5 w-3.5" />
@@ -320,7 +319,7 @@ defineExpose({
           <input
             v-model="newRepoInput"
             type="url"
-            class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 min-w-[14rem] flex-1 text-xs"
+            class="flex rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 h-9 min-w-0 flex-[1_1_14rem] text-xs"
             :placeholder="t('onlineSources.market.repoInputPlaceholder')"
             @keydown.enter.prevent="handleAddRepo"
           /><button
@@ -340,7 +339,7 @@ defineExpose({
         </div>
       </div>
     </div><!-- Search + Domain Filter + Batch Update --><div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="relative min-w-[13rem] flex-1">
+      <div class="relative min-w-0 flex-[1_1_13rem]">
         <LuSearch
           class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
@@ -351,21 +350,15 @@ defineExpose({
           :placeholder="t('onlineSources.market.searchPlaceholder')"
         />
       </div><div class="flex flex-wrap items-center gap-1.5">
+        <SegmentedControl
+          :model-value="scopeAllDomains ? 'all' : 'domain'"
+          :options="[
+            { value: 'domain', label: t(`app.domains.${adapter.domain}`) },
+            { value: 'all', label: t('onlineSources.market.scopeAllDomains') },
+          ]"
+          @update:model-value="toggleDomainScope($event === 'all')"
+        />
         <button
-          type="button"
-          class="md-chip"
-          :class="!scopeAllDomains ? 'md-chip-selected' : 'border-transparent bg-card text-muted-foreground'"
-          @click="toggleDomainScope(false)"
-        >
-          {{ t(`app.domains.${adapter.domain}`) }}
-        </button><button
-          type="button"
-          class="md-chip"
-          :class="scopeAllDomains ? 'md-chip-selected' : 'border-transparent bg-card text-muted-foreground'"
-          @click="toggleDomainScope(true)"
-        >
-          {{ t('onlineSources.market.scopeAllDomains') }}
-        </button><button
           v-if="!showRepoEditor"
           type="button"
           class="inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50 h-8 px-2.5 text-xs"
@@ -413,7 +406,7 @@ defineExpose({
       <div
         v-for="entry in filteredPlugins"
         :key="pluginKey(entry)"
-        class="flex items-start justify-between gap-3 rounded-lg bg-card px-4 py-3.5 transition-colors hover:bg-muted"
+        class="flex flex-col gap-3 rounded-lg border bg-card p-3 transition-colors hover:bg-muted @min-[26rem]/store:flex-row @min-[26rem]/store:items-center"
       >
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -452,12 +445,13 @@ defineExpose({
           >
             {{ entry.description }}
           </p>
-        </div><div class="shrink-0 pt-0.5">
-          <button
-            type="button"
+        </div>
+        <div class="max-w-full shrink-0 @min-[26rem]/store:max-w-[45%]">
+          <Button
+            size="sm"
+            class="h-auto min-h-10 w-full whitespace-normal"
             :disabled="installingKeys.has(pluginKey(entry)) || updatingAll"
-            class="h-8 px-3 text-xs"
-            :class="entry.has_update ? 'inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer disabled:opacity-50' : entry.installed_source_id ? 'inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer disabled:opacity-50' : 'inline-flex h-9 items-center justify-center gap-2 rounded-md bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary/80 cursor-pointer disabled:opacity-50'"
+            :variant="entry.has_update ? 'default' : entry.installed_source_id ? 'outline' : 'secondary'"
             @click="handleInstallSingle(entry)"
           >
             <LuDownload class="h-3.5 w-3.5" /><span>
@@ -469,8 +463,9 @@ defineExpose({
                     : t('onlineSources.market.installBtn')
               }}
             </span>
-          </button>
+          </Button>
         </div>
       </div>
     </div>
-  </div></template>
+  </div>
+</template>

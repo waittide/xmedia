@@ -92,7 +92,7 @@ function handleSave(openDebugAfter: boolean): void {
 }
 </script>
 
-<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ title }}</span></DialogTitle><DialogDescription>{{ subtitle }}</DialogDescription></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
+<template><Dialog :open="open" :disable-close="saving" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page :disable-close="saving" class="flex flex-col max-w-[96vw] w-[96vw] h-[92dvh] max-h-[92dvh] p-0 gap-0 overflow-hidden"><DialogHeader class="flex-row items-start justify-between gap-3 border-b border-border px-5 py-4 pr-10 shrink-0"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ title }}</span></DialogTitle><DialogDescription>{{ subtitle }}</DialogDescription></div></DialogHeader><div class="min-h-0 flex-1 overflow-y-auto"><div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div
         v-if="loading"
         class="text-sm flex items-center justify-center gap-2 py-20 text-muted-foreground"

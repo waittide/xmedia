@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -424,9 +425,10 @@ onBeforeUnmount(() => {
 <template>
   <Dialog
     :open="open"
+    :disable-close="applying || scrapingEpisodes"
     @update:open="(v: boolean) => { if (!applying && !scrapingEpisodes) emit('update:open', v) }"
   >
-    <DialogContent class="flex max-h-[90vh] flex-col gap-3.5 overflow-hidden sm:max-w-4xl">
+    <DialogContent mobile-page :disable-close="applying || scrapingEpisodes" class="flex max-h-[90vh] flex-col gap-3.5 overflow-hidden sm:max-w-4xl">
       <DialogHeader class="pr-8">
         <DialogTitle class="flex items-center gap-2">
           <LuSparkles class="size-5 text-primary" />
@@ -435,20 +437,16 @@ onBeforeUnmount(() => {
       </DialogHeader>
 
       <!-- Search Form -->
-      <form class="grid grid-cols-1 gap-2 sm:grid-cols-12" @submit.prevent="runAggregate">
-        <div class="sm:col-span-5">
-          <Input v-model="keyword" :placeholder="t('scraper.keywordLabel')" :disabled="searching" />
-        </div>
-        <div class="sm:col-span-3">
-          <Input v-model="creator" :placeholder="t('scraper.creatorLabel')" :disabled="searching" />
-        </div>
-        <div class="sm:col-span-2">
-          <Input v-model="yearText" :placeholder="t('scraper.yearLabel')" :disabled="searching" />
-        </div>
-        <div v-if="isBook" class="sm:col-span-2">
-          <Input v-model="isbn" :placeholder="t('scraper.isbnLabel')" :disabled="searching" />
-        </div>
-        <div :class="isBook ? 'sm:col-span-12 flex justify-end' : 'sm:col-span-2'">
+      <form class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]" @submit.prevent="runAggregate">
+        <Input v-model="keyword" :aria-label="t('scraper.keywordLabel')" :placeholder="t('scraper.keywordLabel')" :disabled="searching" />
+        <OptionalFields class="sm:col-span-full sm:row-start-2" :label="t('settings.advancedFilters')" :summary="[creator, yearText, isbn].filter(Boolean).join(' · ')">
+          <div class="grid gap-2 sm:grid-cols-2">
+            <Input v-model="creator" :aria-label="t('scraper.creatorLabel')" :placeholder="t('scraper.creatorLabel')" :disabled="searching" />
+            <Input v-model="yearText" :aria-label="t('scraper.yearLabel')" :placeholder="t('scraper.yearLabel')" :disabled="searching" />
+            <Input v-if="isBook" v-model="isbn" :aria-label="t('scraper.isbnLabel')" :placeholder="t('scraper.isbnLabel')" :disabled="searching" />
+          </div>
+        </OptionalFields>
+        <div>
           <Button
             type="submit"
             class="w-full sm:w-auto"
@@ -710,7 +708,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Field Locks + Saved External IDs + Apply Switches -->
-      <div class="flex flex-col gap-2.5 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs">
+      <OptionalFields :label="t('settings.applyOptions')" class="max-h-[36dvh] shrink-0 overflow-y-auto text-xs" :summary="writeSidecar ? t('scraper.badgeSidecarOn') : undefined">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[11px] font-medium text-muted-foreground">
             {{ t('scraper.lockedFieldsTitle') }}:
@@ -720,7 +718,7 @@ onBeforeUnmount(() => {
             :key="f.key"
             type="button"
             :disabled="savingLocks"
-            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors"
+            class="inline-flex min-h-9 items-center gap-1 rounded-full border px-2 text-xs transition-colors"
             :class="
               lockedFields.includes(f.key)
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -732,7 +730,7 @@ onBeforeUnmount(() => {
             <span>{{ f.label }}</span>
           </button>
           <template v-if="Object.keys(savedExternalIds).length">
-            <span class="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
+            <span class="text-xs wrap-anywhere text-muted-foreground">
               {{ t('scraper.externalIdsTitle') }}:
               <span
                 v-for="(val, key) in savedExternalIds"
@@ -759,7 +757,7 @@ onBeforeUnmount(() => {
             <span>{{ t('scraper.writeSidecarLabel') }}</span>
           </label>
         </div>
-      </div>
+      </OptionalFields>
 
       <DialogFooter class="flex-wrap gap-2">
         <Button

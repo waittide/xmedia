@@ -95,7 +95,7 @@ async function onSave(): Promise<void> {
 }
 </script>
 
-<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ t('metadata.editChapterTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4" @submit.prevent="onSave">
+<template><Dialog :disable-close="saving" :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page :disable-close="saving" class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><span>{{ t('metadata.editChapterTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4" @submit.prevent="onSave">
       <div class="space-y-1.5">
         <span class="text-xs font-medium block text-muted-foreground">
           {{ t('metadata.chapterKind') }}

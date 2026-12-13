@@ -712,8 +712,8 @@ function handleKeywordClear(): void {
               v-for="opt in field.options"
               :key="opt.value"
               type="button"
-              class="md-chip text-xs"
-              :class="getCheckOptionState(field, opt.value) === 'include' ? 'md-chip-selected' : getCheckOptionState(field, opt.value) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
+              class="filter-option"
+              :class="getCheckOptionState(field, opt.value) === 'include' ? 'bg-primary text-primary-foreground' : getCheckOptionState(field, opt.value) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
               @click="cycleCheckOption(field, opt.value)"
             >
               <LuCheck
@@ -727,8 +727,8 @@ function handleKeywordClear(): void {
           </div><div v-else-if="field.type === 'check'" class="flex items-center">
             <button
               type="button"
-              class="md-chip text-xs"
-              :class="getSingleCheckState(field) === 'include' ? 'md-chip-selected' : getSingleCheckState(field) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
+              class="filter-option"
+              :class="getSingleCheckState(field) === 'include' ? 'bg-primary text-primary-foreground' : getSingleCheckState(field) === 'exclude' ? 'bg-destructive/15 text-destructive' : 'border-transparent bg-muted text-muted-foreground'"
               @click="cycleSingleCheck(field)"
             >
               <LuCheck v-if="getSingleCheckState(field) === 'include'" class="h-3.5 w-3.5" /><LuX v-else-if="getSingleCheckState(field) === 'exclude'" class="h-3.5 w-3.5" /><span>{{ field.label }}</span>
@@ -990,7 +990,7 @@ function handleKeywordClear(): void {
     </div><!-- Results Area (hidden when fatal browse error or fatal search error) --><template v-else-if="!hasFatalBrowseError && !hasFatalSearchError && resolvedItemCount > 0">
       <!-- Top Summary & Optional Batch Actions (e.g. Music Play All / Shuffle) --><div
         v-if="slots['summary-actions']"
-        class="flex flex-wrap items-center justify-between gap-2"
+        class="@container/summary flex flex-wrap items-center justify-between gap-2"
       >
         <span class="text-xs tabular-nums text-muted-foreground">
           {{ resultsSummaryText }}

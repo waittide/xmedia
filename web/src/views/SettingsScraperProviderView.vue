@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -148,7 +149,7 @@ async function loadCache(): Promise<void> {
   }
 }
 
-async function loadAll(): Promise<void> {
+async function loadAll(preserveDraft = false): Promise<void> {
   if (!authStore.isAdmin || !providerId.value) return
   loading.value = true
   try {
@@ -161,7 +162,7 @@ async function loadAll(): Promise<void> {
     const found = provs.find((p) => p.id === providerId.value) ?? null
     provider.value = found
     providerCache.value = cache
-    hydrateForm(s, found)
+    if (!preserveDraft) hydrateForm(s, found)
   } catch (err) {
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
@@ -189,8 +190,9 @@ async function handleToggleEnabled(next: boolean): Promise<void> {
         },
       },
     })
-    await loadAll()
+    await loadAll(true)
   } catch (err) {
+    formEnabled.value = !next
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
       tone: 'error',
@@ -299,7 +301,7 @@ watch(
 </script>
 
 <template>
-  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
+  <div class="px-4 pt-3 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <Card v-if="!authStore.isAdmin" class="p-6 py-14 text-center">
         <div
@@ -311,23 +313,9 @@ watch(
       </Card>
 
       <template v-else>
-        <!-- Top Header & Back Navigation -->
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <Button size="sm" variant="ghost" class="-ml-2" @click="goBack">
-            <LuArrowLeft class="size-4 shrink-0" />
-            <span>{{ t('scraper.providerSettingsBack') }}</span>
-          </Button>
-          <div v-if="provider" class="flex items-center gap-3">
-            <Switch
-              :model-value="formEnabled"
-              @update:model-value="handleToggleEnabled(Boolean($event))"
-            />
-            <Button size="sm" :loading="saving" @click="handleSave">
-              <LuSave v-if="!saving" class="size-3.5 shrink-0" />
-              <span>{{ t('scraper.saveSettingsBtn') }}</span>
-            </Button>
-          </div>
-        </div>
+        <Button size="sm" variant="ghost" class="hidden self-start md:inline-flex" @click="goBack">
+          <LuArrowLeft />{{ t('scraper.providerSettingsBack') }}
+        </Button>
 
         <Card v-if="!loading && !provider" class="p-6 text-center text-sm text-muted-foreground">
           {{ t('scraper.providerNotFound') }}
@@ -336,11 +324,10 @@ watch(
         <template v-else-if="provider">
           <!-- Provider Identity Header Card -->
           <Card class="p-4 sm:p-5">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
                   <h1 class="text-lg font-semibold text-foreground">{{ provider.name }}</h1>
-                  <span class="font-mono text-xs text-muted-foreground">{{ provider.id }}</span>
                   <Badge
                     :variant="
                       !provider.enabled
@@ -360,16 +347,20 @@ watch(
                     }}
                   </Badge>
                 </div>
-                <p class="mt-1 text-xs text-muted-foreground">{{ provider.description }}</p>
+                <Switch
+                  :aria-label="provider.name" :model-value="formEnabled"
+                  @update:model-value="handleToggleEnabled(Boolean($event))"
+                />
               </div>
+              <p class="text-sm leading-relaxed text-muted-foreground">{{ provider.description }}</p>
               <a
                 v-if="safeWebsite"
                 :href="safeWebsite"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                class="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               >
-                <span>{{ safeWebsite }}</span>
+                <span class="min-w-0 wrap-anywhere">{{ safeWebsite }}</span>
                 <LuExternalLink class="size-3.5 shrink-0" />
               </a>
             </div>
@@ -451,12 +442,6 @@ watch(
                 </Button>
               </div>
 
-              <!-- Per-provider network / locale / timeout / UA overrides -->
-              <FormField
-                v-model="formHttpProxy"
-                :label="t('scraper.providerProxyLabel')"
-                :placeholder="proxyPlaceholder"
-              />
               <div>
                 <label class="mb-1.5 block text-xs font-medium text-muted-foreground">
                   {{ t('scraper.providerLocaleLabel') }}
@@ -467,30 +452,33 @@ watch(
                   @update:model-value="formLocale = String($event)"
                 />
               </div>
-              <FormField
-                v-model="formTimeoutSecs"
-                type="number"
-                :label="t('scraper.providerTimeoutLabel')"
-                :placeholder="t('scraper.providerTimeoutPlaceholder')"
-              />
-              <FormField
-                v-model="formUserAgent"
-                :label="t('scraper.providerUserAgentLabel')"
-                :placeholder="t('scraper.providerUserAgentPlaceholder')"
-              />
+              <OptionalFields class="sm:col-span-2" :label="t('settings.connectionOptions')">
+                <FormField
+                  v-model="formHttpProxy"
+                  :label="t('scraper.providerProxyLabel')"
+                  :placeholder="proxyPlaceholder"
+                />
+                <FormField
+                  v-model="formTimeoutSecs"
+                  type="number"
+                  :label="t('scraper.providerTimeoutLabel')"
+                  :placeholder="t('scraper.providerTimeoutPlaceholder')"
+                />
+                <FormField
+                  v-model="formUserAgent"
+                  :label="t('scraper.providerUserAgentLabel')"
+                  :placeholder="t('scraper.providerUserAgentPlaceholder')"
+                />
+              </OptionalFields>
             </div>
           </Card>
 
           <!-- Per-Provider Cache Entries Card -->
-          <Card class="overflow-hidden p-0">
-            <div
-              class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"
+          <OptionalFields :label="t('scraper.providerCacheTitle')" :summary="String(providerCache?.stats.total_entries ?? 0)">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
             >
               <div class="flex flex-wrap items-center gap-2">
                 <LuDatabase class="size-4 shrink-0 text-muted-foreground" />
-                <span class="text-sm font-semibold text-foreground">
-                  {{ t('scraper.providerCacheTitle') }}
-                </span>
                 <span v-if="providerCache" class="text-xs text-muted-foreground">
                   {{
                     t('scraper.cacheSummary', {
@@ -506,6 +494,7 @@ watch(
                   size="icon-sm"
                   variant="ghost"
                   :disabled="loadingCache"
+                  :aria-label="t('common.refresh')"
                   @click="loadCache"
                 >
                   <LuRefreshCw class="size-3.5" :class="loadingCache ? 'animate-spin' : ''" />
@@ -592,7 +581,13 @@ watch(
                 </Button>
               </li>
             </ul>
-          </Card>
+          </OptionalFields>
+          <div class="sticky bottom-0 z-10 flex justify-end border-t bg-background py-3">
+            <Button class="h-11 w-full sm:w-auto" :loading="saving" @click="handleSave">
+              <LuSave v-if="!saving" class="size-3.5 shrink-0" />
+              <span>{{ t('scraper.saveSettingsBtn') }}</span>
+            </Button>
+          </div>
         </template>
       </template>
     </div>

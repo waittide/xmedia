@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n as useGlobalI18n } from 'vue-i18n'
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { ref, watch } from 'vue'
 import { LuTv } from 'vue-icons-plus/lu'
 import {
@@ -33,6 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: globalT } = useGlobalI18n()
 const videoStore = useVideoStore()
 const snackbar = useSnackbarStore()
 
@@ -117,7 +120,7 @@ async function handleSave(): Promise<void> {
 }
 </script>
 
-<template><Dialog :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuTv class="h-5 w-5" aria-hidden="true" /><span>{{ t('metadata.editShowTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4 py-1" @submit.prevent="handleSave">
+<template><Dialog :disable-close="saving" :open="open" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page :disable-close="saving" class="flex flex-col sm:max-w-lg"><DialogHeader class="flex-row items-start justify-between gap-3 pr-8"><div class="flex min-w-0 flex-col gap-1"><DialogTitle class="flex items-center gap-2"><LuTv class="h-5 w-5" aria-hidden="true" /><span>{{ t('metadata.editShowTitle') }}</span></DialogTitle></div></DialogHeader><form class="space-y-4 py-1" @submit.prevent="handleSave">
       <PosterUploadField
         :preview-src="previewPosterUrl"
         :alt="title || show?.title || ''"
@@ -127,5 +130,23 @@ async function handleSave(): Promise<void> {
         :button-label="t('common.uploadPoster')"
         :pending-file-name="pendingPosterFile?.name ?? null"
         @select-file="selectPosterFile"
-      /><FormField size="sm" v-model="title" required :label="t('metadata.fieldTitle')" /><FormField size="sm" v-model="originalTitle" :label="t('metadata.fieldOriginalTitle')" /><div class="grid grid-cols-3 gap-3"><FormField size="sm" v-model="yearInput" type="number" :label="t('metadata.fieldYear')" /><FormField size="sm" v-model="ratingInput" type="number" step="0.1" min="0" max="10" :label="t('metadata.fieldRating')" /><FormField size="sm" v-model="contentRatingInput" :label="t('metadata.fieldContentRating')" /></div><div class="grid grid-cols-2 gap-3"><FormField size="sm" v-model="studioInput" :label="t('metadata.fieldStudio')" /><FormField size="sm" v-model="premieredInput" placeholder="YYYY-MM-DD" :label="t('metadata.fieldPremiered')" /></div><FormField size="sm" v-model="genresInput" :label="t('metadata.fieldGenres')" /><FormField size="sm" v-model="tagsInput" :label="t('metadata.fieldTags')" /><FormField v-model="summary" multiline :rows="4" :label="t('metadata.fieldSummary')" />
+      />
+      <FormField v-model="title" required :label="t('metadata.fieldTitle')" />
+      <FormField v-model="originalTitle" :label="t('metadata.fieldOriginalTitle')" />
+      <FormField v-model="summary" multiline :rows="4" :label="t('metadata.fieldSummary')" />
+      <OptionalFields :label="globalT('settings.videoRelease')">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField v-model="yearInput" type="number" :label="t('metadata.fieldYear')" />
+          <FormField v-model="premieredInput" placeholder="YYYY-MM-DD" :label="t('metadata.fieldPremiered')" />
+          <FormField v-model="ratingInput" type="number" step="0.1" min="0" max="10" :label="t('metadata.fieldRating')" />
+          <FormField v-model="contentRatingInput" :label="t('metadata.fieldContentRating')" />
+        </div>
+      </OptionalFields>
+      <OptionalFields :label="globalT('settings.videoCredits')">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField v-model="studioInput" :label="t('metadata.fieldStudio')" />
+          <FormField v-model="genresInput" :label="t('metadata.fieldGenres')" />
+          <FormField v-model="tagsInput" :label="t('metadata.fieldTags')" />
+        </div>
+      </OptionalFields>
     </form><DialogFooter><Button variant="ghost" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</Button><Button :loading="saving" :disabled="!title.trim()" @click="handleSave">{{ t('common.save') }}</Button></DialogFooter></DialogContent></Dialog></template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -12,9 +13,7 @@ import {
   LuImage,
   LuLock,
   LuPlay,
-  LuRefreshCw,
   LuSave,
-  LuSettings,
   LuSlidersHorizontal,
   LuSparkles,
   LuTrash2,
@@ -44,6 +43,7 @@ import {
   FormField,
   Input,
   EmptyState,
+  MediaCoverImage,
   Progress,
   RefreshButton,
   SimpleSelect,
@@ -106,6 +106,9 @@ const settingsDto = ref<PublicScraperSettingsDto | null>(null)
 const providers = ref<ProviderStatusDto[]>([])
 const cacheStats = ref<ScrapeCacheStatsDto | null>(null)
 const providerFilterDomain = ref<'all' | MediaKind>('all')
+const reordering = ref(false)
+const savingOrder = ref(false)
+watch([providerFilterDomain, activeTab], () => { reordering.value = false })
 
 const formHttpProxy = ref('')
 const formLocale = ref('zh-CN')
@@ -267,7 +270,7 @@ async function loadReviewQueue(): Promise<void> {
   }
 }
 
-async function loadSettingsAndProviders(): Promise<void> {
+async function loadSettingsAndProviders(preserveDraft = false): Promise<void> {
   if (!authStore.isAdmin) return
   loadingSettings.value = true
   try {
@@ -279,8 +282,10 @@ async function loadSettingsAndProviders(): Promise<void> {
     settingsDto.value = s
     providers.value = provs
     cacheStats.value = c
-    formHttpProxy.value = s.http_proxy ?? ''
-    formLocale.value = s.default_scrape_locale || 'zh-CN'
+    if (!preserveDraft) {
+      formHttpProxy.value = s.http_proxy ?? ''
+      formLocale.value = s.default_scrape_locale || 'zh-CN'
+    }
     formAdult.value = s.enable_adult_scrapers
   } catch (err) {
     snackbar.show({
@@ -428,7 +433,7 @@ async function toggleAdultScrapers(next: boolean): Promise<void> {
   formAdult.value = next
   try {
     await scraperApi.updateSettings({ enable_adult_scrapers: next })
-    await loadSettingsAndProviders()
+    await loadSettingsAndProviders(true)
   } catch (err) {
     formAdult.value = !next
     snackbar.show({
@@ -456,7 +461,7 @@ async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Pr
         },
       },
     })
-    await loadSettingsAndProviders()
+    await loadSettingsAndProviders(true)
   } catch (err) {
     snackbar.show({
       message: err instanceof Error ? err.message : String(err),
@@ -466,7 +471,7 @@ async function toggleProviderEnabled(prov: ProviderStatusDto, next: boolean): Pr
 }
 
 async function moveProviderPriority(provId: string, delta: -1 | 1): Promise<void> {
-  if (providerFilterDomain.value === 'all' || !settingsDto.value) return
+  if (providerFilterDomain.value === 'all' || !settingsDto.value || savingOrder.value) return
   const dom = providerFilterDomain.value
   const currentIds = filteredProviders.value.map((p) => p.id)
   const idx = currentIds.indexOf(provId)
@@ -478,6 +483,7 @@ async function moveProviderPriority(provId: string, delta: -1 | 1): Promise<void
     ...settingsDto.value.scraper_priorities,
     [dom]: swapped,
   }
+  savingOrder.value = true
   try {
     settingsDto.value = await scraperApi.updateSettings({
       scraper_priorities: nextPriorities,
@@ -487,6 +493,8 @@ async function moveProviderPriority(provId: string, delta: -1 | 1): Promise<void
       message: err instanceof Error ? err.message : String(err),
       tone: 'error',
     })
+  } finally {
+    savingOrder.value = false
   }
 }
 
@@ -579,9 +587,9 @@ onBeforeUnmount(() => {
     <p class="text-base font-semibold text-foreground">{{ t('settings.librariesAdminOnly') }}</p>
   </Card>
 
-  <div v-else class="flex flex-col gap-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <TabBar v-model="activeTab" :tabs="tabItems" />
+  <div v-else class="@container/scraper flex min-w-0 flex-col gap-4 wrap-anywhere">
+    <div class="flex min-w-0 items-center justify-between gap-2">
+      <TabBar v-model="activeTab" class="min-w-0" :tabs="tabItems" />
       <RefreshButton :action="refreshAll" />
     </div>
 
@@ -629,86 +637,64 @@ onBeforeUnmount(() => {
 
     <!-- Tab 1: Audit & Batch Scrape -->
     <template v-if="activeTab === 'audit'">
-      <!-- KPI Cards -->
-      <div v-if="auditData" class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        <Card class="p-3">
-          <div class="text-xs text-muted-foreground">{{ t('scraper.statTotal') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums">{{ auditData.counts.total }}</div>
-        </Card>
-        <Card class="p-3">
-          <div class="text-xs text-muted-foreground">{{ t('scraper.statComplete') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {{ auditData.counts.complete }}
-          </div>
-        </Card>
-        <Card class="p-3">
-          <div class="text-xs text-muted-foreground">{{ t('scraper.statIncomplete') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-            {{ auditData.counts.incomplete }}
-          </div>
-        </Card>
-        <Card class="p-3">
-          <div class="text-xs text-muted-foreground">{{ t('scraper.statMissingCover') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums">
-            {{ auditData.counts.missing_cover }}
-          </div>
-        </Card>
-        <Card
-          class="cursor-pointer p-3 transition-colors hover:border-primary/50"
-          @click="activeTab = 'review'"
-        >
-          <div class="text-xs text-muted-foreground">{{ t('scraper.statReview') }}</div>
-          <div class="mt-1 text-xl font-semibold tabular-nums text-primary">
-            {{ reviewItems.length }}
-          </div>
-        </Card>
+      <div v-if="auditData" class="grid grid-cols-3 gap-2 rounded-xl border bg-card p-3 text-center">
+        <div v-for="stat in [
+          { label: t('scraper.statTotal'), value: auditData.counts.total },
+          { label: t('scraper.statIncomplete'), value: auditData.counts.incomplete },
+          { label: t('scraper.statMissingCover'), value: auditData.counts.missing_cover },
+        ]" :key="stat.label">
+          <div class="text-lg font-semibold tabular-nums">{{ stat.value }}</div>
+          <div class="text-xs text-muted-foreground">{{ stat.label }}</div>
+        </div>
+        <div class="col-span-full flex flex-wrap justify-center gap-x-4 border-t pt-2 text-xs text-muted-foreground">
+          <span>{{ t('scraper.statComplete') }} · {{ auditData.counts.complete }}</span>
+          <button type="button" class="cursor-pointer font-medium text-primary hover:underline" @click="activeTab = 'review'">
+            {{ t('scraper.statReview') }} · {{ reviewItems.length }}
+          </button>
+        </div>
       </div>
-
-      <!-- Filter & Batch Action Bar -->
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-12">
-        <div class="sm:col-span-2">
-          <SimpleSelect
-            :model-value="filterDomain"
-            :options="domainOptions"
-            @update:model-value="
-              filterDomain = $event as 'all' | MediaKind;
-              filterLibraryId = ''
-            "
-          />
-        </div>
-        <div class="sm:col-span-3">
-          <SimpleSelect
-            :model-value="filterLibraryId"
-            :options="libraryOptions"
-            @update:model-value="filterLibraryId = String($event)"
-          />
-        </div>
-        <div class="sm:col-span-2">
-          <SimpleSelect
-            :model-value="filterStatus"
-            :options="statusOptions"
-            @update:model-value="filterStatus = $event as typeof filterStatus"
-          />
-        </div>
-        <div class="sm:col-span-3">
-          <Input
-            v-model="searchText"
-            :placeholder="t('scraper.searchPlaceholder')"
-            @keydown.enter="loadAudit"
-          />
-        </div>
-        <div class="sm:col-span-2 flex justify-end">
-          <Button
-            class="w-full"
-            size="sm"
-            :loading="startingBatch"
-            :disabled="Boolean(activeRunningJob)"
-            @click="handleStartBatch"
-          >
-            <LuPlay v-if="!startingBatch" class="size-3.5 shrink-0" />
-            <span>{{ t('scraper.batchScrapeBtn') }}</span>
-          </Button>
-        </div>
+      <div class="grid min-w-0 gap-2 @min-[34rem]/scraper:grid-cols-[1fr_auto]">
+        <Input v-model="searchText" :placeholder="t('scraper.searchPlaceholder')" :aria-label="t('scraper.searchPlaceholder')" @keydown.enter="loadAudit" />
+        <OptionalFields
+          class="@min-[34rem]/scraper:col-span-full @min-[34rem]/scraper:row-start-2"
+          :label="t('common.filters')"
+          :summary="[filterDomain !== 'all' && domainOptions.find(o => o.value === filterDomain)?.label,
+            filterLibraryId && libraryOptions.find(o => o.value === filterLibraryId)?.label,
+            statusOptions.find(o => o.value === filterStatus)?.label].filter(Boolean).join(' · ')"
+        >
+          <div class="grid gap-2 @min-[34rem]/scraper:grid-cols-3">
+            <div class="min-w-0">
+              <SimpleSelect
+                :aria-label="t('scraper.filterAllDomains')"
+                :model-value="filterDomain"
+                :options="domainOptions"
+                @update:model-value="
+                  filterDomain = $event as 'all' | MediaKind;
+                  filterLibraryId = ''
+                "
+              />
+            </div>
+            <div class="min-w-0">
+              <SimpleSelect
+                :aria-label="t('scraper.filterAllLibraries')"
+                :model-value="filterLibraryId"
+                :options="libraryOptions"
+                @update:model-value="filterLibraryId = String($event)"
+              />
+            </div>
+            <div class="min-w-0">
+              <SimpleSelect
+                :aria-label="t('common.filter')"
+                :model-value="filterStatus"
+                :options="statusOptions"
+                @update:model-value="filterStatus = $event as typeof filterStatus"
+              />
+            </div>
+          </div>
+        </OptionalFields>
+        <Button :loading="startingBatch" :disabled="Boolean(activeRunningJob)" @click="handleStartBatch">
+          <LuPlay v-if="!startingBatch" class="size-3.5" />{{ t('scraper.batchScrapeBtn') }}
+        </Button>
       </div>
 
       <!-- Audit Entity List -->
@@ -726,25 +712,20 @@ onBeforeUnmount(() => {
             :key="`${item.entity_kind}:${item.entity_id}`"
             class="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
           >
-            <img
-              v-if="item.cover_url"
+            <MediaCoverImage
               :src="coverSrc(item.cover_url)"
               :alt="item.title"
-              class="h-12 w-9 shrink-0 rounded object-cover bg-muted"
-              loading="lazy"
+              aspect-class="aspect-[3/4]"
+              rounded="rounded"
+              class="w-9 shrink-0"
+              :fallback-icon="LuImage"
             />
-            <div
-              v-else
-              class="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"
-            >
-              <LuImage class="size-4" />
-            </div>
 
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="truncate text-sm font-medium text-foreground">{{ item.title }}</span>
                 <span v-if="item.year" class="text-xs text-muted-foreground">({{ item.year }})</span>
-                <Badge variant="outline" class="text-[10px]">
+                <Badge variant="outline" class="max-w-full text-[10px] whitespace-normal">
                   {{ t(`app.domains.${item.media_kind}`) }} · {{ item.library_name }}
                 </Badge>
               </div>
@@ -804,9 +785,15 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <Button size="sm" variant="outline" @click="openScrapeModalForAudit(item)">
+            <Button
+              size="sm"
+              variant="outline"
+              class="size-9 p-0 @min-[25rem]/scraper:w-auto @min-[25rem]/scraper:px-3"
+              :aria-label="t('scraper.scrapeOneBtn')"
+              @click="openScrapeModalForAudit(item)"
+            >
               <LuSparkles class="size-3.5 shrink-0" />
-              <span>{{ t('scraper.scrapeOneBtn') }}</span>
+              <span class="hidden @min-[25rem]/scraper:inline">{{ t('scraper.scrapeOneBtn') }}</span>
             </Button>
           </li>
         </ul>
@@ -814,7 +801,7 @@ onBeforeUnmount(() => {
         <!-- Pagination Footer -->
         <div
           v-if="auditData && auditData.total > pageSize"
-          class="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
         >
           <span class="tabular-nums">
             {{
@@ -863,7 +850,7 @@ onBeforeUnmount(() => {
           <li
             v-for="item in reviewItems"
             :key="item.id"
-            class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+            class="flex flex-col gap-3 px-4 py-3.5 @min-[36rem]/scraper:flex-row @min-[36rem]/scraper:items-center"
           >
             <img
               v-if="item.proposed.cover_url"
@@ -942,18 +929,8 @@ onBeforeUnmount(() => {
 
     <!-- Tab 3: Providers & Credentials -->
     <template v-else>
-      <Card class="p-4 sm:p-5">
-        <div class="mb-4 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-foreground">
-            {{ t('scraper.settingsCredentialsTitle') }}
-          </h3>
-          <Button size="sm" :loading="savingSettings" @click="handleSaveSettings">
-            <LuSave v-if="!savingSettings" class="size-3.5 shrink-0" />
-            <span>{{ t('scraper.saveSettingsBtn') }}</span>
-          </Button>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <OptionalFields :label="t('scraper.settingsCredentialsTitle')">
+        <div class="grid grid-cols-1 gap-4 @min-[32rem]/scraper:grid-cols-2">
           <FormField
             v-model="formHttpProxy"
             :label="t('scraper.httpProxyLabel')"
@@ -1007,7 +984,13 @@ onBeforeUnmount(() => {
             <span>{{ t('scraper.clearCacheBtn') }}</span>
           </Button>
         </div>
-      </Card>
+        <div class="flex justify-end">
+          <Button size="sm" :loading="savingSettings" @click="handleSaveSettings">
+            <LuSave v-if="!savingSettings" class="size-3.5 shrink-0" />
+            <span>{{ t('scraper.saveSettingsBtn') }}</span>
+          </Button>
+        </div>
+      </OptionalFields>
 
       <!-- Provider Matrix with Per-Domain Priority Reordering -->
       <Card class="overflow-hidden p-0">
@@ -1022,18 +1005,17 @@ onBeforeUnmount(() => {
               {{ t('scraper.priorityHint') }}
             </p>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
+          <div class="flex w-full items-center gap-2 @min-[36rem]/scraper:w-auto">
+            <SimpleSelect
+              class="min-w-0 @min-[36rem]/scraper:w-48" :aria-label="t('scraper.filterAllDomains')"
+              :model-value="providerFilterDomain" :options="domainOptions"
+              @change="providerFilterDomain = $event as 'all' | MediaKind"
+            />
             <Button
-              v-for="opt in domainOptions"
-              :key="opt.value"
-              size="xs"
-              :variant="providerFilterDomain === opt.value ? 'default' : 'outline'"
-              @click="providerFilterDomain = opt.value as 'all' | MediaKind"
+              v-if="providerFilterDomain !== 'all'" size="sm" :variant="reordering ? 'default' : 'outline'"
+              :aria-pressed="reordering" @click="reordering = !reordering"
             >
-              {{ opt.label }}
-            </Button>
-            <Button size="icon-sm" variant="ghost" @click="loadSettingsAndProviders">
-              <LuRefreshCw class="size-3.5" :class="loadingSettings ? 'animate-spin' : ''" />
+              {{ reordering ? t('common.done') : t('settings.reorder') }}
             </Button>
           </div>
         </div>
@@ -1043,10 +1025,9 @@ onBeforeUnmount(() => {
             :key="prov.id"
             class="flex items-center justify-between gap-3 px-4 py-2.5"
           >
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="min-h-11 min-w-0 flex-1 cursor-pointer text-left disabled:cursor-default" :disabled="reordering" @click="openProviderSettings(prov)">
+              <span class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-medium text-foreground">{{ prov.name }}</span>
-                <span class="font-mono text-[11px] text-muted-foreground">{{ prov.id }}</span>
                 <Badge
                   :variant="
                     !prov.enabled
@@ -1065,16 +1046,16 @@ onBeforeUnmount(() => {
                         : t('scraper.providerNeedsKey')
                   }}
                 </Badge>
-              </div>
-              <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ prov.description }}</p>
-            </div>
+              </span>
+              <span class="mt-1 block truncate text-xs text-muted-foreground">{{ prov.description }}</span>
+            </button>
             <div class="flex shrink-0 items-center gap-1">
-              <template v-if="providerFilterDomain !== 'all'">
+              <template v-if="reordering">
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  :title="t('scraper.priorityMoveUp')"
-                  :disabled="idx === 0"
+                  class="size-10" :aria-label="t('scraper.priorityMoveUp') + ' · ' + prov.name"
+                  :disabled="savingOrder || idx === 0"
                   @click="moveProviderPriority(prov.id, -1)"
                 >
                   <LuArrowUp class="size-3.5" />
@@ -1082,23 +1063,16 @@ onBeforeUnmount(() => {
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  :title="t('scraper.priorityMoveDown')"
-                  :disabled="idx === filteredProviders.length - 1"
+                  class="size-10" :aria-label="t('scraper.priorityMoveDown') + ' · ' + prov.name"
+                  :disabled="savingOrder || idx === filteredProviders.length - 1"
                   @click="moveProviderPriority(prov.id, 1)"
                 >
                   <LuArrowDown class="size-3.5" />
                 </Button>
               </template>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                :title="t('scraper.providerSettingsBtn')"
-                :aria-label="t('scraper.providerSettingsBtn')"
-                @click="openProviderSettings(prov)"
-              >
-                <LuSettings class="size-3.5" />
-              </Button>
               <Switch
+                v-else
+                :aria-label="prov.name"
                 :model-value="prov.enabled"
                 @update:model-value="toggleProviderEnabled(prov, Boolean($event))"
               />

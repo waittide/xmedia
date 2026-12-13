@@ -21,6 +21,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
   SimpleSelect,
   Switch,
@@ -904,7 +905,7 @@ watch(
 )
 </script>
 
-<template><Dialog :open="open && Boolean(source)" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent class="flex flex-col sm:max-w-lg"><DialogTitle class="sr-only">Dialog</DialogTitle><template v-if="source"><div class="flex min-w-0 flex-1 items-start gap-3">
+<template><Dialog :open="open && Boolean(source)" @update:open="(v: boolean) => { if (!v) { emit('close') } }"><DialogContent mobile-page class="flex flex-col sm:max-w-lg"><DialogHeader><DialogTitle>{{ t('onlineSources.menu.login') }}</DialogTitle></DialogHeader><template v-if="source"><div class="flex min-w-0 items-start gap-3">
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
         >
