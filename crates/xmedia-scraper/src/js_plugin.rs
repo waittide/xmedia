@@ -682,6 +682,10 @@ impl ScraperProviderPort for JsScraperProvider {
         &self.manifest.version
     }
 
+    fn cache_revision(&self) -> &str {
+        self.sha256()
+    }
+
     fn is_adult(&self) -> bool {
         self.manifest.adult || crate::config::is_adult_provider_id(&self.manifest.id)
     }

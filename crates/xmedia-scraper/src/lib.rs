@@ -29,8 +29,8 @@ pub use js_plugin::{
     inspect_js_scraper_manifest, validate_scraper_id,
 };
 pub use ports::{
-    ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
-    ScraperTransportPort,
+    CacheProvider, ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite,
+    ScraperProviderPort, ScraperTransportPort,
 };
 pub use providers::artwork_downloader::ReqwestScraperTransport;
 pub use providers::build_default_scraper_providers;

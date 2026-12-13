@@ -10,14 +10,23 @@ use crate::types::{
     ScrapeTargetKind, ScrapedMetadata,
 };
 
+/// Identity of the implementation that produced a cached result. Keep the logical
+/// id separate so listing and clearing a provider includes all revisions.
+#[derive(Clone, Copy)]
+pub struct CacheProvider<'a> {
+    pub id: &'a str,
+    pub revision: &'a str,
+}
+
+#[derive(Clone, Copy)]
 pub enum ScrapeCacheLookup<'a> {
     Search {
-        provider_id: &'a str,
+        provider: CacheProvider<'a>,
         query: &'a ScrapeQuery,
         locale: &'a str,
     },
     Detail {
-        provider_id: &'a str,
+        provider: CacheProvider<'a>,
         target: ScrapeTargetKind,
         external_id: &'a str,
         locale: &'a str,
@@ -31,13 +40,13 @@ pub enum ScrapeCacheValue {
 
 pub enum ScrapeCacheWrite<'a> {
     Search {
-        provider_id: &'a str,
+        provider: CacheProvider<'a>,
         query: &'a ScrapeQuery,
         locale: &'a str,
         items: &'a [ScrapeCandidate],
     },
     Detail {
-        provider_id: &'a str,
+        provider: CacheProvider<'a>,
         target: ScrapeTargetKind,
         external_id: &'a str,
         locale: &'a str,
@@ -93,6 +102,10 @@ pub trait ScraperProviderPort: Send + Sync {
 
     fn version(&self) -> &str {
         "1.0.0"
+    }
+
+    fn cache_revision(&self) -> &str {
+        self.version()
     }
 
     fn is_adult(&self) -> bool {

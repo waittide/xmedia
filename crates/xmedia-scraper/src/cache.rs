@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use xmedia_core::domain::error::{DomainError, DomainResult};
 
-use crate::ports::{ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite};
+use crate::ports::{
+    CacheProvider, ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite,
+};
 use crate::types::{
     ScrapeCacheEntryDto, ScrapeCacheEntryKind, ScrapeCacheStatsDto, ScrapeCandidate,
     ScrapeProviderCacheDto, ScrapeQuery, ScrapeTargetKind, ScrapedMetadata,
@@ -417,10 +419,18 @@ impl ScrapeMetadataCache {
         }
     }
 
-    pub fn build_search_key(provider_id: &str, query: &ScrapeQuery, locale: &str) -> String {
+    pub fn build_search_key(
+        provider: CacheProvider<'_>,
+        query: &ScrapeQuery,
+        locale: &str,
+    ) -> String {
+        let CacheProvider {
+            id: provider_id,
+            revision,
+        } = provider;
         let target_str = serde_json::to_string(&query.target).unwrap_or_default();
         format!(
-            "search|v1|{provider_id}|{target_str}|kw={}|art={}|alb={}|isbn={}|yr={}|s={}|e={}|dur={}|loc={}",
+            "search|v2|{provider_id}|{revision}|{target_str}|kw={}|art={}|alb={}|isbn={}|yr={}|s={}|e={}|dur={}|loc={}",
             query.keyword.trim().to_lowercase(),
             query
                 .artist_or_author
@@ -447,14 +457,18 @@ impl ScrapeMetadataCache {
     }
 
     pub fn build_detail_key(
-        provider_id: &str,
+        provider: CacheProvider<'_>,
         target: ScrapeTargetKind,
         external_id: &str,
         locale: &str,
     ) -> String {
+        let CacheProvider {
+            id: provider_id,
+            revision,
+        } = provider;
         let target_str = serde_json::to_string(&target).unwrap_or_default();
         format!(
-            "detail|v1|{provider_id}|{target_str}|ext={}|loc={}",
+            "detail|v2|{provider_id}|{revision}|{target_str}|ext={}|loc={}",
             external_id.trim(),
             locale.trim().to_lowercase(),
         )
@@ -549,17 +563,17 @@ impl ScrapeMetadataCache {
 
     pub fn get_search(
         &self,
-        provider_id: &str,
+        provider: CacheProvider<'_>,
         query: &ScrapeQuery,
         locale: &str,
         ttl_ms: u64,
     ) -> Option<Arc<Vec<ScrapeCandidate>>> {
-        let digest = hash_cache_key(&Self::build_search_key(provider_id, query, locale));
+        let digest = hash_cache_key(&Self::build_search_key(provider, query, locale));
         if let Some(MemoryPayload::Search(arc)) = self.lookup_memory(&digest, ttl_ms) {
             return Some(arc);
         }
         let (ts, items) = self.load_from_disk::<Vec<ScrapeCandidate>>(&digest, ttl_ms)?;
-        let meta = build_search_meta(provider_id, query, locale, &items);
+        let meta = build_search_meta(provider.id, query, locale, &items);
         let arc = Arc::new(items);
         if let Ok(mut g) = self.memory.write() {
             g.insert(
@@ -575,7 +589,7 @@ impl ScrapeMetadataCache {
 
     pub fn put_search(
         &self,
-        provider_id: &str,
+        provider: CacheProvider<'_>,
         query: &ScrapeQuery,
         locale: &str,
         ttl_ms: u64,
@@ -584,9 +598,9 @@ impl ScrapeMetadataCache {
         if ttl_ms == 0 || items.is_empty() {
             return;
         }
-        let digest = hash_cache_key(&Self::build_search_key(provider_id, query, locale));
+        let digest = hash_cache_key(&Self::build_search_key(provider, query, locale));
         let now = current_epoch_ms();
-        let meta = build_search_meta(provider_id, query, locale, items);
+        let meta = build_search_meta(provider.id, query, locale, items);
         let arc = Arc::new(items.to_vec());
         if let Ok(mut g) = self.memory.write() {
             g.insert(
@@ -602,14 +616,14 @@ impl ScrapeMetadataCache {
 
     pub fn get_detail(
         &self,
-        provider_id: &str,
+        provider: CacheProvider<'_>,
         target: ScrapeTargetKind,
         external_id: &str,
         locale: &str,
         ttl_ms: u64,
     ) -> Option<Arc<ScrapedMetadata>> {
         let digest = hash_cache_key(&Self::build_detail_key(
-            provider_id,
+            provider,
             target,
             external_id,
             locale,
@@ -618,7 +632,7 @@ impl ScrapeMetadataCache {
             return Some(arc);
         }
         let (ts, detail) = self.load_from_disk::<ScrapedMetadata>(&digest, ttl_ms)?;
-        let meta = build_detail_meta(provider_id, target, external_id, locale, &detail);
+        let meta = build_detail_meta(provider.id, target, external_id, locale, &detail);
         let arc = Arc::new(detail);
         if let Ok(mut g) = self.memory.write() {
             g.insert(
@@ -634,7 +648,7 @@ impl ScrapeMetadataCache {
 
     pub fn put_detail(
         &self,
-        provider_id: &str,
+        provider: CacheProvider<'_>,
         target: ScrapeTargetKind,
         external_id: &str,
         locale: &str,
@@ -645,13 +659,13 @@ impl ScrapeMetadataCache {
             return;
         }
         let digest = hash_cache_key(&Self::build_detail_key(
-            provider_id,
+            provider,
             target,
             external_id,
             locale,
         ));
         let now = current_epoch_ms();
-        let meta = build_detail_meta(provider_id, target, external_id, locale, detail);
+        let meta = build_detail_meta(provider.id, target, external_id, locale, detail);
         let arc = Arc::new(detail.clone());
         if let Ok(mut g) = self.memory.write() {
             g.insert(
@@ -952,24 +966,24 @@ impl ScrapeCachePort for ScrapeMetadataCache {
     fn get_memory(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue> {
         match key {
             ScrapeCacheLookup::Search {
-                provider_id,
+                provider,
                 query,
                 locale,
             } => {
-                let digest = hash_cache_key(&Self::build_search_key(provider_id, query, locale));
+                let digest = hash_cache_key(&Self::build_search_key(provider, query, locale));
                 match self.lookup_memory(&digest, ttl_ms)? {
                     MemoryPayload::Search(arc) => Some(ScrapeCacheValue::Search(arc)),
                     _ => None,
                 }
             }
             ScrapeCacheLookup::Detail {
-                provider_id,
+                provider,
                 target,
                 external_id,
                 locale,
             } => {
                 let digest = hash_cache_key(&Self::build_detail_key(
-                    provider_id,
+                    provider,
                     target,
                     external_id,
                     locale,
@@ -985,19 +999,19 @@ impl ScrapeCachePort for ScrapeMetadataCache {
     fn get(&self, key: ScrapeCacheLookup<'_>, ttl_ms: u64) -> Option<ScrapeCacheValue> {
         match key {
             ScrapeCacheLookup::Search {
-                provider_id,
+                provider,
                 query,
                 locale,
             } => self
-                .get_search(provider_id, query, locale, ttl_ms)
+                .get_search(provider, query, locale, ttl_ms)
                 .map(ScrapeCacheValue::Search),
             ScrapeCacheLookup::Detail {
-                provider_id,
+                provider,
                 target,
                 external_id,
                 locale,
             } => self
-                .get_detail(provider_id, target, external_id, locale, ttl_ms)
+                .get_detail(provider, target, external_id, locale, ttl_ms)
                 .map(ScrapeCacheValue::Detail),
         }
     }
@@ -1005,18 +1019,18 @@ impl ScrapeCachePort for ScrapeMetadataCache {
     fn put(&self, entry: ScrapeCacheWrite<'_>, ttl_ms: u64) {
         match entry {
             ScrapeCacheWrite::Search {
-                provider_id,
+                provider,
                 query,
                 locale,
                 items,
-            } => self.put_search(provider_id, query, locale, ttl_ms, items),
+            } => self.put_search(provider, query, locale, ttl_ms, items),
             ScrapeCacheWrite::Detail {
-                provider_id,
+                provider,
                 target,
                 external_id,
                 locale,
                 detail,
-            } => self.put_detail(provider_id, target, external_id, locale, ttl_ms, detail),
+            } => self.put_detail(provider, target, external_id, locale, ttl_ms, detail),
         }
     }
 
@@ -1045,6 +1059,15 @@ impl ScrapeCachePort for ScrapeMetadataCache {
 mod tests {
     use super::*;
 
+    const TMDB: CacheProvider<'static> = CacheProvider {
+        id: "tmdb",
+        revision: "r1",
+    };
+    const BANGUMI: CacheProvider<'static> = CacheProvider {
+        id: "bangumi",
+        revision: "r1",
+    };
+
     #[test]
     fn scrape_cache_respects_ms_ttl_and_clear() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1058,41 +1081,27 @@ mod tests {
             ..Default::default()
         };
 
-        cache.put_detail("tmdb", ScrapeTargetKind::Movie, "123", "zh-CN", 0, &meta);
+        cache.put_detail(TMDB, ScrapeTargetKind::Movie, "123", "zh-CN", 0, &meta);
         assert!(
             cache
-                .get_detail("tmdb", ScrapeTargetKind::Movie, "123", "zh-CN", 60_000)
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "123", "zh-CN", 60_000)
                 .is_none()
         );
 
-        cache.put_detail(
-            "tmdb",
-            ScrapeTargetKind::Movie,
-            "123",
-            "zh-CN",
-            60_000,
-            &meta,
-        );
+        cache.put_detail(TMDB, ScrapeTargetKind::Movie, "123", "zh-CN", 60_000, &meta);
         let hit = cache
-            .get_detail("tmdb", ScrapeTargetKind::Movie, "123", "zh-CN", 60_000)
+            .get_detail(TMDB, ScrapeTargetKind::Movie, "123", "zh-CN", 60_000)
             .expect("should hit within 60_000 ms");
         assert_eq!(hit.title.as_deref(), Some("Interstellar"));
 
         std::thread::sleep(std::time::Duration::from_millis(25));
         assert!(
             cache
-                .get_detail("tmdb", ScrapeTargetKind::Movie, "123", "zh-CN", 10)
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "123", "zh-CN", 10)
                 .is_none()
         );
 
-        cache.put_detail(
-            "tmdb",
-            ScrapeTargetKind::Movie,
-            "456",
-            "zh-CN",
-            60_000,
-            &meta,
-        );
+        cache.put_detail(TMDB, ScrapeTargetKind::Movie, "456", "zh-CN", 60_000, &meta);
         let st = cache.stats(60_000);
         assert_eq!(st.valid_entries, 1);
         assert!(st.total_bytes > 0);
@@ -1113,7 +1122,7 @@ mod tests {
         };
 
         cache.put_detail(
-            "tmdb",
+            TMDB,
             ScrapeTargetKind::Movie,
             "old",
             "zh-CN",
@@ -1121,7 +1130,7 @@ mod tests {
             &make_meta("old"),
         );
         cache.put_detail(
-            "tmdb",
+            TMDB,
             ScrapeTargetKind::Movie,
             "mid",
             "zh-CN",
@@ -1129,7 +1138,7 @@ mod tests {
             &make_meta("mid"),
         );
         cache.put_detail(
-            "tmdb",
+            TMDB,
             ScrapeTargetKind::Movie,
             "new",
             "zh-CN",
@@ -1140,18 +1149,18 @@ mod tests {
         assert_eq!(cache.stats(60_000).total_entries, 2);
         assert!(
             cache
-                .get_detail("tmdb", ScrapeTargetKind::Movie, "old", "zh-CN", 60_000)
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "old", "zh-CN", 60_000)
                 .is_none(),
             "oldest entry should be evicted in O(1)"
         );
         assert!(
             cache
-                .get_detail("tmdb", ScrapeTargetKind::Movie, "mid", "zh-CN", 60_000)
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "mid", "zh-CN", 60_000)
                 .is_some()
         );
         assert!(
             cache
-                .get_detail("tmdb", ScrapeTargetKind::Movie, "new", "zh-CN", 60_000)
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "new", "zh-CN", 60_000)
                 .is_some()
         );
     }
@@ -1188,17 +1197,49 @@ mod tests {
         };
 
         cache.put_detail(
-            "tmdb",
+            TMDB,
             ScrapeTargetKind::Movie,
             "550",
             "zh-CN",
             60_000,
             &tmdb_meta,
         );
-        cache.put_search("bangumi", &query, "zh-CN", 60_000, &[bgm_cand]);
+        cache.put_search(BANGUMI, &query, "zh-CN", 60_000, &[bgm_cand]);
 
         // Re-open cache on the same directory to verify disk metadata hydration.
         let reopened = ScrapeMetadataCache::new(Some(tmp.path().to_path_buf()));
+        let changed = CacheProvider {
+            revision: "r2",
+            ..TMDB
+        };
+        assert!(
+            reopened
+                .get_detail(changed, ScrapeTargetKind::Movie, "550", "zh-CN", 60_000)
+                .is_none()
+        );
+        assert!(
+            reopened
+                .get_detail(TMDB, ScrapeTargetKind::Movie, "550", "zh-CN", 60_000)
+                .is_some()
+        );
+        assert!(
+            reopened
+                .get_search(
+                    CacheProvider {
+                        revision: "r2",
+                        ..BANGUMI
+                    },
+                    &query,
+                    "zh-CN",
+                    60_000
+                )
+                .is_none()
+        );
+        assert!(
+            reopened
+                .get_search(BANGUMI, &query, "zh-CN", 60_000)
+                .is_some()
+        );
         let tmdb_list = reopened.list_provider_cache("tmdb", 60_000);
         assert_eq!(tmdb_list.entries.len(), 1);
         assert_eq!(tmdb_list.entries[0].label, "Fight Club");

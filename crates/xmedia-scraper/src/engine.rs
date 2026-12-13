@@ -12,8 +12,8 @@ use crate::audit::SeasonEpisodeMetadata;
 use crate::cache::ScrapeMetadataCache;
 use crate::config::{ScraperPriorities, ScraperSettings};
 use crate::ports::{
-    ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite, ScraperProviderPort,
-    ScraperTransportPort,
+    CacheProvider, ScrapeCacheLookup, ScrapeCachePort, ScrapeCacheValue, ScrapeCacheWrite,
+    ScraperProviderPort, ScraperTransportPort,
 };
 use crate::types::{
     AggregateScrapeResponse, FieldSourceBadge, ProviderBriefDto, ProviderStatusDto,
@@ -147,7 +147,7 @@ async fn cache_get_nonblocking(
     if ttl_ms == 0 {
         return None;
     }
-    if let Some(v) = cache.get_memory(key.clone_ref(), ttl_ms) {
+    if let Some(v) = cache.get_memory(key, ttl_ms) {
         return Some(v);
     }
     let cache_clone = Arc::clone(cache);
@@ -161,11 +161,13 @@ async fn cache_get_nonblocking(
 enum OwnedCacheLookup {
     Search {
         provider_id: String,
+        revision: String,
         query: ScrapeQuery,
         locale: String,
     },
     Detail {
         provider_id: String,
+        revision: String,
         target: ScrapeTargetKind,
         external_id: String,
         locale: String,
@@ -176,21 +178,31 @@ impl OwnedCacheLookup {
     fn from_ref(k: ScrapeCacheLookup<'_>) -> Self {
         match k {
             ScrapeCacheLookup::Search {
-                provider_id,
+                provider:
+                    CacheProvider {
+                        id: provider_id,
+                        revision,
+                    },
                 query,
                 locale,
             } => Self::Search {
                 provider_id: provider_id.to_string(),
+                revision: revision.to_string(),
                 query: query.clone(),
                 locale: locale.to_string(),
             },
             ScrapeCacheLookup::Detail {
-                provider_id,
+                provider:
+                    CacheProvider {
+                        id: provider_id,
+                        revision,
+                    },
                 target,
                 external_id,
                 locale,
             } => Self::Detail {
                 provider_id: provider_id.to_string(),
+                revision: revision.to_string(),
                 target,
                 external_id: external_id.to_string(),
                 locale: locale.to_string(),
@@ -202,11 +214,15 @@ impl OwnedCacheLookup {
         match self {
             Self::Search {
                 provider_id,
+                revision,
                 query,
                 locale,
             } => cache.get(
                 ScrapeCacheLookup::Search {
-                    provider_id,
+                    provider: CacheProvider {
+                        id: provider_id,
+                        revision,
+                    },
                     query,
                     locale,
                 },
@@ -214,49 +230,22 @@ impl OwnedCacheLookup {
             ),
             Self::Detail {
                 provider_id,
+                revision,
                 target,
                 external_id,
                 locale,
             } => cache.get(
                 ScrapeCacheLookup::Detail {
-                    provider_id,
+                    provider: CacheProvider {
+                        id: provider_id,
+                        revision,
+                    },
                     target: *target,
                     external_id,
                     locale,
                 },
                 ttl_ms,
             ),
-        }
-    }
-}
-
-trait LookupCopy<'a> {
-    fn clone_ref(&self) -> ScrapeCacheLookup<'a>;
-}
-
-impl<'a> LookupCopy<'a> for ScrapeCacheLookup<'a> {
-    fn clone_ref(&self) -> ScrapeCacheLookup<'a> {
-        match *self {
-            ScrapeCacheLookup::Search {
-                provider_id,
-                query,
-                locale,
-            } => ScrapeCacheLookup::Search {
-                provider_id,
-                query,
-                locale,
-            },
-            ScrapeCacheLookup::Detail {
-                provider_id,
-                target,
-                external_id,
-                locale,
-            } => ScrapeCacheLookup::Detail {
-                provider_id,
-                target,
-                external_id,
-                locale,
-            },
         }
     }
 }
@@ -539,11 +528,15 @@ impl ScraperEngine {
             let sf = self.singleflight.clone();
 
             set.spawn(async move {
-                let sf_key = ScrapeMetadataCache::build_search_key(&id, &q, &loc);
+                let cache_provider = CacheProvider {
+                    id: &id,
+                    revision: provider.cache_revision(),
+                };
+                let sf_key = ScrapeMetadataCache::build_search_key(cache_provider, &q, &loc);
                 if let Some(ScrapeCacheValue::Search(cached)) = cache_get_nonblocking(
                     &cache,
                     ScrapeCacheLookup::Search {
-                        provider_id: &id,
+                        provider: cache_provider,
                         query: &q,
                         locale: &loc,
                     },
@@ -563,7 +556,7 @@ impl ScraperEngine {
                         if let Some(ScrapeCacheValue::Search(cached)) = cache_get_nonblocking(
                             &cache,
                             ScrapeCacheLookup::Search {
-                                provider_id: &id,
+                                provider: cache_provider,
                                 query: &q,
                                 locale: &loc,
                             },
@@ -587,7 +580,7 @@ impl ScraperEngine {
                     Ok(Ok(items)) => {
                         cache.put(
                             ScrapeCacheWrite::Search {
-                                provider_id: &id,
+                                provider: cache_provider,
                                 query: &q,
                                 locale: &loc,
                                 items: &items,
@@ -722,10 +715,11 @@ impl ScraperEngine {
 
             detail_set.spawn(async move {
                 let id = prov_desc.id.clone();
+                let cache_provider = CacheProvider { id: &id, revision: provider.cache_revision() };
                 if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
                     &cache,
                     ScrapeCacheLookup::Detail {
-                        provider_id: &id,
+                        provider: cache_provider,
                         target: top_cand.target,
                         external_id: &top_cand.external_id,
                         locale: &loc,
@@ -738,7 +732,7 @@ impl ScraperEngine {
                 }
 
                 let sf_key = ScrapeMetadataCache::build_detail_key(
-                    &id,
+                    cache_provider,
                     top_cand.target,
                     &top_cand.external_id,
                     &loc,
@@ -750,7 +744,7 @@ impl ScraperEngine {
                         if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
                             &cache,
                             ScrapeCacheLookup::Detail {
-                                provider_id: &id,
+                                provider: cache_provider,
                                 target: top_cand.target,
                                 external_id: &top_cand.external_id,
                                 locale: &loc,
@@ -775,7 +769,7 @@ impl ScraperEngine {
                     Ok(Ok(d)) => {
                         cache.put(
                             ScrapeCacheWrite::Detail {
-                                provider_id: &id,
+                                provider: cache_provider,
                                 target: top_cand.target,
                                 external_id: &top_cand.external_id,
                                 locale: &loc,
@@ -891,11 +885,15 @@ impl ScraperEngine {
             )));
         }
 
+        let cache_provider = CacheProvider {
+            id: provider_id,
+            revision: provider.cache_revision(),
+        };
         let ttl_ms = settings.scrape_cache_ttl_ms;
         if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
             &self.cache,
             ScrapeCacheLookup::Detail {
-                provider_id,
+                provider: cache_provider,
                 target,
                 external_id,
                 locale: &effective_locale,
@@ -908,7 +906,7 @@ impl ScraperEngine {
         }
 
         let sf_key = ScrapeMetadataCache::build_detail_key(
-            provider_id,
+            cache_provider,
             target,
             external_id,
             &effective_locale,
@@ -920,7 +918,7 @@ impl ScraperEngine {
                 if let Some(ScrapeCacheValue::Detail(cached)) = cache_get_nonblocking(
                     &self.cache,
                     ScrapeCacheLookup::Detail {
-                        provider_id,
+                        provider: cache_provider,
                         target,
                         external_id,
                         locale: &effective_locale,
@@ -941,7 +939,7 @@ impl ScraperEngine {
             .await?;
         self.cache.put(
             ScrapeCacheWrite::Detail {
-                provider_id,
+                provider: cache_provider,
                 target,
                 external_id,
                 locale: &effective_locale,
@@ -1176,6 +1174,96 @@ mod tests {
             _allow_private_ips: bool,
         ) -> DomainResult<(Vec<u8>, String)> {
             Ok((Vec::new(), "image/png".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn hot_reload_separates_in_flight_search_and_detail_for_same_version() {
+        // Hold the first call after its cache miss and before plugin invocation.
+        #[derive(Default)]
+        struct Gate {
+            calls: AtomicUsize,
+            entered: Notify,
+            release: Notify,
+        }
+        #[async_trait]
+        impl ScraperTransportPort for Gate {
+            async fn acquire_rate_slot(&self, _: &str) {
+                if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    self.entered.notify_one();
+                    self.release.notified().await;
+                }
+            }
+            async fn download_artwork(
+                &self,
+                _: &ProviderCredentials,
+                _: &str,
+                _: bool,
+            ) -> DomainResult<(Vec<u8>, String)> {
+                unreachable!()
+            }
+        }
+        fn provider(title: &str) -> Arc<dyn ScraperProviderPort> {
+            let script = r#"export default defineScraper({
+                id: 'revision_test', name: 'Revision test', version: '1.0', supportedTargets: ['book'],
+                search() { return [{externalId:'a', target:'book', title:'TITLE'}] },
+                fetchDetail() { return {title:'TITLE'} }
+            })"#.replace("TITLE", title);
+            Arc::new(crate::JsScraperProvider::new(script).unwrap())
+        }
+        async fn request(engine: ScraperEngine, detail: bool) -> String {
+            let settings = ScraperSettings::default();
+            if detail {
+                engine
+                    .fetch_detail(
+                        &settings,
+                        "revision_test",
+                        "a",
+                        ScrapeTargetKind::Book,
+                        None,
+                    )
+                    .await
+                    .unwrap()
+                    .title
+                    .unwrap()
+            } else {
+                engine
+                    .search(
+                        &settings,
+                        ScrapeQuery {
+                            target: Some(ScrapeTargetKind::Book),
+                            keyword: "test".into(),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap()[0]
+                    .title
+                    .clone()
+            }
+        }
+        for detail in [false, true] {
+            let gate = Arc::new(Gate::default());
+            let engine = ScraperEngine::new(
+                vec![provider("old")],
+                Arc::new(ScrapeMetadataCache::new(None)),
+                gate.clone(),
+            );
+            let old = tokio::spawn(request(engine.clone(), detail));
+            tokio::time::timeout(Duration::from_secs(3), gate.entered.notified())
+                .await
+                .unwrap();
+            engine.replace_providers(vec![provider("new")]);
+            engine.clear_provider_cache("revision_test").unwrap();
+            let fresh =
+                tokio::time::timeout(Duration::from_secs(3), request(engine.clone(), detail))
+                    .await
+                    .unwrap();
+            assert_eq!(fresh, "new");
+            gate.release.notify_one();
+            assert_eq!(old.await.unwrap(), "old");
+            assert_eq!(request(engine, detail).await, "new");
+            assert_eq!(gate.calls.load(Ordering::SeqCst), 2);
         }
     }
 
