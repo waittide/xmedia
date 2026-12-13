@@ -483,14 +483,17 @@ jobs:
       - name: Install MPRIS development libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
-      - name: Build and package native desktop app
+      - name: Compile native desktop app
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
+          TARGET: ${{ matrix.target }}
+        run: cargo build --locked --release --target "$TARGET" --bin xmedia-app
+      - name: Stage desktop application
+        env:
           NAME: ${{ matrix.name }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          cargo build --locked --release --target "$TARGET" --bin xmedia-app
           mkdir -p package dist
           cp ../../LICENSE package/
           binary="target/$TARGET/release/xmedia-app"
@@ -502,20 +505,60 @@ jobs:
               ;;
             macos-*)
               root=package/XMedia.app/Contents
-              mkdir -p "$root/MacOS" "$root/Resources" "$root/Frameworks"
+              mkdir -p "$root/MacOS" "$root/Resources"
               cp "$binary" "$root/MacOS/"
               cp icons/icon.icns "$root/Resources/"
               cp macos/Info.plist "$root/"
-              python3 scripts/fetch_libmpv.py --platform "$NAME" --out "$root/Frameworks" --optional
-              rm -rf "$root/Frameworks/_xcfw"
-              codesign --force --deep --sign - package/XMedia.app
-              hdiutil create -srcfolder package -format UDZO "dist/xmedia-app-$NAME.dmg"
+              plutil -lint "$root/Info.plist"
+              arch="${TARGET%%-*}"
+              if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
+              lipo "$root/MacOS/xmedia-app" -verify_arch "$arch"
               ;;
             linux-*)
               cp "$binary" package/
               tar -C package -czf "dist/xmedia-app-$NAME.tar.gz" .
               ;;
           esac
+      - name: Stage dynamic macOS media libraries
+        if: runner.os == 'macOS'
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          # The player loads libmpv with dlopen. Static archives cannot be embedded as runtime code.
+          staging="$RUNNER_TEMP/mpv"
+          python3 scripts/fetch_libmpv.py --platform "$NAME" --out "$staging" --optional
+          root=package/XMedia.app/Contents/Frameworks
+          mkdir -p "$root"
+          for lib in "$staging"/*.framework "$staging"/*.dylib; do
+            [[ -e "$lib" ]] || continue
+            binary="$lib"
+            if [[ -d "$lib" ]]; then binary="$lib/$(basename "$lib" .framework)"; fi
+            if file -b "$binary" | grep -q 'dynamically linked shared library'; then
+              ditto "$lib" "$root/$(basename "$lib")"
+              codesign --force --sign - "$root/$(basename "$lib")"
+            else
+              echo "Skipping non-dynamic framework $lib. Install mpv with Homebrew for playback."
+            fi
+          done
+      - name: Sign and verify macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - package/XMedia.app
+          codesign --verify --deep --strict --verbose=2 package/XMedia.app
+      - name: Create and verify macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          image="dist/xmedia-app-$NAME.dmg"
+          for attempt in 1 2 3; do
+            if hdiutil create -ov -volname XMedia -srcfolder package -format UDZO "$image"; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep 5
+          done
+          hdiutil verify "$image"
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.name }}
@@ -532,11 +575,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      - name: Install required packages with the runner's Android SDK
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          for attempt in 1 2 3; do
+            if [[ -x "$ndk/ndk-build" && -f "$ANDROID_HOME/platforms/android-36/android.jar" && -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then break; fi
+            if [[ ! -x "$sdkmanager" ]]; then sdkmanager="$(command -v sdkmanager)"; fi
+            JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep 5
+          done
+          test -x "$ndk/ndk-build"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -547,11 +603,13 @@ jobs:
       - name: Build arm64 APK
         working-directory: apps/xmedia-app
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          cargo install cargo-ndk --locked
-          python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a --optional
-          gradle -p android assembleRelease
+          cargo install cargo-ndk --version 4.1.2 --locked
+          python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a || \
+            XMEDIA_MPV_ANDROID_AAR_URL=https://repo.maven.apache.org/maven2/io/github/abdallahmehiz/mpv-android-lib/0.1.9/mpv-android-lib-0.1.9.aar \
+            python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a
+      - name: Compile and package Android client
+        working-directory: apps/xmedia-app
+        run: gradle -p android assembleRelease
       - name: Align and sign Android APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -567,7 +625,7 @@ jobs:
           fi
           test -n "$raw_apk"
 
-          build_tools="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
           aligned_apk="/tmp/apk-sign/aligned.apk"
           "${build_tools}/zipalign" -f -P 16 4 "$raw_apk" "$aligned_apk"
 
@@ -599,6 +657,8 @@ jobs:
             --out "$out_apk" \
             "$aligned_apk"
           "${build_tools}/apksigner" verify "$out_apk"
+          "${build_tools}/zipalign" -c -P 16 4 "$out_apk"
+          unzip -t "$out_apk" lib/arm64-v8a/libmpv.so lib/arm64-v8a/libxmedia_app_lib.so
           ls -lh "$out_apk"
 
       - name: Upload Android APK artifact
