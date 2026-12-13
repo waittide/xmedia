@@ -2,12 +2,12 @@
   <img src="web/public/icons/cobalt.svg" width="80" height="80" alt="XMedia Logo" />
   <h1>XMedia</h1>
   <p><strong>自托管多用户一体化数字媒体服务器与跨平台客户端</strong></p>
-  <p>以单一 Rust 二进制程序、统一数据库与响应式 shadcn-vue 界面，整合书籍、漫画、音乐与视频管理，同时原生兼容主流开放客户端协议。</p>
+  <p>Rust 服务端、CPUI 五端原生客户端与 Vue Web 前端，共享书籍、漫画、音乐和视频媒体库。</p>
 
   <p>
     <img src="https://img.shields.io/badge/Rust-2024_Edition-000000?style=flat-square&logo=rust" alt="Rust 2024" />
     <img src="https://img.shields.io/badge/Frontend-Vue_3_%2B_TypeScript-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3 + TypeScript" />
-    <img src="https://img.shields.io/badge/Client-Tauri_v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
+    <img src="https://img.shields.io/badge/Client-CPUI_0.3-086B61?style=flat-square&logo=rust&logoColor=white" alt="CPUI 0.3" />
     <img src="https://img.shields.io/badge/Protocols-OPDS_%7C_Subsonic_%7C_Jellyfin-3B6EF6?style=flat-square" alt="Open Protocols" />
     <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
   </p>
@@ -29,13 +29,38 @@
 传统自托管媒体方案通常需要为电子书、漫画、音乐和影视分别部署并维护多套独立服务、账号体系与数据库。**XMedia** 将四大媒体域收敛至同一套模块化 Rust 工作空间中：
 
 - **单一服务端与 CLI 程序 (`xmedia`)**：内嵌构建后的 Web 单页应用资源与四域元数据刮削中心，默认零外部依赖启动（SQLite 自动建表与迁移，支持按需编译启用 PostgreSQL 或 MySQL），同时内置 `xmedia serve` 与 `xmedia plugin` 子命令。
-- **跨平台原生客户端 (`xmedia-app`)**：基于 Tauri v2 构建桌面与 Android 客户端，内置本地离线媒体引擎与远程服务器网关（原生支持连接 XMedia、OPDS 与 OpenSubsonic 服务）。
+- **跨平台原生客户端 (`xmedia-app`)**：采用 Rust + CPUI，共享桌面和移动端界面。可导入本地文件或连接 XMedia 服务器。Android 和 iOS 为实验性支持，详见[原生客户端说明](apps/xmedia-app/README.md)。
 
 ---
 
 ## 界面预览
 
-### 统一媒体工作区
+### CPUI 原生客户端
+
+原生客户端按首页、书架、发现、我的组织导航，每次只显示一种媒体。参见[原生页面与功能对照](apps/xmedia-app/LEGADO.md)。首次选择主题和媒体目录后进入书架，点击左上角的媒体类型可切换到其他领域，重启后沿用上次选择。媒体库、发现、收藏、搜索和历史记录都跟随当前类型。下图为桌面离屏渲染和 Android 模拟器运行截图，使用示例作品。
+
+<p align="center">
+  <img src="docs/screenshots/cpui-desktop.png" width="72%" alt="CPUI 桌面布局" />
+  <img src="docs/screenshots/android-library.png" width="22%" alt="CPUI 手机宽度布局" />
+</p>
+
+发现页右上角可打开在线源管理。在「插件」中点击启用的插件可直接浏览分区推荐、分类和作品详情，进入「排序」可拖动调整顺序。「商店」用于安装和更新插件。
+
+![系统目录与在线源管理](docs/screenshots/cpui-sources.png)
+
+![胶囊导航、插件排序和内容浏览](docs/screenshots/cpui-plugin-browse.png)
+
+原生阅读器直接打开正文。点中央显示章节进度和常用工具，目录、书签与笔记在同一面板切换。下图来自 Android 15 模拟器。
+
+![原生阅读器的正文、工具栏、目录与设置](docs/screenshots/cpui-reader.png)
+
+小说从书架或在线源进入同一阅读器。长按段落写段评，从章末或工具栏进入章评。漫画支持话内连续滚动。音乐可查看封面和时间同步歌词，Android 系统媒体卡片提供播放控制。视频可一边播放一边查看评论、发送和设置弹幕。
+
+![小说段评和在线章评](docs/screenshots/cpui-comments.png)
+
+![音乐、系统媒体卡片、视频评论与条漫](docs/screenshots/cpui-media.png)
+
+### Web 统一媒体工作区
 
 桌面端采用自适应侧边导航栏与领域子导航结构，聚合跨源继续阅读架、最新入库海报墙与全局快捷检索。
 
@@ -43,7 +68,7 @@
   <img src="docs/screenshots/overview-desktop.png" width="100%" alt="XMedia 桌面端统一媒体工作区" />
 </p>
 
-### 沉浸式阅读排版与逐行同步歌词
+### Web 沉浸式阅读排版与逐行同步歌词
 
 阅读器支持字体选择与上传、预设及自定义文字与背景配色、字号、首行缩进、字间距、行间距、段间距与四周边距实时调节；音乐播放器支持内嵌与外挂多编码 LRC 逐行同步高亮。
 
@@ -60,9 +85,9 @@
   </tr>
 </table>
 
-### 移动端自适应导航与个性化外观
+### Web 移动布局与个性化外观
 
-移动端采用底部当前领域子导航栏（首页、资源、历史、设置），通过右上角用户面板集中切换并持久记忆当前所在媒体域；支持侧边栏与导航栏文字显隐控制，并在 Android 客户端原生桥接系统默认字体与沉浸式安全区。
+移动端采用底部当前领域子导航栏（首页、资源、历史、设置），通过右上角用户面板集中切换并持久记忆当前所在媒体域；支持侧边栏与导航栏文字显隐控制。
 
 <p align="center">
   <img src="docs/screenshots/mobile-views.png" width="100%" alt="XMedia 移动端自适应布局与设置预览" />
@@ -71,6 +96,8 @@
 ---
 
 ## 核心特性
+
+下表展示服务端与 Web 的能力。原生客户端当前支持的功能见[客户端说明](apps/xmedia-app/README.md)。
 
 | 模块 | 主要能力 |
 | --- | --- |
@@ -102,7 +129,7 @@ xmedia/
 │   ├── xmedia-scraper/ # 统一四域元数据刮削引擎、内置 QuickJS 刮削插件运行时、多源聚合、置信度评估与缓存层
 │   └── xmedia/         # 统一 HTTP 网关、特性开关装配、rust-embed 前端资源托管与 xmedia CLI (serve/plugin) 入口
 ├── apps/
-│   └── xmedia-app/     # Tauri v2 跨平台桌面与 Android 客户端（内嵌离线媒体引擎、远程协议网关与原生字体桥接）
+│   └── xmedia-app/     # Rust + CPUI 五端客户端，独立 Cargo 工程
 ├── web/                # Vue 3 + TypeScript + Tailwind CSS v4 前端工程
 └── e2e/                # 零第三方 npm 依赖的 Node.js 全链路 API 与 Chromium CDP 端到端测试套件
 ```
@@ -168,23 +195,20 @@ cargo run
 
 ```bash
 # 仅编译书籍与音乐模块（适合轻量级阅读与听歌服务）
-cargo build --release -p xmedia --no-default-features --features book,music
+cargo build --release -p xmedia --no-default-features --features book,music,embed-web
 
 # 启用外部 PostgreSQL 或 MySQL 存储后端支持
 cargo build --release -p xmedia --features db-postgres
 cargo build --release -p xmedia --features db-mysql
 ```
 
-### 构建桌面与 Android 客户端 (`xmedia-app`)
+### 构建 CPUI 客户端 (`xmedia-app`)
 
 ```bash
-# 构建桌面端安装包（Linux / macOS / Windows）
-cd apps/xmedia-app
-cargo tauri build
-
-# 构建 Android 客户端 APK（需配置 Android SDK 与 NDK 环境）
-cargo tauri android build
+cargo run --locked --manifest-path apps/xmedia-app/Cargo.toml --bin xmedia-app
 ```
+
+原生客户端可独立构建，使用系统字体和本地媒体引擎。音视频播放依赖 libmpv。平台版本、移动端构建和当前限制见[客户端说明](apps/xmedia-app/README.md)。
 
 ---
 
