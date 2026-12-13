@@ -55,7 +55,7 @@ fn series_to_audit_item(series: &Series, lib: &Library) -> ScrapeAuditItemDto {
         cover_url: series
             .cover_path
             .as_ref()
-            .map(|_| format!("/api/v1/comic/series/{}/cover", series.id.0)),
+            .map(|key| format!("/api/v1/comic/covers/{key}")),
         item_count: Some(series.chapter_count),
         suggested_query: ScrapeQuery {
             target: Some(ScrapeTargetKind::Comic),

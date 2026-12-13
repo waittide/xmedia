@@ -127,7 +127,7 @@ fn show_to_audit_item(show: &VideoShow, lib: &Library) -> ScrapeAuditItemDto {
         cover_url: show
             .poster_key
             .as_ref()
-            .map(|_| format!("/api/v1/video/shows/{}/poster", show.id.0)),
+            .map(|key| format!("/api/v1/video/posters/{key}")),
         item_count: Some(show.episode_count),
         suggested_query: ScrapeQuery {
             target: Some(ScrapeTargetKind::TvShow),
@@ -180,7 +180,7 @@ fn movie_to_audit_item(video: &VideoItem, lib: &Library) -> ScrapeAuditItemDto {
         cover_url: video
             .poster_key
             .as_ref()
-            .map(|_| format!("/api/v1/video/videos/{}/poster", video.id.0)),
+            .map(|key| format!("/api/v1/video/posters/{key}")),
         item_count: None,
         suggested_query: ScrapeQuery {
             target: Some(if is_episode {
