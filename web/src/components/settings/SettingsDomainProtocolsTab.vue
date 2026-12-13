@@ -117,11 +117,11 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
     </div><div class="overflow-hidden rounded-lg bg-card">
       <div
         v-if="userApiKey"
-        class="flex h-12 items-center justify-between gap-2.5 border-b border-border/25 bg-muted/60 px-4 sm:px-5"
+        class="flex min-h-12 items-center justify-between gap-2.5 py-2 border-b border-border/25 bg-muted/60 px-4 sm:px-5"
       >
-        <div class="flex min-w-0 flex-1 items-center gap-2">
-          <LuKeyRound class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="text-sm shrink-0 text-foreground">{{ t('settings.apiKeyTitle') }}</span><code
-            class="text-[11px] font-medium min-w-0 flex-1 truncate font-mono text-primary"
+        <div class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 wrap-anywhere">
+          <LuKeyRound class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="text-sm text-foreground">{{ t('settings.apiKeyTitle') }}</span><code
+            class="col-span-full font-mono text-[11px] font-medium text-primary"
             :title="showApiKey ? userApiKey : undefined"
           >
             {{ maskedApiKey }}
@@ -133,15 +133,15 @@ const protocolEndpoints = computed<ProtocolEndpointRow[]>(() => {
         <li
           v-for="ep in protocolEndpoints"
           :key="ep.key"
-          class="flex h-12 items-center justify-between gap-2.5 px-4 sm:px-5"
+          class="flex min-h-12 items-center justify-between gap-2.5 py-2 px-4 sm:px-5"
         >
-          <div class="flex min-w-0 flex-1 items-center gap-2">
+          <div class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 wrap-anywhere">
             <component
               :is="DOMAIN_ICONS[ep.domain]"
               class="h-4 w-4 shrink-0 text-primary"
               aria-hidden="true"
-            /><span class="text-sm shrink-0 text-foreground">{{ ep.label }}</span><span
-              class="text-[11px] font-medium min-w-0 flex-1 truncate font-mono text-muted-foreground"
+            /><span class="text-sm text-foreground">{{ ep.label }}</span><span
+              class="col-span-full font-mono text-[11px] font-medium text-muted-foreground"
               :title="ep.url"
             >
               {{ ep.url }}

@@ -357,7 +357,7 @@ export const router = createRouter({
           },
         },
         {
-          path: 'settings/:section(appearance|account|scraper|sync|about)',
+          path: 'settings/:section(appearance|account|users|scraper|sync|about)',
           name: 'settings-section',
           component: () => import('@/views/SettingsView.vue'),
           beforeEnter: (to) => {
@@ -370,6 +370,11 @@ export const router = createRouter({
             }
             return true
           },
+        },
+        {
+          path: 'settings/users/:userId',
+          name: 'settings-user',
+          component: () => import('@/views/SettingsView.vue'),
         },
         {
           path: 'settings/scraper/providers/:providerId',
@@ -486,9 +491,18 @@ router.beforeEach(async (to) => {
     return target ? { path: `/${target}/library`, replace: true } : { name: 'settings', replace: true }
   }
 
+  if (to.name === 'settings' && to.query.tab === 'users') {
+    return { path: '/settings/users', replace: true }
+  }
+  if ((to.name === 'settings-user' || (to.name === 'settings-section' && to.params.section === 'users')) &&
+      (!auth.isAdmin || appClient.isStandaloneApp)) {
+    return { name: 'settings', replace: true }
+  }
+
   const isSettingsTarget =
     to.name === 'settings' ||
     to.name === 'settings-section' ||
+    to.name === 'settings-user' ||
     to.name === 'settings-scraper-provider'
   const routeDomain = to.meta.domain as MediaKind | undefined
   if (routeDomain && !auth.hasModule(routeDomain)) {

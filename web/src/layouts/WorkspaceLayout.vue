@@ -303,17 +303,22 @@ const domainSubTabs = computed<MobileDomainSubTab[]>(() => {
   const d = domainStore.activeDomain
   const inDomain = !isSettingsRoute.value
 
+  const isSearch = route.path === `/${d}/search`
   const isExplore =
     inDomain &&
-    (route.path.startsWith(`/${d}/explore`) || route.path.startsWith(`/${d}/item/online`))
+    (route.path.startsWith(`/${d}/explore`) ||
+      route.path.startsWith(`/${d}/item/online`) ||
+      (isSearch && window.history.state?.back?.startsWith(`/${d}/explore`)))
   const isDomainSettings =
     inDomain && (route.path === `/${d}/history` || route.path.startsWith(`/${d}/settings`))
   const isLibrary =
     inDomain &&
     !isExplore &&
     !isDomainSettings &&
-    (route.path === `/${d}` ||
+    (isSearch ||
+      route.path === `/${d}` ||
       route.path.startsWith(`/${d}/library`) ||
+      route.path.startsWith(`/${d}/playlist/`) ||
       route.path.startsWith(`/${d}/item/`))
 
   return [
@@ -363,6 +368,8 @@ function resolveSettingsSectionLabel(section: string, d: MediaKind): string {
       return t('settings.navDomainLocalLibs')
     case 'appearance':
       return t('settings.navAppearance')
+    case 'users':
+      return t('settings.navUsers')
     case 'account':
       return t('settings.navAccountSecurity')
     case 'scraper':
@@ -406,6 +413,13 @@ const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>
     }
   }
 
+  if (route.name === 'settings-user') {
+    return {
+      title: route.params.userId === 'new' ? t('admin.createUserTitle') : t('settings.navUsers'),
+      backTo: '/settings/users',
+    }
+  }
+
   if (route.path.startsWith('/settings/scraper/providers/')) {
     return {
       title: t('scraper.providerSettingsBtn'),
@@ -427,16 +441,24 @@ const activeSettingsSubpage = computed<{ title: string; backTo: string } | null>
   return null
 })
 
+function returnToSettings(path: string): void {
+  if (window.history.state?.back === path) router.back()
+  else void router.replace(path)
+}
+
+function returnFromSearch(): void {
+  if (window.history.state?.back) router.back()
+  else void router.replace(`/${domainStore.activeDomain}/library`)
+}
+
 const topBarTitle = computed(() => {
   const d = domainStore.activeDomain
   if (isSubpageViewport.value && activeSettingsSubpage.value) {
     return activeSettingsSubpage.value.title
   }
   if (isSettingsRoute.value) return t('settings.title')
+  if (route.path === `/${d}/search`) return t('unifiedSearch.title')
   if (isCompactViewport.value) {
-    if (route.path.startsWith(`/${d}/search`)) {
-      return t('unifiedSearch.title')
-    }
     if (route.path.startsWith(`/${d}/explore`)) {
       return t('nav.explore')
     }
@@ -605,28 +627,38 @@ onBeforeUnmount(() => {
       class="safe-pt safe-px col-start-1 row-start-1 z-20 shrink-0 border-b border-border bg-background/95 backdrop-blur-xs select-none sm:col-start-2 sm:pl-0"
       :class="isContentScrolled ? 'shadow-2xs' : ''"
     >
-      <header class="flex h-14 items-center justify-between gap-2 px-4 md:px-6">
-        <div class="flex min-w-0 flex-1 items-center gap-2">
+      <header class="flex h-14 items-center justify-between gap-1 px-3 sm:gap-2 sm:px-4 md:px-6">
+        <div class="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
           <Button
             v-if="activeSettingsSubpage"
             variant="ghost"
             size="icon-sm"
-            class="-ml-1.5 md:hidden"
+            class="-ml-1.5 size-10 sm:size-8 md:hidden"
             :aria-label="t('common.back')"
-            @click="router.push(activeSettingsSubpage.backTo)"
+            @click="returnToSettings(activeSettingsSubpage.backTo)"
           >
             <LuArrowLeft class="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else-if="route.path === `/${domainStore.activeDomain}/search`"
+            variant="ghost"
+            size="icon"
+            class="-ml-1.5 size-10 sm:size-9"
+            :aria-label="t('common.back')"
+            @click="returnFromSearch"
+          >
+            <LuArrowLeft class="size-5" aria-hidden="true" />
           </Button>
           <Button
             v-else-if="domainTabs.length > 0"
             data-mobile-drawer-trigger
             variant="ghost"
             size="icon-sm"
-            class="-ml-1.5 sm:hidden"
+            class="-ml-1.5 size-10 sm:hidden"
             :aria-label="t('nav.expandSidebar')"
             @click="mobileDrawerOpen = true"
           >
-            <LuMenu class="size-4" aria-hidden="true" />
+            <LuMenu class="size-5" aria-hidden="true" />
           </Button>
           <h1 class="truncate text-base font-semibold tracking-tight text-foreground">
             {{ topBarTitle }}
@@ -634,7 +666,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Right Header Controls: ⌘K Search + Page Actions + Tasks + Account -->
-        <div class="flex min-w-0 shrink-0 items-center gap-1.5">
+        <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             class="hidden h-8 w-44 cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:inline-flex lg:w-52"
@@ -652,14 +684,14 @@ onBeforeUnmount(() => {
 
           <div
             :id="WORKSPACE_TOP_BAR_ACTIONS_ID"
-            class="flex min-w-0 items-center gap-1"
+            class="flex min-w-0 items-center gap-0.5 sm:gap-1 max-sm:[&_button]:min-h-10 max-sm:[&_button]:min-w-10"
           />
 
           <Button
             v-if="globalTotalTaskCount > 0"
             variant="ghost"
             size="icon-sm"
-            class="relative"
+            class="relative max-sm:size-10"
             :aria-label="t('transfers.openTasks')"
             :title="t('transfers.openTasks')"
             @click="openTasksDrawer"
@@ -684,7 +716,7 @@ onBeforeUnmount(() => {
                 type="button"
                 data-account-menu
                 :aria-label="accountButtonLabel"
-                class="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
+                class="relative inline-flex size-9 shrink-0 cursor-pointer sm:size-8 items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
               >
                 {{ userInitials }}
                 <span
@@ -723,7 +755,7 @@ onBeforeUnmount(() => {
                     role="radio"
                     :aria-checked="themeStore.themeMode === opt.value"
                     :title="opt.label"
-                    class="flex cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
+                    class="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-sm sm:min-h-0 px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
                     :class="
                       themeStore.themeMode === opt.value
                         ? 'bg-background text-foreground shadow-2xs'
@@ -767,7 +799,8 @@ onBeforeUnmount(() => {
     <!-- Main Scrollable Route Viewport -->
     <main
       ref="mainScrollRef"
-      class="col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-none bg-background sm:col-start-2"
+      class="safe-px col-start-1 row-start-2 min-h-0 min-w-0 overflow-y-auto overscroll-y-none bg-background wrap-anywhere sm:col-start-2 sm:pl-0"
+      :class="{ 'safe-pb': !showMusicBar && (isSettingsRoute || !isCompactViewport) }"
       @scroll.passive="onMainScroll"
     >
       <RouterView v-slot="{ Component }">
@@ -778,7 +811,8 @@ onBeforeUnmount(() => {
     <!-- Grid-Flow Global Player Bar -->
     <div
       v-if="showMusicBar"
-      class="col-start-1 row-start-3 min-w-0 bg-background px-2 pb-1.5 sm:col-start-2 sm:bg-transparent sm:px-0 sm:pb-[var(--safe-area-bottom)]"
+      class="col-start-1 row-start-3 min-w-0 bg-background pr-[calc(var(--safe-area-right)+0.5rem)] pl-[calc(var(--safe-area-left)+0.5rem)] sm:col-start-2 sm:bg-transparent sm:pr-[var(--safe-area-right)] sm:pl-0"
+      :class="isSettingsRoute || !isCompactViewport ? 'safe-pb' : 'pb-1.5'"
     >
       <PlayerBar />
     </div>

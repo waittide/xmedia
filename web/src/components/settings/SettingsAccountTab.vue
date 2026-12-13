@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderSVG } from 'uqr'
@@ -244,7 +245,7 @@ async function handleRotateApiKey(): Promise<void> {
       >
         {{ authStore.user.is_active ? t('auth.activeAccount') : t('auth.disabledAccount') }}
       </span>
-    </div></Card><!-- QR Device Pairing --><Card v-if="!appClientStore.isStandaloneApp" class="p-6 space-y-4"><div class="flex flex-wrap items-start justify-between gap-3">
+    </div></Card><!-- QR Device Pairing --><Card v-if="!appClientStore.isStandaloneApp" class="@container/account space-y-4 p-4 sm:p-6"><div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <LuQrCode class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><h2 class="text-base font-semibold text-foreground">
@@ -256,14 +257,14 @@ async function handleRotateApiKey(): Promise<void> {
       </div><Button :variant="((v) => v === 'tonal' ? 'secondary' : v === 'outlined' ? 'outline' : v === 'text' ? 'ghost' : 'default')(pairQrSvgDataUrl ? 'tonal' : 'filled')" :loading="generatingPair" @click="handleGeneratePairTicket"><component :is="pairQrSvgDataUrl ? LuRotateCw : LuQrCode" v-if="!(generatingPair)" class="size-4 shrink-0" aria-hidden="true" />{{ pairQrSvgDataUrl ? t('common.refresh') : t('settings.qrPairGenerateBtn') }}</Button>
     </div><div
       v-if="pairTicket && pairQrSvgDataUrl"
-      class="flex flex-col items-center gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-start"
+      class="flex flex-col items-center gap-4 rounded-lg bg-muted p-4 @min-[30rem]/account:flex-row @min-[30rem]/account:items-start"
     >
       <img
         :src="pairQrSvgDataUrl"
         :alt="t('settings.qrPairTitle')"
-        class="h-44 w-44 shrink-0 rounded-md bg-white p-2 shadow-sm select-none"
-      /><div class="min-w-0 flex-1 space-y-3 text-center sm:text-left">
-        <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+        class="aspect-square w-44 max-w-full shrink-0 rounded-md bg-white p-2 shadow-sm select-none"
+      /><div class="w-full min-w-0 space-y-3 text-center wrap-anywhere @min-[30rem]/account:flex-1 @min-[30rem]/account:text-left">
+        <div class="flex flex-wrap items-center justify-center gap-2 @min-[30rem]/account:justify-start">
           <span
             class="text-xs font-medium rounded-full bg-primary px-3 py-1 tabular-nums text-primary-foreground"
           >
@@ -274,19 +275,19 @@ async function handleRotateApiKey(): Promise<void> {
         </div><div v-if="pairBaseUrlOptions.length > 1" class="space-y-1.5">
           <p class="text-[11px] font-medium text-muted-foreground">
             {{ t('settings.qrPairRouteLabel') }}
-          </p><div class="flex flex-wrap justify-center gap-1.5 sm:justify-start">
+          </p><div class="flex flex-wrap justify-center gap-1.5 @min-[30rem]/account:justify-start">
             <button
               v-for="candidate in pairBaseUrlOptions"
               :key="candidate"
               type="button"
-              class="text-[11px] font-medium cursor-pointer rounded-full px-2.5 py-1 font-mono transition-colors"
+              class="max-w-full text-[11px] font-medium cursor-pointer rounded-full px-2.5 py-1 font-mono transition-colors"
               :class="candidate === effectivePairBaseUrl ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'"
               @click="selectedPairBaseUrl = candidate"
             >
               {{ candidate }}
             </button>
           </div>
-        </div><div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+        </div><div class="flex flex-wrap items-center justify-center gap-2 @min-[30rem]/account:justify-start">
           <Button variant="secondary" size="sm" @click="copyText('pairLink', pairQrUrl)"><component :is="copiedKey === 'pairLink' ? LuCheck : LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ copiedKey === 'pairLink' ? t('common.copied') : t('settings.qrPairCopyLinkBtn') }}</Button>
         </div>
       </div>
@@ -295,13 +296,12 @@ async function handleRotateApiKey(): Promise<void> {
       class="text-xs rounded-md bg-muted px-3.5 py-2.5 text-muted-foreground"
     >
       {{ t('settings.qrPairExpiredHint') }}
-    </p></Card><!-- API Key --><Card class="p-6 space-y-4"><div>
-      <h2 class="text-base font-semibold text-foreground">
-        {{ t('settings.apiKeyTitle') }}
-      </h2><p class="text-xs mt-1 text-muted-foreground">
+    </p></Card>
+    <OptionalFields :label="t('settings.apiKeyTitle')" class="@container/account">
+      <div><p class="text-xs text-muted-foreground">
         {{ t('settings.apiKeyDesc') }}
       </p>
-    </div><div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+    </div><div class="flex flex-col gap-2.5 @min-[26rem]/account:flex-row @min-[26rem]/account:items-center">
       <div class="min-w-0 flex-1">
         <FormField size="sm" :model-value="authStore.user?.api_key || ''" :type="showApiKey ? 'text' : 'password'" readonly autocomplete="off" :aria-label="t('settings.apiKeyTitle')"><template #trailing>
             <Button variant="ghost" size="icon-sm" :aria-label="showApiKey ? t('settings.hideApiKey') : t('settings.showApiKey')" @click="showApiKey = !showApiKey" :class="(showApiKey) ? 'bg-accent text-accent-foreground' : ''"><component :is="showApiKey ? LuEyeOff : LuEye" class="size-4" aria-hidden="true" /></Button>
@@ -309,10 +309,9 @@ async function handleRotateApiKey(): Promise<void> {
       </div><div class="flex flex-wrap items-center gap-2">
         <Button variant="secondary" @click="copyText('apiKey', authStore.user?.api_key || '')"><component :is="copiedKey === 'apiKey' ? LuCheck : LuCopy" class="size-4 shrink-0" aria-hidden="true" />{{ copiedKey === 'apiKey' ? t('common.copied') : t('common.copy') }}</Button><Button variant="outline" :loading="rotatingKey" @click="handleRotateApiKey" class="text-destructive hover:text-destructive hover:bg-destructive/10"><component :is="LuRotateCw" v-if="!(rotatingKey)" class="size-4 shrink-0" aria-hidden="true" />{{ t('settings.rotateApiKeyBtn') }}</Button>
       </div>
-    </div></Card><!-- Change Password --><Card class="p-6 space-y-4"><div>
-      <h2 class="text-base font-semibold text-foreground">
-        {{ t('settings.changePasswordTitle') }}
-      </h2><p class="text-xs mt-1 text-muted-foreground">
+    </div></OptionalFields>
+    <OptionalFields :label="t('settings.changePasswordTitle')">
+      <div><p class="text-xs text-muted-foreground">
         {{ t('settings.changePasswordDesc') }}
       </p>
     </div><div
@@ -322,4 +321,5 @@ async function handleRotateApiKey(): Promise<void> {
       {{ pwdSuccess }}
     </div><form class="max-w-md space-y-4" @submit.prevent="submitPasswordChange">
       <FormField v-model="currentPwd" type="password" required autocomplete="current-password" :label="t('auth.currentPassword')" :disabled="savingPwd" /><FormField v-model="nextPwd" type="password" required autocomplete="new-password" :label="t('auth.newPassword')" :placeholder="t('auth.passwordPlaceholder')" :disabled="savingPwd" /><Button type="submit" :loading="savingPwd">{{ t('common.save') }}</Button>
-    </form></Card></template>
+    </form></OptionalFields>
+</template>

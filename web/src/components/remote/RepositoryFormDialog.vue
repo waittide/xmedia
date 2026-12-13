@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -254,7 +255,7 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <Dialog :open="open" :disable-close="isBusy" @update:open="(v: boolean) => { if (!v && !isBusy) emit('close') }">
-    <DialogContent :disable-close="isBusy" class="sm:max-w-lg">
+    <DialogContent mobile-page :disable-close="isBusy" class="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <LuCloud class="size-4 text-muted-foreground" />
@@ -346,52 +347,54 @@ async function handleSubmit(): Promise<void> {
           id-prefix="repository-localized-name"
         />
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label
-              for="repository-username"
-              class="text-xs font-medium mb-1.5 block text-muted-foreground"
-            >
-              {{ t('repository.usernameLabel') }}
-            </label>
-            <input
-              id="repository-username"
-              v-model="username"
-              type="text"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              :disabled="isBusy"
-              :placeholder="t('repository.usernamePlaceholder')"
-              class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            />
+        <OptionalFields :label="t('settings.repoAuth')" :summary="username">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                for="repository-username"
+                class="text-xs font-medium mb-1.5 block text-muted-foreground"
+              >
+                {{ t('repository.usernameLabel') }}
+              </label>
+              <input
+                id="repository-username"
+                v-model="username"
+                type="text"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                :disabled="isBusy"
+                :placeholder="t('repository.usernamePlaceholder')"
+                class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+              />
+            </div>
+
+            <div>
+              <label
+                for="repository-password"
+                class="text-xs font-medium mb-1.5 block text-muted-foreground"
+              >
+                {{ t('repository.passwordLabel') }}
+              </label>
+              <input
+                id="repository-password"
+                v-model="password"
+                type="password"
+                autocomplete="new-password"
+                :disabled="isBusy"
+                :placeholder="passwordPlaceholder"
+                class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+              />
+            </div>
           </div>
 
-          <div>
-            <label
-              for="repository-password"
-              class="text-xs font-medium mb-1.5 block text-muted-foreground"
-            >
-              {{ t('repository.passwordLabel') }}
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3">
+            <label class="flex w-full cursor-pointer items-center justify-between gap-3 text-sm font-medium text-foreground">
+              <span>{{ t('repository.allowInsecureTls') }}</span>
+              <Switch v-model="allowInsecureTls" :disabled="isBusy" />
             </label>
-            <input
-              id="repository-password"
-              v-model="password"
-              type="password"
-              autocomplete="new-password"
-              :disabled="isBusy"
-              :placeholder="passwordPlaceholder"
-              class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            />
           </div>
-        </div>
-
-        <div class="flex items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3">
-          <label class="flex w-full cursor-pointer items-center justify-between gap-3 text-sm font-medium text-foreground">
-            <span>{{ t('repository.allowInsecureTls') }}</span>
-            <Switch v-model="allowInsecureTls" :disabled="isBusy" />
-          </label>
-        </div>
+        </OptionalFields>
 
         <div
           v-if="testResult"
@@ -418,7 +421,7 @@ async function handleSubmit(): Promise<void> {
         </div>
       </form>
 
-      <DialogFooter class="sm:justify-between">
+      <DialogFooter class="justify-between sm:justify-between">
         <Button
           type="button"
           variant="outline"
@@ -430,7 +433,7 @@ async function handleSubmit(): Promise<void> {
           <span>{{ testing ? t('repository.testingBtn') : t('repository.testBtn') }}</span>
         </Button>
 
-        <div class="flex items-center justify-end gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" :disabled="isBusy" @click="emit('close')">
             {{ t('common.cancel') }}
           </Button>

@@ -9,7 +9,7 @@ import {
   LuClapperboard,
   LuCloud,
   LuDisc3,
-  LuExternalLink,
+  LuMoreVertical,
   LuPencil,
   LuPlus,
   LuShieldAlert,
@@ -23,7 +23,10 @@ import {
   type TestRepositoryResponse,
 } from '@/api/appHost'
 import RepositoryFormDialog from '@/components/remote/RepositoryFormDialog.vue'
-import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui'
+import {
+  Badge, Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Spinner,
+} from '@/components/ui'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { resolveLibraryRoute } from '@/components/settings/sections'
 import { useAppClientStore } from '@/stores/appServers'
@@ -337,106 +340,69 @@ onMounted(async () => {
       <li
         v-for="repo in managedRepositories"
         :key="repo.id"
-        class="flex h-12 items-center justify-between gap-2.5 px-4 transition-colors hover:bg-muted/50"
+        class="flex items-center gap-2 px-3 hover:bg-muted/50"
       >
-        <div class="flex min-w-0 flex-1 items-center gap-2">
-          <LuBookOpen v-if="repo.protocol === 'opds'" class="size-4 shrink-0 text-muted-foreground" />
-          <LuClapperboard
-            v-else-if="repo.protocol === 'jellyfin'"
-            class="size-4 shrink-0 text-muted-foreground"
-          />
-          <LuDisc3 v-else class="size-4 shrink-0 text-muted-foreground" />
+        <button
+          type="button" class="flex min-h-16 min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 text-left"
+          :title="repo.url" :aria-label="t('settings.openInLibraryBtn') + ' · ' + displayRepositoryName(repo)"
+          @click="openInLibrary(repo)"
+        >
+          <component :is="repo.protocol === 'opds' ? LuBookOpen : repo.protocol === 'jellyfin' ? LuClapperboard : LuDisc3" class="size-5 shrink-0 text-muted-foreground" />
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-medium wrap-anywhere">{{ displayRepositoryName(repo) }}</span>
+            <span class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span v-if="embeddedProtocol" class="uppercase">{{ repo.protocol }}</span>
+              <Badge v-if="!embeddedProtocol" variant="secondary" class="text-[10px]">
+                {{
+                  repo.protocol === 'opds'
+                    ? 'OPDS'
+                    : repo.protocol === 'jellyfin'
+                      ? 'Jellyfin'
+                      : 'Subsonic'
+                }}
+              </Badge>
 
-          <button
-            type="button"
-            :title="repo.url"
-            class="min-w-0 cursor-pointer truncate text-left text-sm font-medium text-foreground transition-colors hover:underline"
-            @click="openInLibrary(repo)"
-          >
-            {{ displayRepositoryName(repo) }}
-          </button>
+              <span
+                v-if="repo.allow_insecure_tls"
+                class="inline-flex shrink-0 items-center text-muted-foreground"
+                :title="t('repository.insecureBadge')"
+              >
+                <LuShieldAlert class="size-3.5" />
+              </span>
 
-          <Badge v-if="!embeddedProtocol" variant="secondary" class="text-[10px]">
-            {{
-              repo.protocol === 'opds'
-                ? 'OPDS'
-                : repo.protocol === 'jellyfin'
-                  ? 'Jellyfin'
-                  : 'Subsonic'
-            }}
-          </Badge>
-
-          <span
-            v-if="repo.allow_insecure_tls"
-            class="inline-flex shrink-0 items-center text-muted-foreground"
-            :title="t('repository.insecureBadge')"
-          >
-            <LuShieldAlert class="size-3.5" />
-          </span>
-
-          <Badge
-            v-if="cardTestResults[repo.id]"
-            :variant="cardTestResults[repo.id]!.ok ? 'success' : 'destructive'"
-            :title="
-              cardTestResults[repo.id]!.ok
-                ? cardTestResults[repo.id]!.detail ||
-                  t('repository.testOk', { latency: cardTestResults[repo.id]!.latency_ms })
-                : cardTestResults[repo.id]!.error || t('repository.testFailed')
-            "
-            class="tabular-nums"
-          >
-            <LuCheckCircle2 v-if="cardTestResults[repo.id]!.ok" class="size-3 shrink-0" />
-            <LuAlertCircle v-else class="size-3 shrink-0" />
-            <span v-if="cardTestResults[repo.id]!.ok">
-              {{ cardTestResults[repo.id]!.latency_ms }}ms
+              <Badge
+                v-if="cardTestResults[repo.id]"
+                :variant="cardTestResults[repo.id]!.ok ? 'success' : 'destructive'"
+                :title="
+                  cardTestResults[repo.id]!.ok
+                    ? cardTestResults[repo.id]!.detail ||
+                      t('repository.testOk', { latency: cardTestResults[repo.id]!.latency_ms })
+                    : cardTestResults[repo.id]!.error || t('repository.testFailed')
+                "
+                class="tabular-nums"
+              >
+                <LuCheckCircle2 v-if="cardTestResults[repo.id]!.ok" class="size-3 shrink-0" />
+                <LuAlertCircle v-else class="size-3 shrink-0" />
+                <span v-if="cardTestResults[repo.id]!.ok">
+                  {{ cardTestResults[repo.id]!.latency_ms }}ms
+                </span>
+              </Badge>
             </span>
-          </Badge>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :title="t('settings.openInLibraryBtn')"
-            :aria-label="t('settings.openInLibraryBtn')"
-            @click="openInLibrary(repo)"
-          >
-            <LuExternalLink class="size-3.5" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :loading="testingRepositoryId === repo.id"
-            :title="t('repository.testBtn')"
-            :aria-label="t('repository.testBtn')"
-            @click="handleTestSavedRepository(repo)"
-          >
-            <LuWifi v-if="testingRepositoryId !== repo.id" class="size-3.5" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :title="t('repository.editBtn')"
-            :aria-label="t('repository.editBtn')"
-            @click="openEditRepositoryDialog(repo)"
-          >
-            <LuPencil class="size-3.5" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :loading="deletingRepositoryId === repo.id"
-            :title="t('common.delete')"
-            :aria-label="t('common.delete')"
-            class="text-muted-foreground hover:text-destructive"
-            @click="handleDeleteRepository(repo)"
-          >
-            <LuTrash2 v-if="deletingRepositoryId !== repo.id" class="size-3.5" />
-          </Button>
-        </div>
+          </span>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="icon" class="size-11" :loading="testingRepositoryId === repo.id || deletingRepositoryId === repo.id" :aria-label="t('common.moreActions') + ' · ' + displayRepositoryName(repo)">
+              <LuMoreVertical />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem @select="handleTestSavedRepository(repo)"><LuWifi />{{ t('repository.testBtn') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="openEditRepositoryDialog(repo)"><LuPencil />{{ t('repository.editBtn') }}</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" @select="handleDeleteRepository(repo)"><LuTrash2 />{{ t('common.delete') }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </li>
     </ul>
 

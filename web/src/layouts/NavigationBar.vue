@@ -51,19 +51,19 @@ const themeStore = useThemeStore()
         :aria-current="tab.active ? 'page' : undefined"
         :aria-label="tab.label"
         :title="tab.label"
-        class="flex h-full cursor-pointer flex-col items-center justify-center gap-0.5 outline-none transition-colors"
+        class="flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 outline-none transition-colors"
         :class="tab.active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'"
         @click="emit('navigate', tab)"
       >
         <span
-          class="flex items-center justify-center rounded-md px-3 py-1 transition-colors"
-          :class="tab.active ? 'bg-accent text-accent-foreground' : ''"
+          class="flex items-center justify-center rounded-full px-4 py-1 transition-colors"
+          :class="tab.active ? 'bg-primary/10 text-primary' : ''"
         >
-          <component :is="tab.icon" class="size-[18px] shrink-0" aria-hidden="true" />
+          <component :is="tab.icon" class="size-5 shrink-0" aria-hidden="true" />
         </span>
         <span
           v-if="themeStore.showNavLabels"
-          class="max-w-full truncate px-1 text-[11px] leading-tight"
+          class="max-w-full truncate px-1 text-xs leading-tight"
           :class="tab.active ? 'font-medium text-foreground' : 'text-muted-foreground'"
         >
           {{ tab.label }}

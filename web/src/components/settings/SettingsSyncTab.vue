@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -289,9 +290,10 @@ onMounted(() => {
               {{ t('settings.sync.badgeUnconfigured') }}
             </Badge>
           </div>
-          <CardDescription>
-            {{ t('settings.sync.scopeDescription') }}
-          </CardDescription>
+          <details class="mt-2 text-xs text-muted-foreground">
+            <summary class="cursor-pointer py-1">{{ t('common.details') }}</summary>
+            <p class="leading-relaxed">{{ t('settings.sync.scopeDescription') }}</p>
+          </details>
         </div>
 
         <div v-if="status?.configured" class="flex items-center gap-2">
@@ -429,9 +431,10 @@ onMounted(() => {
               :key="host.hostId"
               variant="outline"
               size="xs"
+              class="h-auto min-h-9 max-w-full whitespace-normal wrap-anywhere"
               @click="applySavedHost(host.preferredUrl)"
             >
-              <span>{{ host.label }} · {{ host.preferredUrl }}</span>
+              <span>{{ host.label ? host.label + ' · ' : '' }}{{ host.preferredUrl }}</span>
             </Button>
           </div>
         </div>
@@ -482,23 +485,25 @@ onMounted(() => {
           :placeholder="t('settings.sync.apiKeyPlaceholder')"
         />
 
-        <div class="flex items-center justify-between gap-4 rounded-lg border border-border px-3.5 py-2.5">
-          <div class="flex min-w-0 items-center gap-2">
-            <LuShieldAlert class="size-4 shrink-0 text-muted-foreground" />
-            <div class="min-w-0">
-              <div class="text-sm font-medium text-foreground">
-                {{ t('settings.sync.allowInsecureTlsLabel') }}
-              </div>
-              <div class="text-xs text-muted-foreground">
-                {{ t('settings.sync.allowInsecureTlsHint') }}
+        <OptionalFields :label="t('settings.connectionOptions')" :summary="allowInsecureTls ? t('repository.insecureBadge') : undefined">
+          <div class="flex items-center justify-between gap-4 rounded-lg border border-border px-3.5 py-2.5">
+            <div class="flex min-w-0 items-center gap-2">
+              <LuShieldAlert class="size-4 shrink-0 text-muted-foreground" />
+              <div class="min-w-0">
+                <div class="text-sm font-medium text-foreground">
+                  {{ t('settings.sync.allowInsecureTlsLabel') }}
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  {{ t('settings.sync.allowInsecureTlsHint') }}
+                </div>
               </div>
             </div>
+            <Switch
+              v-model="allowInsecureTls"
+              :aria-label="t('settings.sync.allowInsecureTlsLabel')"
+            />
           </div>
-          <Switch
-            v-model="allowInsecureTls"
-            :aria-label="t('settings.sync.allowInsecureTlsLabel')"
-          />
-        </div>
+        </OptionalFields>
 
         <div
           v-if="testResult"

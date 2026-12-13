@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import OptionalFields from '@/components/ui/OptionalFields.vue'
 import { SUPPORTED_LOCALE_OPTIONS } from '@/utils/localizedName'
 
 const props = withDefaults(
@@ -38,11 +39,8 @@ function updateLocaleValue(code: string, value: string): void {
 </script>
 
 <template>
-  <div class="space-y-2 rounded-lg border border-border/70 bg-muted/35 p-3">
-    <div class="space-y-0.5">
-      <p class="text-xs font-medium text-foreground">
-        {{ t('repository.localizedNamesLabel') }}
-      </p>
+  <OptionalFields :label="t('repository.localizedNamesLabel')" :summary="Object.keys(modelValue).filter(code => modelValue[code]?.trim()).join(' · ')">
+    <div>
       <p class="text-[11px] leading-snug text-muted-foreground">
         {{ t('repository.localizedNamesHint') }}
       </p>
@@ -87,5 +85,5 @@ function updateLocaleValue(code: string, value: string): void {
         />
       </div>
     </div>
-  </div>
+  </OptionalFields>
 </template>

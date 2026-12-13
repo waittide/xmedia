@@ -15,11 +15,12 @@ import {
   LuPalette,
   LuRefreshCw,
   LuSparkles,
+  LuUsers,
 } from 'vue-icons-plus/lu'
 import { isMediaKind, libraryRoute, type LibraryRouteParams } from '@/sources'
 import type { MediaKind } from '@/types/api'
 
-export type SettingsSection = 'appearance' | 'account' | 'scraper' | 'sync' | 'about'
+export type SettingsSection = 'appearance' | 'account' | 'users' | 'scraper' | 'sync' | 'about'
 
 export interface SettingsSectionDef {
   id: SettingsSection
@@ -45,6 +46,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     summaryKey: 'settings.summaryAccount',
     icon: LuKeyRound,
     testId: 'account',
+  },
+  {
+    id: 'users',
+    labelKey: 'settings.navUsers',
+    summaryKey: 'settings.summaryUsers',
+    icon: LuUsers,
+    adminOnly: true,
+    testId: 'users',
   },
   {
     id: 'scraper',
@@ -103,7 +112,7 @@ export function readSingleQuery(query: LocationQuery, key: string): string {
 
 export function hasExplicitSectionInRoute(route: RouteLocationNormalizedLoaded): boolean {
   const paramSection = typeof route.params.section === 'string' ? route.params.section : ''
-  if (isSettingsSection(paramSection)) return true
+  if (route.name === 'settings-user' || isSettingsSection(paramSection)) return true
   const rawTab = readSingleQuery(route.query, 'tab')
   return rawTab.length > 0
 }
@@ -112,6 +121,7 @@ export function resolveSectionFromRoute(
   route: RouteLocationNormalizedLoaded,
 ): SettingsSection {
   const paramSection = typeof route.params.section === 'string' ? route.params.section : ''
+  if (route.name === 'settings-user') return 'users'
   if (isSettingsSection(paramSection)) {
     return paramSection
   }
@@ -125,7 +135,8 @@ export function resolveSectionFromRoute(
   ) {
     return 'about'
   }
-  if (rawTab === 'account' || rawTab === 'profile' || rawTab === 'users') {
+  if (rawTab === 'users') return 'users'
+  if (rawTab === 'account' || rawTab === 'profile') {
     return 'account'
   }
   return 'appearance'

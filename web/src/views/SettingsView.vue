@@ -30,7 +30,7 @@ const hasTopBarHost = inject(WORKSPACE_TOP_BAR_HOST_KEY, false)
 const visibleSections = computed<SettingsSectionDef[]>(() =>
   SETTINGS_SECTIONS.filter((item) => {
     if (item.adminOnly && !authStore.isAdmin) return false
-    if (appClientStore.isStandaloneApp && item.id === 'account') return false
+    if (appClientStore.isStandaloneApp && (item.id === 'account' || item.id === 'users')) return false
     if (!appClientStore.isStandaloneApp && item.id === 'sync') return false
     return true
   }),
@@ -62,8 +62,9 @@ onMounted(() => {
 })
 
 watch(
-  () => [route.params.section, route.query.tab] as const,
+  () => [route.params.section, route.params.userId, route.query.tab] as const,
   () => {
+    errorMsg.value = ''
     applyRouteState()
   },
 )
@@ -77,8 +78,8 @@ function selectSection(section: SettingsSection): void {
 </script>
 
 <template>
-  <div class="px-4 pt-1 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
-    <div class="mx-auto w-full max-w-6xl">
+  <div class="px-4 pt-3 pb-6 sm:px-6 sm:pt-3 sm:pb-8 md:pt-4 lg:px-8">
+    <div class="mx-auto w-full max-w-7xl">
       <!-- Standalone Fallback Header (when rendered outside WorkspaceLayout) -->
       <div v-if="!hasTopBarHost" class="mb-4">
         <h1 class="text-xl font-semibold tracking-tight text-foreground">
@@ -172,8 +173,12 @@ function selectSection(section: SettingsSection): void {
             class="flex flex-col gap-4 sm:gap-5"
           >
             <SettingsAccountTab @error="errorMsg = $event" />
-            <SettingsUsersTab v-if="authStore.isAdmin" @error="errorMsg = $event" />
           </div>
+          <SettingsUsersTab
+            :key="String(route.params.userId ?? '')"
+            v-else-if="activeSection === 'users' && authStore.isAdmin && !appClientStore.isStandaloneApp"
+            @error="errorMsg = $event"
+          />
 
           <!-- 2.5 Metadata Scraper Center (Admin only) -->
           <SettingsScraperTab
