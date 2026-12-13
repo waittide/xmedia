@@ -1,5 +1,4 @@
 import type { ComputedRef, Ref } from 'vue'
-import { probeMpvCapabilities } from '@/lib/mpvBridge'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { api, buildStreamUrl, canPlayFormatNatively } from '../api'
 import { onlineMusicApi } from '../onlineApi'
@@ -117,10 +116,8 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
     deps.onTrackSwitching?.(true, startAtSecs)
     deps.lyricsCtrl.prepareForTrackSwitch(targetKey)
     try {
-      await probeMpvCapabilities()
       if (seq !== loadSeq || deps.currentItem.value?.key !== targetKey) return
       const { audio } = deps.audioEngine
-      const nativeMpv = deps.audioEngine.isNativeMpv()
 
       if (item.kind === 'local') {
         deps.onlineResolving.value = false
@@ -134,7 +131,6 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         const requestedProfile = overrideProfile ?? deps.transcodeProfile.value
         const formatKey = track.format.toLowerCase()
         const profile =
-          !nativeMpv &&
           !overrideProfile &&
           requestedProfile === 'raw' &&
           deps.fallbackFormats.value.has(formatKey)
@@ -142,7 +138,7 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
             : requestedProfile
         deps.activeEffectiveProfile.value = profile
         const needsTranscode =
-          profile !== 'raw' || (!nativeMpv && !canPlayFormatNatively(track.format))
+          profile !== 'raw' || !canPlayFormatNatively(track.format)
         deps.currentStreamIsTranscoded.value = needsTranscode
         const useServerOffset = needsTranscode && startAtSecs > 0
         deps.streamOffsetSecs.value = useServerOffset ? Math.floor(startAtSecs) : 0
@@ -162,32 +158,6 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         deps.lyricsCtrl.clearForPendingTrack(targetKey)
         if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
           void deps.lyricsCtrl.fetchLyricsFor(item)
-        }
-
-        if (nativeMpv) {
-          try {
-            const ok = await deps.audioEngine.loadMpvSource(
-              streamUrl,
-              useServerOffset ? 0 : startAtSecs,
-              autoPlay,
-            )
-            if (seq !== loadSeq) return
-            if (ok && autoPlay) {
-              void api.scrobble(track.id, false).catch(() => {})
-            }
-          } catch (err) {
-            if (seq !== loadSeq) return
-            const msg =
-              err instanceof Error && err.message
-                ? err.message
-                : deps.tMusic('player.playbackError')
-            deps.onLoadFailed?.(msg)
-            useSnackbarStore().show({ message: msg, tone: 'error' })
-          }
-          if (seq === loadSeq) {
-            deps.cloudSync.scheduleQueueSync()
-          }
-          return
         }
 
         audio.src = streamUrl
@@ -261,18 +231,6 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         deps.lyricsCtrl.clearForPendingTrack(targetKey)
         if (deps.lyricsCtrl.lyricsOpen.value && !deps.lyricsCtrl.isLoadedFor(targetKey)) {
           void deps.lyricsCtrl.fetchLyricsFor(item)
-        }
-
-        if (nativeMpv) {
-          try {
-            await deps.audioEngine.loadMpvSource(remoteUrl, startAtSecs, autoPlay)
-          } catch (err) {
-            if (seq !== loadSeq) return
-            const msg = err instanceof Error ? err.message : String(err)
-            deps.onLoadFailed?.(msg)
-            useSnackbarStore().show({ message: msg, tone: 'error' })
-          }
-          return
         }
 
         audio.src = remoteUrl
@@ -442,18 +400,6 @@ export function createPlayerTrackLoader(deps: CreatePlayerTrackLoaderDeps) {
         const msg = deps.tMusic('player.noPlayableStream')
         deps.onLoadFailed?.(msg)
         useSnackbarStore().show({ message: msg, tone: 'error' })
-        return
-      }
-
-      if (nativeMpv) {
-        deps.refreshMediaSession(deps.currentTrack.value)
-        try {
-          await deps.audioEngine.loadMpvSource(streamUrl, startAtSecs, autoPlay)
-        } catch (err) {
-          if (seq !== loadSeq) return
-          const msg = err instanceof Error ? err.message : String(err)
-          deps.onLoadFailed?.(msg)
-        }
         return
       }
 

@@ -14,7 +14,7 @@ bookTtsService.registerEngine(new WebSpeechTtsEngine())
 
 /**
  * Extension point for registering additional local/native/server TTS engines
- * (for example, a Tauri native speech plugin or local ONNX/Piper synthesizer).
+ * (for example, a native speech plugin or local ONNX/Piper synthesizer).
  */
 export function registerTtsEngine(engine: TtsEnginePort): void {
   bookTtsService.registerEngine(engine)

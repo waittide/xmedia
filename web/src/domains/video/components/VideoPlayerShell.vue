@@ -109,7 +109,6 @@ const props = withDefaults(
     videoElement?: HTMLVideoElement | null
     videoBindings?: VideoElementBindings | null
     subtitleTrack?: VideoSubtitleTrackSpec | null
-    nativeMpvActive?: boolean
     enableInteractions?: boolean
     danmakuItems?: UnifiedDanmakuItem[]
     danmakuSettings?: DanmakuSettings | null
@@ -147,7 +146,6 @@ const props = withDefaults(
     videoElement: null,
     videoBindings: null,
     subtitleTrack: null,
-    nativeMpvActive: false,
     enableInteractions: false,
     danmakuItems: () => [],
     danmakuSettings: null,
@@ -235,7 +233,7 @@ const isCompactPortraitViewport = computed(
   () => viewportWidth.value < 600 && isPortraitOrientation.value,
 )
 const isPortraitSplit = computed(
-  () => isCompactPortraitViewport.value && !isFullscreen.value && !props.nativeMpvActive,
+  () => isCompactPortraitViewport.value && !isFullscreen.value,
 )
 
 const portraitTab = ref<'intro' | 'comments'>(props.enableInteractions ? 'comments' : 'intro')
@@ -274,7 +272,7 @@ function syncViewportSize(): void {
 function updateVideoContentRect(): void {
   const box = stageBoxRef.value
   const video = props.videoElement ?? internalVideoEl.value
-  if (!box || !video || !video.videoWidth || !video.videoHeight || props.nativeMpvActive) {
+  if (!box || !video || !video.videoWidth || !video.videoHeight) {
     videoContentRect.value = null
     return
   }
@@ -725,9 +723,7 @@ defineExpose({
     :class="
       isPortraitSplit
         ? 'flex flex-col bg-background text-foreground'
-        : nativeMpvActive
-          ? 'dark md-scheme-dark bg-transparent'
-          : 'dark md-scheme-dark bg-black'
+        : 'dark md-scheme-dark bg-black'
     "
   >
     <!-- Dedicated status-bar / notch safe area above the portrait 16:9 player -->
@@ -747,7 +743,7 @@ defineExpose({
         :subtitle="subtitle"
         dark-scheme
         :contained="isPortraitSplit"
-        :stage-bg-class="nativeMpvActive ? 'bg-transparent text-foreground' : 'bg-black text-foreground'"
+        stage-bg-class="bg-black text-foreground"
         :auto-hide="true"
         :auto-hide-delay-ms="2800"
         :lock-hud="hudLocked"
@@ -765,15 +761,14 @@ defineExpose({
         <template #default="{ hudVisible }">
           <div
             ref="stageBoxRef"
-            class="relative flex h-full w-full items-center justify-center"
-            :class="nativeMpvActive ? 'bg-transparent' : 'bg-black'"
+            class="relative flex h-full w-full items-center justify-center bg-black"
             @pointerdown="handleStagePointerDown"
             @click="handleStageClick"
             @dblclick="handleStageDblClick"
           >
             <slot>
               <video
-                v-if="videoBindings && !nativeMpvActive"
+                v-if="videoBindings"
                 :ref="bindInternalVideo"
                 class="h-full w-full bg-black object-contain"
                 crossorigin="use-credentials"
@@ -802,7 +797,7 @@ defineExpose({
               </video>
             </slot>
             <div
-              v-if="enableInteractions && danmakuSettings && !nativeMpvActive"
+              v-if="enableInteractions && danmakuSettings"
               class="pointer-events-none absolute z-10 overflow-hidden select-none"
               :style="videoContentRect ?? { inset: '0' }"
             >
@@ -939,7 +934,7 @@ defineExpose({
                 </div>
               </div>
               <div
-                v-if="!isPortraitSplit && enableInteractions && danmakuSettings?.enabled && !nativeMpvActive"
+                v-if="!isPortraitSplit && enableInteractions && danmakuSettings?.enabled"
                 class="hidden min-w-0 flex-1 justify-center px-2 lg:flex"
               >
                 <DanmakuComposerBar
@@ -950,7 +945,7 @@ defineExpose({
                 />
               </div>
               <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-                <template v-if="!isPortraitSplit && enableInteractions && danmakuSettings && !nativeMpvActive">
+                <template v-if="!isPortraitSplit && enableInteractions && danmakuSettings">
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -1084,7 +1079,7 @@ defineExpose({
                   <span v-if="!isPortraitSplit" class="hidden md:inline">{{ t('player.episodesBtn') }}</span>
                 </Button>
                 <Button
-                  v-if="pipSupported && !nativeMpvActive && !isPortraitSplit"
+                  v-if="pipSupported && !isPortraitSplit"
                   variant="ghost"
                   size="icon-sm"
                   :title="t('player.pip')"
@@ -1149,7 +1144,7 @@ defineExpose({
         <template #sheet="{ activeSheet: sheetKey }">
           <div v-if="sheetKey === 'comments' && !isPortraitSplit" class="space-y-3">
             <DanmakuComposerBar
-              v-if="enableInteractions && danmakuSettings?.enabled && !nativeMpvActive"
+              v-if="enableInteractions && danmakuSettings?.enabled"
               compact
               :sending="danmakuSending"
               :portal-to="shellRootRef ?? undefined"
@@ -1229,7 +1224,7 @@ defineExpose({
         </div>
 
         <div
-          v-if="enableInteractions && danmakuSettings && !nativeMpvActive"
+          v-if="enableInteractions && danmakuSettings"
           class="ml-auto flex max-w-full items-center gap-1 py-1"
         >
           <div class="flex items-center overflow-hidden rounded-full border border-border/80 bg-muted/60">
@@ -1275,7 +1270,7 @@ defineExpose({
       </div>
 
       <div
-        v-if="portraitComposerOpen && enableInteractions && danmakuSettings?.enabled && !nativeMpvActive"
+        v-if="portraitComposerOpen && enableInteractions && danmakuSettings?.enabled"
         class="shrink-0 border-b border-border/60 bg-muted/30 px-3 py-2"
       >
         <DanmakuComposerBar

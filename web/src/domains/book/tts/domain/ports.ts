@@ -17,7 +17,7 @@ export interface TtsSpeakCallbacks {
  * Outbound DDD port for pluggable TTS engines.
  *
  * Current adapter: WebSpeechTtsEngine (browser / WebView SpeechSynthesis).
- * Future local adapters (e.g. Tauri native OS TTS, Sherpa-ONNX / Piper local
+ * Future local adapters (e.g. native OS TTS, Sherpa-ONNX / Piper local
  * synthesis, or server-side audio streaming) only need to implement this port
  * and register via `registerTtsEngine`.
  */

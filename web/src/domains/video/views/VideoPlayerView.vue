@@ -7,15 +7,12 @@ import {
   type SelectOption,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
-import { mpvCapabilities, probeMpvCapabilities, type MpvSubtitleInput } from '@/lib/mpvBridge'
 import { usePreferencesStore } from '@/stores/preferences'
 import { formatDuration } from '@/utils/format'
 import {
   api,
   buildPosterUrl,
-  buildSubtitleRawUrl,
   buildSubtitleVttUrl,
-  buildVideoDirectStreamUrl,
   buildVideoDownloadUrl,
   buildVideoStreamUrl,
 } from '../api'
@@ -74,10 +71,6 @@ const isUncachedTracked = computed(() =>
 
 const {
   videoEl,
-  mpvActive,
-  mpvTracks,
-  mpvAid,
-  mpvSid,
   hlsLevels,
   hlsSelectedLevel,
   hlsActiveLevel,
@@ -93,11 +86,7 @@ const {
   rawDurationSecs,
   mediaController,
   videoBindings,
-  loadMpvVideo,
   pausePlayback,
-  seekPlayback,
-  selectMpvAudioTrack,
-  selectMpvSubtitleTrack,
   syncAudioGainToElement,
   stopAndClearVideoElement,
   toggleElementPlay,
@@ -273,7 +262,7 @@ const useTrackedPluginQualities = computed(
 const effectiveQualityOptions = computed<SelectOption[]>(() => {
   if (!detail.value) return []
   if (!isUncachedTracked.value) {
-    return mpvActive.value ? [] : qualityOptions.value
+    return qualityOptions.value
   }
   if (useTrackedPluginQualities.value) {
     return trackedPluginQualities.value.map((q) => ({
@@ -281,7 +270,7 @@ const effectiveQualityOptions = computed<SelectOption[]>(() => {
       label: q.label,
     }))
   }
-  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1) {
     const activeLvl = hlsLevels.value.find((lvl) => lvl.index === hlsActiveLevel.value)
     const autoLabel =
       hlsSelectedLevel.value < 0 && activeLvl
@@ -301,7 +290,7 @@ const effectiveQualityOptions = computed<SelectOption[]>(() => {
 const effectiveQualityValue = computed(() => {
   if (!detail.value) return ''
   if (!isUncachedTracked.value) {
-    return mpvActive.value ? '' : quality.value
+    return quality.value
   }
   if (useTrackedPluginQualities.value) {
     const activeId =
@@ -311,28 +300,13 @@ const effectiveQualityValue = computed(() => {
       ''
     return activeId ? `plugin:${activeId}` : ''
   }
-  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+  if (trackedStreamType.value === 'hls' && hlsLevels.value.length > 1) {
     return `hls:${hlsSelectedLevel.value}`
   }
   return ''
 })
 
-const mpvAudioTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'audio'))
-const mpvSubTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'sub'))
-
 const audioOptions = computed<SelectOption[]>(() => {
-  if (mpvActive.value && mpvAudioTracks.value.length > 0) {
-    return mpvAudioTracks.value.map((tr, idx) => {
-      const parts = [
-        tr.title || tr.lang?.toUpperCase() || `${t('player.audioTrack')} #${idx + 1}`,
-        tr.codec ? tr.codec.toUpperCase() : '',
-      ].filter(Boolean)
-      return {
-        value: `mpv-a-${tr.id}`,
-        label: parts.join(' · '),
-      }
-    })
-  }
   const streams = detail.value?.audio_streams ?? []
   return streams.map((s, idx) => {
     const parts = [
@@ -348,29 +322,10 @@ const audioOptions = computed<SelectOption[]>(() => {
 })
 
 const effectiveAudioValue = computed(() => {
-  if (mpvActive.value && mpvAudioTracks.value.length > 0) {
-    const activeId = mpvAid.value ?? mpvAudioTracks.value[0]?.id
-    return activeId != null ? `mpv-a-${activeId}` : ''
-  }
   return String(selectedAudioStream.value ?? detail.value?.audio_streams[0]?.stream_index ?? 0)
 })
 
 const subtitleOptions = computed<SelectOption[]>(() => {
-  if (mpvActive.value && mpvSubTracks.value.length > 0) {
-    return [
-      { value: 'off', label: t('player.subtitleOff') },
-      ...mpvSubTracks.value.map((tr, idx) => {
-        const parts = [
-          tr.title || tr.lang?.toUpperCase() || `Sub #${idx + 1}`,
-          tr.codec ? tr.codec.toUpperCase() : '',
-        ].filter(Boolean)
-        return {
-          value: `mpv-s-${tr.id}`,
-          label: parts.join(' · '),
-        }
-      }),
-    ]
-  }
   if (isUncachedTracked.value) {
     return [
       { value: 'off', label: t('player.subtitleOff') },
@@ -398,9 +353,6 @@ const subtitleOptions = computed<SelectOption[]>(() => {
 })
 
 const effectiveSubtitleValue = computed(() => {
-  if (mpvActive.value && mpvSubTracks.value.length > 0) {
-    return mpvSid.value != null ? `mpv-s-${mpvSid.value}` : 'off'
-  }
   return selectedSubtitleId.value
 })
 
@@ -494,34 +446,6 @@ function loadStreamAt(startSecs: number, autoPlay = true): void {
   const d = detail.value
   if (!d) return
 
-  if (mpvCapabilities.value.videoAvailable) {
-    const reqSeq = initRequestSeq
-    const extSubs: MpvSubtitleInput[] = d.subtitles
-      .filter((s) => s.id.startsWith('ext-'))
-      .map((s) => ({
-        id: s.id,
-        url: buildSubtitleRawUrl(d.video.id, s.id),
-        title: s.label,
-        lang: s.language ?? null,
-        select: s.id === selectedSubtitleId.value,
-      }))
-    const initialSubFf = selectedSubtitleId.value.startsWith('emb-')
-      ? Number.parseInt(selectedSubtitleId.value.slice(4), 10)
-      : Number.NaN
-    void loadMpvVideo({
-      url: buildVideoDirectStreamUrl(d.video.id),
-      startSecs,
-      autoPlay,
-      subtitles: extSubs,
-      initialAudioFfIndex: selectedAudioStream.value,
-      initialSubtitleFfIndex: Number.isFinite(initialSubFf) ? initialSubFf : null,
-      disableSubtitles: selectedSubtitleId.value === 'off',
-      isStale: () => reqSeq !== initRequestSeq,
-      errorMessage: t('player.loadErrorDesc'),
-    })
-    return
-  }
-
   const el = videoEl.value
   if (!el) return
 
@@ -590,22 +514,12 @@ async function loadTrackedOnlineStream(
     selectedTrackedQuality.value = res.quality
   }
   const srcId = res.source_id ?? detail.value?.video.online_tracking?.source_id ?? null
-  const onlineSubs: MpvSubtitleInput[] = (res.subtitles ?? [])
-    .map((s, idx) => ({
-      id: `online-${idx}`,
-      url: resolveOnlineVideoSubtitleUrl(s.proxy_url, s.url, srcId),
-      title: s.label || s.lang || `Sub #${idx + 1}`,
-      lang: s.lang ?? null,
-      select: selectedSubtitleId.value === `online-${idx}`,
-    }))
-    .filter((s) => Boolean(s.url))
   const kind = await attachResolvedOnlineStream({
     streamType: res.stream_type,
     streamUrl: res.stream_url || '',
     proxyStreamUrl: res.proxy_stream_url,
     sourceId: srcId,
     startSecs,
-    subtitles: onlineSubs,
     isStale: () => reqSeq !== initRequestSeq,
     unsupportedHlsMessage: t('player.unsupportedHls'),
     defaultErrorMessage: t('online.streamLoadFailed'),
@@ -640,7 +554,6 @@ async function initVideo(): Promise<void> {
   }
 
   try {
-    await probeMpvCapabilities()
     const d = await api.getVideo(id)
     if (reqSeq !== initRequestSeq) return
     detail.value = d
@@ -728,11 +641,6 @@ function togglePlay(): void {
 function seekTo(targetSecs: number): void {
   if (!detail.value) return
   const clamped = Math.max(0, Math.min(totalDurationSecs.value || targetSecs, targetSecs))
-  if (mpvActive.value) {
-    seekPlayback(clamped)
-    void persistProgress()
-    return
-  }
   const el = videoEl.value
   if (!el) return
   if (!isTranscodedStream.value) {
@@ -795,23 +703,10 @@ function onQualityChange(val: string): void {
   quality.value = next
   preferencesStore.updateVideoPreferences({ default_quality: next })
   if (matchedOption) shellRef.value?.showOsd(matchedOption.label)
-  if (!mpvActive.value) {
-    loadStreamAt(currentTimeSecs.value, isPlaying.value)
-  }
+  loadStreamAt(currentTimeSecs.value, isPlaying.value)
 }
 
 function onAudioStreamChange(val: string): void {
-  if (mpvActive.value && val.startsWith('mpv-a-')) {
-    const id = Number.parseInt(val.slice(6), 10)
-    if (!Number.isFinite(id)) return
-    selectMpvAudioTrack(id)
-    const matched = mpvAudioTracks.value.find((tr) => tr.id === id)
-    if (matched?.ffIndex != null) {
-      selectedAudioStream.value = matched.ffIndex
-    }
-    void persistProgress()
-    return
-  }
   const nextIdx = Number.parseInt(val, 10)
   if (!Number.isFinite(nextIdx) || nextIdx === selectedAudioStream.value) return
   selectedAudioStream.value = nextIdx
@@ -820,21 +715,6 @@ function onAudioStreamChange(val: string): void {
 }
 
 function onSubtitleChange(val: string): void {
-  if (mpvActive.value) {
-    if (val === 'off') {
-      selectedSubtitleId.value = 'off'
-      selectMpvSubtitleTrack(null)
-    } else if (val.startsWith('mpv-s-')) {
-      const id = Number.parseInt(val.slice(6), 10)
-      if (Number.isFinite(id)) {
-        selectMpvSubtitleTrack(id)
-        const matched = mpvSubTracks.value.find((tr) => tr.id === id)
-        selectedSubtitleId.value = matched?.ffIndex != null ? `emb-${matched.ffIndex}` : val
-      }
-    }
-    void persistProgress()
-    return
-  }
   selectedSubtitleId.value = val
   void persistProgress()
 }
@@ -941,7 +821,7 @@ watch(
     :quality-value="effectiveQualityValue"
     :quality-options="effectiveQualityOptions"
     :audio-value="effectiveAudioValue"
-    :audio-options="isUncachedTracked && !mpvActive ? [] : audioOptions"
+    :audio-options="isUncachedTracked ? [] : audioOptions"
     :subtitle-value="effectiveSubtitleValue"
     :subtitle-options="subtitleOptions"
     :download-url="downloadUrl"
@@ -949,7 +829,6 @@ watch(
     :video-element="videoEl"
     :video-bindings="videoBindings"
     :subtitle-track="activeSubtitleTrack"
-    :native-mpv-active="mpvActive"
     :enable-interactions="Boolean(interactionTargetKey)"
     :danmaku-items="interactions.mergedDanmaku.value"
     :danmaku-settings="interactions.danmakuSettings.value"

@@ -9,7 +9,6 @@ import {
   type SelectOption,
 } from '@/components/ui'
 import { navigateBackOrFallback } from '@/composables/useBrowseSessionCache'
-import type { MpvSubtitleInput } from '@/lib/mpvBridge'
 import {
   libraryRoute,
   useOnlineItemState,
@@ -94,9 +93,6 @@ let playAbortController: AbortController | null = null
 
 const {
   videoEl,
-  mpvActive,
-  mpvTracks,
-  mpvSid,
   hlsLevels,
   hlsSelectedLevel,
   hlsActiveLevel,
@@ -111,8 +107,6 @@ const {
   rawDurationSecs: durationSecs,
   videoBindings,
   pausePlayback,
-  seekPlayback,
-  selectMpvSubtitleTrack,
   syncAudioGainToElement,
   stopAndClearVideoElement,
   toggleElementPlay,
@@ -244,18 +238,7 @@ const safeSubtitles = computed<ResolvedOnlineVideoSubtitle[]>(() =>
     .filter((s) => Boolean(s.resolvedUrl)),
 )
 
-const mpvSubTracks = computed(() => mpvTracks.value.filter((tr) => tr.type === 'sub'))
-
 const subtitleOptions = computed<SelectOption[]>(() => {
-  if (mpvActive.value && mpvSubTracks.value.length > 0) {
-    return [
-      { value: 'off', label: t('player.subtitleOff') },
-      ...mpvSubTracks.value.map((tr, idx) => ({
-        value: `mpv-s-${tr.id}`,
-        label: tr.title || tr.lang?.toUpperCase() || `Sub #${idx + 1}`,
-      })),
-    ]
-  }
   return [
     { value: 'off', label: t('player.subtitleOff') },
     ...safeSubtitles.value.map((sub, idx) => ({
@@ -266,9 +249,6 @@ const subtitleOptions = computed<SelectOption[]>(() => {
 })
 
 const effectiveSubtitleValue = computed(() => {
-  if (mpvActive.value && mpvSubTracks.value.length > 0) {
-    return mpvSid.value != null ? `mpv-s-${mpvSid.value}` : 'off'
-  }
   return selectedSubtitleIdx.value
 })
 
@@ -323,7 +303,7 @@ const qualityOptions = computed<SelectOption[]>(() => {
       label: q.label,
     }))
   }
-  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1) {
     const activeLvl = hlsLevels.value.find((lvl) => lvl.index === hlsActiveLevel.value)
     const autoLabel =
       hlsSelectedLevel.value < 0 && activeLvl
@@ -349,7 +329,7 @@ const qualityValue = computed(() => {
       ''
     return activeId ? `plugin:${activeId}` : ''
   }
-  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1 && !mpvActive.value) {
+  if (activeStreamType.value === 'hls' && hlsLevels.value.length > 1) {
     return `hls:${hlsSelectedLevel.value}`
   }
   return ''
@@ -625,23 +605,12 @@ async function loadPlay(options?: {
     if (unmounted || controller.signal.aborted || seq !== playSeq) return
     playResult.value = res
 
-    const onlineSubs: MpvSubtitleInput[] = (res.subtitles ?? [])
-      .map((s, idx) => ({
-        id: `online-${idx}`,
-        url: resolveOnlineVideoSubtitleUrl(s.proxy_url, s.url, sourceId.value),
-        title: s.label || s.lang || `Sub #${idx + 1}`,
-        lang: s.lang ?? null,
-        select: idx === 0 && selectedSubtitleIdx.value !== 'off',
-      }))
-      .filter((s) => Boolean(s.url))
-
     const kind = await attachResolvedOnlineStream({
       streamType: res.stream_type,
       streamUrl: res.stream_url,
       proxyStreamUrl: res.proxy_stream_url,
       sourceId: sourceId.value,
       startSecs: requestedPreserve,
-      subtitles: onlineSubs,
       isStale: () => unmounted || controller.signal.aborted || seq !== playSeq,
       unsupportedHlsMessage: t('player.unsupportedHls'),
       defaultErrorMessage: t('online.streamLoadFailed'),
@@ -718,19 +687,6 @@ function onGroupChange(nextGroupName: string): void {
 }
 
 function onSubtitleChange(val: string): void {
-  if (mpvActive.value) {
-    if (val === 'off') {
-      selectedSubtitleIdx.value = 'off'
-      selectMpvSubtitleTrack(null)
-    } else if (val.startsWith('mpv-s-')) {
-      const id = Number.parseInt(val.slice(6), 10)
-      if (Number.isFinite(id)) {
-        selectMpvSubtitleTrack(id)
-        selectedSubtitleIdx.value = val
-      }
-    }
-    return
-  }
   selectedSubtitleIdx.value = val
 }
 
@@ -787,10 +743,6 @@ function seekTo(targetSecs: number): void {
   const maxDur =
     Number.isFinite(durationSecs.value) && durationSecs.value > 0 ? durationSecs.value : targetSecs
   const clamped = Math.max(0, Math.min(maxDur, targetSecs))
-  if (mpvActive.value) {
-    seekPlayback(clamped)
-    return
-  }
   const el = videoEl.value
   if (!el) return
   el.currentTime = clamped
@@ -912,7 +864,6 @@ watch(
     :video-element="videoEl"
     :video-bindings="videoBindings"
     :subtitle-track="activeSubtitleTrack"
-    :native-mpv-active="mpvActive"
     :enable-interactions="Boolean(interactionTargetKey)"
     :danmaku-items="interactions.mergedDanmaku.value"
     :danmaku-settings="interactions.danmakuSettings.value"
