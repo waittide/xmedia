@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ApiRequestError } from '@/api/client'
 import {
   LuCheck,
   LuAlertCircle,
@@ -10,7 +11,6 @@ import {
   LuExternalLink,
   LuFileCode,
   LuPlus,
-  LuRefreshCw,
   LuRotateCcw,
   LuSave,
   LuStore,
@@ -130,6 +130,24 @@ const loadingScript = ref(false)
 const savingScript = ref(false)
 const editorError = ref('')
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const conflict = ref<ScraperPluginSummaryDto | null>(null)
+const readingFile = ref(false)
+let editorSession = 0
+
+function invalidateEditor(): void {
+  editorSession++
+  conflict.value = null
+  readingFile.value = false
+  loadingScript.value = false
+  savingScript.value = false
+}
+
+watch(editorOpen, open => { if (!open) invalidateEditor() }, { flush: 'sync' })
+onBeforeUnmount(invalidateEditor)
+watch(editorScript, () => {
+  conflict.value = null
+  editorError.value = ''
+})
 
 // Plugin market state
 const marketRepoInput = ref('')
@@ -237,6 +255,7 @@ async function refresh(): Promise<void> {
 }
 
 function openCreateDialog(): void {
+  invalidateEditor()
   editorMode.value = 'create'
   editorTargetPlugin.value = null
   editorScript.value = ''
@@ -247,6 +266,8 @@ function openCreateDialog(): void {
 }
 
 async function openEditDialog(plugin: ScraperPluginSummaryDto): Promise<void> {
+  invalidateEditor()
+  const session = editorSession
   editorMode.value = 'edit'
   editorTargetPlugin.value = plugin
   editorScript.value = ''
@@ -256,12 +277,14 @@ async function openEditDialog(plugin: ScraperPluginSummaryDto): Promise<void> {
   editorOpen.value = true
   try {
     const detail = await scraperApi.getPluginDetail(plugin.id)
+    if (session !== editorSession) return
+    editorTargetPlugin.value = detail
     editorScript.value = detail.script
     editorSourceRepo.value = detail.source_repo
   } catch (err) {
-    editorError.value = extractApiError(err)
+    if (session === editorSession) editorError.value = extractApiError(err)
   } finally {
-    loadingScript.value = false
+    if (session === editorSession) loadingScript.value = false
   }
 }
 
@@ -278,23 +301,41 @@ async function handleFileSelected(event: Event): Promise<void> {
     editorError.value = t('scraper.plugins.fileTooLargeError')
     return
   }
+  const session = editorSession
+  const draft = editorScript.value
+  readingFile.value = true
   try {
     const text = await file.text()
+    if (session !== editorSession || editorScript.value !== draft) return
     editorScript.value = text
     editorError.value = ''
     snackbar.show(t('scraper.plugins.fileLoadedToast', { name: file.name }))
   } catch (err) {
-    editorError.value = extractApiError(err)
+    if (session === editorSession) editorError.value = extractApiError(err)
+  } finally {
+    if (session === editorSession) readingFile.value = false
   }
 }
 
 function handleInsertTemplate(): void {
-  editorScript.value = NEW_PLUGIN_TEMPLATE
+  const ids = new Set(plugins.value.map(plugin => plugin.id))
+  let id = 'my_custom_scraper'
+  for (let suffix = 2; ids.has(id); suffix++) id = 'my_custom_scraper_' + suffix
+  editorScript.value = NEW_PLUGIN_TEMPLATE.replace('my_custom_scraper', id)
   editorError.value = ''
 }
 
+function confirmReplacement(plugin: { id: string; name: string }): Promise<boolean> {
+  return dialogStore.confirm({
+    title: t('scraper.plugins.replaceTitle'),
+    message: t('scraper.plugins.replaceMessage', { id: plugin.id, name: plugin.name }),
+    confirmText: t('scraper.plugins.replaceBtn'),
+    danger: true,
+  })
+}
+
 async function handleSaveScript(): Promise<void> {
-  if (savingScript.value || loadingScript.value) return
+  if (savingScript.value || loadingScript.value || readingFile.value) return
   if (!editorScript.value.trim()) {
     editorError.value = t('scraper.plugins.scriptRequiredError')
     return
@@ -303,24 +344,46 @@ async function handleSaveScript(): Promise<void> {
     editorError.value = t('scraper.plugins.fileTooLargeError')
     return
   }
+  const session = editorSession
+  const script = editorScript.value
+  const target = editorTargetPlugin.value ?? conflict.value
+  if (conflict.value && !await confirmReplacement(conflict.value)) return
+  if (session !== editorSession || script !== editorScript.value) return
   savingScript.value = true
   editorError.value = ''
   try {
-    const saved = await scraperApi.upsertPlugin({
-      script: editorScript.value,
-      source_repo: editorSourceRepo.value,
-    })
+    const { id } = await scraperApi.inspectPlugin(script)
+    if (session !== editorSession) return
+    if (target && target.id !== id) {
+      editorError.value = t('scraper.plugins.idMismatch', { id: target.id })
+      return
+    }
+    const existing = plugins.value.find(plugin => plugin.id === id)
+    if (!target && existing) {
+      conflict.value = existing
+      editorError.value = t('scraper.plugins.idConflict', { id, name: existing.name })
+      return
+    }
+    const payload = { script, source_repo: editorSourceRepo.value }
+    const saved = target
+      ? await scraperApi.updatePlugin(target.id, { ...payload, expected_sha256: target.sha256 })
+      : await scraperApi.createPlugin(payload)
+    if (session !== editorSession) return
     editorOpen.value = false
     snackbar.show(t('scraper.plugins.savedToast', { name: saved.name, id: saved.id }))
-    await loadPlugins()
-    if (marketCatalog.value) {
-      void loadMarket(true)
-    }
+    await refresh()
     emit('changed')
   } catch (err) {
-    editorError.value = extractApiError(err)
+    if (session !== editorSession) return
+    if (err instanceof ApiRequestError && err.status === 409) {
+      conflict.value = null
+      editorError.value = t('scraper.plugins.revisionConflict')
+      void loadPlugins()
+    } else {
+      editorError.value = extractApiError(err)
+    }
   } finally {
-    savingScript.value = false
+    if (session === editorSession) savingScript.value = false
   }
 }
 
@@ -387,9 +450,12 @@ async function loadMarket(silent = false): Promise<void> {
 
 async function handleInstallMarketEntry(entry: ScraperMarketEntryDto): Promise<void> {
   if (installingMarketId.value) return
+  if (entry.installed && !await confirmReplacement(entry)) return
   installingMarketId.value = entry.id
   try {
     const saved = await scraperApi.installMarketPlugin({
+      plugin_id: entry.id,
+      installed_sha256: entry.installed_sha256,
       download_url: entry.download_url,
       sha256: entry.sha256,
       source_repo: marketCatalog.value?.repo_url ?? (marketRepoInput.value.trim() || null),
@@ -422,7 +488,7 @@ onMounted(() => {
       <div
         class="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-5"
       >
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-[1_1_16rem]">
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-foreground">
               {{ t('scraper.plugins.sectionTitle', { count: filteredPlugins.length }) }}
@@ -437,42 +503,35 @@ onMounted(() => {
               }}
             </span>
           </div>
-          <p class="mt-0.5 text-xs text-muted-foreground">
+          <details class="mt-1 text-xs text-muted-foreground">
+            <summary class="cursor-pointer py-1">{{ t('common.details') }}</summary>
             {{ t('scraper.plugins.sectionDesc') }}
-          </p>
+          </details>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
           <Button size="sm" @click="openCreateDialog">
             <LuPlus class="size-3.5 shrink-0" />
             <span>{{ t('scraper.plugins.newOrImportBtn') }}</span>
           </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            :aria-label="t('common.refresh')"
-            @click="loadPlugins"
-          >
-            <LuRefreshCw class="size-3.5" :class="loadingPlugins ? 'animate-spin' : ''" />
-          </Button>
         </div>
       </div>
 
       <!-- Search & Filters -->
-      <div class="grid grid-cols-1 gap-2 border-b border-border bg-muted/20 px-4 py-2.5 sm:grid-cols-12 sm:px-5">
-        <div class="sm:col-span-6">
+      <div class="grid grid-cols-2 gap-2 border-b border-border bg-muted/20 px-4 py-2.5 @min-[44rem]/scraper:grid-cols-[2fr_1fr_1fr] sm:px-5">
+        <div class="min-w-0 col-span-2 @min-[44rem]/scraper:col-span-1">
           <Input
             v-model="searchQuery"
             :placeholder="t('scraper.plugins.searchPlaceholder')"
           />
         </div>
-        <div class="sm:col-span-3">
+        <div class="min-w-0">
           <SimpleSelect
             :model-value="filterTarget"
             :options="targetFilterOptions"
             @update:model-value="filterTarget = $event as 'all' | ScrapeTargetKind"
           />
         </div>
-        <div class="sm:col-span-3">
+        <div class="min-w-0">
           <SimpleSelect
             :model-value="filterStatus"
             :options="statusFilterOptions"
@@ -496,14 +555,11 @@ onMounted(() => {
         <li
           v-for="plugin in filteredPlugins"
           :key="plugin.id"
-          class="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-muted/25 sm:flex-row sm:items-center sm:px-5"
+          class="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/25"
         >
-          <div class="min-w-0 flex-1 space-y-1.5">
+          <div class="min-w-0 flex-[1_1_9rem]">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="text-sm font-medium text-foreground">{{ plugin.name }}</span>
-              <span class="font-mono text-[11px] text-muted-foreground">{{ plugin.id }}</span>
-              <Badge variant="outline" class="font-mono text-[10px]">v{{ plugin.version }}</Badge>
-
               <Badge v-if="plugin.overridden" variant="warning" class="text-[10px]">
                 {{ t('scraper.plugins.badgeOverridden') }}
               </Badge>
@@ -525,46 +581,50 @@ onMounted(() => {
               </Badge>
             </div>
 
-            <p v-if="plugin.description" class="text-xs text-muted-foreground">
-              {{ plugin.description }}
-            </p>
+            <details class="text-xs text-muted-foreground">
+              <summary class="cursor-pointer py-2">{{ t('settings.techDetails') }}</summary>
+              <p class="mb-1.5 font-mono">{{ plugin.id }} · v{{ plugin.version }}</p>
+              <p v-if="plugin.description" class="text-xs text-muted-foreground">
+                {{ plugin.description }}
+              </p>
 
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span
-                v-for="tgt in plugin.supported_targets"
-                :key="`${plugin.id}-${tgt}`"
-                class="rounded bg-muted px-1.5 py-0.5 text-foreground/80"
-              >
-                {{ targetLabel(tgt) }}
-              </span>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span
+                  v-for="tgt in plugin.supported_targets"
+                  :key="`${plugin.id}-${tgt}`"
+                  class="rounded bg-muted px-1.5 py-0.5 text-foreground/80"
+                >
+                  {{ targetLabel(tgt) }}
+                </span>
 
-              <button
-                type="button"
-                class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                :title="`${t('scraper.plugins.copyShaTooltip')}: ${plugin.sha256}`"
-                @click="handleCopySha(plugin)"
-              >
-                <span>sha256:{{ shortSha(plugin.sha256) }}</span>
-                <LuCheck v-if="copiedKey === `sha-${plugin.id}`" class="size-3 text-emerald-600 dark:text-emerald-400" />
-                <LuCopy v-else class="size-3" />
-              </button>
+                <button
+                  type="button"
+                  class="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  :title="`${t('scraper.plugins.copyShaTooltip')}: ${plugin.sha256}`"
+                  @click="handleCopySha(plugin)"
+                >
+                  <span>sha256:{{ shortSha(plugin.sha256) }}</span>
+                  <LuCheck v-if="copiedKey === `sha-${plugin.id}`" class="size-3 text-emerald-600 dark:text-emerald-400" />
+                  <LuCopy v-else class="size-3" />
+                </button>
 
-              <a
-                v-if="isSafeHttpUrl(plugin.website)"
-                :href="plugin.website"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-0.5 text-primary hover:underline"
-              >
-                <span>{{ plugin.website }}</span>
-                <LuExternalLink class="size-3" />
-              </a>
-            </div>
+                <a
+                  v-if="isSafeHttpUrl(plugin.website)"
+                  :href="plugin.website"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-0.5 text-primary hover:underline"
+                >
+                  <span>{{ plugin.website }}</span>
+                  <LuExternalLink class="size-3" />
+                </a>
+              </div>
+            </details>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+          <div class="flex max-w-full flex-wrap items-center gap-1.5">
             <Button
-              size="xs"
+              size="sm"
               variant="outline"
               :disabled="busyPluginId === plugin.id"
               @click="openEditDialog(plugin)"
@@ -612,7 +672,7 @@ onMounted(() => {
         </p>
 
         <form
-          class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
+          class="mt-3 flex flex-col gap-2 @min-[36rem]/scraper:flex-row @min-[36rem]/scraper:items-center"
           @submit.prevent="loadMarket(false)"
         >
           <div class="min-w-0 flex-1">
@@ -647,7 +707,7 @@ onMounted(() => {
               })
             }}
           </span>
-          <div class="w-full sm:w-64">
+          <div class="w-full @min-[36rem]/scraper:w-64">
             <Input
               v-model="marketSearch"
               :placeholder="t('scraper.plugins.marketSearchPlaceholder')"
@@ -667,7 +727,7 @@ onMounted(() => {
           <li
             v-for="entry in filteredMarketEntries"
             :key="`${entry.id}:${entry.download_url}`"
-            class="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-muted/25 sm:flex-row sm:items-center sm:px-5"
+            class="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-muted/25 @min-[36rem]/scraper:flex-row @min-[36rem]/scraper:items-center sm:px-5"
           >
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex flex-wrap items-center gap-1.5">
@@ -754,9 +814,9 @@ onMounted(() => {
     </Card>
 
     <!-- Create / Import / Edit QuickJS Script Dialog -->
-    <Dialog v-model:open="editorOpen">
-      <DialogContent class="max-w-3xl" :disable-close="savingScript">
-        <DialogHeader>
+    <Dialog v-model:open="editorOpen" :disable-close="savingScript">
+      <DialogContent mobile-page class="max-w-3xl" :disable-close="savingScript">
+        <DialogHeader class="pr-6">
           <DialogTitle>
             {{
               editorMode === 'edit' && editorTargetPlugin
@@ -764,12 +824,12 @@ onMounted(() => {
                 : t('scraper.plugins.editorCreateTitle')
             }}
           </DialogTitle>
-          <DialogDescription>
-            {{ t('scraper.plugins.editorDesc') }}
-          </DialogDescription>
         </DialogHeader>
 
         <div class="flex flex-col gap-3">
+          <DialogDescription>
+            {{ t('scraper.plugins.editorDesc', { signature: 'defineScraper({ id, name, supportedTargets, search, fetchDetail })' }) }}
+          </DialogDescription>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <input
@@ -783,7 +843,7 @@ onMounted(() => {
                 type="button"
                 size="xs"
                 variant="outline"
-                :disabled="savingScript || loadingScript"
+                :disabled="savingScript || loadingScript || readingFile"
                 @click="triggerFilePick"
               >
                 <LuUpload class="size-3.5 shrink-0" />
@@ -794,7 +854,7 @@ onMounted(() => {
                 type="button"
                 size="xs"
                 variant="outline"
-                :disabled="savingScript"
+                :disabled="savingScript || readingFile"
                 @click="handleInsertTemplate"
               >
                 <LuFileCode class="size-3.5 shrink-0" />
@@ -831,9 +891,9 @@ onMounted(() => {
             v-else
             v-model="editorScript"
             spellcheck="false"
-            class="min-h-[320px] font-mono text-xs leading-relaxed sm:min-h-[380px]"
-            :disabled="savingScript"
-            :placeholder="t('scraper.plugins.scriptPlaceholder')"
+            class="h-[clamp(10rem,35dvh,24rem)] resize-y font-mono text-xs leading-relaxed"
+            :disabled="savingScript || readingFile"
+            :placeholder="t('scraper.plugins.scriptPlaceholder', { signature: 'defineScraper({ ... })' })"
           />
         </div>
 
@@ -849,11 +909,12 @@ onMounted(() => {
           <Button
             type="button"
             :loading="savingScript"
-            :disabled="loadingScript || !editorScript.trim() || editorScriptBytes > MAX_SCRIPT_BYTES"
+            :variant="conflict ? 'destructive' : 'default'"
+            :disabled="loadingScript || readingFile || !editorScript.trim() || editorScriptBytes > MAX_SCRIPT_BYTES"
             @click="handleSaveScript"
           >
             <LuSave v-if="!savingScript" class="size-3.5 shrink-0" />
-            <span>{{ t('scraper.plugins.saveScriptBtn') }}</span>
+            <span>{{ conflict ? t('scraper.plugins.replaceBtn') : t('scraper.plugins.saveScriptBtn') }}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

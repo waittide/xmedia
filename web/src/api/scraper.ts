@@ -351,7 +351,7 @@ export interface ScraperPluginDeleteOutcomeDto {
   restored_builtin: boolean
 }
 
-export interface UpsertScraperPluginInput {
+export interface SaveScraperPluginInput {
   script: string
   source_repo?: string | null
 }
@@ -385,6 +385,8 @@ export interface ScraperMarketCatalogDto {
 }
 
 export interface InstallMarketScraperPluginInput {
+  plugin_id: string
+  installed_sha256?: string | null
   download_url: string
   sha256?: string | null
   source_repo?: string | null
@@ -579,14 +581,24 @@ export const scraperApi = {
     }),
   listPlugins: () => requestJson<ScraperPluginSummaryDto[]>('/scraper/plugins'),
   getPluginDetail: (id: string) =>
-    requestJson<ScraperPluginDetailDto>(`/scraper/plugins/${encodeURIComponent(id)}`),
-  upsertPlugin: (payload: UpsertScraperPluginInput) =>
+    requestJson<ScraperPluginDetailDto>(`/scraper/plugins/by-id/${encodeURIComponent(id)}`),
+  inspectPlugin: (script: string) =>
+    requestJson<{ id: string }>('/scraper/plugin-inspection', {
+      method: 'POST',
+      body: JSON.stringify({ script }),
+    }),
+  createPlugin: (payload: SaveScraperPluginInput) =>
     requestJson<ScraperPluginSummaryDto>('/scraper/plugins', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updatePlugin: (id: string, payload: SaveScraperPluginInput & { expected_sha256: string }) =>
+    requestJson<ScraperPluginSummaryDto>(`/scraper/plugins/by-id/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteOrResetPlugin: (id: string) =>
-    requestJson<ScraperPluginDeleteOutcomeDto>(`/scraper/plugins/${encodeURIComponent(id)}`, {
+    requestJson<ScraperPluginDeleteOutcomeDto>(`/scraper/plugins/by-id/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
   fetchPluginMarket: (repoUrl?: string | null) => {
