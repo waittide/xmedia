@@ -14,7 +14,8 @@ name = "xmedia"
 path = "src/main.rs"
 
 [features]
-default = ["book", "comic", "music", "video"]
+default = ["book", "comic", "music", "video", "embed-web"]
+embed-web = ["dep:rust-embed"]
 book = ["dep:xmedia-book"]
 comic = ["dep:xmedia-comic"]
 music = ["dep:xmedia-music"]
@@ -33,7 +34,7 @@ hex.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
 reqwest.workspace = true
-rust-embed.workspace = true
+rust-embed = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -8,12 +8,14 @@ use axum::http::header::{
 };
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
+#[cfg(feature = "embed-web")]
 use rust_embed::RustEmbed;
 
 use crate::gateway::GatewayState;
 
 const SPA_HTML_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
+#[cfg(feature = "embed-web")]
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 #[allow_missing = true]
@@ -138,6 +140,7 @@ pub async fn serve_spa(State(state): State<GatewayState>, method: Method, uri: U
         }
     }
 
+    #[cfg(feature = "embed-web")]
     if !rel_str.is_empty()
         && let Some(embedded) = EmbeddedWebAssets::get(&rel_str)
     {
@@ -148,6 +151,7 @@ pub async fn serve_spa(State(state): State<GatewayState>, method: Method, uri: U
         return (StatusCode::NOT_FOUND, "Not Found").into_response();
     }
 
+    #[cfg(feature = "embed-web")]
     if let Some(index) = EmbeddedWebAssets::get("index.html") {
         return asset_response("index.html", index.data, false);
     }
