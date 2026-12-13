@@ -18,8 +18,6 @@ concurrency:
   group: ci-image-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  TAURI_CLI_VERSION: "2.12.6"
 
 jobs:
   build-linux-arch:
@@ -49,8 +47,6 @@ jobs:
           file: Dockerfile.ci-builder
           target: linux
           platforms: linux/${{ matrix.arch }}
-          build-args: |
-            TAURI_CLI_VERSION=${{ env.TAURI_CLI_VERSION }}
           outputs: type=image,name=ghcr.io/waittide/xmedia-ci-linux,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ci-linux-${{ matrix.arch }}
           cache-to: type=gha,scope=ci-linux-${{ matrix.arch }},mode=max
@@ -111,7 +107,5 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ghcr.io/waittide/xmedia-ci-android:latest
-          build-args: |
-            TAURI_CLI_VERSION=${{ env.TAURI_CLI_VERSION }}
           cache-from: type=gha,scope=ci-android-amd64
           cache-to: type=gha,scope=ci-android-amd64,mode=max

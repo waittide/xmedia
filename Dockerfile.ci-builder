@@ -2,7 +2,7 @@
 #
 # Prebuilt CI builder images for XMedia:
 #   - target "linux"   (linux/amd64, linux/arm64): Rust stable, clippy, rustfmt,
-#       cargo-tauri, WebKitGTK 4.1 / GTK3 / AppImage deps, clang/libclang, and
+#       clang/libclang and
 #       aarch64-linux-gnu cross-compiler (on amd64).
 #   - target "android" (linux/amd64): extends "linux" with OpenJDK 17, Android
 #       cmdline-tools, platform-tools, platforms 35/36, build-tools 35/36, and NDK.
@@ -12,13 +12,11 @@ FROM ubuntu:22.04 AS linux
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ARG TARGETARCH
-ARG TAURI_CLI_VERSION=2.12.6
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    APPIMAGE_EXTRACT_AND_RUN=1 \
     CARGO_TERM_COLOR=always
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -36,15 +34,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     clang \
     libclang-dev \
     llvm-dev \
-    libwebkit2gtk-4.1-dev \
-    libgtk-3-dev \
-    libayatana-appindicator3-dev \
-    librsvg2-dev \
-    patchelf \
-    squashfs-tools \
-    desktop-file-utils \
-    libfuse2 \
-    xdg-utils \
+    fonts-dejavu-core \
     && if [ "$TARGETARCH" = "amd64" ]; then \
          apt-get install -y --no-install-recommends \
            gcc-aarch64-linux-gnu \
@@ -62,25 +52,6 @@ RUN curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors https://sh.rustup.rs
          rustup target add aarch64-unknown-linux-gnu; \
        fi \
     && rustc --version && cargo --version
-
-RUN \
-    if [ "$TARGETARCH" = "amd64" ]; then \
-      asset="cargo-tauri-x86_64-unknown-linux-gnu.tgz"; \
-    elif [ "$TARGETARCH" = "arm64" ]; then \
-      asset="cargo-tauri-aarch64-unknown-linux-gnu.tgz"; \
-    else \
-      echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1; \
-    fi; \
-    mkdir -p /tmp/tauri-cli; \
-    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
-      "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/${asset}" \
-      -o "/tmp/tauri-cli/${asset}"; \
-    tar -xzf "/tmp/tauri-cli/${asset}" -C /tmp/tauri-cli; \
-    bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"; \
-    test -n "$bin_path"; \
-    install -m 0755 "$bin_path" /usr/local/bin/cargo-tauri; \
-    rm -rf /tmp/tauri-cli; \
-    cargo tauri --version
 
 FROM linux AS android
 

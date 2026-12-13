@@ -23,8 +23,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  TAURI_CLI_VERSION: "2.12.6"
-  XCODEGEN_VERSION: "2.44.1"
 
 jobs:
   build-web:
@@ -436,340 +434,124 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
-  build-tauri-desktop-linux:
-    name: Build App (${{ matrix.name }})
-    needs: build-web
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ${{ matrix.os }}
+  check-native:
+    name: Test CPUI client
+    runs-on: ubuntu-latest
     defaults:
       run:
-        shell: bash
-    container:
-      image: ghcr.io/waittide/xmedia-ci-linux:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: apps/xmedia-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/xmedia-app -> target
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk libmpv2 ffmpeg libdbus-1-dev
+      - run: cargo fmt -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  build-native:
+    name: CPUI ${{ matrix.name }}
+    needs: check-native
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: linux-x86_64
-            target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
-          - name: linux-aarch64
-            target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download built web bundles
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: Verify embedded frontend assets
-        run: test -f web/dist/index.html
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "apps/xmedia-app -> target"
-          key: tauri-${{ matrix.name }}
-
-      - name: Cache Tauri linuxdeploy AppImage tools
-        uses: actions/cache@v4
-        with:
-          path: /root/.cache/tauri
-          key: tauri-linuxdeploy-${{ matrix.name }}-v1
-
-      - name: Disable beforeBuildCommand in CI workspace
-        run: |
-          python3 -c '
-          import json, pathlib
-          p = pathlib.Path("apps/xmedia-app/tauri.conf.json")
-          data = json.loads(p.read_text(encoding="utf-8"))
-          data["build"]["beforeBuildCommand"] = ""
-          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          '
-
-      - name: Build Tauri app (Linux)
-        working-directory: apps/xmedia-app
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-          NO_STRIP: "true"
-        run: |
-          set -o pipefail
-          cargo tauri build --target "${{ matrix.target }}" --bundles deb,rpm,appimage 2>&1 | tee tauri-build.log || {
-            echo "::error::$(grep -E 'error(\[|:)|Error|failed|panicked at' tauri-build.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
-            exit 1
-          }
-
-      - name: Collect Tauri Linux bundles
-        run: |
-          set -euo pipefail
-          mkdir -p dist-out
-          bundle_root="apps/xmedia-app/target/${{ matrix.target }}/release/bundle"
-          deb="$(find "$bundle_root/deb" -maxdepth 2 -name '*.deb' | head -n 1)"
-          rpm="$(find "$bundle_root/rpm" -maxdepth 2 -name '*.rpm' | head -n 1)"
-          appimage="$(find "$bundle_root/appimage" -maxdepth 2 -name '*.AppImage' | head -n 1)"
-          test -n "$deb" && cp "$deb" "dist-out/xmedia-app-${{ matrix.name }}.deb"
-          test -n "$rpm" && cp "$rpm" "dist-out/xmedia-app-${{ matrix.name }}.rpm"
-          test -n "$appimage" && cp "$appimage" "dist-out/xmedia-app-${{ matrix.name }}.AppImage"
-          ls -lh dist-out/
-
-      - name: Upload Tauri Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: tauri-${{ matrix.name }}
-          path: dist-out/*
-          if-no-files-found: error
-
-  build-tauri-desktop:
-    name: Build App (windows-x86_64)
-    needs: build-web
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download built web bundles
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: Verify embedded frontend assets
-        shell: bash
-        run: test -f web/dist/index.html
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "apps/xmedia-app -> target"
-          key: tauri-windows-x86_64
-
-      - name: Restore cached cargo-tauri CLI
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/xmedia-tauri-cli
-          key: cargo-tauri-${{ env.TAURI_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install prebuilt cargo-tauri (Windows)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $cacheDir = Join-Path $env:USERPROFILE ".local\share\xmedia-tauri-cli"
-          $cachedBin = Join-Path $cacheDir "cargo-tauri.exe"
-          $dest = Join-Path $env:USERPROFILE ".cargo\bin"
-          New-Item -ItemType Directory -Force -Path $cacheDir, $dest | Out-Null
-          if (-not (Test-Path $cachedBin)) {
-            $tmp = Join-Path $env:TEMP "tauri-cli"
-            New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-            $zipPath = Join-Path $tmp "cargo-tauri-x86_64-pc-windows-msvc.zip"
-            $url = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$($env:TAURI_CLI_VERSION)/cargo-tauri-x86_64-pc-windows-msvc.zip"
-            for ($attempt = 1; $attempt -le 5; $attempt++) {
-              try {
-                Invoke-WebRequest -Uri $url -OutFile $zipPath
-                break
-              } catch {
-                if ($attempt -eq 5) { throw }
-                Start-Sleep -Seconds 3
-              }
-            }
-            Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
-            $bin = Get-ChildItem -Path $tmp -Recurse -Filter "cargo-tauri.exe" | Select-Object -First 1
-            if (-not $bin) { throw "cargo-tauri.exe not found in archive" }
-            Copy-Item $bin.FullName -Destination $cachedBin -Force
-          }
-          Copy-Item $cachedBin -Destination (Join-Path $dest "cargo-tauri.exe") -Force
-          cargo tauri --version
-
-      - name: Disable beforeBuildCommand in CI workspace
-        shell: bash
-        run: |
-          node -e '
-          const fs = require("fs");
-          const p = "apps/xmedia-app/tauri.conf.json";
-          const data = JSON.parse(fs.readFileSync(p, "utf8"));
-          data.build.beforeBuildCommand = "";
-          fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
-          '
-
-      - name: Cache prebuilt libmpv (windows-x86_64)
-        uses: actions/cache@v4
-        with:
-          path: apps/xmedia-app/mpv-bin
-          key: libmpv-windows-x86_64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
-          restore-keys: |
-            libmpv-windows-x86_64-
-
-      - name: Fetch and stage prebuilt LGPL libmpv (windows-x86_64)
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          PY="python3"
-          if ! "$PY" --version >/dev/null 2>&1; then
-            PY="python"
-          fi
-          "$PY" apps/xmedia-app/scripts/fetch_libmpv.py \
-            --platform windows-x86_64 \
-            --out apps/xmedia-app/mpv-bin \
-            --patch-tauri-conf apps/xmedia-app/tauri.conf.json \
-            --optional
-
-      - name: Build Tauri app (Windows)
-        working-directory: apps/xmedia-app
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          cargo tauri build --target x86_64-pc-windows-msvc --bundles msi,nsis
-
-      - name: Collect Tauri desktop bundles (Windows)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
-          $bundleRoot = "apps\xmedia-app\target\x86_64-pc-windows-msvc\release\bundle"
-          $msi = Get-ChildItem -Path (Join-Path $bundleRoot "msi") -Filter "*.msi" | Select-Object -First 1
-          $exe = Get-ChildItem -Path (Join-Path $bundleRoot "nsis") -Filter "*-setup.exe" | Select-Object -First 1
-          if (-not $msi) { throw "Expected MSI bundle not found" }
-          if (-not $exe) { throw "Expected NSIS setup.exe bundle not found" }
-          Copy-Item $msi.FullName -Destination "dist-out\xmedia-app-windows-x86_64.msi"
-          Copy-Item $exe.FullName -Destination "dist-out\xmedia-app-windows-x86_64-setup.exe"
-          Get-ChildItem dist-out | Select-Object Name, Length
-
-      - name: Upload Tauri desktop artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: tauri-windows-x86_64
-          path: dist-out/*
-          if-no-files-found: error
-
-  build-tauri-android:
-    name: Build App (android-aarch64)
-    needs: build-web
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-22.04
+          - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
+        working-directory: apps/xmedia-app
         shell: bash
-    container:
-      image: ghcr.io/waittide/xmedia-ci-android:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download built web bundles
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          name: web-dist
-          path: web/dist
-
-      - name: Verify embedded frontend assets
-        run: test -f web/dist/index.html
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@v2
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "apps/xmedia-app -> target"
-          key: tauri-android-aarch64
-
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            /root/.gradle/caches
-            /root/.gradle/wrapper
-          key: gradle-android-${{ hashFiles('apps/xmedia-app/Cargo.lock', 'apps/xmedia-app/scripts/configure_android.py') }}
-          restore-keys: |
-            gradle-android-
-
-      - name: Configure Android NDK and libclang
-        run: |
-          set -euo pipefail
-          NDK_ROOT="${NDK_HOME}"
-          NDK_TOOLCHAIN="${NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64"
-          ANDROID_API="24"
-
-          NDK_LIBCLANG_SO="$(find "${NDK_TOOLCHAIN}/lib" "${NDK_TOOLCHAIN}/lib64" -maxdepth 2 -name 'libclang.so*' 2>/dev/null | head -n 1 || true)"
-          if [ -n "$NDK_LIBCLANG_SO" ] && [ -x "${NDK_TOOLCHAIN}/bin/clang" ] \
-             && python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$NDK_LIBCLANG_SO" 2>/dev/null; then
-            LIBCLANG_DIR="$(dirname "$NDK_LIBCLANG_SO")"
-            BINDGEN_CLANG_PATH="${NDK_TOOLCHAIN}/bin/clang"
-          else
-            BINDGEN_CLANG_PATH="$(command -v clang)"
-            CLANG_MAJOR="$("${BINDGEN_CLANG_PATH}" -dumpversion | cut -d. -f1)"
-            LIBCLANG_DIR="/usr/lib/llvm-${CLANG_MAJOR}/lib"
-          fi
-
-          RESOURCE_DIR="$("${BINDGEN_CLANG_PATH}" -print-resource-dir)"
-          BINDGEN_ARGS="--target=aarch64-linux-android${ANDROID_API} --sysroot=${NDK_TOOLCHAIN}/sysroot -resource-dir=${RESOURCE_DIR}"
-          {
-            echo "CC_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang"
-            echo "CXX_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang++"
-            echo "AR_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/llvm-ar"
-            echo "RANLIB_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/llvm-ranlib"
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang"
-            echo "LIBCLANG_PATH=${LIBCLANG_DIR}"
-            echo "CLANG_PATH=${BINDGEN_CLANG_PATH}"
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=${BINDGEN_ARGS}"
-          } >> "$GITHUB_ENV"
-
-      - name: Cache prebuilt Android libmpv (arm64-v8a)
-        uses: actions/cache@v4
-        with:
-          path: /tmp/mpv-android
-          key: libmpv-android-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
-          restore-keys: |
-            libmpv-android-aarch64-
-
-      - name: Fetch prebuilt Android libmpv (arm64-v8a)
+          workspaces: apps/xmedia-app -> target
+          key: native-${{ matrix.name }}
+      - name: Install MPRIS development libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
+      - name: Build and package native desktop app
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          NAME: ${{ matrix.name }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          python3 apps/xmedia-app/scripts/fetch_libmpv.py \
-            --platform android-aarch64 \
-            --out /tmp/mpv-android \
-            --optional
+          cargo build --locked --release --target "$TARGET" --bin xmedia-app
+          mkdir -p package dist
+          cp ../../LICENSE package/
+          binary="target/$TARGET/release/xmedia-app"
+          case "$NAME" in
+            windows-*)
+              cp "$binary.exe" package/
+              python scripts/fetch_libmpv.py --platform "$NAME" --out package --optional
+              powershell -Command "Compress-Archive -Path package/* -DestinationPath dist/xmedia-app-$NAME.zip"
+              ;;
+            macos-*)
+              root=package/XMedia.app/Contents
+              mkdir -p "$root/MacOS" "$root/Resources" "$root/Frameworks"
+              cp "$binary" "$root/MacOS/"
+              cp icons/icon.icns "$root/Resources/"
+              cp macos/Info.plist "$root/"
+              python3 scripts/fetch_libmpv.py --platform "$NAME" --out "$root/Frameworks" --optional
+              rm -rf "$root/Frameworks/_xcfw"
+              codesign --force --deep --sign - package/XMedia.app
+              hdiutil create -srcfolder package -format UDZO "dist/xmedia-app-$NAME.dmg"
+              ;;
+            linux-*)
+              cp "$binary" package/
+              tar -C package -czf "dist/xmedia-app-$NAME.tar.gz" .
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.name }}
+          path: apps/xmedia-app/dist/*
+          if-no-files-found: error
 
-      - name: Initialize Android project and enable loopback cleartext
+  build-native-android:
+    name: CPUI Android arm64
+    needs: check-native
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/xmedia-app -> target
+          key: native-android
+      - name: Build arm64 APK
         working-directory: apps/xmedia-app
         run: |
-          set -euo pipefail
-          python3 -c '
-          import json, pathlib
-          p = pathlib.Path("tauri.conf.json")
-          data = json.loads(p.read_text(encoding="utf-8"))
-          data["build"]["beforeBuildCommand"] = ""
-          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          '
-          cargo tauri android init --ci
-          cargo tauri icon icons/icon.png
-          python3 scripts/configure_android.py --mpv-jni-dir /tmp/mpv-android
-
-      - name: Build Android APK (aarch64)
-        working-directory: apps/xmedia-app
-        run: |
-          set -o pipefail
-          cargo tauri android build --apk --target aarch64 2>&1 | tee tauri-android.log || {
-            echo "::error::$(grep -E 'error(\[|:)|Error|FAILURE|FAILED|panicked at' tauri-android.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
-            exit 1
-          }
-
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cargo install cargo-ndk --locked
+          python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a --optional
+          gradle -p android assembleRelease
       - name: Align and sign Android APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -779,15 +561,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-out /tmp/apk-sign
-          raw_apk="$(find apps/xmedia-app/gen/android/app/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)"
+          raw_apk="$(find apps/xmedia-app/android/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)"
           if [ -z "$raw_apk" ]; then
-            raw_apk="$(find apps/xmedia-app/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | head -n 1)"
+            raw_apk="$(find apps/xmedia-app/android/build/outputs/apk -type f -name '*release*.apk' | head -n 1)"
           fi
           test -n "$raw_apk"
 
           build_tools="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
           aligned_apk="/tmp/apk-sign/aligned.apk"
-          "${build_tools}/zipalign" -f -p 4 "$raw_apk" "$aligned_apk"
+          "${build_tools}/zipalign" -f -P 16 4 "$raw_apk" "$aligned_apk"
 
           keystore="/tmp/apk-sign/release.keystore"
           if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
@@ -822,14 +604,14 @@ jobs:
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tauri-android-aarch64
+          name: native-android-aarch64
           path: dist-out/*
           if-no-files-found: error
 
   build-apple:
-    name: Build Apple (macOS & iOS CLI + Desktop + IPA)
+    name: Build Apple (macOS & iOS CLI + CPUI IPA)
     needs: build-web
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -858,52 +640,6 @@ jobs:
             . -> target
             apps/xmedia-app -> target
           key: apple-all
-
-      - name: Restore cached cargo-tauri and xcodegen
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/xmedia-apple-tools
-          key: apple-tools-tauri-${{ env.TAURI_CLI_VERSION }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install prebuilt cargo-tauri and xcodegen (with cache)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cache_dir="$HOME/.local/share/xmedia-apple-tools"
-          mkdir -p "$cache_dir" "$HOME/.cargo/bin"
-
-          if [ ! -x "$cache_dir/cargo-tauri" ]; then
-            mkdir -p /tmp/tauri-cli
-            url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-aarch64-apple-darwin.zip"
-            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$url" -o /tmp/tauri-cli/cargo-tauri.zip
-            unzip -qo /tmp/tauri-cli/cargo-tauri.zip -d /tmp/tauri-cli
-            bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
-            test -n "$bin_path"
-            install -m 0755 "$bin_path" "$cache_dir/cargo-tauri"
-            rm -rf /tmp/tauri-cli
-          fi
-          install -m 0755 "$cache_dir/cargo-tauri" "$HOME/.cargo/bin/cargo-tauri"
-          cargo tauri --version
-
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            if [ ! -x "$cache_dir/xcodegen/bin/xcodegen" ]; then
-              mkdir -p /tmp/xcodegen "$cache_dir/xcodegen"
-              xg_url="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
-              if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$xg_url" -o /tmp/xcodegen/xcodegen.zip; then
-                unzip -qo /tmp/xcodegen/xcodegen.zip -d /tmp/xcodegen
-                xg_root="$(dirname "$(dirname "$(find /tmp/xcodegen -type f -name 'xcodegen' | head -n 1)")")"
-                cp -R "$xg_root"/. "$cache_dir/xcodegen/"
-              else
-                brew install xcodegen
-                xg_prefix="$(brew --prefix xcodegen)"
-                cp -R "$xg_prefix"/. "$cache_dir/xcodegen/"
-              fi
-              rm -rf /tmp/xcodegen
-            fi
-            echo "$cache_dir/xcodegen/bin" >> "$GITHUB_PATH"
-            export PATH="$cache_dir/xcodegen/bin:$PATH"
-          fi
-          xcodegen --version
 
       - name: Build & package CLI binaries (macOS aarch64 + x86_64)
         shell: bash
@@ -938,69 +674,6 @@ jobs:
         with:
           name: binaries-macos
           path: dist-cli-macos-out/*
-          if-no-files-found: error
-
-      - name: Cache prebuilt libmpv (macos-aarch64)
-        uses: actions/cache@v4
-        with:
-          path: apps/xmedia-app/mpv-bin-macos-aarch64
-          key: libmpv-macos-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
-          restore-keys: |
-            libmpv-macos-aarch64-
-
-      - name: Cache prebuilt libmpv (macos-x86_64)
-        uses: actions/cache@v4
-        with:
-          path: apps/xmedia-app/mpv-bin-macos-x86_64
-          key: libmpv-macos-x86_64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
-          restore-keys: |
-            libmpv-macos-x86_64-
-
-      - name: Build & collect Tauri Desktop DMGs (macOS aarch64 + x86_64)
-        shell: bash
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist-tauri-macos-out
-          for pair in "macos-aarch64:aarch64-apple-darwin" "macos-x86_64:x86_64-apple-darwin"; do
-            name="${pair%%:*}"
-            target="${pair##*:}"
-            echo "=== Building Tauri Desktop ${name} (${target}) ==="
-            git checkout -- apps/xmedia-app/tauri.conf.json
-            node -e '
-            const fs = require("fs");
-            const p = "apps/xmedia-app/tauri.conf.json";
-            const data = JSON.parse(fs.readFileSync(p, "utf8"));
-            data.build.beforeBuildCommand = "";
-            fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
-            '
-            python3 apps/xmedia-app/scripts/fetch_libmpv.py \
-              --platform "$name" \
-              --out "apps/xmedia-app/mpv-bin-${name}" \
-              --patch-tauri-conf apps/xmedia-app/tauri.conf.json \
-              --optional
-            (
-              cd apps/xmedia-app
-              set -o pipefail
-              cargo tauri build --target "$target" --bundles dmg 2>&1 | tee tauri-build.log || {
-                echo "::error::$(grep -E 'error(\[|:)|Error|failed|panicked at' tauri-build.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
-                exit 1
-              }
-            )
-            bundle_root="apps/xmedia-app/target/${target}/release/bundle"
-            dmg="$(find "$bundle_root/dmg" -maxdepth 2 -name '*.dmg' | head -n 1)"
-            test -n "$dmg"
-            cp "$dmg" "dist-tauri-macos-out/xmedia-app-${name}.dmg"
-          done
-          ls -lh dist-tauri-macos-out/
-
-      - name: Upload macOS Tauri desktop artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: tauri-macos
-          path: dist-tauri-macos-out/*
           if-no-files-found: error
 
       - name: Setup iOS SDK and libclang
@@ -1045,67 +718,26 @@ jobs:
           path: dist-cli-ios-out/*
           if-no-files-found: error
 
-      - name: Cache prebuilt iOS MPVKit Libmpv.xcframework
-        uses: actions/cache@v4
-        with:
-          path: /tmp/mpv-ios
-          key: libmpv-ios-aarch64-${{ hashFiles('apps/xmedia-app/scripts/fetch_libmpv.py') }}
-          restore-keys: |
-            libmpv-ios-aarch64-
-
-      - name: Fetch prebuilt iOS MPVKit Libmpv.xcframework
-        shell: bash
+      - name: Build unsigned CPUI IPA
+        working-directory: apps/xmedia-app
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios: ''
         run: |
           set -euo pipefail
-          python3 apps/xmedia-app/scripts/fetch_libmpv.py \
-            --platform ios-aarch64 \
-            --out /tmp/mpv-ios \
-            --optional
-
-      - name: Initialize iOS project and enable local networking
-        working-directory: apps/xmedia-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          git checkout -- tauri.conf.json
-          python3 -c '
-          import json, pathlib
-          p = pathlib.Path("tauri.conf.json")
-          data = json.loads(p.read_text(encoding="utf-8"))
-          data["build"]["beforeBuildCommand"] = ""
-          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          '
-          cargo tauri ios init --ci
-          cargo tauri icon icons/icon-ios.png --ios-color "#1646B5"
-          python3 scripts/configure_ios.py --mpv-xcframework /tmp/mpv-ios
-
-      - name: Build unsigned iOS IPA (aarch64)
-        working-directory: apps/xmedia-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo tauri ios build --ci --no-sign --target aarch64 2>&1 | tee tauri-ios.log || {
-            echo "::error::$(tail -n 30 tauri-ios.log | tr '\n' ' ' | cut -c1-1500)"
-            exit 1
-          }
-
-          ipa_file="$(find gen/apple/build -type f -name '*.ipa' | head -n 1 || true)"
-          if [ -z "$ipa_file" ]; then
-            echo "::error::Expected unsigned IPA under gen/apple/build not found"
-            find gen/apple/build -maxdepth 4 || true
-            exit 1
-          fi
-          mkdir -p ../../dist-tauri-ios-out
-          cp "$ipa_file" ../../dist-tauri-ios-out/xmedia-app-ios-aarch64-unsigned.ipa
-          ls -lh ../../dist-tauri-ios-out/xmedia-app-ios-aarch64-unsigned.ipa
-
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
+          brew install xcodegen
+          python3 scripts/fetch_libmpv.py --platform ios-aarch64 --out ios/Frameworks --optional
+          cd ios
+          xcodegen generate
+          xcodebuild -project XMedia.xcodeproj -scheme XMedia -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/XMedia.app Payload/
+          ditto -c -k --keepParent Payload xmedia-app-ios-aarch64-unsigned.ipa
+      - uses: actions/upload-artifact@v4
         with:
-          name: tauri-ios-aarch64
-          path: dist-tauri-ios-out/*
+          name: native-ios-aarch64
+          path: apps/xmedia-app/ios/*.ipa
           if-no-files-found: error
 
   release:
@@ -1118,10 +750,9 @@ jobs:
       - build-docker
       - build-binaries-android
       - build-binaries
-      - build-tauri-desktop-linux
-      - build-tauri-desktop
+      - build-native
       - build-apple
-      - build-tauri-android
+      - build-native-android
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -1132,10 +763,10 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      - name: Download all Tauri app artifacts
+      - name: Download all CPUI app artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: tauri-*
+          pattern: native-*
           merge-multiple: true
           path: release-assets
 
