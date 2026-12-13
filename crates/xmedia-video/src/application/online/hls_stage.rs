@@ -114,12 +114,14 @@ pub(super) struct TempDirGuard {
 
 impl TempDirGuard {
     pub(super) fn new() -> DomainResult<Self> {
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
             builder.mode(0o700);
-        }
+            builder
+        };
         let base_dir = resolve_temp_dir();
         for _ in 0..8 {
             let path = base_dir.join(format!("xmedia-hls-{}", Uuid::now_v7()));

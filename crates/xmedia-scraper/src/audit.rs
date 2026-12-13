@@ -314,6 +314,8 @@ pub fn write_file_atomic_mode(
             target.display()
         ));
     }
+    #[cfg(not(unix))]
+    let _ = restrict_0600;
     #[cfg(unix)]
     if restrict_0600 {
         use std::os::unix::fs::PermissionsExt;
