@@ -1,225 +1,123 @@
-name: Rebuild v0.2.0 packages
+name: Publish verified v0.2.0 packages
 on:
   push:
     branches: [dev]
     paths: [.github/workflows/recover-v0.2.0.yml]
 permissions:
   contents: read
+  actions: read
 concurrency: recover-xmedia-v0.2.0
 env:
-  CARGO_TERM_COLOR: never
-  CARGO_INCREMENTAL: '0'
+  TAG: v0.2.0
+  SOURCE: 1af4e6ade20ede5af8f25182e45af0203db7871a
+  TAG_RUN: '49156662596'
+  REBUILD: '49159046353'
+  FIX: ae154f1112964403608bc7fdaeb675101da62b45
+  GH_REPO: ${{ github.repository }}
 jobs:
-  build-native:
-    name: CPUI ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: apps/xmedia-app
-        shell: bash
+  verify:
+    name: Verify v0.2.0 source and all required builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 1af4e6ade20ede5af8f25182e45af0203db7871a
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/xmedia-app -> target
-          key: native-${{ matrix.name }}
-      - name: Install MPRIS development libraries
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
-      - name: Compile native desktop app
+      - name: Verify exact commits, tests and platform jobs
         env:
-          MACOSX_DEPLOYMENT_TARGET: '13.0'
-          TARGET: ${{ matrix.target }}
-        run: cargo build --locked --release --target "$TARGET" --bin xmedia-app
-      - name: Stage desktop application
-        env:
-          NAME: ${{ matrix.name }}
-          TARGET: ${{ matrix.target }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p package dist
-          cp ../../LICENSE package/
-          binary="target/$TARGET/release/xmedia-app"
-          case "$NAME" in
-            windows-*)
-              cp "$binary.exe" package/
-              python scripts/fetch_libmpv.py --platform "$NAME" --out package --optional
-              powershell -Command "Compress-Archive -Path package/* -DestinationPath dist/xmedia-app-$NAME.zip"
-              ;;
-            macos-*)
-              root=package/XMedia.app/Contents
-              mkdir -p "$root/MacOS" "$root/Resources"
-              cp "$binary" "$root/MacOS/"
-              cp icons/icon.icns "$root/Resources/"
-              cp macos/Info.plist "$root/"
-              plutil -lint "$root/Info.plist"
-              arch="${TARGET%%-*}"
-              if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
-              lipo "$root/MacOS/xmedia-app" -verify_arch "$arch"
-              ;;
-            linux-*)
-              cp "$binary" package/
-              tar -C package -czf "dist/xmedia-app-$NAME.tar.gz" .
-              ;;
-          esac
-      - name: Stage dynamic macOS media libraries
-        if: runner.os == 'macOS'
-        env:
-          NAME: ${{ matrix.name }}
-        run: |
-          set -euo pipefail
-          # The player loads libmpv with dlopen. Static archives cannot be embedded as runtime code.
-          staging="$RUNNER_TEMP/mpv"
-          python3 scripts/fetch_libmpv.py --platform "$NAME" --out "$staging" --optional
-          root=package/XMedia.app/Contents/Frameworks
-          mkdir -p "$root"
-          for lib in "$staging"/*.framework "$staging"/*.dylib; do
-            [[ -e "$lib" ]] || continue
-            binary="$lib"
-            if [[ -d "$lib" ]]; then binary="$lib/$(basename "$lib" .framework)"; fi
-            if file -b "$binary" | grep -q 'dynamically linked shared library'; then
-              ditto "$lib" "$root/$(basename "$lib")"
-              codesign --force --sign - "$root/$(basename "$lib")"
-            else
-              echo "Skipping non-dynamic framework $lib. Install mpv with Homebrew for playback."
-            fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SOURCE"
+          for run in "$TAG_RUN" "$REBUILD"; do
+            for attempt in {1..100}; do
+              gh api "repos/$GH_REPO/actions/runs/$run" > "$run.json"
+              if jq -e '.status == "completed"' "$run.json"; then break; fi
+              sleep 30
+            done
+            jq -e '.status == "completed" and .event == "push"' "$run.json"
+            gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" > "$run-jobs.json"
           done
-      - name: Sign and verify macOS bundle
-        if: runner.os == 'macOS'
-        run: |
-          codesign --force --sign - package/XMedia.app
-          codesign --verify --deep --strict --verbose=2 package/XMedia.app
-      - name: Create and verify macOS disk image
-        if: runner.os == 'macOS'
+          jq -e --arg sha "$SOURCE" '.head_sha == $sha and .head_branch == "v0.2.0"' "$TAG_RUN.json"
+          jq -e --arg sha "$FIX" '.head_sha == $sha and .head_branch == "dev" and .conclusion == "success"' "$REBUILD.json"
+          python3 - <<'PY'
+          import json, os
+          def jobs(key):
+              with open(os.environ[key] + '-jobs.json') as data:
+                  return {j['name']: j['conclusion'] for j in json.load(data)['jobs']}
+          original = jobs('TAG_RUN')
+          rebuilt = jobs('REBUILD')
+          expected = {'CPUI Android arm64', 'CPUI macos-aarch64', 'CPUI macos-x86_64'}
+          assert rebuilt.keys() == expected and set(rebuilt.values()) == {'success'}, rebuilt
+          assert original.keys() >= expected | {'Test CPUI client', 'Build Web SPAs', 'Clippy & Workspace Tests', 'Build & Push Server Docker Image (amd64 + arm64)'}
+          for name, status in original.items():
+              if name not in expected and name != 'Publish GitHub Release':
+                  assert status == 'success', (name, status)
+          PY
+      - name: Collect only release assets from the two verified runs
         env:
-          NAME: ${{ matrix.name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          image="dist/xmedia-app-$NAME.dmg"
-          for attempt in 1 2 3; do
-            if hdiutil create -ov -volname XMedia -srcfolder package -format UDZO "$image"; then break; fi
-            if [[ "$attempt" == 3 ]]; then exit 1; fi
-            sleep 5
-          done
-          hdiutil verify "$image"
+          mkdir release-assets
+          gh run download "$TAG_RUN" -p 'binaries-*' -p 'native-*' -D original
+          gh run download "$REBUILD" -p 'native-*' -D rebuilt
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile, tarfile
+          files = {
+              'original': [
+                  'xmedia-linux-x86_64.tar.gz', 'xmedia-linux-aarch64.tar.gz',
+                  'xmedia-windows-x86_64.zip', 'xmedia-android-aarch64.tar.gz',
+                  'xmedia-macos-aarch64.tar.gz', 'xmedia-macos-x86_64.tar.gz',
+                  'xmedia-ios-aarch64.tar.gz', 'xmedia-app-ios-aarch64-unsigned.ipa',
+                  'xmedia-app-linux-x86_64.tar.gz', 'xmedia-app-linux-aarch64.tar.gz',
+                  'xmedia-app-windows-x86_64.zip',
+              ],
+              'rebuilt': [
+                  'xmedia-app-android-aarch64.apk', 'xmedia-app-macos-aarch64.dmg',
+                  'xmedia-app-macos-x86_64.dmg',
+              ],
+          }
+          for folder, names in files.items():
+              for name in names:
+                  matches = list(pathlib.Path(folder).rglob(name))
+                  assert len(matches) == 1, (folder, name, matches)
+                  path = matches[0]
+                  assert path.is_file() and not path.is_symlink() and path.stat().st_size > 0
+                  if name.endswith(('.zip', '.ipa', '.apk')):
+                      with zipfile.ZipFile(path) as z:
+                          assert z.testzip() is None, name
+                  elif name.endswith('.tar.gz'):
+                      with tarfile.open(path) as t:
+                          assert len(t.getmembers()) > 0, name
+                  shutil.copyfile(path, pathlib.Path('release-assets') / name)
+          PY
+          cd release-assets
+          sha256sum xmedia-* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: native-${{ matrix.name }}
-          path: apps/xmedia-app/dist/*
+          name: verified-release-assets
+          path: release-assets/*
           if-no-files-found: error
-
-  build-native-android:
-    name: CPUI Android arm64
+          compression-level: 0
+  release:
+    name: Publish GitHub Release
+    needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: 1af4e6ade20ede5af8f25182e45af0203db7871a
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-      - name: Install required packages with the runner's Android SDK
-        run: |
-          set -euo pipefail
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          ndk="$ANDROID_HOME/ndk/28.2.13676358"
-          for attempt in 1 2 3; do
-            if [[ -x "$ndk/ndk-build" && -f "$ANDROID_HOME/platforms/android-36/android.jar" && -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then break; fi
-            if [[ ! -x "$sdkmanager" ]]; then sdkmanager="$(command -v sdkmanager)"; fi
-            JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' && break
-            if [[ "$attempt" == 3 ]]; then exit 1; fi
-            sleep 5
-          done
-          test -x "$ndk/ndk-build"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/xmedia-app -> target
-          key: native-android
-      - name: Build arm64 APK
-        working-directory: apps/xmedia-app
-        run: |
-          cargo install cargo-ndk --version 4.1.2 --locked
-          python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a || \
-            XMEDIA_MPV_ANDROID_AAR_URL=https://repo.maven.apache.org/maven2/io/github/abdallahmehiz/mpv-android-lib/0.1.9/mpv-android-lib-0.1.9.aar \
-            python3 scripts/fetch_libmpv.py --platform android-aarch64 --out mpv-bin/android/arm64-v8a
-      - name: Compile and package Android client
-        working-directory: apps/xmedia-app
-        run: gradle -p android assembleRelease
-      - name: Align and sign Android APK
+          name: verified-release-assets
+          path: release-assets
+      - name: Publish only the existing immutable tag
+        working-directory: release-assets
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p dist-out /tmp/apk-sign
-          raw_apk="$(find apps/xmedia-app/android/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)"
-          if [ -z "$raw_apk" ]; then
-            raw_apk="$(find apps/xmedia-app/android/build/outputs/apk -type f -name '*release*.apk' | head -n 1)"
-          fi
-          test -n "$raw_apk"
-
-          build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          aligned_apk="/tmp/apk-sign/aligned.apk"
-          "${build_tools}/zipalign" -f -P 16 4 "$raw_apk" "$aligned_apk"
-
-          keystore="/tmp/apk-sign/release.keystore"
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
-            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
-            ks_pass="${ANDROID_KEYSTORE_PASSWORD}"
-            key_alias="${ANDROID_KEY_ALIAS}"
-            key_pass="${ANDROID_KEY_PASSWORD:-$ks_pass}"
-          else
-            ks_pass="xmedia-ci-keystore"
-            key_alias="xmedia"
-            key_pass="$ks_pass"
-            keytool -genkeypair -v \
-              -keystore "$keystore" \
-              -storepass "$ks_pass" \
-              -keypass "$key_pass" \
-              -alias "$key_alias" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=XMedia, O=XMedia, L=Internet, C=US"
-          fi
-
-          out_apk="dist-out/xmedia-app-android-aarch64.apk"
-          "${build_tools}/apksigner" sign \
-            --ks "$keystore" \
-            --ks-pass "pass:${ks_pass}" \
-            --ks-key-alias "$key_alias" \
-            --key-pass "pass:${key_pass}" \
-            --out "$out_apk" \
-            "$aligned_apk"
-          "${build_tools}/apksigner" verify "$out_apk"
-          "${build_tools}/zipalign" -c -P 16 4 "$out_apk"
-          unzip -t "$out_apk" lib/arm64-v8a/libmpv.so lib/arm64-v8a/libxmedia_app_lib.so
-          ls -lh "$out_apk"
-
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-android-aarch64
-          path: dist-out/*
-          if-no-files-found: error
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SOURCE"
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes \
+            --notes '本版引入 Rust 原生客户端，Web 继续使用 Vue。Android 和 iOS 为实验性支持，iOS 安装包未签名。Linux 和 macOS 播放音视频需要系统提供 libmpv。' \
+            xmedia-* SHA256SUMS.txt
+          gh release view "$TAG" --json assets,isDraft --jq 'select(.isDraft == false) | .assets | length' | grep -x 15
