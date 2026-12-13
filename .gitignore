@@ -14,6 +14,7 @@
 *.pem
 *.key
 /apps/xmedia-app/target
+/apps/xmedia-app/gen/schemas/
 /apps/xmedia-app/android/.gradle
 /apps/xmedia-app/android/build
 /apps/xmedia-app/android/local.properties
