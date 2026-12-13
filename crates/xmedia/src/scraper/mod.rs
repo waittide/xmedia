@@ -11,9 +11,9 @@ mod service;
 mod tests;
 
 pub use plugins::{
-    InstallMarketScraperPluginInput, ScraperMarketCatalogDto, ScraperMarketEntryDto,
-    ScraperPluginDeleteOutcomeDto, ScraperPluginDetailDto, ScraperPluginSummaryDto,
-    UpsertScraperPluginInput,
+    InstallMarketScraperPluginInput, SaveScraperPluginInput, ScraperMarketCatalogDto,
+    ScraperMarketEntryDto, ScraperPluginDeleteOutcomeDto, ScraperPluginDetailDto,
+    ScraperPluginSummaryDto,
 };
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

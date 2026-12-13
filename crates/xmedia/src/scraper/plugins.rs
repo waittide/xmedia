@@ -71,8 +71,10 @@ pub struct ScraperPluginDeleteOutcomeDto {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct UpsertScraperPluginInput {
+pub struct SaveScraperPluginInput {
     pub script: String,
+    #[serde(default)]
+    pub expected_sha256: Option<String>,
     #[serde(default)]
     pub source_repo: Option<String>,
 }
@@ -80,6 +82,10 @@ pub struct UpsertScraperPluginInput {
 #[derive(Debug, Clone, Deserialize)]
 pub struct InstallMarketScraperPluginInput {
     pub download_url: String,
+    #[serde(default)]
+    pub plugin_id: Option<String>,
+    #[serde(default)]
+    pub installed_sha256: Option<String>,
     #[serde(default, alias = "expected_sha256")]
     pub sha256: Option<String>,
     #[serde(default)]
@@ -482,23 +488,68 @@ impl ServerScraperService {
         })?
     }
 
-    /// Validates, persists, and hot-reloads a QuickJS scraper plugin (creates new or overrides built-in).
-    pub async fn upsert_plugin(
+    pub async fn inspect_plugin(script: String) -> DomainResult<JsScraperManifest> {
+        tokio::task::spawn_blocking(move || inspect_js_scraper_manifest(&script))
+            .await
+            .map_err(|e| {
+                DomainError::Storage(format!("validate scraper plugin task panicked: {e}"))
+            })?
+    }
+
+    /// A missing expected digest means create only. An update must name the original
+    /// plugin and the exact revision the user reviewed, including for built-ins.
+    pub async fn save_plugin(
         &self,
-        script: String,
-        source_repo: Option<String>,
+        target_id: Option<&str>,
+        input: SaveScraperPluginInput,
     ) -> DomainResult<ScraperPluginSummaryDto> {
+        let SaveScraperPluginInput {
+            script,
+            source_repo,
+            expected_sha256,
+        } = input;
+        let manifest = Self::inspect_plugin(script.clone()).await?;
+        if target_id.is_some_and(|id| id != manifest.id) {
+            return Err(DomainError::Validation(format!(
+                "script id '{}' does not match target plugin",
+                manifest.id
+            )));
+        }
+        if expected_sha256.is_some() && target_id.is_none() {
+            return Err(DomainError::Validation(
+                "plugin replacement requires a target id".into(),
+            ));
+        }
         let _guard = self.plugin_reload_lock.lock().await;
-        let script_for_check = script.clone();
-        let manifest = tokio::task::spawn_blocking(move || -> DomainResult<JsScraperManifest> {
-            let manifest = inspect_js_scraper_manifest(&script_for_check)?;
-            let _provider = JsScraperProvider::new(script_for_check)?;
-            Ok(manifest)
-        })
-        .await
-        .map_err(|e| {
-            DomainError::Storage(format!("validate scraper plugin task panicked: {e}"))
-        })??;
+        let stored = self.scrape_store.get_scraper_plugin(&manifest.id).await?;
+        let builtin = BUILTIN_MANIFESTS
+            .iter()
+            .find(|(spec, _)| spec.id == manifest.id);
+        let current = stored
+            .as_ref()
+            .map(|rec| rec.sha256.as_str())
+            .or_else(|| builtin.map(|(_, m)| m.sha256.as_str()));
+        match (expected_sha256.as_deref(), current) {
+            (None, Some(_)) => {
+                return Err(DomainError::Conflict(format!(
+                    "scraper plugin '{}' already exists",
+                    manifest.id
+                )));
+            }
+            (Some(_), None) => {
+                return Err(DomainError::NotFound(format!(
+                    "scraper plugin '{}' no longer exists",
+                    manifest.id
+                )));
+            }
+            (Some(expected), Some(actual)) if !actual.eq_ignore_ascii_case(expected) => {
+                return Err(DomainError::Conflict(format!(
+                    "scraper plugin '{}' changed, reload before saving",
+                    manifest.id
+                )));
+            }
+            _ => {}
+        }
 
         let normalized_repo = source_repo
             .map(|s| s.trim().to_string())
@@ -513,7 +564,9 @@ impl ServerScraperService {
             updated_at: now,
         };
 
-        self.scrape_store.upsert_scraper_plugin(&record).await?;
+        self.scrape_store
+            .save_scraper_plugin(&record, stored.as_ref().map(|r| r.sha256.as_str()))
+            .await?;
         self.reload_plugins_locked().await?;
         let _ = self.engine.clear_provider_cache(&manifest.id);
 
@@ -707,10 +760,15 @@ impl ServerScraperService {
     /// optional SHA-256 digest, persists it, and hot-reloads the scraper engine.
     pub async fn install_market_plugin(
         &self,
-        download_url: String,
-        expected_sha256: Option<String>,
-        source_repo: Option<String>,
+        input: InstallMarketScraperPluginInput,
     ) -> DomainResult<ScraperPluginSummaryDto> {
+        let InstallMarketScraperPluginInput {
+            download_url,
+            sha256: expected_sha256,
+            source_repo,
+            plugin_id,
+            installed_sha256,
+        } = input;
         let raw_url = download_url.trim();
         if raw_url.is_empty() {
             return Err(DomainError::Validation("插件下载地址不能为空".into()));
@@ -764,6 +822,14 @@ impl ServerScraperService {
             DomainError::Validation(format!("刮削插件 '{raw_url}' 不是有效的 UTF-8 文本: {e}"))
         })?;
 
-        self.upsert_plugin(script, source_repo).await
+        self.save_plugin(
+            plugin_id.as_deref(),
+            SaveScraperPluginInput {
+                script,
+                source_repo,
+                expected_sha256: installed_sha256,
+            },
+        )
+        .await
     }
 }

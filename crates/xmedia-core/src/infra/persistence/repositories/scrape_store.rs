@@ -388,36 +388,36 @@ impl ScrapeStoreRepository for SqlxScrapeStoreRepository {
         opt.as_ref().map(Self::plugin_from_row).transpose()
     }
 
-    async fn upsert_scraper_plugin(&self, record: &ScraperPluginRecord) -> DomainResult<()> {
-        let mut probe = SqlBuilder::new(&self.db);
-        let p_id = probe.bind_str(&record.id);
-        let exists = probe
-            .exec_optional_row(
-                format!("SELECT 1 FROM scraper_plugins WHERE id = {p_id} LIMIT 1"),
-                &self.db,
-            )
-            .await
-            .map_err(|e| db_err("check existing scraper plugin", e))?
-            .is_some();
-
+    async fn save_scraper_plugin(
+        &self,
+        record: &ScraperPluginRecord,
+        previous_sha256: Option<&str>,
+    ) -> DomainResult<()> {
         let mut b = SqlBuilder::new(&self.db);
-        if exists {
+        if let Some(previous) = previous_sha256 {
             let p_script = b.bind_str(&record.script);
             let p_ver = b.bind_str(&record.version);
             let p_repo = b.bind_opt_str(record.source_repo.as_deref());
             let p_sha = b.bind_str(&record.sha256);
             let p_upd = b.bind_timestamp(record.updated_at);
             let p_id = b.bind_str(&record.id);
-            b.exec_stmt(
-                format!(
-                    "UPDATE scraper_plugins SET script = {p_script}, version = {p_ver}, \
+            let p_previous = b.bind_str(previous);
+            let affected = b
+                .exec_affected(
+                    format!(
+                        "UPDATE scraper_plugins SET script = {p_script}, version = {p_ver}, \
                      source_repo = {p_repo}, sha256 = {p_sha}, updated_at = {p_upd} \
-                     WHERE id = {p_id}"
-                ),
-                &self.db,
-            )
-            .await
-            .map_err(|e| db_err("update scraper plugin", e))?;
+                     WHERE id = {p_id} AND sha256 = {p_previous}"
+                    ),
+                    &self.db,
+                )
+                .await
+                .map_err(|e| db_err("update scraper plugin", e))?;
+            if affected == 0 {
+                return Err(DomainError::Conflict(
+                    "scraper plugin changed during update".into(),
+                ));
+            }
         } else {
             let p_id = b.bind_str(&record.id);
             let p_script = b.bind_str(&record.script);
@@ -486,8 +486,8 @@ mod tests {
             sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
             updated_at: t1,
         };
-        repo.upsert_scraper_plugin(&rec1).await.unwrap();
-        repo.upsert_scraper_plugin(&rec2).await.unwrap();
+        repo.save_scraper_plugin(&rec1, None).await.unwrap();
+        repo.save_scraper_plugin(&rec2, None).await.unwrap();
 
         let listed = repo.list_scraper_plugins().await.unwrap();
         assert_eq!(listed.len(), 2);
@@ -507,7 +507,13 @@ mod tests {
             sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into(),
             updated_at: Timestamp::now(),
         };
-        repo.upsert_scraper_plugin(&updated).await.unwrap();
+        repo.save_scraper_plugin(&updated, Some(&rec1.sha256))
+            .await
+            .unwrap();
+        assert!(matches!(
+            repo.save_scraper_plugin(&rec1, Some(&rec1.sha256)).await,
+            Err(DomainError::Conflict(_))
+        ));
         let fetched = repo.get_scraper_plugin("custom_b").await.unwrap().unwrap();
         assert_eq!(fetched.version, "1.1.0");
         assert_eq!(fetched.source_repo, None);

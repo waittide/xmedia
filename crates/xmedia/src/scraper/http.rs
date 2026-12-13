@@ -23,11 +23,11 @@ use xmedia_scraper::{
 
 use super::{
     ApproveReviewInput, BatchScrapeInput, DetailFetchInput, EntityScrapeQueryDto,
-    EntityScrapeStateDto, InstallMarketScraperPluginInput, ScrapeAuditQuery,
-    ScrapeAuditResponseDto, ScrapeJobDto, ScrapeReviewItemDto, ScrapeShowEpisodesInput,
-    ScrapeShowEpisodesReportDto, ScraperMarketCatalogDto, ScraperPluginDeleteOutcomeDto,
-    ScraperPluginDetailDto, ScraperPluginSummaryDto, ServerApplyScrapeInput, ServerScraperService,
-    UpdateEntityScrapeStateInput, UpsertScraperPluginInput,
+    EntityScrapeStateDto, InstallMarketScraperPluginInput, SaveScraperPluginInput,
+    ScrapeAuditQuery, ScrapeAuditResponseDto, ScrapeJobDto, ScrapeReviewItemDto,
+    ScrapeShowEpisodesInput, ScrapeShowEpisodesReportDto, ScraperMarketCatalogDto,
+    ScraperPluginDeleteOutcomeDto, ScraperPluginDetailDto, ScraperPluginSummaryDto,
+    ServerApplyScrapeInput, ServerScraperService, UpdateEntityScrapeStateInput,
 };
 
 #[derive(Clone)]
@@ -63,7 +63,14 @@ pub fn scraper_router(auth: Arc<AuthService>, scraper: Arc<ServerScraperService>
     Router::new()
         .route("/settings", get(get_settings).put(update_settings))
         .route("/providers", get(list_providers))
-        .route("/plugins", get(list_plugins).post(upsert_plugin))
+        .route("/plugins", get(list_plugins).post(create_plugin))
+        .route("/plugin-inspection", post(inspect_plugin))
+        .route(
+            "/plugins/by-id/{id}",
+            get(get_plugin_detail)
+                .put(update_plugin)
+                .delete(delete_or_reset_plugin),
+        )
         .route("/plugins/market", get(fetch_market_catalog))
         .route("/plugins/market/install", post(install_market_plugin))
         .route(
@@ -378,17 +385,35 @@ async fn list_plugins(
     Ok(Json(state.scraper.list_plugins().await?))
 }
 
-async fn upsert_plugin(
+async fn inspect_plugin(
+    AdminAuth(_): AdminAuth,
+    Json(input): Json<SaveScraperPluginInput>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let manifest = ServerScraperService::inspect_plugin(input.script).await?;
+    Ok(Json(serde_json::json!({"id": manifest.id})))
+}
+
+async fn create_plugin(
     State(state): State<ScraperHttpState>,
     AdminAuth(_): AdminAuth,
-    Json(input): Json<UpsertScraperPluginInput>,
+    Json(input): Json<SaveScraperPluginInput>,
 ) -> ApiResult<Json<ScraperPluginSummaryDto>> {
-    Ok(Json(
-        state
-            .scraper
-            .upsert_plugin(input.script, input.source_repo)
-            .await?,
-    ))
+    Ok(Json(state.scraper.save_plugin(None, input).await?))
+}
+
+async fn update_plugin(
+    State(state): State<ScraperHttpState>,
+    AdminAuth(_): AdminAuth,
+    Path(id): Path<String>,
+    Json(input): Json<SaveScraperPluginInput>,
+) -> ApiResult<Json<ScraperPluginSummaryDto>> {
+    if input.expected_sha256.is_none() {
+        return Err(xmedia_core::domain::error::DomainError::Validation(
+            "expected_sha256 is required when editing a plugin".into(),
+        )
+        .into());
+    }
+    Ok(Json(state.scraper.save_plugin(Some(&id), input).await?))
 }
 
 async fn fetch_market_catalog(
@@ -404,12 +429,7 @@ async fn install_market_plugin(
     AdminAuth(_): AdminAuth,
     Json(input): Json<InstallMarketScraperPluginInput>,
 ) -> ApiResult<Json<ScraperPluginSummaryDto>> {
-    Ok(Json(
-        state
-            .scraper
-            .install_market_plugin(input.download_url, input.sha256, input.source_repo)
-            .await?,
-    ))
+    Ok(Json(state.scraper.install_market_plugin(input).await?))
 }
 
 async fn get_plugin_detail(

@@ -89,6 +89,11 @@ pub trait ScrapeStoreRepository: Send + Sync {
 
     async fn list_scraper_plugins(&self) -> DomainResult<Vec<ScraperPluginRecord>>;
     async fn get_scraper_plugin(&self, id: &str) -> DomainResult<Option<ScraperPluginRecord>>;
-    async fn upsert_scraper_plugin(&self, record: &ScraperPluginRecord) -> DomainResult<()>;
+    /// Insert when absent, or replace only the persisted revision selected for editing.
+    async fn save_scraper_plugin(
+        &self,
+        record: &ScraperPluginRecord,
+        previous_sha256: Option<&str>,
+    ) -> DomainResult<()>;
     async fn delete_scraper_plugin(&self, id: &str) -> DomainResult<bool>;
 }

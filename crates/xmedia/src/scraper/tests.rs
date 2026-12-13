@@ -1416,6 +1416,69 @@ async fn setup_real_js_scraper_app(tmp: &TempDir) -> (XMediaApp, String, String)
 }
 
 #[tokio::test]
+async fn scraper_plugin_creation_and_revision_checks_cover_reserved_ids() {
+    let tmp = TempDir::new().unwrap();
+    let (app, token, _) = setup_real_js_scraper_app(&tmp).await;
+    let call = async |method: &str, path: &str, body: serde_json::Value| {
+        let response = app
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/api/v1/scraper/{path}"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let data: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        (status, data)
+    };
+    let script = "export default defineScraper({id:'market',name:'First',supportedTargets:['book'],search(){return []},fetchDetail(){return {}}})";
+    let path = "plugins/by-id/market";
+    let body = json!({"script":script});
+    let (status, preview) = call("POST", "plugin-inspection", body.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["id"], "market");
+    let (status, first) = call("POST", "plugins", body.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        call("POST", "plugins", body.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        call(
+            "POST",
+            "plugins",
+            json!({"script":script.replace("market", "douban")})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(call("PUT", path, body).await.0, StatusCode::BAD_REQUEST);
+    let wrong =
+        json!({"script":script.replace("market", "douban"), "expected_sha256":first["sha256"]});
+    assert_eq!(call("PUT", path, wrong).await.0, StatusCode::BAD_REQUEST);
+    let update =
+        json!({"script":script.replace("First", "Second"), "expected_sha256":first["sha256"]});
+    assert_eq!(call("PUT", path, update.clone()).await.0, StatusCode::OK);
+    assert_eq!(call("PUT", path, update).await.0, StatusCode::CONFLICT);
+    assert_eq!(call("GET", path, json!(null)).await.1["name"], "Second");
+    assert_eq!(call("DELETE", path, json!(null)).await.1["removed"], true);
+    assert_eq!(
+        call("GET", path, json!(null)).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn scraper_plugins_http_lifecycle_hot_reload_override_reset_and_market() {
     let tmp = TempDir::new().unwrap();
     let (app, admin_token, member_token) = setup_real_js_scraper_app(&tmp).await;
@@ -1607,12 +1670,12 @@ export default defineScraper({
         .clone()
         .oneshot(
             Request::builder()
-                .method("POST")
-                .uri("/api/v1/scraper/plugins")
+                .method("PUT")
+                .uri("/api/v1/scraper/plugins/by-id/douban")
                 .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    json!({ "script": douban_override_script }).to_string(),
+                    json!({ "script": douban_override_script, "expected_sha256": douban_initial["sha256"] }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -1855,6 +1918,7 @@ export default defineScraper({
                     json!({
                         "download_url": download_url,
                         "sha256": market_sha256,
+                        "plugin_id": "market_book_demo",
                         "source_repo": repo_url
                     })
                     .to_string(),
@@ -1920,25 +1984,31 @@ async fn corrupted_persisted_scraper_plugins_do_not_block_startup() {
     ensure_core_schema(&db).await.unwrap();
     let store = SqlxScrapeStoreRepository::new(db);
     store
-        .upsert_scraper_plugin(&ScraperPluginRecord {
-            id: "douban".into(),
-            script: "export default defineScraper({ broken syntax !!!".into(),
-            version: "9.9.9".into(),
-            source_repo: None,
-            sha256: "deadbeef".into(),
-            updated_at: jiff::Timestamp::now(),
-        })
+        .save_scraper_plugin(
+            &ScraperPluginRecord {
+                id: "douban".into(),
+                script: "export default defineScraper({ broken syntax !!!".into(),
+                version: "9.9.9".into(),
+                source_repo: None,
+                sha256: "deadbeef".into(),
+                updated_at: jiff::Timestamp::now(),
+            },
+            None,
+        )
         .await
         .unwrap();
     store
-        .upsert_scraper_plugin(&ScraperPluginRecord {
-            id: "broken_custom".into(),
-            script: "not valid javascript at all {{{".into(),
-            version: "1.0.0".into(),
-            source_repo: None,
-            sha256: "badcafe".into(),
-            updated_at: jiff::Timestamp::now(),
-        })
+        .save_scraper_plugin(
+            &ScraperPluginRecord {
+                id: "broken_custom".into(),
+                script: "not valid javascript at all {{{".into(),
+                version: "1.0.0".into(),
+                source_repo: None,
+                sha256: "badcafe".into(),
+                updated_at: jiff::Timestamp::now(),
+            },
+            None,
+        )
         .await
         .unwrap();
 

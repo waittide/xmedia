@@ -205,6 +205,22 @@ cargo tauri android build
 
 ---
 
+## 刮削插件管理接口
+
+以下管理接口使用 `/api/v1/scraper` 前缀。脚本编写方式见 [QuickJS 刮削插件 SDK](docs/scraper-sdk.d.ts)。
+
+| 操作 | 方法与路径 | 行为 |
+|---|---|---|
+| 检查脚本 | `POST /plugin-inspection` | 提交 `script`，返回脚本声明的 `id`，不保存 |
+| 新建 | `POST /plugins` | 提交 `script` 和可选的 `source_repo`。ID 与内置或已安装插件重复时返回 409 |
+| 读取 | `GET /plugins/by-id/{id}` | 返回脚本和当前内容摘要 `sha256` |
+| 更新 | `PUT /plugins/by-id/{id}` | 提交脚本及编辑前读取的 `expected_sha256`。脚本 ID 必须与路径相符。原脚本已变化时返回 409 |
+| 删除或还原 | `DELETE /plugins/by-id/{id}` | 删除自定义插件，或移除内置插件的本地覆盖 |
+
+原先用 `POST /plugins` 编辑脚本的客户端需改用读取和更新接口。发生冲突时保留本地草稿，读取最新脚本并比较后再决定是否替换。历史插件 ID 为 `market` 时可直接使用 `/plugins/by-id/market` 管理，无需更名。
+
+市场查询仍使用 `GET /plugins/market`。调用 `POST /plugins/market/install` 时传入市场条目的 `download_url`、`plugin_id` 及可用的下载文件摘要 `sha256`。替换已有插件还需确认目标并传入本机当前脚本的 `installed_sha256`。
+
 ## 开放协议生态
 
 XMedia 在提供统一 Web 界面的同时，为各媒体域内置了标准化第三方客户端协议端点，具体完整地址也可在各领域设置页的「开放协议」面板中一键复制：
